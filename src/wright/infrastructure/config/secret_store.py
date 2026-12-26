@@ -16,8 +16,8 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from ...core.file_lock import FileLock
+from ...core.json_file import replace_text
 from ...core.paths import wright_home
-from .files import replace_text
 
 _LOCK = threading.RLock()
 

@@ -122,5 +122,6 @@ def tool_runtime_for_session(
         capabilities=capabilities,
         execution=execution,
         access_scope=access_scope,
+        path_name=backend.display_path if backend is not None else None,
         **kwargs,
     )

@@ -98,7 +98,8 @@ def test_command_rule_identity_cwd_capability_and_dialect():
     for unchanged in (replace(context, cwd="/elsewhere"), replace(context, sandbox_key="changed")):
         assert rule.matches("shell", "python3 -V", context=unchanged)
     for changed in (
-        replace(context, executable="/other/python3"),
+        replace(context, executable="/other/python3", executable_target="/other/python3"),
+        replace(context, executable="/usr/bin/pip3"),
         replace(context, execution_mode="host"),
         replace(context, cwd="C:\\project"),
     ):
@@ -109,6 +110,21 @@ def test_command_rule_identity_cwd_capability_and_dialect():
     assert prefix.matches("shell", "git status --short", context=git_context)
     assert not prefix.matches("shell", "git statusx", context=git_context)
     assert not prefix.matches("shell", "git push", context=git_context)
+
+
+def test_a_program_is_known_by_what_it_is_not_by_the_folder_it_was_found_in():
+    """fnm gives every terminal a folder of its own, with links to the same npm."""
+    target = "/home/me/.fnm/node-v24/lib/node_modules/npm/bin/npm-cli.js"
+    context = MatchContext(cwd="/project", sandbox_key="sandbox", executable="/run/fnm/222/bin/npm",
+                           executable_target=target, execution_mode="sandbox")
+    anything = command_rule(argv=("/run/fnm/111/bin/npm",), executable_target=target)
+    prefix = command_rule(argv=("/run/fnm/111/bin/npm", "run"), command_match="argv_prefix", executable_target=target)
+    assert anything.matches("shell", "npm test", context=context)
+    assert prefix.matches("shell", "npm run build", context=context)
+    assert not prefix.matches("shell", "npm install", context=context)
+    # A shim has one file behind many names, and a file put in front of the real one is another program.
+    assert not anything.matches("shell", "npx evil", context=replace(context, executable="/run/fnm/222/bin/npx"))
+    assert not anything.matches("shell", "npm test", context=replace(context, executable_target="/project/bin/npm"))
 
 
 def test_command_codec_rejects_unknown_and_unbounded_records():
@@ -421,6 +437,8 @@ def test_a_refusal_says_why_it_was_asked_and_what_it_covers(command, compound):
     assert result.decision == "deny"
     assert result.reason.startswith("Approval denied: deny. Asked because: Matched an ask rule")
     assert ("parts that need no approval" in result.reason) is compound
+    # The person sees the command on the card, so the reason names only the rule.
+    assert dict(result.prompt.reason_params)["rule"] == "shell(rm*)"
     # The interfaces show their own text from the code and its parameters.
     assert result.reason_code == "permission.approval_denied"
     assert dict(result.reason_params) == {"choice": "deny"}

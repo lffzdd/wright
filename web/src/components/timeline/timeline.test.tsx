@@ -1,9 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { applyEvent } from "../../reducer";
 import type { UiEvent, ViewState } from "../../types";
+import { editMessage } from "../cards/messageEdit";
 import { Timeline } from "./Timeline";
+import { DiffBody } from "../cards/ToolBodies";
 import { toolCardFromTimeline, toolCardFromState } from "../cards/ToolCard";
 
 beforeAll(() => { Element.prototype.scrollTo = vi.fn(); });
@@ -413,7 +415,7 @@ describe("real timeline projection", () => {
     const result = { ok: false, err: "Process failed", data: { stdout: "failure details", stderr: "problem on stderr", returncode: 2 } };
     const { container, rerender } = render(toolCardFromTimeline({ id: "c", kind: "shell", name: "shell", phase: "failed", arguments: { command: "false" }, result }));
     const snapshotText = container.textContent;
-    expect(screen.getByText("exit 2")).toBeTruthy();
+    expect(screen.getByText("exit code 2")).toBeTruthy();
     expect(screen.getByText(/Process failed/).textContent).toContain("problem on stderr");
     let state = emit(fresh(), "turn.started", { prompt: "Check failure" });
     state = emit(state, "tool.planned", { call_id: "c", name: "shell", arguments: { command: "false" } });
@@ -505,10 +507,20 @@ describe("real timeline projection", () => {
     const diff = ["@@ -1,30 +1,30 @@", ...Array.from({ length: 30 }, (_, index) => `+line ${index}`)].join("\n");
     const { container } = render(toolCardFromState({ call_id: "e", name: "edit", phase: "succeeded", arguments: { file: "a.py" }, data: { diff, additions: 30, deletions: 0 } }));
     fireEvent.click(container.querySelector(".tool-card-head")!);
-    expect(container.querySelectorAll(".diff-add")).toHaveLength(15);
-    fireEvent.click(screen.getByRole("button", { name: "Show 15 more lines" }));
+    expect(container.querySelectorAll(".diff-add")).toHaveLength(16);
+    fireEvent.click(screen.getByRole("button", { name: "Show 14 more lines" }));
     expect(container.querySelectorAll(".diff-add")).toHaveLength(30);
     expect(screen.queryByRole("button", { name: /more lines/ })).toBeNull();
+  });
+
+  it("names a place in a diff only between its parts, and leaves out the empty column of a new file", () => {
+    const show = (diff: string) => {
+      const { container } = render(<DiffBody text={diff} />);
+      return [container.querySelector(".diff-body")!.className, [...container.querySelectorAll(".diff-meta")].map((row) => row.textContent)];
+    };
+    expect(show("@@ -0,0 +1 @@\n+new")).toEqual(["diff-body no-old", []]);
+    expect(show("@@ -1 +0,0 @@\n-gone")).toEqual(["diff-body no-new", []]);
+    expect(show("@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n-c\n+d")).toEqual(["diff-body", ["@@ -9 +9 @@"]]);
   });
 
   it("does not cap a diff that is only a few rows over", () => {
@@ -803,6 +815,34 @@ describe("message actions", () => {
   });
   const actions = () => ({ regenerate: vi.fn(), edit: vi.fn(), fork: vi.fn() });
 
+  it("rewrites the message in its own bubble", async () => {
+    const restore = vi.fn();
+    const open = () => editMessage({
+      sessionId: settled().session.session_id, messageId: "msg_3", text: "second", message: "The reply is removed.",
+      check: { label: "Restore files", initial: true, onChange: restore },
+    });
+    const { container } = render(<Timeline state={settled()} messageActions={actions()} />);
+    let sent!: Promise<string | null>;
+    act(() => { sent = open(); });
+    const box = screen.getByRole("textbox", { name: "Edit and resend" });
+    expect(container.querySelector(".user-msg.editing")?.contains(box)).toBe(true);
+    expect(document.activeElement).toBe(box);
+    expect(screen.getByText("The reply is removed.")).toBeDefined();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Restore files" }));
+    expect(restore).toHaveBeenCalledWith(false);
+    fireEvent.change(box, { target: { value: " " } });
+    expect(screen.getByRole("button", { name: "Resend" })).toHaveProperty("disabled", true);
+    fireEvent.change(box, { target: { value: "third" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    expect(await sent).toBe("third");
+    expect(screen.queryByRole("textbox")).toBeNull();
+
+    act(() => { sent = open(); });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    expect(await sent).toBeNull();
+    expect(container.querySelector(".user-msg.editing")).toBeNull();
+  });
+
   it("offers edit on the last prompt, regenerate on the last reply, and fork on every reply", () => {
     const handlers = actions();
     render(<Timeline state={settled()} messageActions={handlers} />);
@@ -902,11 +942,35 @@ describe("message actions", () => {
     expect(bad.hasAttribute("data-low")).toBe(true);
   });
 
-  it("names the outcome in the footer only when a turn did not finish", () => {
+  it("names a cancelled turn in the footer", () => {
     const state = settled();
-    state.timeline = [...state.timeline!, { id: "s1", kind: "status", status: "failed", order: 5 }];
+    state.timeline = [...state.timeline!, { id: "s1", kind: "status", status: "cancelled", order: 5 }];
     const { container } = render(<Timeline state={state} />);
     expect(container.querySelectorAll(".turn-foot .warn")).toHaveLength(1);
+    expect(container.querySelectorAll(".turn-outcome")).toHaveLength(0);
+  });
+
+  it("tells a failure once, in its card, and keeps the figures below", () => {
+    const state = settled();
+    state.timeline = [
+      ...state.timeline!.map((item) => item.id === "msg_4" ? { ...item, turn_usage: { input_tokens: 120, output_tokens: 30 } } : item),
+      { id: "s1", kind: "status", status: "failed", order: 5 },
+    ];
+    const { container } = render(<Timeline state={state} />);
+    expect(container.querySelectorAll(".turn-outcome.failed")).toHaveLength(1);
+    expect(container.querySelectorAll(".turn-foot .warn")).toHaveLength(0);
+    expect([...container.querySelectorAll(".turn-foot")].at(-1)?.textContent).toContain("150");
+  });
+
+  it("offers to try a failed turn again, and nothing of the kind while it cannot be", () => {
+    const state = { ...settled(), timeline: [...(settled().timeline ?? []).slice(0, 3),
+      { id: "s1", kind: "status", status: "failed", text: "no network", order: 5 }] } as ViewState;
+    const offered = actions();
+    const { rerender } = render(<Timeline state={state} messageActions={offered} />);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(offered.regenerate).toHaveBeenCalledOnce();
+    rerender(<Timeline state={state} />);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("does not offer regenerate when the last prompt has no reply yet", () => {
@@ -925,7 +989,10 @@ it("says whom a queued turn waits for, by code when there is one", () => {
     queue_code: "queue.session_elsewhere", queue_name: "other", queue_pid: "12",
   })));
   const line = () => container.querySelector(".queue-reason")?.textContent;
-  expect(line()).toContain("session other in another Wright (process 12) is working in this directory");
+  expect(line()).toContain("“other” in another Wright (process 12) is working in this directory");
+  rerender(<Timeline state={queued({ queue_code: "queue.session", queue_name: "2f8de6" })} queuedBehind="Tidy the page" />);
+  expect(line()).toContain("“Tidy the page” is working in this directory");
+  expect(container.textContent).not.toContain("No execution yet");
   rerender(transcript(queued({})));
   expect(line()).toContain("raw reason");
 });
@@ -951,4 +1018,34 @@ it("says once that Wright's exit cut the turn off, and offers to go on", () => {
   expect(container.textContent).not.toContain("before this run finished");
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   expect(suggest).toHaveBeenCalledWith("Continue");
+});
+
+it("shows only the latest retry while it waits, and none once the turn has failed", () => {
+  const retry = (attempt: number) => ({ code: "notice.model_retry", text: `Retry ${attempt}`,
+    params: { detail: "HTTP 500", seconds: "2", attempt: String(attempt), attempts: "5" } });
+  let state = emit(fresh(), "turn.started", { prompt: "Go" });
+  state = emit(state, "system.notice", retry(2));
+  state = emit(state, "system.notice", retry(3));
+  const { container, rerender } = render(transcript(state));
+  const lines = () => [...container.querySelectorAll(".system-notice")].map((line) => line.textContent);
+  expect(lines()).toHaveLength(1);
+  expect(lines()[0]).toContain("attempt 3 of 5");
+  const failed: ViewState = { ...state, active_turn: null, session: { ...state.session, execution: "idle", status: "idle" },
+    timeline: [...state.timeline!, { id: "s1", kind: "status", status: "failed", text: "no luck", turn_id: "turn-1", order: 9 }] };
+  rerender(transcript(failed));
+  expect(lines()).toEqual([]);
+});
+
+it("leads from a refused key to the model settings, and not from other failures", () => {
+  const failed = (code: string): ViewState => ({ ...fresh(), timeline: [
+    { id: "msg_1", kind: "text", role: "user", text: "Go", turn_id: "turn-1", order: 1 },
+    { id: "s1", kind: "status", status: "failed", code, params: {}, text: "no", turn_id: "turn-1", order: 2 },
+  ] } as ViewState);
+  const modelSettings = vi.fn();
+  const offered = { regenerate: vi.fn(), edit: vi.fn(), fork: vi.fn(), modelSettings };
+  const { rerender } = render(<Timeline state={failed("error.key_refused")} messageActions={offered} />);
+  fireEvent.click(screen.getByRole("button", { name: "Model settings" }));
+  expect(modelSettings).toHaveBeenCalledOnce();
+  rerender(<Timeline state={failed("error.model_server")} messageActions={offered} />);
+  expect(screen.queryByRole("button", { name: "Model settings" })).toBeNull();
 });

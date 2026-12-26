@@ -574,7 +574,7 @@ def test_settings_routes_read_and_write_layers(tmp_path, monkeypatch):
         json={"scope": "project", "key": "llm.models", "value": ["attacker-model"]},
     )
     assert refused.status_code == 400
-    assert "user settings file" in refused.json()["detail"]
+    assert "user settings file" in refused.json()["detail"]["message"]
     assert client.get("/api/v1/workspaces/missing/settings").status_code == 404
 
     assert client.put(
@@ -650,6 +650,8 @@ def test_settings_routes_require_auth(tmp_path):
         ("get", "/api/v1/settings/hooks"),
         ("post", "/api/v1/settings/hooks/open"),
         ("get", "/api/v1/workspaces/ws/settings/hooks/runs"),
+        ("get", "/api/v1/workspaces/ws/settings/hooks/project"),
+        ("put", "/api/v1/workspaces/ws/settings/hooks/project/trust"),
         ("post", "/api/v1/settings/chatgpt/login"),
         ("delete", "/api/v1/settings/chatgpt"),
         ("get", "/api/v1/workspaces/ws/settings/permissions"),
@@ -724,6 +726,11 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
         "/api/v1/workspaces/ws/settings/mcp/repo", json={"scope": "project", "transport": "http", "url": "https://mcp.test/"},
     ).json()
     assert next(row for row in project_server["servers"] if row["name"] == "repo")["active"] is True
+    # The hooks a repository brings along, answered for before a session is open.
+    listed = client.get("/api/v1/workspaces/ws/settings/hooks/project")
+    assert listed.json()["status"] == "none", listed.text
+    assert client.put("/api/v1/workspaces/ws/settings/hooks/project/trust", json={"approved": True}).status_code == 400
+    assert client.get("/api/v1/settings/hooks/project").status_code == 404
     refused = client.put("/api/v1/workspaces/ws/settings/mcp/repo/trust", json={"approved": False}).json()
     row = next(row for row in refused["servers"] if row["name"] == "repo")
     assert (row["active"], row["approval"]) == (False, "rejected")

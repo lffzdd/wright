@@ -19,6 +19,8 @@ from ...domain.policy.permission.approval import PermissionRequest
 from ...domain.policy.permission.auto_review import reviewable_question
 from ...domain.policy.permission.egress import EgressDecision, decide_egress
 from ...domain.policy.permission.hosts import format_authority
+from ...domain.policy.permission.rule_names import rule_for_run
+from ...domain.policy.permission.scope import AccessScope
 from ...domain.policy.permission.settings import PermissionConfiguration, PermissionRule
 from ...domain.policy.permission.types import (
     AuthorizationChange,
@@ -59,10 +61,7 @@ def reviewed_hosts(
         if ask is None:
             return PermissionResponse("deny")
         explained = replace(prompt, reason=found.text, reason_code=found.code, reason_params=found.params)
-        response = ask(PermissionRequest(
-            request.tool_call, request.arguments, request.access, request.targets, request.cwd, request.scope,
-            request.identity, explained,
-        ))
+        response = ask(request.with_prompt(explained))
         if response.choice.startswith("allow"):
             user_allowed()
         return response
@@ -75,7 +74,7 @@ class ShellEgressPolicy:
         self,
         grant: InvocationGrant,
         *,
-        rules: Callable[[], tuple[PermissionConfiguration | None, tuple[PermissionRule, ...], object]],
+        rules: Callable[[], tuple[PermissionConfiguration | None, tuple[PermissionRule, ...], AccessScope | None]],
         approve: Callable[[PermissionRequest], PermissionResponse] | None = None,
         commit: Callable[[AuthorizationChange], None] | None = None,
         tool_call: ToolCall | None = None,
@@ -157,6 +156,17 @@ class ShellEgressPolicy:
                 event = self._pending.pop(key)
             event.set()
 
+    def _allowing_rule(self, host: str, authority: str, port: int, private: bool) -> str:
+        """The ``--allow`` rule that lets commands reach the host; empty when none would."""
+        settings, session_rules, _ = self._rules()
+        text = f"network({host if port in {80, 443} else authority})"
+        try:
+            rule = replace(rule_for_run(text, "allow"), lifetime="run")
+        except (TypeError, ValueError):
+            return ""
+        verdict = decide_egress(host, port, private=private, settings=settings, session_rules=(*session_rules, rule)).verdict
+        return text if verdict == "allow" else ""
+
     def _prompt(self, host: str, port: int, private: bool, decision: EgressDecision, number: int) -> bool:
         assert self._approve is not None
         _, _, scope = self._rules()
@@ -184,12 +194,15 @@ class ShellEgressPolicy:
             operation="network_connect",
             grant_summary=f"Connections from this command to {authority}",
             cwd=self._grant.cwd.value,
+            in_project_root=scope is not None and scope.is_project_folder(self._grant.cwd.value),
             command=command,
+            command_note=" ".join(str(self._tool_call.arguments.get("description") or "").split())[:200],
             shell_note="Wright sees only the host and port. HTTPS content, methods and paths stay encrypted.",
             execution_mode="sandbox",
             reason_code=decision.reason_code,
             reason_params=(("host", host), ("port", str(port))),
             risk_level="elevated" if private else "review",
+            allow_rule=self._allowing_rule(host, authority, port, private),
         )
         request = PermissionRequest(self._tool_call, dict(self._tool_call.arguments), ToolAccess(frozenset({"network_write"}), (), subject=authority),
                                     (), self._grant.cwd, scope, self._grant.identity, prompt)

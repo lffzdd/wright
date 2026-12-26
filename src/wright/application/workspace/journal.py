@@ -19,6 +19,7 @@ import stat
 import subprocess
 import tempfile
 import threading
+from collections.abc import Container, Mapping
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -34,6 +35,8 @@ MAX_BLOB_BYTES = 1_000_000
 MAX_PATCH_BYTES = 1024 * 1024
 _LOCKS_GUARD = threading.Lock()
 _LOCKS: dict[str, _JournalLock] = {}
+_LINE_COUNTS: dict[tuple[Any, ...], dict[str, Any]] = {}
+_LINE_COUNTS_KEPT = 5000
 
 
 class ChangeJournalError(ValueError):
@@ -146,10 +149,11 @@ class SessionChangeJournal:
         with self._lock:
             self.ensure_baseline()
             captured = _Capture(self._snapshot())
-            captured.recorded = self._recorded_calls()
+            captured.recorded = self.recorded_calls()
             return captured
 
-    def _recorded_calls(self) -> dict[str, int]:
+    def recorded_calls(self) -> dict[str, int]:
+        """How many calls changed each file so far."""
         return {path: len(head.get("calls") or []) for path, head in (self._load().get("heads") or {}).items()}
 
     def commit_capture(self, before: dict[str, dict[str, Any]], *, call_id: str,
@@ -167,7 +171,7 @@ class SessionChangeJournal:
             # One look at the files for both: the command writes on, and nothing may fall between two.
             now = self.capture()
             self._apply_delta(before, now, call_id=call_id, tool_name="shell")
-            now.recorded = self._recorded_calls()
+            now.recorded = self.recorded_calls()
             self._held[command_id] = {"before": now, "call_id": call_id}
 
     def finish_held(self, command_id: str) -> None:
@@ -255,6 +259,60 @@ class SessionChangeJournal:
                 "semantics": {"accept": "mark a task edit as reviewed; the bytes are already on disk",
                               "revert": "restore bytes from before this task first changed the file"},
             }
+
+    def changes_by(self, call_ids: Container[str], *, since: Mapping[str, int] | None = None) -> list[dict[str, Any]]:
+        """What only these calls did to each file, whatever the session did before or after them.
+
+        ``since`` is an earlier ``recorded_calls``. It leaves out older calls of the
+        same id: some providers number calls per reply.
+        """
+        with self._lock:
+            return self._changes_of(self._load()["heads"], call_ids, since or {})
+
+    def changes_by_group(self, groups: Mapping[str, Container[str]]) -> dict[str, list[dict[str, Any]]]:
+        """``changes_by`` for several groups of calls, reading the journal once. A group it knows nothing of is left out."""
+        with self._lock:
+            heads = self._load()["heads"]
+            recorded = {call.get("call_id") for raw in heads.values() for call in raw.get("calls") or []}
+            return {
+                name: self._changes_of(heads, call_ids, {}) for name, call_ids in groups.items()
+                if any(call_id in call_ids for call_id in recorded)
+            }
+
+    def _changes_of(
+        self, heads: Mapping[str, Any], call_ids: Container[str], since: Mapping[str, int],
+    ) -> list[dict[str, Any]]:
+        changes: list[dict[str, Any]] = []
+        for path, raw in sorted(heads.items()):
+            calls = [
+                call for call in (raw.get("calls") or [])[since.get(path, 0):]
+                if call.get("call_id") in call_ids and "before_exists" in call
+            ]
+            if not calls or _call_token(calls[0], "before") == _call_token(calls[-1], "after"):
+                continue
+            first, last = calls[0], calls[-1]
+            row = {
+                **raw, "path": path, "calls": calls,
+                "kind": "add" if not first["before_exists"] else "delete" if not last["after_exists"] else "modify",
+                **{f"before_{key}": first.get(f"before_{key}") for key in ("sha256", "mode", "exists")},
+                **{f"after_{key}": last.get(f"after_{key}") for key in ("sha256", "mode", "exists")},
+            }
+            changes.append({**row, **self._line_counts(path, row)})
+        _annotate_renames(changes)
+        return changes
+
+    def _line_counts(self, path: str, row: dict[str, Any]) -> dict[str, Any]:
+        """Lines added and removed. Kept, because a page asks again for every turn and stored bytes never change."""
+        key = (str(self.directory), row.get("before_sha256"), row.get("after_sha256"),
+               bool(row.get("binary")), bool(row.get("truncated")))
+        counts = _LINE_COUNTS.get(key)
+        if counts is None:
+            details = self._patch_details(path, row)
+            counts = {name: details[name] for name in ("additions", "deletions", "binary")}
+            if len(_LINE_COUNTS) >= _LINE_COUNTS_KEPT:
+                _LINE_COUNTS.clear()
+            _LINE_COUNTS[key] = counts
+        return counts
 
     def patch(self, path: str) -> dict[str, Any]:
         # The diff reads immutable journal blobs, so a later symlink or missing
@@ -387,6 +445,8 @@ class SessionChangeJournal:
 
         ``kept`` holds the calls that stay in the conversation. ``action`` is
         ``restore``, ``delete``, ``unchanged`` or ``blocked`` with a reason.
+        ``shell_calls`` are the commands a file changed under: the person may
+        have saved it meanwhile, which its contents do not tell.
         """
         with self._lock:
             files = [
@@ -397,7 +457,7 @@ class SessionChangeJournal:
             _block_half_renames(files)
             token = json.dumps([[row["path"], row["action"], row["from"], row["to"]] for row in files], sort_keys=True)
             return {
-                "files": [{key: row[key] for key in ("path", "action", "reason")} for row in files],
+                "files": [{key: row[key] for key in ("path", "action", "reason", "shell_calls")} for row in files],
                 "revision": hashlib.sha256(token.encode()).hexdigest(),
                 "rows": files,
             }
@@ -408,7 +468,8 @@ class SessionChangeJournal:
         tail = calls[first:]
         current = self._read_path(path)
         now = _file_token(current)
-        row = {"path": path, "first": first, "tail": tail, "action": "blocked", "reason": "", "from": now, "to": None}
+        row = {"path": path, "first": first, "tail": tail, "action": "blocked", "reason": "", "from": now, "to": None,
+               "shell_calls": [str(call["call_id"]) for call in tail if call.get("tool_name") == "shell"]}
         # Some providers number calls per reply, so one id can name two calls.
         if any(call.get("call_id") not in dropped or call.get("call_id") in kept for call in tail):
             row["reason"] = "A part of the conversation that stays may have changed it too."

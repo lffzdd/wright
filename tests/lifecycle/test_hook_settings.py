@@ -72,6 +72,9 @@ def client(tmp_path, monkeypatch):
     ('{"hooks": {"agent_stop": [{"command": "x"}]}}', "error.hooks_command", {"where": "hooks.agent_stop[0]"}),
     ('{"hooks": {"agent_stop": [{"command": ["x"], "timeout": 61}]}}', "error.hooks_timeout", {}),
     ('{"hooks": {"agent_stop": [{"command": ["x"], "timeout": NaN}]}}', "error.hooks_timeout", {}),
+    ('{"hooks": {"pre_tool_use": [{"command": ["x"], "matcher": "edit|Bash"}]}}', "error.hooks_matcher",
+     {"where": "hooks.pre_tool_use[0]", "name": "Bash"}),
+    ('{"hooks": {"PreToolUse": [{"hooks": [{"type": "prompt", "prompt": "ok?"}]}]}}', "error.hooks_claude", {}),
 ])
 def test_each_mistake_is_named_with_its_place(tmp_path, text, code, params):
     path = tmp_path / "hooks.json"
@@ -202,3 +205,51 @@ def test_runs_of_the_same_moment_stay_newest_first(tmp_path):
     rows = [_row(1, hook="first"), _row(1, hook="second"), _row(1, hook="third")]
     (tmp_path / "s.jsonl").write_text("".join(rows))
     assert [run["hook"] for run in hook_runs.recent_hook_runs(tmp_path, limit=2)] == ["third", "second"]
+
+
+def test_a_matcher_may_name_tools_of_servers_and_old_names(tmp_path):
+    path = _write(tmp_path / "hooks.json", {"pre_tool_use": [
+        _hook(matcher=matcher) for matcher in ("mcp__tickets__*", "*_ticket", "execute_command | write", "browser_*")
+    ]})
+    assert len(read_hook_config(path)) == 4
+
+
+def test_a_matcher_on_an_event_without_a_tool_does_not_silence_the_hook(tmp_path):
+    refuse = [sys.executable, "-c", "import sys; print('tests fail', file=sys.stderr); sys.exit(2)"]
+    path = _write(tmp_path / "hooks.json", {"agent_stop": [_hook(*refuse, matcher="shell")]})
+    manager = load_lifecycle_manager(tmp_path, "s", config_path=path, trace_dir=tmp_path / "traces")
+    assert manager.emit("agent_stop", {}).reason == "tests fail"
+
+
+def test_a_file_in_the_format_of_claude_code_works_as_it_is(tmp_path):
+    guard = tmp_path / "guard.py"
+    guard.write_text(
+        "import json, sys\n"
+        "event = json.load(sys.stdin)\n"
+        "if 'secret' in event['tool_input']['file_path']:\n"
+        "    print(event['tool_name'] + ' of ' + event['hook_event_name'], file=sys.stderr)\n"
+        "    sys.exit(2)\n"
+    )
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"permissions": {"allow": ["Read"]}, "hooks": {
+        "PreToolUse": [{"matcher": "Edit|Write", "hooks": [
+            {"type": "command", "command": sys.executable, "args": [str(guard)], "timeout": 20},
+        ]}],
+        "Notification": [{"hooks": [{"type": "command", "command": "say done"}]}],
+        "agent_stop": [_hook(name="ours")],
+    }}))
+    manager = load_lifecycle_manager(tmp_path, "s", config_path=path, trace_dir=tmp_path / "traces")
+
+    def change(tool, file):
+        arguments = {"file": str(tmp_path / file), "content": "x"}
+        return manager.emit("pre_tool_use", {"tool_name": tool, "arguments": arguments})
+
+    refused = change("write", "secret.txt")
+    assert (refused.decision, refused.reason) == ("deny", "Write of PreToolUse")
+    assert change("write", "open.txt").decision == "allow" and change("read", "secret.txt").decision == "allow"
+    view = describe_hooks(str(path), sessions=[manager.loaded_hooks])
+    assert view["outdated_sessions"] == 0
+    assert [(item["event"], item["name"], item["matcher"]) for item in view["hooks"]] == [
+        ("PreToolUse", "PreToolUse[0]", "Edit|Write"), ("agent_stop", "ours", "*"),
+    ]
+    manager.close()

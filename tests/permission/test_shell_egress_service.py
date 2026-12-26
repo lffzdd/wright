@@ -1,5 +1,7 @@
 """Shell egress decisions issued and remembered through the permission service."""
 
+from dataclasses import replace
+
 import pytest
 
 from wright.application.permission.service import PermissionService
@@ -54,6 +56,16 @@ def test_host_answer_is_saved_as_a_shared_host_rule(boundary):
     assert later.decide("pypi.org", 443, private=False) and len(later_prompts) == 1
 
 
+def test_the_browser_learns_whether_a_rule_decides_a_host(boundary, monkeypatch):
+    session, service, _ = boundary
+    rules = {"allow": ["network(api.example.com)"], "ask": ["network(unpkg.com)"], "deny": ["network(cdn.jsdelivr.net)"]}
+    settings = PermissionSettings.from_dict({"version": 2, "permissions": rules})
+    snapshot = service.snapshot(session)
+    monkeypatch.setattr(service, "snapshot", lambda _session: replace(snapshot, settings=settings))
+    hosts = ("api.example.com", "unpkg.com", "cdn.jsdelivr.net", "fonts.gstatic.com")
+    assert [service.host_rule(session, host, 443, False) for host in hosts] == ["allow", "ask", "deny", ""]
+
+
 def test_background_commands_are_never_asked(boundary):
     egress, prompts = authorize(boundary, ["allow_once"], run_in_background=True)
     assert not egress.decide("pypi.org", 443, private=False) and len(prompts) == 1
@@ -85,9 +97,13 @@ def test_packages_install_without_a_question(boundary):
     service.sandbox_package_registries = lambda: enabled
     egress, prompts = authorize(boundary, ["allow_once"], run_in_background=True)
     assert egress.decide("pypi.org", 443, private=False) and egress.decide("Registry.npmjs.org.", 443, private=False)
+    # Composer gets itself from its site and every package from GitHub.
+    for host in ("getcomposer.org", "repo.packagist.org", "api.github.com", "codeload.github.com", "github.com",
+                 "proxy.golang.org", "storage.googleapis.com"):
+        assert egress.decide(host, 443, private=False)
     assert len(prompts) == 1  # the command itself
     for host, port, private in (("pypi.org", 80, False), ("pypi.org", 443, True), ("upload.pypi.org", 443, False),
-                                ("pypi.org.example.com", 443, False), ("github.com", 443, False)):
+                                ("pypi.org.example.com", 443, False), ("github.com", 22, False), ("gist.github.com", 443, False)):
         assert not egress.decide(host, port, private=private)
     service.sandbox_network_policy = lambda: "deny"
     assert not authorize(boundary, ["allow_once"], run_in_background=True)[0].decide("pypi.org", 443, private=False)

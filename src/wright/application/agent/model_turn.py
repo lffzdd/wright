@@ -150,6 +150,7 @@ class ModelTurnRunner:
         from ..workspace.context_usage import (
             HISTORY_LIMIT,
             classify_context,
+            context_used,
             history_entry,
         )
 
@@ -208,7 +209,7 @@ class ModelTurnRunner:
             usage_record.completion_tokens if usage_record else None,
             usage_record.total_tokens if usage_record else None,
             self.context_limit,
-            context_tokens=getattr(self.session_state, "request_context_tokens", None),
+            context_tokens=context_used(self.session_state),
         )
 
         self._emit_lifecycle("llm_end", {
@@ -265,7 +266,19 @@ class ModelTurnRunner:
             "kind": "summary", "trigger": trigger, "summarized_messages": len(messages), "summary_record_id": record_id,
             "summary_chars": len(summary),
         })
+        self._report_shorter_context()
         return {"record_id": record_id, "summarized_messages": len(messages), "context_tokens_before": before}
+
+    def _report_shorter_context(self) -> None:
+        """The interfaces show the size of the last request, which a summary has made wrong."""
+        from ..workspace.context_usage import classify_context, context_used
+
+        view = self._preview_view()
+        self.session_state.request_context_tokens = view.estimated_tokens
+        self.session_state.request_context_breakdown = classify_context(
+            view, watermark=self.compactor.context_watermark, limit=self.context_limit,
+        )
+        self.ui.on_usage(None, None, None, self.context_limit, context_tokens=context_used(self.session_state))
 
     def _summary_due(self, view) -> bool:
         limit = self.context_limit

@@ -98,8 +98,9 @@ def test_a_form_is_filled_and_errors_are_reported(open_page):
     assert page["status"] == 200 and any("/missing -> 404" in line for line in page["news"])
     assert not any("favicon" in line for line in page["news"])
     page = open_page.request("act", action="fill", ref=ref(page, "textbox"), text="Ann")
+    assert page["target"] == 'textbox "Name"'
     page = open_page.request("act", action="click", ref=ref(page, "button"))
-    assert "Hello Ann" in page["page"]
+    assert "Hello Ann" in page["page"] and page["target"] == 'button "Greet"'
     assert any("boom" in line for line in page["news"]) and any("alert dialog" in line for line in page["news"])
     with pytest.raises(BrowserError, match="no element e999"):
         open_page.request("act", action="click", ref="e999")

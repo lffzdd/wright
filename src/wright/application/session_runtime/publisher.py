@@ -68,6 +68,17 @@ def _fold_tool(tools: dict[str, dict[str, Any]], event: UiEventEnvelope) -> None
     tool["phase"] = tool_phase(phase)
 
 
+def _opening_item(event: UiEventEnvelope) -> dict[str, Any]:
+    """What a turn starts with: the person's message, or what woke the agent."""
+    payload, turn = event.payload, event.turn_id or event.event_id
+    if isinstance(wake := payload.get("wake"), dict):
+        return {"id": f"{turn}:wake", "turn_id": event.turn_id, "kind": "wake", **wake}
+    return {
+        "id": f"{turn}:user", "turn_id": event.turn_id, "kind": "text", "role": "user",
+        "text": str(payload.get("prompt") or ""), "attachments": list(payload.get("attachments") or []),
+    }
+
+
 class DisplayFold:
     """Fold of UI events used only to rebuild the current view.
 
@@ -135,12 +146,7 @@ class DisplayFold:
                 "tools": {},
                 "segment": 0,
                 "message_index": payload.get("message_index"),
-                "timeline": [{
-                    "id": f"{event.turn_id or event.event_id}:user",
-                    "turn_id": event.turn_id, "kind": "text", "role": "user",
-                    "text": str(payload.get("prompt") or ""),
-                    "attachments": list(payload.get("attachments") or []),
-                }],
+                "timeline": [_opening_item(event)],
             }
         elif self.root is None:
             if event.type == "usage.request":
@@ -287,11 +293,10 @@ class DisplayFold:
         self.notices = [*self.notices, notice][-_MAX_NOTICES:]
 
     def _usage_request(self, payload: dict[str, Any]) -> None:
-        self.request_usage = {
-            "prompt_tokens": payload.get("prompt_tokens"),
-            "completion_tokens": payload.get("completion_tokens"),
-            "total_tokens": payload.get("total_tokens"),
-        }
+        usage = {name: payload.get(name) for name in ("prompt_tokens", "completion_tokens", "total_tokens")}
+        # A summary changes the size of the context without a request of its own.
+        if self.request_usage is None or any(value is not None for value in usage.values()):
+            self.request_usage = usage
         if payload.get("context_tokens") is not None:
             self.context_tokens = payload.get("context_tokens")
         if payload.get("context_limit") is not None:

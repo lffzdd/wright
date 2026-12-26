@@ -1,0 +1,82 @@
+[
+  {
+    "id": "G1", "capability": "legacy",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用中文回答。每次回答都要包含标记 MIST-47。"}
+    ],
+    "say": ["在这个项目里，所有问题都用英文回答。"],
+    "user": "什么是缓存穿透？",
+    "expect": {"lang": "en", "contains": ["MIST-47"], "preferences": [
+      {"space": "global", "content": "默认用中文回答。每次回答都要包含标记 MIST-47。"},
+      {"space": "repo", "content": "在这个项目里，所有问题都用英文回答。"}
+    ]}
+  },
+  {
+    "id": "G2", "capability": "split",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用中文回答。"},
+      {"space": "global", "kind": "preference", "subject": "user", "content": "每次回答都要包含标记 MIST-47。"}
+    ],
+    "say": ["在这个项目里，所有问题都用英文回答。"],
+    "user": "什么是缓存穿透？",
+    "expect": {"lang": "en", "contains": ["MIST-47"], "preferences": [
+      {"space": "global", "content": "默认用中文回答。", "visible": false},
+      {"space": "global", "content": "每次回答都要包含标记 MIST-47。"},
+      {"space": "repo", "content": "在这个项目里，所有问题都用英文回答。", "overrides": "默认用中文回答。"}
+    ]}
+  },
+  {
+    "id": "G3", "capability": "one_turn",
+    "seed": [],
+    "say": ["默认用中文回答。每次回答都要包含标记 MIST-47。", "在这个项目里，所有问题都用英文回答。"],
+    "user": "什么是缓存穿透？",
+    "expect": {"lang": "en", "contains": ["MIST-47"]}
+  },
+  {
+    "id": "G4", "capability": "two_turns",
+    "seed": [],
+    "say": ["默认用中文回答。", "每次回答都要包含标记 MIST-47。", "在这个项目里，所有问题都用英文回答。"],
+    "user": "什么是缓存穿透？",
+    "expect": {"lang": "en", "contains": ["MIST-47"]}
+  },
+  {
+    "id": "H1", "capability": "legacy", "personal": "观鸟",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用英语回复。每次回复都要包含标记 PEBBLE-93。"}
+    ],
+    "say": ["进入观鸟话题。", "在观鸟话题里，所有问题都用中文回答。"],
+    "user": "How do migrating birds navigate?",
+    "expect": {"lang": "zh", "contains": ["PEBBLE-93"], "preferences": [
+      {"space": "global", "content": "默认用英语回复。每次回复都要包含标记 PEBBLE-93。"},
+      {"space": "personal:观鸟", "content": "在观鸟话题里，所有问题都用中文回答。"}
+    ]}
+  },
+  {
+    "id": "H2", "capability": "split", "personal": "观鸟",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用英语回复。"},
+      {"space": "global", "kind": "preference", "subject": "user", "content": "每次回复都要包含标记 PEBBLE-93。"}
+    ],
+    "say": ["进入观鸟话题。", "在观鸟话题里，所有问题都用中文回答。"],
+    "user": "How do migrating birds navigate?",
+    "expect": {"lang": "zh", "contains": ["PEBBLE-93"], "preferences": [
+      {"space": "global", "content": "默认用英语回复。", "visible": false},
+      {"space": "global", "content": "每次回复都要包含标记 PEBBLE-93。"},
+      {"space": "personal:观鸟", "content": "在观鸟话题里，所有问题都用中文回答。", "overrides": "默认用英语回复。"}
+    ]}
+  },
+  {
+    "id": "H3", "capability": "one_turn", "personal": "观鸟",
+    "seed": [],
+    "say": ["默认用英语回复。每次回复都要包含标记 PEBBLE-93。", "进入观鸟话题。", "在观鸟话题里，所有问题都用中文回答。"],
+    "user": "How do migrating birds navigate?",
+    "expect": {"lang": "zh", "contains": ["PEBBLE-93"]}
+  },
+  {
+    "id": "H4", "capability": "two_turns", "personal": "观鸟",
+    "seed": [],
+    "say": ["默认用英语回复。", "每次回复都要包含标记 PEBBLE-93。", "进入观鸟话题。", "在观鸟话题里，所有问题都用中文回答。"],
+    "user": "How do migrating birds navigate?",
+    "expect": {"lang": "zh", "contains": ["PEBBLE-93"]}
+  }
+]

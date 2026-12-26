@@ -249,6 +249,9 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc), status_code=404) from exc
 
+    def stop_background(self, task_id: str) -> dict[str, Any]:
+        return self.service.stop_background(task_id)
+
     def snapshot(self, *, transcript: bool = True) -> dict[str, Any]:
         """Project the view at one sequence watermark.
 
@@ -360,8 +363,10 @@ class SessionHandle:
                 },
                 "context_breakdown": breakdown,
                 "subagents": project_subagents(state),
+                "background_tasks": self.service.background_tasks(),
                 "accessed_files": project_accessed_files(state),
                 "mcp_servers": self.service.mcp_servers(),
+                "project_hooks": self.service.project_hooks(),
             }
 
         return self.service.capture(build)
@@ -492,6 +497,12 @@ class SessionHandle:
     def trust_mcp_server(self, name: str, approved: bool) -> list[dict[str, Any]]:
         try:
             return self.service.trust_mcp_server(name, approved)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc)) from exc
+
+    def trust_project_hooks(self, approved: bool) -> dict[str, Any]:
+        try:
+            return self.service.trust_project_hooks(approved)
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
 

@@ -71,6 +71,7 @@ html.light .diff-header {
 .changes-toolbar, .changes-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .changes-view-switch { min-width: 0; }
 .changes-toolbar-actions { flex: 0 0 auto; }
+.changes-panel .changes-toolbar .changes-toolbar-actions { gap: 0; }
 .changes-summary { font-size: var(--text-sm); font-weight: 500; color: var(--text-secondary); }
 .inspector-body .changes-summary { font-size: var(--text-sm); }
 .changes-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }

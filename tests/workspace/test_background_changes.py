@@ -1,6 +1,7 @@
 """What a command writes after it went to the background still belongs to the session's changes."""
 
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -67,3 +68,12 @@ def test_a_failing_record_does_not_keep_the_command_from_ending(runtime, monkeyp
 def test_a_file_a_command_leaves_behind_is_named_in_its_result(runtime):
     result = execute_command("echo x > uv.lock", runtime=runtime)
     assert result.to_model_dict()["data"]["created_files"] == ["uv.lock"]
+
+
+def test_a_command_cancelled_in_the_foreground_leaves_its_output_and_its_changes(runtime):
+    path = runtime.file_journal.execution_root / "late.txt"
+    stopped = replace(runtime, cancellation_check=path.exists)
+    result = execute_command("echo step 1; echo hi > late.txt; sleep 30", runtime=stopped)
+    assert not result.ok and "cancelled" in result.err
+    assert "step 1" in result.to_model_dict()["data"]["output"]
+    assert changed(runtime) == ["late.txt"]

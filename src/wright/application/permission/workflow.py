@@ -28,6 +28,7 @@ from ...domain.policy.permission.resolver import (
     rememberable_access,
     sandbox_network_granted,
 )
+from ...domain.policy.permission.rule_names import allowing_rule, rule_for_run
 from ...domain.policy.permission.scope import (
     AccessScope,
     directory_grant_candidates,
@@ -35,6 +36,7 @@ from ...domain.policy.permission.scope import (
     path_module,
 )
 from ...domain.policy.permission.settings import (
+    PermissionConfiguration,
     PermissionRule,
     PermissionSettings,
     command_dialect,
@@ -159,7 +161,7 @@ class AuthorizationWorkflow:
         return grouped
 
     @staticmethod
-    def _denied_text(choice: str, reason: str, tool_name: str, command: str, attended: bool = True) -> str:
+    def _denied_text(choice: str, reason: str, tool_name: str, command: str, attended: bool = True, allow_rule: str = "") -> str:
         """What the model reads: why it was asked, and that the refusal covers the call as a whole."""
         # The reason may quote a long command, which the model has just written itself.
         shown = reason if len(reason) <= 200 else reason[:200] + "…"
@@ -175,6 +177,8 @@ class AuthorizationWorkflow:
                 ". The call did not run and has no result. Nobody can approve anything in this run, so the same call "
                 "will be refused again: go on without it, and say in your answer what you could not do"
             )
+            if allow_rule:
+                text += f". The user can allow it by adding --allow '{allow_rule}' to the command that starts the run; tell them so"
         return text
 
     def resolve(
@@ -222,6 +226,10 @@ class AuthorizationWorkflow:
             executable_target=prepared.executable_target,
             missing_command_rules=prepared.missing_command_rules,
         )
+        private_memory = getattr(subject, "private_memory", None)
+        if private_memory is not None:
+            prompt = replace(prompt, private_memory=private_memory, risk_level="elevated",
+                             risk_flags=(*prompt.risk_flags, "memory_egress"))
         request = PermissionRequest(
             tool_call,
             arguments,
@@ -238,7 +246,16 @@ class AuthorizationWorkflow:
                 arguments, "deny", reason, effective_access.risk_flags, source,
                 prompt=prompt, reason_code=reason_code, reason_params=_pairs(reason_params),
             )
+        def ask(question: PermissionRequest) -> PermissionResolution:
+            return self._ask(question, subject, access, prepared, session_rules, backend, interaction_mode,
+                             permission_mode, _rewrite_depth)
+
         if decision == "allow":
+            if private_memory is not None:
+                answer = ask(request.with_prompt(_only_about_memory(prompt)))
+                if answer.decision != "allow" or answer.final_arguments != arguments:
+                    return answer
+                source = "approval"
             return self._allowed(
                 arguments,
                 effective_access,
@@ -258,14 +275,13 @@ class AuthorizationWorkflow:
                 reason_params=reason_params,
             )
 
-        def ask(question: PermissionRequest) -> PermissionResolution:
-            return self._ask(question, subject, access, prepared, session_rules, backend, interaction_mode,
-                             permission_mode, _rewrite_depth)
-
         if not prepared.reviewable or self.review is None:
             return ask(request)
         review = self.review(request, attended=self.attended)
-        if review.decision == "allow":
+        if review.decision == "allow" and private_memory is not None:
+            # The reviewer answers for the call, not for what it would reveal.
+            resolution = ask(request.with_prompt(_only_about_memory(prompt)))
+        elif review.decision == "allow":
             network = "shell" in effective_access.operations and effective_access.operations & {"network_read", "network_write"}
             resolution = self._allowed(
                 arguments, effective_access, resolved, fixed_cwd, identity, review.text, "auto_review",
@@ -280,13 +296,40 @@ class AuthorizationWorkflow:
             )
         else:
             # The user decides after all, and reads why.
-            resolution = ask(PermissionRequest(
-                tool_call, arguments, effective_access, resolved, fixed_cwd, scope, identity,
+            resolution = ask(request.with_prompt(
                 replace(prompt, reason=review.text, reason_code=review.code, reason_params=review.params),
             ))
             if resolution.decision == "allow" and self.reviewer is not None:
                 self.reviewer.user_allowed()
         return replace(resolution, review=review.audit())
+
+    def _allowing_rule(
+        self, request: PermissionRequest, subject: PermissionSubject, session_rules: tuple[PermissionRule, ...],
+        backend: PathResolver | None, interaction_mode: str, permission_mode: str | None,
+    ) -> str:
+        """The ``--allow`` rule that would have let this call run; empty when no short one would."""
+        text = allowing_rule(
+            subject.name, request.access.subject, dialect=command_dialect(request.cwd.value), leaves_sandbox=self.resolver.leaves_sandbox,
+        )
+        if not text:
+            return ""
+        try:
+            rule = replace(rule_for_run(text, "allow"), lifetime="run")
+        except (TypeError, ValueError):
+            return ""
+        # Tried out, because a rule of the user's own may still ask, and some calls no rule allows.
+        settings = self.policy.settings or PermissionSettings()
+        if not isinstance(settings, PermissionConfiguration):
+            settings = PermissionConfiguration.from_settings(settings)
+        settings = replace(settings, allow=(*settings.allow, rule), run_allow=(*settings.run_allow, rule))
+        allowing = PermissionResolver(
+            PermissionPolicy(settings), execution_mode=self.resolver.execution_mode, leaves_sandbox=self.resolver.leaves_sandbox,
+        )
+        found = allowing.prepare(
+            request.tool_call, subject, backend=backend, scope=request.scope, identity=request.identity, cwd=request.cwd,
+            session_rules=session_rules, interaction_mode=interaction_mode, permission_mode=permission_mode,
+        )
+        return text if found.decision == "allow" else ""
 
     def _ask(
         self,
@@ -301,6 +344,9 @@ class AuthorizationWorkflow:
         _rewrite_depth: int,
     ) -> PermissionResolution:
         """Put the question to the user and act on the answer."""
+        if self.approval_handler is not None and not self.attended and not subject.requires_user_interaction and request.prompt.private_memory is None:
+            rule = self._allowing_rule(request, subject, session_rules, backend, interaction_mode, permission_mode)
+            request = request.with_prompt(replace(request.prompt, allow_rule=rule))
         tool_call, arguments, prompt = request.tool_call, request.arguments, request.prompt
         effective_access, resolved, fixed_cwd = request.access, request.targets, request.cwd
         scope, identity, reason = request.scope, request.identity, prompt.reason
@@ -322,7 +368,7 @@ class AuthorizationWorkflow:
                 reason_params=_pairs({"reason": reason}),
             )
         try:
-            if self.batch is not None and self.batch.allows(tool_call):
+            if self.batch is not None and self.batch.allows(tool_call) and prompt.private_memory is None:
                 response = PermissionResponse("allow_once")
             else:
                 response = normalize_response(handler(request))
@@ -351,7 +397,7 @@ class AuthorizationWorkflow:
             return PermissionResolution(
                 arguments,
                 "deny",
-                self._denied_text(response.choice, reason, subject.name, access_subject, self.attended),
+                self._denied_text(response.choice, reason, subject.name, access_subject, self.attended, prompt.allow_rule),
                 effective_access.risk_flags,
                 "approval",
                 prompt=prompt,
@@ -589,7 +635,9 @@ class AuthorizationWorkflow:
             grant_summary=grant_summary,
             preview=preview,
             cwd=cwd.value,
+            in_project_root=scope.is_project_folder(cwd.value),
             command=command,
+            command_note=" ".join(str((details or {}).get("command_note", "")).split())[:200],
             http_method=http_method,
             http_target=http_target,
             shell_note=shell_note,
@@ -682,6 +730,14 @@ class AuthorizationWorkflow:
 
 _LIFETIMES = (("session", "This conversation (including resume)"), ("project", "This project"), ("user", "All projects"))
 _FILE_OPERATIONS = frozenset({"file_read", "file_write"})
+
+
+def _only_about_memory(prompt: PermissionPrompt) -> PermissionPrompt:
+    """The question for a call that needs none but for the private memory in it."""
+    return replace(
+        prompt, reason="This operation needs approval", reason_code="permission.needs_approval", reason_params=(),
+        choices=tuple(choice for choice in prompt.choices if choice.id in {"allow_once", "allow_once_network", "deny"}),
+    )
 
 
 def _directory_choices(access: ToolAccess, targets: tuple[ResolvedTarget, ...], scope: AccessScope) -> list[PermissionChoice]:

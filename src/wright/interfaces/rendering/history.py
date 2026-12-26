@@ -69,14 +69,32 @@ def collect_history_entries(
             for attachment in item.get("attachments") or []
             if isinstance(attachment, dict)
         )
-        user_text = shown_words(str(item.get("user") or ""))
+        user_text = "\n\n".join(filter(None, (shown_words(str(text or "")) for text in (item.get("user"), *item.get("added", [])))))
         answer = str(item.get("assistant") or "")
+        if item.get("status") == "cancelled":
+            answer = "\n\n".join(filter(None, (answer, t("turn.stopped"))))
         # A run without any reply is listed under its own id, and its text already is the reason.
         if answer and item.get("status") == "interrupted" and item.get("turn_id") != item.get("run_id"):
             answer = f"{answer}\n\n{t('history.interrupted')}"
         if user_text or answer or labels:
             entries.append((user_text, answer, labels))
     return entries
+
+
+def shortened(answer: str, limit: int = 300) -> str:
+    """The start of a long answer, cut where its Markdown still reads right."""
+    if len(answer) <= limit:
+        return answer
+    start = answer[:limit]
+    whole_lines = start.rpartition("\n")[0].rstrip()
+    if not whole_lines:
+        # One long line: cut before a mark that would stay open.
+        for mark in ("**", "`"):
+            if start.count(mark) % 2:
+                start = start.rpartition(mark)[0]
+        return start.rstrip() + "…"
+    fences = [line.strip() for line in whole_lines.split("\n") if line.lstrip().startswith("```")]
+    return f"{whole_lines}\n```" if len(fences) % 2 else whole_lines
 
 
 def show_joined_history(renderer: Any, service: Any, text: str) -> bool:

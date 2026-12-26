@@ -44,7 +44,7 @@ In the `bypass` setting, sandboxed commands start servers without asking. If the
 
 The browser is not yours: it has none of your sign-ins, cookies or history, and you do not see its window. It downloads no files.
 
-- **Pages on this computer** can only connect to the servers this conversation started and to a page you approved. Fonts, scripts or data from the internet do not load, unless you allow their host under **Settings → Permissions**, for example `network(fonts.googleapis.com)`. The conversation lists what was blocked, because the page may look different for you.
+- **Pages on this computer** can only connect to the servers this conversation started and to a page you approved. From the internet they load fonts, libraries and sample pictures from well-known public hosts such as Google Fonts, jsDelivr and Unsplash. Nothing else loads, unless you allow its host under **Settings → Permissions**, for example `network(api.example.com)`; a deny rule keeps a well-known host out too. The conversation lists what was blocked, because the page may look different for you.
 - **Websites** load what they need from the internet and cannot reach this computer or your network. Rules that deny a host apply here too.
 
 The two never mix: when the agent goes from one to the other, the browser starts empty. Moving on from a website you signed in to loses that sign-in.

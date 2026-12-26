@@ -20,8 +20,9 @@ from .interfaces.i18n import t
 
 
 def launch(args: argparse.Namespace) -> None:
-    load_env()
-    leave_own_environment(os.environ, Path(args.workspace or Path.cwd()))
+    workspace = resolved(args.workspace or Path.cwd())
+    load_env(workspace)
+    leave_own_environment(os.environ, workspace)
     if args.chatgpt_login or args.chatgpt_logout or args.chatgpt_status:
         import json
 
@@ -54,7 +55,7 @@ def launch(args: argparse.Namespace) -> None:
     if args.doctor:
         from .application.composition.doctor import ERROR, diagnose
 
-        checks = diagnose(resolved(args.workspace or Path.cwd()))
+        checks = diagnose(workspace)
         for check in checks:
             print(f"{t('cli.doctor.' + check.status):<8} {check.name:<9} {check.detail}")
         raise SystemExit(1 if any(check.status == ERROR for check in checks) else 0)

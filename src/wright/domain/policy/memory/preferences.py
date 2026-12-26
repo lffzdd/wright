@@ -5,7 +5,11 @@ from __future__ import annotations
 import re
 
 from ...model.memory import GLOBAL_SPACE_ID, Fact, personal_space_id
-from .user_text import user_statements
+from .user_text import is_trivial_user_text, normalize_user_text, user_statements
+
+
+def is_global_reply_default(fact: Fact) -> bool:
+    return fact.space_id == GLOBAL_SPACE_ID and fact.is_user_preference and fact.tier != "archived"
 
 
 def archived_override(fact: Fact) -> bool:
@@ -97,6 +101,29 @@ _CONDITION = re.compile(
 )
 
 
+def complete_preference_group(parts: tuple[str, ...], texts: tuple[str, ...]) -> bool:
+    """Check the agent's proposed boundaries. Never generate parts from punctuation."""
+    if len(texts) != 1 or not 2 <= len(parts) <= 4:
+        return False
+    text = texts[0].strip()
+    if preference_evidence(text) != text or not all(part.strip() for part in parts):
+        return False
+    if tuple(part.strip().rstrip(".") for part in user_statements(text)) != tuple(
+        part.strip().rstrip(".") for part in parts
+    ):
+        return False
+    # No omitted qualifiers, questions, quoted spans or semicolon fragments.
+    for part in parts:
+        part = part.strip()
+        if not text.startswith(part) or _CONDITION.match(part) or _SCOPE.match(part):
+            return False
+        text = text[len(part):]
+        if text and not part.endswith(("。", "！", "!", ".")) and not text.startswith("\n"):
+            return False
+        text = text.lstrip()
+    return not text
+
+
 def _without_scope(text: str) -> str:
     return _SCOPE.sub("", text, count=1)
 
@@ -118,6 +145,38 @@ def preference_matches_statement(fact: Fact, texts: tuple[str, ...]) -> bool:
         if _CONDITION.match(original) and not (_CONDITION.match(proposal) or _CONDITION.match(fact.why)):
             return False
     return True
+
+
+def preference_suffix(prior: Fact, proposal: str) -> str:
+    """Identify appends before a generic edit can drop words from the new statement."""
+    original = prior.content.rstrip("。.!！")
+    if not prior.is_user_preference or not original or not proposal.startswith(original):
+        return ""
+    suffix = proposal[len(original):]
+    return suffix if suffix.strip(" 。.!！") else ""
+
+
+def is_verbatim_clarification(prior: Fact, suffix: str, texts: tuple[str, ...]) -> bool:
+    """The prior statement and the user's new sentence have separate sources.
+
+    Keep the boundary between them. A word-level edit would treat the old
+    sentence's final punctuation as part of the new claim.
+    """
+    if prior.tier == "archived" or len(texts) != 1:
+        return False
+    reply = texts[0].strip()
+    if is_trivial_user_text(reply) or normalize_user_text(reply) in {"对", "是", "是的", "不是", "不", "yes", "no"}:
+        return False
+    if list(user_statements(reply)) != [reply] or preference_evidence(reply) != reply:
+        return False
+    if (scope := _SCOPE.match(reply)) and not _matches_scope(scope, prior.space_id):
+        return False
+    if _CONDITION.match(_without_scope(reply)):
+        return False
+    return (
+        suffix.startswith(("。", ".", "!", "！", "；", ";"))
+        and suffix[1:].strip().rstrip("。.!！") == " ".join(reply.split()).rstrip("。.!！")
+    )
 
 
 def can_replace_preference(prior: Fact, proposal: Fact) -> bool:

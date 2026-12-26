@@ -15,6 +15,7 @@ from ...domain.gateway.runtime_protocols import ExecutionBackend
 from ...domain.gateway.tool_capabilities import (
     AgentOperations,
     ArtifactOperations,
+    CommandLimits,
     CommandOperations,
     DelegationOperations,
     RunScope,
@@ -140,6 +141,7 @@ def assemble_tool_capabilities(
                 execution_journal_factory,
                 permissions,
                 read_instructions or (services.read_instructions if services is not None else None),
+                runtime_resources,
             ),
             loop_registry=services.loop_registry if services is not None else None,
             artifacts=(
@@ -173,7 +175,7 @@ def _command_operations(resources: RuntimeResources | None) -> CommandOperations
     )
 
 
-def _delegation(session, services, journal_factory, permission_service, read_instructions) -> DelegationOperations:
+def _delegation(session, services, journal_factory, permission_service, read_instructions, resources) -> DelegationOperations:
     control = session.control_plane
     background = services.agent_background if services is not None else None
 
@@ -216,6 +218,7 @@ def _delegation(session, services, journal_factory, permission_service, read_ins
         assemble_child=lambda child, resources, journal: assemble_tool_capabilities(child, None, resources,
             execution_journal_factory=journal, permissions=permission_service, read_instructions=read_instructions),
         read_instructions=read_instructions,
+        command_limits=resources.commands.limits if resources is not None and resources.commands else CommandLimits(),
         share_control_plane=share_control_plane,
         attach_transcript=lambda task_id, source: control.attach_transcript(task_id, source),
         limits=lambda: control.config.to_dict(),

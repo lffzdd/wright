@@ -7,14 +7,22 @@ nothing looks like protection.
 
 from __future__ import annotations
 
+import re
 from difflib import get_close_matches
 
 from ...model.tool_names import (
     BUILTIN_TOOL_NAMES,
     LEGACY_TOOL_NAMES,
+    SHELL,
     canonical_tool_name,
 )
-from .settings import ANY_TOOL, PermissionRule, mcp_name_prefix
+from .settings import (
+    ANY_TOOL,
+    OUTSIDE_SANDBOX,
+    PermissionRule,
+    direct_command_argv,
+    mcp_name_prefix,
+)
 
 # Names other coding agents use for the same work.
 _ELSEWHERE = {
@@ -22,6 +30,9 @@ _ELSEWHERE = {
     "webfetch": "web_fetch", "websearch": "web_search",
 }
 _MCP = "mcp__"
+# ``git push`` and ``npm run`` say more than ``git`` and ``npm``; a file name or an option does not.
+_SUBCOMMAND = re.compile(r"[a-z][a-z-]*")
+_SPECIAL = re.compile(r"[\s*?\[\]()'\"]")
 
 
 def names_a_tool(rule: PermissionRule) -> bool:
@@ -72,6 +83,18 @@ def rule_for_run(text: str, effect: str) -> PermissionRule:
     return rule
 
 
+def allowing_rule(tool_name: str, command: str = "", *, dialect: str = "posix", leaves_sandbox: bool = False) -> str:
+    """The rule a person would write to allow such calls, or "" when no short one says it. Whether it is enough is not checked."""
+    if tool_name != SHELL:
+        return tool_name
+    argv = direct_command_argv(command, dialect=dialect)
+    if not argv or any(_SPECIAL.search(word) for word in argv[:2]):
+        return ""
+    words = argv[:2] if len(argv) > 2 and _SUBCOMMAND.fullmatch(argv[1]) else argv[:1]
+    pattern = " ".join((*words, "*")) if len(argv) > len(words) else " ".join(words)
+    return f"{OUTSIDE_SANDBOX if leaves_sandbox else SHELL}({pattern})"
+
+
 def rule_text(rule: PermissionRule) -> str:
     """The rule as it was written."""
     return rule.legacy_text or (f"{rule.tool_name}({rule.subject_glob})" if rule.subject_glob else rule.tool_name)
@@ -88,4 +111,4 @@ def _meant(name: str) -> str:
     return canonical_tool_name(close[0]) if close else ""
 
 
-__all__ = ["names_a_tool", "rule_for_run", "rule_text", "suggested_rule"]
+__all__ = ["allowing_rule", "names_a_tool", "rule_for_run", "rule_text", "suggested_rule"]

@@ -30,10 +30,13 @@ function byRecency(sessions: SessionSummary[]): SessionSummary[] {
   return [...sessions].sort((a, b) => time(b) - time(a));
 }
 
-function sessStatus(state: string, pending?: boolean): "running" | "waiting" | "error" | "interrupted" | "idle" {
+type RowStatus = "running" | "waiting" | "queued" | "error" | "interrupted" | "idle";
+
+function sessStatus(state: string, pending?: boolean): RowStatus {
   if (pending) return "waiting";
   if (state === "running" || state === "cancelling") return "running";
-  if (state === "waiting_for_input" || state === "queued") return "waiting";
+  if (state === "waiting_for_input") return "waiting";
+  if (state === "queued") return "queued";
   if (state === "failed") return "error";
   if (state === "interrupted") return "interrupted";
   return "idle";
@@ -62,11 +65,13 @@ function sessionMenu(session: SessionSummary, actions: RowActions, tr: ReturnTyp
   if (actions.onRenameStart) items.push({ label: tr("web.rename"), icon: <PencilSimple size={13} />, onSelect: () => actions.onRenameStart?.(session) });
   items.push({ label: tr("web.copy_session_id"), icon: <Copy size={13} />, onSelect: () => { navigator.clipboard?.writeText(session.session_id).catch(() => undefined); } });
   if (actions.onArchive || actions.onClose || actions.onDelete) items.push("separator");
+  if (actions.onClose) {
+    items.push({ label: tr("web.close_session"), icon: <XCircle size={13} />, onSelect: () => actions.onClose?.(session) });
+  }
   if (actions.onArchive) items.push({ label: tr("web.archive"), icon: <Archive size={13} />, onSelect: () => actions.onArchive?.(session) });
   if (actions.onDelete) {
     items.push({ label: tr("web.delete_session"), icon: <Trash size={13} />, danger: true, onSelect: () => actions.onDelete?.(session) });
   }
-  if (actions.onClose) items.push({ label: tr("web.close_session"), icon: <XCircle size={13} />, danger: true, onSelect: () => actions.onClose?.(session) });
   return items;
 }
 
@@ -101,7 +106,7 @@ function SessionRow({ session, selected, renaming, actions, onSelect, onRenameSu
         <StateMark state={state} pending={pending} />
         <span className="s-main">
           <span className="session-title s-title">{title}</span>
-          {(statusLabel || elsewhere || branch || time) && <span className={`session-meta s-sub${pending ? " attention" : ""}`}>
+          {(statusLabel || elsewhere || branch || time) && <span className="session-meta s-sub">
             {statusLabel && <span className={`st-label ${status}`}>{statusLabel}</span>}
             {statusLabel && " · "}
             {elsewhere && <><span className="st-label">{tr("web.sess.elsewhere")}</span>{(branch || time) && " · "}</>}

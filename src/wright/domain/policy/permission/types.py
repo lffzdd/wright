@@ -47,6 +47,9 @@ class PermissionSubject:
     commands_reach_local_servers: Callable[[], bool] = lambda: False
     # The diff of a file edit, from its arguments and the resolved path, or why it would fail.
     proposed_change: Callable[[dict, ExecutionPath], dict | ToolResult] | None = None
+    # What the call would send out of long-term memory: ``code`` and ``params``.
+    # Only a person may allow that, whatever else allows the call.
+    private_memory: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -178,7 +181,11 @@ class PermissionPrompt:
     grant_summary: str = ""
     preview: str = ""
     cwd: str = ""
+    # The folder is the project's own, which the person knows without being told.
+    in_project_root: bool = False
     command: str = ""
+    # What the agent says the command does: its claim, shown as such and never judged by.
+    command_note: str = ""
     http_method: str = ""
     http_target: str = ""
     shell_note: str = ""
@@ -197,6 +204,10 @@ class PermissionPrompt:
     publication: Mapping[str, object] | None = None
     # What a file edit changes: ``diff``, ``additions``, ``deletions``, ``diff_truncated``.
     change: Mapping[str, object] | None = None
+    # Where nobody can answer: the rule that would have allowed it, as ``--allow`` takes it.
+    allow_rule: str = ""
+    # Private memory this call would send out: ``code`` and ``params``.
+    private_memory: Mapping[str, object] | None = None
 
     def to_dict(self) -> dict[str, object]:
         payload = {
@@ -223,10 +234,18 @@ class PermissionPrompt:
             "sandbox_writable": list(self.sandbox_writable),
             "sandbox_reads_openly": self.sandbox_reads_openly,
         }
+        if self.in_project_root:
+            payload["in_project_root"] = True
+        if self.command_note:
+            payload["command_note"] = self.command_note
         if self.publication is not None:
             payload["publication"] = dict(self.publication)
         if self.change is not None:
             payload["change"] = dict(self.change)
+        if self.private_memory is not None:
+            payload["private_memory"] = dict(self.private_memory)
+        if self.allow_rule:
+            payload["allow_rule"] = self.allow_rule
         if self.reason_code:
             payload["reason_code"] = self.reason_code
             payload["reason_params"] = dict(self.reason_params)

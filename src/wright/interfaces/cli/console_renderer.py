@@ -16,7 +16,6 @@ from typing import IO, Any, cast
 
 from rich.console import Console, ConsoleOptions, Group, RenderResult
 from rich.json import JSON as RichJSON
-from rich.markdown import Markdown
 from rich.markup import escape
 from rich.panel import Panel
 from rich.rule import Rule
@@ -25,28 +24,49 @@ from rich.text import Text
 
 from ...domain.model.session.user_command import is_user_command_id
 from ...domain.model.tool import ToolCall
-from ..i18n import agent_failure_text, format_issues, t, tool_error_text
+from ..i18n import format_issues, t
 from ..rendering.activity import (
     FRAME_SECONDS,
     activity_line,
     spinner,
     started_at,
     usage_line,
+    wake_text,
 )
-from ..rendering.contracts import Renderer
-from ..rendering.history import collect_history_entries
+from ..rendering.agents import (
+    ENDED,
+    agent_facts,
+    agent_line,
+    agent_reason,
+    agent_state,
+)
+from ..rendering.answer_markdown import AnswerMarkdown
+from ..rendering.contracts import TURN_FAILED, Renderer
+from ..rendering.history import collect_history_entries, shortened
 from ..rendering.permission import (
     answer_text,
     arrange_choices,
-    choice_text,
+    choice_detail,
     request_rows,
 )
-from ..rendering.tool import ICONS, call_subject, result_outcome, shorten, shown_call
+from ..rendering.tool import (
+    ICONS,
+    call_failure,
+    call_name,
+    call_subject,
+    plan_titles,
+    result_outcome,
+    result_subject,
+    running_steps,
+    shorten,
+    shown_call,
+)
+from ..rendering.wrapping import wrap_rich_text
 from .screen import Screen
 
 
 def _tool_error(result: dict) -> str:
-    return tool_error_text(result, fallback=str(result.get("err") or t("error.unknown")))
+    return call_failure(result, str(result.get("err") or t("error.unknown")))
 
 
 _LIVE_OUTPUT_LINES = 15
@@ -74,7 +94,7 @@ class _Answer:
     """Markdown without the blanks Rich fills each line up with: they would be copied along."""
 
     def __init__(self, text: str) -> None:
-        self._markdown = Markdown(text)
+        self._markdown = AnswerMarkdown(text)
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         for line in console.render_lines(self._markdown, options, pad=False):
@@ -92,6 +112,8 @@ class _LiveTool:
     result: dict | None = None
     output: str = ""
     phase: str = "planned"
+    # The latest report of the agent that this call started.
+    agent: dict[str, Any] | None = None
 
     @property
     def own(self) -> bool:
@@ -106,6 +128,7 @@ class ConsoleRenderer(Renderer):
     """
 
     def __init__(self) -> None:
+        wrap_rich_text()
         # highlight=False: 关闭 Rich 对纯文本的自动高亮（数字/URL 等），
         # 避免流式输出时把部分 token 误判为可高亮对象。
         # RichJSON / Markdown 等 Renderable 有自己的高亮逻辑，不受此影响。
@@ -127,6 +150,9 @@ class ConsoleRenderer(Renderer):
         self._turn_started: float | None = None
         self._stopping = False
         self._stopped_usage = ""
+        # What was printed already in this turn: changes the person was asked about, and the steps of the plan.
+        self._asked_changes: list[str] = []
+        self._printed_plan: list[str] = []
 
     @contextmanager
     def _change(self) -> Iterator[None]:
@@ -193,14 +219,20 @@ class ConsoleRenderer(Renderer):
         ok = done and bool(block.result.get("ok"))
         phase = block.phase if not done else "done" if ok else "error"
         color = {"done": "green", "error": "red"}.get(phase, "yellow")
-        title = Text.assemble((f"{ICONS.get(phase, '○')} ", color), (name, "bold"))
+        title = Text.assemble((f"{ICONS.get(phase, '○')} ", color), (call_name(name), "bold"))
         # The whole command: nothing here can be opened to read the rest of it.
         room = self._console.width * (3 if name == "shell" else 1) - len(name) - 20
-        if subject := call_subject(name, arguments, max(20, room)):
+        settled = block.result or {}
+        known = result_subject(name, settled.get("data"), settled.get("display"), max(20, room))
+        if subject := known or call_subject(name, arguments, max(20, room)):
             title.append(f" · {subject}")
+        if name == "shell" and arguments.get("description"):
+            title.append(f" · {call_subject(name, {'command': arguments.get('command')}, max(20, room))}", style="dim")
 
         result = result_outcome(name, block.result)
-        if result.summary and ok:
+        if block.agent is not None:
+            title.append(f" · {agent_facts(block.agent)}", style="dim")
+        elif result.summary and ok:
             title.append(f" · {result.summary}", style="dim")
         parts: list[Any] = [title]
         if not done and block.output:
@@ -208,13 +240,22 @@ class ConsoleRenderer(Renderer):
         elif result.detail.plain.strip() and not result.quiet:
             changed = isinstance(block.result.get("display"), dict) and "diff" in block.result["display"]
             limit = _OWN_OUTPUT_LINES if block.own else _CHANGE_LINES if changed else _OUTPUT_LINES
-            shown = shorten(result.detail, limit, from_end=result.from_end)
+            detail = self._not_shown_yet(result.detail) if changed else result.detail
+            if plan_titles(block.result) and plan_titles(block.result) == self._printed_plan:
+                detail = Text("\n".join(running_steps(block.result)))
+            shown = shorten(detail, limit, from_end=result.from_end)
             if not block.own and not changed:
                 shown.stylize("dim")
-            parts.append(_Under(shown))
+            if shown.plain.strip():
+                parts.append(_Under(shown))
         if done and not ok:
             parts.append(_Under(Text(_tool_error(block.result), style="red")))
         return Group(*parts)
+
+    def _not_shown_yet(self, change: Text) -> Text:
+        """What the approval of this change did not show. Printed lines stay, so one copy is enough."""
+        asked = next((text for text in self._asked_changes if change.plain.startswith(text)), "")
+        return change[len(asked):] if asked else change
 
     def _finished(self, tools: list[_LiveTool]) -> Any:
         parts: list[Any] = []
@@ -233,7 +274,10 @@ class ConsoleRenderer(Renderer):
     def _settle(self) -> None:
         """What was being shown is final now, but for a command of the person's own that still runs."""
         running = [block for block in self._tools if block.result is None and block.own]
-        renderable = self._finished([block for block in self._tools if block not in running])
+        settled = [block for block in self._tools if block not in running]
+        renderable = self._finished(settled)
+        for block in settled:
+            self._printed_plan = plan_titles(block.result) or self._printed_plan
         self._reasoning = ""
         self._content = ""
         self._final_answer = None
@@ -243,15 +287,9 @@ class ConsoleRenderer(Renderer):
             self._console.print(renderable)
 
     def _find_tool(self, tool_call) -> _LiveTool | None:
-        call_id = getattr(tool_call, "id", None)
-        if not call_id and isinstance(tool_call, dict):
-            call_id = tool_call.get("id")
-        if call_id:
+        if call_id := _tool_call_id(tool_call):
             for block in self._tools:
-                block_id = getattr(block.call, "id", None)
-                if not block_id and isinstance(block.call, dict):
-                    block_id = block.call.get("id")
-                if block_id == call_id:
+                if _tool_call_id(block.call) == call_id:
                     return block
         name = _tool_call_name(tool_call)
         running = [
@@ -272,6 +310,7 @@ class ConsoleRenderer(Renderer):
         with self._change():
             self._settle()
             self._tools = []
+            self._asked_changes, self._printed_plan = [], []
             self._turn_started = None
             self._stopping = False
 
@@ -290,6 +329,8 @@ class ConsoleRenderer(Renderer):
                 self._show_question(text)
             elif item["kind"] == "tool":
                 self._replay_tool(item)
+            elif item["kind"] == "wake":
+                self.on_system_notice(wake_text(item))
             else:
                 if previous == "text":
                     self.on_turn_begin()
@@ -316,6 +357,7 @@ class ConsoleRenderer(Renderer):
     def on_turn_started(self) -> None:
         with self._change():
             self._turn_started = time.monotonic()
+            self._asked_changes, self._printed_plan = [], []
             self._stopping = False
 
     def on_turn_ended(self, outcome: str) -> None:
@@ -378,23 +420,16 @@ class ConsoleRenderer(Renderer):
 
     def on_agent_event(self, event: dict[str, Any]) -> None:
         with self._change():
-            status = str(event.get("status", "unknown"))
-            task_id = str(event.get("task_id", "?"))
-            depth = event.get("depth", "?")
-            task = str(event.get("task", ""))
-            if len(task) > 100:
-                task = task[:97] + "..."
-            style = {
-                "running": "cyan",
-                "completed": "green",
-                "failed": "red",
-                "cancelled": "yellow",
-                "timed_out": "yellow",
-            }.get(status, "dim")
-            line = Text(f"agent {task_id} · d{depth} · {status}", style=style)
-            if task:
-                line.append(f" {task}", style="dim")
-            if reason := agent_failure_text(event):
+            call = next((block for block in self._tools if _tool_call_id(block.call) == event.get("tool_call_id")), None)
+            if call is not None:
+                # Its card follows the agent and ends with what came of it.
+                call.agent = event
+                return
+            if event.get("status") not in ENDED:
+                return
+            state = agent_state(event)
+            line = Text(f"{ICONS[state]} {agent_line(event)}", style={"done": "green"}.get(state, "red"))
+            if reason := agent_reason(event):
                 line.append(f"\n  {reason}", style="red")
             self._console.print(line)
 
@@ -418,6 +453,8 @@ class ConsoleRenderer(Renderer):
             started = self._turn_started
             seconds = None if started is None else time.monotonic() - started
             line = usage_line(total_tokens, seconds)
+            if not total_tokens:
+                return  # nothing came back from the model; the failure that follows says so
             if self._stopping:
                 self._stopped_usage = line  # told after the word that the turn stopped
                 return
@@ -465,8 +502,12 @@ class ConsoleRenderer(Renderer):
             self._settle()
 
     def on_system_notice(self, text: str | Text, *, code: str = "", params: dict | None = None) -> None:
-        del code, params
+        del params
         with self._change():
+            if code == TURN_FAILED:
+                self._console.print()
+                self._console.print(f"✗ {text}", style="red", markup=False)
+                return
             self._console.print(text, markup=False)
 
     def show_stopping(self) -> None:
@@ -483,8 +524,8 @@ class ConsoleRenderer(Renderer):
         else:
             self._console.print(text, markup=False)
 
-    def present_permission(self, payload: dict[str, Any]) -> None:
-        """Show an approval request and its numbered answers."""
+    def present_permission(self, payload: dict[str, Any], *, answers: bool = True) -> None:
+        """Show an approval request, and its numbered answers unless a menu shows them."""
         with self._change():
             info = Text()
             info.append(f"{t('permission.tool')}  ", style="bold")
@@ -493,6 +534,8 @@ class ConsoleRenderer(Renderer):
                 info.append(f"\n{name}  ", style="bold")
                 if isinstance(value, Text):
                     info.append("\n")
+                    if value.plain.strip():
+                        self._asked_changes.append(value.plain.rstrip())
                     value = shorten(value, _CHANGE_LINES)
                 info.append(value)
             self._console.print()
@@ -504,6 +547,8 @@ class ConsoleRenderer(Renderer):
                     padding=(0, 1),
                 )
             )
+            if not answers:
+                return
             main, more = arrange_choices(payload)
             self._show_answers(main, 1, str(payload.get("cwd") or ""))
             if more:
@@ -517,11 +562,9 @@ class ConsoleRenderer(Renderer):
 
     def _show_answers(self, choices: list[dict[str, Any]], start: int, cwd: str) -> None:
         for index, choice in enumerate(choices, start):
-            _, scope, _ = choice_text(choice)
             self._console.print(f"  {index}. [bold]{escape(answer_text(choice, cwd))}[/]")
-            # The exact program or address a rule is bound to; the other sentences already say it all.
-            if scope and choice.get("resource_kind") not in {"file", "directory", "sandbox_network", "invocation"}:
-                self._console.print(Text(f"     {scope}", style="dim"))
+            if detail := choice_detail(choice):
+                self._console.print(Text(f"     {detail}", style="dim"))
 
     def present_question(
         self,
@@ -581,7 +624,7 @@ class ConsoleRenderer(Renderer):
     ) -> None:
         """Resume 时展示历史对话摘要；/history all 时以 pager 全量展示。
 
-        pager=False（默认）：最近 max_turns 轮，回答截 300 字符，直接打终端。
+        pager=False（默认）：最近 max_turns 轮，最后一条回答完整，更早的只留开头，直接打终端。
         pager=True：全量不截断，用 Rich pager（less 风格）包住，
                    用户可 j/k 滚动、/ 搜索、q 退出。
         """
@@ -613,12 +656,12 @@ class ConsoleRenderer(Renderer):
             con.print()
             con.print(
                 Rule(
-                    f"[dim]{title_label}  session {sid} · {suffix}[/dim]",
+                    f"[dim]{title_label}  {sid} · {suffix}[/dim]",
                     style="dim",
                 )
             )
 
-            for user_text, reply, attachments in entries:
+            for position, (user_text, reply, attachments) in enumerate(entries, 1):
                 con.print()
                 if user_text:
                     if pager:
@@ -637,15 +680,11 @@ class ConsoleRenderer(Renderer):
                         style="dim cyan",
                     ))
 
-                # 回答：pager 模式不截断；摘要模式截 300 字符
-                display_answer = reply
-                truncated = False
-                if not pager and len(display_answer) > 300:
-                    display_answer = display_answer[:297] + "..."
-                    truncated = True
+                # 接着聊要看的是最后一条回答，所以它总是完整的
+                display_answer = reply if pager or position == shown else shortened(reply)
                 con.print()
                 con.print(_Answer(display_answer))
-                if truncated:
+                if display_answer != reply:
                     con.print(t("history.truncated"), style="dim italic")
 
             con.print()
@@ -664,6 +703,11 @@ class ConsoleRenderer(Renderer):
 
 def _tool_call_arguments(tool_call) -> Any:
     return tool_call.get("arguments") if isinstance(tool_call, dict) else getattr(tool_call, "arguments", None)
+
+
+def _tool_call_id(tool_call) -> str:
+    value = tool_call.get("id") if isinstance(tool_call, dict) else getattr(tool_call, "id", "")
+    return str(value or "")
 
 
 def _tool_call_name(tool_call) -> str:

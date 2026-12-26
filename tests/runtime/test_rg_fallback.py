@@ -57,6 +57,7 @@ def _grep(project, monkeypatch, *, without_rg, **arguments):
     {"pattern": "needle", "case_sensitive": True},
     {"pattern": "a.b", "fixed_string": True},
     {"pattern": r"^\w+ needle$"},
+    {"pattern": r"^(?!.*needle)\w"},
     {"pattern": "needle", "glob": "*.py"},
     {"pattern": "needle", "glob": "!*.py"},
     {"pattern": "needle", "glob": "*.{ts,md}"},

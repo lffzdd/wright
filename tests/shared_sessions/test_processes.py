@@ -219,14 +219,17 @@ def test_prompt_refuses_settings_of_someone_elses_session(project):
 
 def test_prompt_reports_a_session_that_stopped_under_it(project):
     editor, session = started(project)
-    project.script({"content": "As far as it came", "hold": "never"})
-    once = project.once("a long one", "--resume", session)
-    wait_for(lambda: "As far as it came" in editor.text(), "the turn did not start")
+    project.script({"content": "As far as it came", **tool("ls", path=".")}, {"content": "", "hold": "never"})
+    once = project.once("a long one", "--resume", session, "--output", "stream-json")
+    # Killed only when the run itself has the text: the editor may get it first.
+    lines = iter(once.stdout.readline, "")
+    assert any("As far as it came" in line for line in lines), "the run never got the text"
     editor.process.kill()
-    output, errors = once.communicate(timeout=TIMEOUT)
-    assert once.returncode == 1
-    assert "As far as it came" in output
-    assert "has stopped" in errors
+    output, _ = once.communicate(timeout=TIMEOUT)
+    result = json.loads(output.splitlines()[-1])
+    assert (once.returncode, result["status"]) == (1, "failed")
+    assert "As far as it came" in result["answer"]
+    assert "has stopped" in result["error"]
 
 
 def test_an_editor_joins_a_running_prompt(project):

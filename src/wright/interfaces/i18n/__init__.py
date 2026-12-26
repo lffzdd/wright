@@ -83,7 +83,10 @@ def agent_failure_text(event: Mapping[str, Any]) -> str:
 
 def effort_notice(state: Mapping[str, object]) -> str:
     """What ``/effort`` answers, in the CLI and the TUI."""
-    return t("effort.current" if state["takes_effort"] else "effort.unsupported", effort=state["reasoning_effort"])
+    return t(
+        "effort.current" if state["takes_effort"] else "effort.unsupported",
+        effort=t(f"effort.name.{state['reasoning_effort']}"),
+    )
 
 
 def has_key(key: str) -> bool:

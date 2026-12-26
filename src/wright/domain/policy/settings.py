@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ...common.errors import coded
 from ..model.settings import (
     SETTING_SPECS,
     SPECS_BY_KEY,
@@ -118,7 +119,10 @@ def validate_write(scope: SettingScope, key: str, value: object) -> Any:
     """Check one edit before it is written. ``None`` removes the key."""
     problem = _layer_problem(scope, key)
     if problem is not None:
-        raise SettingsError(f"Cannot set {key} in {scope} settings: {problem}")
+        error = SettingsError(f"Cannot set {key} in {scope} settings: {problem}")
+        if looks_secret(key):
+            raise error
+        raise coded(error, "error.setting_user_only" if key in SPECS_BY_KEY else "error.setting_unknown", key=key)
     if value is None:
         return None
     spec = SPECS_BY_KEY[key]

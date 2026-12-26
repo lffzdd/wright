@@ -9,10 +9,12 @@ import { SettingRow, useSettingText } from "./settings/fields";
 import { contextEntries, modelsEntries } from "./settings/ModelsSection";
 import { advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries } from "./settings/OtherSections";
 import { permissionsEntries } from "./settings/PermissionsSection";
-import { useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useSecrets, useSkillSwitches } from "./settings/resources";
+import {
+  useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useReloadOnChange, useSecrets, useSkillSwitches,
+} from "./settings/resources";
 import { pluginEntries } from "./settings/PluginsCard";
 import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
-import { useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
+import { useProvidersFirst, useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
 import { usageEntries, aboutEntries } from "./settings/ManagementSections";
 import { shortcutEntries } from "./settings/ShortcutSection";
 import { SettingsFrame } from "./settings/SettingsFrame";
@@ -70,19 +72,15 @@ export function SettingsPage({
   const tr = useT();
   const status = useSaveStatus();
   const runtime = useRuntimeSettings(projectId, status.run, onRuntimeSaved);
+  const providersFirst = useProvidersFirst(runtime.view, shown);
   const secrets = useSecrets(status.run);
   const permissions = usePermissionDefaults(projectId, status.run, onPermissionDefault);
   const skills = useSkillSwitches(projectId, status.run);
   const mcp = useMcpConfig(projectId, status.run);
   const plugins = usePlugins(status.run);
   const hooks = useHooks(projectId, String(runtime.item("hooks.config")?.value ?? ""), status.run);
-  const trustProject = runtime.item("mcp.trust_project")?.value;
-  const prevTrustProject = useRef<unknown>(undefined);
-  const reloadMcp = mcp.reload;
-  useEffect(() => {
-    if (prevTrustProject.current !== undefined && prevTrustProject.current !== trustProject) reloadMcp();
-    prevTrustProject.current = trustProject;
-  }, [trustProject, reloadMcp]);
+  useReloadOnChange(runtime.item("mcp.trust_project")?.value, mcp.reload);
+  useReloadOnChange(runtime.item("hooks.trust_project")?.value, hooks.project.reload);
   const [localSection, setSection] = useState<SectionId>("general");
   const section = requestedSection ?? localSection;
   const body = useRef<HTMLDivElement>(null);
@@ -96,7 +94,7 @@ export function SettingsPage({
   const needle = query.trim().toLowerCase();
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
-    tr, projectId, searching: Boolean(needle), runtime, run: status.run, field,
+    tr, projectId, searching: Boolean(needle), providersFirst, runtime, run: status.run, field,
     secrets, permissions, skills, mcp, plugins, hooks, showKeys, liveMcp, onOpenMemory, onOpenSkills,
     configurationApplied: () => {
       runtime.reload();

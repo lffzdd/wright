@@ -21,7 +21,7 @@ const deferred = <T,>() => {
 };
 const patch = (text: string) => ({ path: "a.txt", patch: `--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+${text}\n`, truncated: false, binary: false });
 const pickChangeScope = (value: "git" | "session") => {
-  const label = value === "session" ? "This session" : "Uncommitted changes";
+  const label = value === "session" ? "This session" : "Uncommitted";
   fireEvent.click(screen.getByRole("radio", { name: label }));
 };
 
@@ -68,7 +68,7 @@ describe("Inspector subagent list", () => {
     const row = screen.getByRole("button", { name: /Read the backend routes/ });
     expect(row.closest<HTMLElement>("[data-tone]")!.dataset.tone).toBe("ok");
     expect(row.textContent).toContain("3 steps");
-    expect(row.title).toContain("Completed · 3 steps · 12k tokens");
+    expect(row.title).toContain("Completed · 3 steps · 12K tokens");
     fireEvent.click(row);
     fireEvent.click(screen.getByRole("button", { name: "Show in conversation" }));
     expect(showMessage).toHaveBeenCalledWith({ callId: "call-spawn", agentTaskId: "task-1" });
@@ -118,6 +118,13 @@ describe("Inspector overview and tab layout", () => {
     expect(screen.getByRole("tab", { name: "Permissions" }).getAttribute("aria-selected")).toBe("true");
   });
 
+  it("does not say that nothing is in the context when it is only little", () => {
+    const state = view();
+    state.context_breakdown = { total: 144, used: 144, calibrated_used: 144, limit: 128000, categories: [] };
+    render(inspector(state));
+    expect(screen.getByRole("button", { name: /^Context\s*<1% used/ })).toBeTruthy();
+  });
+
   it("gives the same context share as the Context tab, anchored on the provider's count", () => {
     const state = view();
     state.context_breakdown = { total: 98000, used: 66000, calibrated_used: 68000, limit: 272000, categories: [] };
@@ -126,6 +133,11 @@ describe("Inspector overview and tab layout", () => {
   });
 
   it("shows an icon and label on every tab and flags waiting approvals", () => {
+    const asked = view();
+    asked.pending_interactions = [{ request_id: "q", kind: "ask_user" }] as ViewState["pending_interactions"];
+    const question = render(inspector(asked));
+    expect(screen.queryByText("1 waiting")).toBeNull();
+    question.unmount();
     const state = view(); state.pending_interactions = [{ interaction_id: "i", kind: "permission" } as unknown as ViewState["pending_interactions"][number]];
     render(inspector(state));
     for (const name of ["Overview", "Changes", "Files", "Context", "Permissions"]) {
@@ -520,6 +532,44 @@ describe("Inspector overview activity", () => {
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
     expect(names("Subagents")).toEqual(all);
     expect(list().scrollTop).toBe(120);
+  });
+
+  it("lists a command that still runs in the background once, with the way to its call", () => {
+    const state = view();
+    const server = { ...shell(3, 0), result: { data: { command_id: "cmd_1", output: "" } } };
+    const over = { ...shell(4, 0), result: { data: { command_id: "cmd_2", output: "" } } };
+    state.timeline = [shell(1, 0), server, over] as unknown as ViewState["timeline"];
+    state.background_tasks = [{ number: 1, kind: "command", id: "cmd_1", name: "step 3", started_at: null, ports: [] }];
+    const showMessage = vi.fn();
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} showMessage={showMessage} />);
+    expect(names("Shell commands")).toEqual(["step 4", "step 1"]);
+    const running = screen.getByRole("region", { name: "Running in the background" });
+    fireEvent.click(within(running).getByRole("button", { name: "Show in conversation" }));
+    expect(showMessage).toHaveBeenCalledWith({ callId: "call-3" });
+  });
+
+  it("says that a command left running has ended, and how when it failed", () => {
+    const state = view();
+    const left = (index: number, id: string) => ({ ...shell(index, 0), result: { data: { command_id: id, output: "" } } });
+    const follow = (index: number, data: object) => ({
+      id: `f${index}`, kind: "tool", name: "shell_output", call_id: `f${index}`, phase: "succeeded", result: { ok: true, data },
+    });
+    state.timeline = [left(1, "cmd_1"), left(2, "cmd_2"), left(3, "cmd_3"),
+      follow(1, { command_id: "cmd_1", terminal: true, status: "cancelled", returncode: -15 }),
+      follow(2, { command_id: "cmd_2", terminal: true, status: "failed", returncode: 3 }),
+    ] as unknown as ViewState["timeline"];
+    state.background_tasks = [];
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} />);
+    const rows = [...document.querySelectorAll(".activity-status")].map((node) => node.textContent);
+    expect(rows).toEqual(["Ended", "exit code 3", "Ended"]);
+  });
+
+  it("leaves out a call that came without a command, because nothing ran", () => {
+    const state = view();
+    const empty = { ...shell(2, 1), arguments: {}, result: {} };
+    state.timeline = [shell(1, 0), empty] as unknown as ViewState["timeline"];
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} />);
+    expect(names("Shell commands")).toEqual(["step 1"]);
   });
 
   it("shows the agent's commands, and opens one in place with its output, its place in the chat and the fix", () => {

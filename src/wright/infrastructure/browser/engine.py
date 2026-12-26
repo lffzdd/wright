@@ -45,6 +45,21 @@ def browser_available() -> bool:
     return importlib.util.find_spec("playwright") is not None
 
 
+def why_unavailable() -> str:
+    """What the model is told when no page can be opened here, empty when one can."""
+    if sys.platform not in {"darwin", "linux"}:
+        return "The browser is available on macOS and Linux only"
+    if browser_available():
+        return ""
+    # Told only "install it with", the model ran that itself, over the Wright it was running in.
+    return (
+        "Browser support is not installed, so no page can be opened in this session. Do not install it yourself: that "
+        "replaces the Wright you run in, and works only after a restart. Check what you can without a browser, such as "
+        "the build, the tests or the server's answers. In your answer, say what you could not check and give the user "
+        f"this. {INSTALL_HINT}"
+    )
+
+
 class PlaywrightEngine:
     def __init__(
         self, decider: EgressDecider, *, idle_seconds: float = IDLE_SECONDS,
@@ -115,10 +130,8 @@ class PlaywrightEngine:
                 )
 
     def _start(self) -> None:
-        if sys.platform not in {"darwin", "linux"}:
-            raise BrowserError("The browser is available on macOS and Linux only")
-        if not browser_available():
-            raise BrowserError(f"Browser support is not installed on this computer. Tell the user. {INSTALL_HINT}")
+        if reason := why_unavailable():
+            raise BrowserError(reason)
         lease = self._open_lease(self._decider, resolver=_resolve, max_connections=_CONNECTIONS)
         try:
             process = subprocess.Popen(
@@ -175,4 +188,4 @@ class PlaywrightEngine:
             self._idle = None
 
 
-__all__ = ["INSTALL_HINT", "PlaywrightEngine", "browser_available"]
+__all__ = ["INSTALL_HINT", "PlaywrightEngine", "browser_available", "why_unavailable"]

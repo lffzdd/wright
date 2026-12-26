@@ -214,8 +214,10 @@ describe("web startup", () => {
     expect(screen.getByLabelText("Message Wright").hasAttribute("disabled")).toBe(false);
     expect(screen.queryByText(/Offline/)).toBeNull();
     const head = document.querySelector(".conversation-head") as HTMLElement;
-    expect(within(head).getByRole("button", { name: "Copy conversation as Markdown" })).toBeTruthy();
-    expect(within(head).getByRole("button", { name: "Export conversation" })).toBeTruthy();
+    fireEvent.click(within(head).getByRole("button", { name: "Copy or download the conversation" }));
+    expect(screen.getByRole("menuitem", { name: "Copy conversation as Markdown" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Download as Markdown" })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(within(head).queryByRole("button", { name: "Session actions" })).toBeNull();
     fireEvent.click(within(document.querySelector(".sidebar") as HTMLElement).getByRole("button", { name: "Session actions" }));
     expect(screen.getByRole("menuitem", { name: "Rename" })).toBeTruthy();
@@ -223,6 +225,30 @@ describe("web startup", () => {
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Stop and close" })).toBeTruthy();
     expect(screen.queryByText("#abc123")).toBeNull();
+  });
+
+  it("keeps the new session that was asked for while the page was still loading", async () => {
+    let list = () => {};
+    const listed = new Promise<void>((resolve) => { list = resolve; });
+    const read: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      read.push(path);
+      if (path.includes("/workspaces")) return jsonResponse({ selected_project_id: "p", projects: [] });
+      if (path.includes("/project")) return jsonResponse({ project_id: "p", name: "demo", project_root: "/tmp/demo" });
+      if (path.includes("/sessions?")) {
+        await listed;
+        return jsonResponse([{ session_id: "abc123", user_goal: "Fix Redis leak", active: false, saved_at: "2026-09-29" }]);
+      }
+      return jsonResponse({});
+    }));
+    render(<App />);
+    await waitFor(() => expect(read.some((path) => path.includes("/sessions?"))).toBe(true));
+    fireEvent.click(screen.getAllByRole("button", { name: /^New session/ })[0]);
+    list();
+    expect(await screen.findByText("Fix Redis leak")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What do you want to build today?" })).toBeTruthy();
+    expect(read.some((path) => path.includes("/preview"))).toBe(false);
   });
 
   it("archives a session out of the list, restores it, and deletes it after confirming", async () => {

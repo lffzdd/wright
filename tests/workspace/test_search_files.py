@@ -86,3 +86,18 @@ def test_a_name_that_matches_comes_before_a_folder_that_does_and_caches_are_left
         "src/check.py", "src/precheck.py", "checks/readme.md",
     ]
     assert [item["path"] for item in search_files(tmp_path, "che", limit=1)] == ["src/check.py"]
+
+
+def test_a_link_means_the_file_at_the_top_and_finds_ignored_results(tmp_path):
+    root = tmp_path / "repo"
+    (root / "web").mkdir(parents=True)
+    for name in ("AGENTS.md", "web/AGENTS.md", "web/App.tsx", "clean.csv", ".gitignore"):
+        (root / name).write_text("clean.csv\n")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    (tmp_path / "link").symlink_to(root)
+    expected = {
+        "AGENTS.md": None, "./AGENTS.md": "AGENTS.md", str(root / "AGENTS.md"): "AGENTS.md",
+        str(tmp_path / "link" / "AGENTS.md"): "AGENTS.md", "./App.tsx": "web/App.tsx",
+        "clean.csv": "clean.csv", "./gone.csv": None, str(tmp_path / "outside.csv"): None,
+    }
+    assert resolve_file_references(root, list(expected)) == expected

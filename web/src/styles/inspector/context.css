@@ -174,7 +174,6 @@ button.ctx-item { cursor: pointer; }
 .mcp-row.connected .status-dot { background: var(--ok); }
 .mcp-row.auth_required .status-dot, .mcp-row.disconnected .status-dot { background: var(--warning); }
 .mcp-row.failed .status-dot { background: var(--danger); }
-.mcp-row .switch[aria-checked="true"] { background: var(--ok); }
 .mcp-row .mono { font: var(--text-xs) var(--font-mono); }
 .mcp-row-body { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
 
@@ -349,6 +348,7 @@ button.ctx-item:hover { background: var(--bg-card-hover); }
 .req-nav { display: inline-flex; align-items: center; gap: 2px; }
 .req-nav-step { font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-secondary); padding: 0 4px; }
 .req-reply { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
-.req-reply h3 { margin: 0 0 8px; font-size: var(--text-sm); font-weight: 600; }
+.req-reply-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.req-reply h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
 .req-reply h4 { margin: 10px 0 4px; font-size: var(--text-xs); font-weight: 600; color: var(--text-muted); }
 .req-reply-text { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--bg-card-hover); font: var(--text-xs) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }

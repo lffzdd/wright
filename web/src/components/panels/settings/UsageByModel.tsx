@@ -1,8 +1,8 @@
+import { formatTokens } from "../../../numbers";
 import { useT } from "../../../i18n";
 import type { ModelUsageRow } from "../../../types";
 import { ProviderMark } from "../../models/modelGroups";
 import { CacheRate } from "../../ui/CacheRate";
-import { formatTokens } from "./fields";
 
 const BILLING = { plan: "web.usage.billing.plan", key: "web.usage.billing.key", free: "web.usage.billing.free" };
 

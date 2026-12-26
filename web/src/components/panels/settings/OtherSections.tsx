@@ -196,11 +196,11 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
   const legacyEgress = runtime.item("sandbox.egress")?.value === "legacy";
   const refreshItem = runtime.item("llm.model_list_refresh_hours");
   const requestDaysItem = runtime.item("logging.request_days");
-  const confirmTrust = async (value: unknown) => {
+  const confirmTrust = (key: string) => async (value: unknown) => {
     if (String(value) !== "true") return true;
     return confirmDialog({
-      title: tr("web.permissions.confirm.mcp.trust_project"),
-      message: tr("web.permissions.confirm.mcp.trust_project.hint"),
+      title: tr(`web.permissions.confirm.${key}`),
+      message: tr(`web.permissions.confirm.${key}.hint`),
       danger: true,
     });
   };
@@ -217,7 +217,8 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
           onChange={apply} />;
       },
     }),
-    ctx.row("mcp.trust_project", { confirm: confirmTrust }),
+    ctx.row("mcp.trust_project", { confirm: confirmTrust("mcp.trust_project") }),
+    ctx.row("hooks.trust_project", { confirm: confirmTrust("hooks.trust_project") }),
     refreshItem && ctx.row("llm.model_list_refresh_hours", {
       control: (props) => <TextSetting item={refreshItem} {...props} suffix={tr("web.unit.hours")} />,
     }),

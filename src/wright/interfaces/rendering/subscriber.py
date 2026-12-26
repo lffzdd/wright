@@ -6,7 +6,6 @@ after the application has opened one.
 
 from __future__ import annotations
 
-import json
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -20,7 +19,10 @@ from ...application.session_runtime.events import (
 from ...application.workspace.references import shown_words
 from ...domain.model.tool import ToolCall, ToolResult
 from ..i18n import failure_text, format_issues, present, queue_text, t
-from .contracts import Renderer, is_own_command
+from .activity import wake_text
+from .agents import AgentProgress
+from .contracts import TURN_FAILED, Renderer, is_own_command
+from .tool import call_line
 
 
 class RendererEventSubscriber:
@@ -40,6 +42,7 @@ class RendererEventSubscriber:
     ) -> None:
         self.renderer = renderer
         self._calls: dict[str, ToolCall] = {}
+        self._agents = AgentProgress()
         self._session_provider = session_provider
         self._gate = threading.RLock()
         self._stopped = False
@@ -66,6 +69,8 @@ class RendererEventSubscriber:
             return
         if event.type == "turn.started":
             self.renderer.on_turn_started()
+            if isinstance(wake := payload.get("wake"), dict):
+                self.renderer.on_system_notice(wake_text(wake))
         elif event.type in {"turn.completed", "turn.failed", "turn.cancelled"}:
             if event.type != "turn.completed":
                 # What was being written gets no end of its own. Settle it before saying why.
@@ -136,17 +141,17 @@ class RendererEventSubscriber:
                     float(payload.get("context_watermark", 0)),
                 )
             else:
-                self.renderer.on_system_notice(_notice_text(payload))
+                self.renderer.on_system_notice(_notice_text(payload), code=str(payload.get("code") or ""))
         elif event.type == "turn.failed" and payload.get("error"):
             code, params = notice_display(event.type, payload)
             detail = failure_text(code if payload.get("code") else "", params, fallback=str(payload.get("error")))
-            self.renderer.on_system_notice(t("notice.turn_failed", detail=detail))
+            self.renderer.on_system_notice(t("notice.turn_failed", detail=detail), code=TURN_FAILED)
         elif event.type == "turn.completed" and payload.get("plan_ready"):
             self.renderer.on_system_notice(t("plan.ready"))
         elif event.type == "system.checkpoint_error":
             self.renderer.on_checkpoint_error(str(payload.get("error", "")))
         elif event.type == "task.updated":
-            self.renderer.on_agent_event(dict(payload))
+            self.renderer.on_agent_event(self._agents.reported(payload))
         elif event.type == "session.status_changed":
             if model_turn_started(payload):
                 self.renderer.on_turn_begin()
@@ -197,50 +202,20 @@ class RendererEventSubscriber:
         depth = _agent_depth(payload)
         prefix = "    " * (depth - 1) + "│ "
         if event.type == "tool.planned":
-            brief = json.dumps(payload.get("arguments") or {}, ensure_ascii=False)
-            if len(brief) > 80:
-                brief = brief[:77] + "..."
-            name = payload.get("name", "tool")
-            self.renderer.on_system_notice(
-                t("agent.child.planned", prefix=prefix, depth=depth, name=name, brief=brief)
+            entry = self._agents.calls(
+                str(payload.get("agent_task_id") or ""),
+                call_line(str(payload.get("name", "tool")), payload.get("arguments"), width=48),
             )
+            if entry is not None:
+                self.renderer.on_agent_event(entry)
         elif event.type == "tool.finished":
-            name = payload.get("name", "tool")
             self._show_review(payload, prefix)
-            if payload.get("ok"):
-                self.renderer.on_system_notice(
-                    t("agent.child.ok", prefix=prefix, depth=depth, name=name)
-                )
-            else:
-                self.renderer.on_system_notice(
-                    t(
-                        "agent.child.failed",
-                        prefix=prefix,
-                        depth=depth,
-                        name=name,
-                        error=payload.get("err", ""),
-                    )
-                )
-        elif event.type == "content.final":
-            text = payload.get("content")
-            if payload.get("display_code"):
-                text = present(
-                    str(payload.get("display_code")),
-                    payload.get("display_params") if isinstance(payload.get("display_params"), dict) else {},
-                    fallback=text if isinstance(text, str) else "",
-                )
-            text = text if isinstance(text, str) else json.dumps(text, ensure_ascii=False)
-            if len(text) > 200:
-                text = text[:197] + "..."
-            self.renderer.on_system_notice(
-                t("agent.child.final", prefix=prefix, depth=depth, text=text)
-            )
         elif event.type == "system.notice" and payload.get("kind") == "completion_rejected":
             self.renderer.on_system_notice(
                 t("agent.child.verification", prefix=prefix, detail=format_issues(payload.get("issues")))
             )
         elif event.type == "task.updated":
-            self.renderer.on_agent_event(dict(payload))
+            self.renderer.on_agent_event(self._agents.reported(payload))
 
     def _render_history(self, payload: dict[str, Any]) -> None:
         render = getattr(self.renderer, "render_session_history", None)

@@ -43,10 +43,14 @@ export function DiffBody({ text, limit, path }: { text: string; limit?: number; 
   const allMarked = lines.length > 0 && lines.every((line) => /^[+\- ]/.test(line));
   const structured = /^@@ /m.test(text) || allMarked;
   if (!structured) return <pre className="term-body">{text}</pre>;
-  const rows = parsed;
+  // The line numbers already say where the first block starts; later headings part the blocks.
+  const firstHunk = parsed.findIndex((line) => line.type === "hunk");
+  const rows = parsed.filter((_, index) => index !== firstHunk);
+  // A new file has no old line numbers, a deleted one no new ones.
+  const emptySide = ["old", "new"].find((side) => !rows.some((line) => side === "old" ? line.oldNum : line.newNum));
   // Only cap when it hides a meaningful amount; a couple of extra rows just show.
   const capped = !all && typeof limit === "number" && rows.length > limit + 4;
-  return <div className="diff-body">
+  return <div className={`diff-body${emptySide ? ` no-${emptySide}` : ""}`}>
     {(capped ? rows.slice(0, limit) : rows).filter((line) => !isFileHeader(line)).map((line, index) => {
       if (line.type === "hunk" || line.type === "meta") return <div className="diff-meta" key={index}>{line.content}</div>;
       return <DiffRow key={index} line={line} tokens={tokenAt.get(line)} />;
@@ -308,7 +312,7 @@ export function PlainOutput({ body, failed, structured, live }: {
   const json = structured && !failed ? parseJsonOutput(body) : undefined;
   if (json !== undefined) return <StructuredOutput value={json} />;
   const text = <pre className={`term-body ${failed ? "failed" : ""}`}>{body}</pre>;
-  return live ? text : <Expandable>{text}</Expandable>;
+  return live ? text : <Expandable end={failed}>{text}</Expandable>;
 }
 
 export type SandboxDenial = {

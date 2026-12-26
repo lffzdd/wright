@@ -2,23 +2,46 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterable
 from typing import Any
 
+from rich.cells import cell_len, set_cell_size
 from rich.text import Text
 
 from ..application.session.controls import ControlAction, restorable_files
 from ..application.session.dispatch import SlashCommand, slash_command_matches
-from .command_names import mcp_prompt_commands
-from .i18n import effort_notice, queue_text, t
+from .command_names import COMMAND_GROUPS, mcp_prompt_commands
+from .i18n import effort_notice, failure_text, queue_text, t
+from .rendering.activity import duration_text
 from .rendering.diff import diff_text
 
 
 def help_text(commands: Iterable[SlashCommand]) -> str:
-    lines = [t("tui.help.header") + ":"]
-    lines.extend(f"  {command.usage:<28} {command.description}" for command in slash_command_matches("/", tuple(commands)))
-    lines.append(f"  {t('tui.command.own_usage'):<28} {t('tui.command.own')}")
-    return "\n".join(lines)
+    """Every command under the heading it belongs to."""
+    known = {command.name: command for command in slash_command_matches("/", tuple(commands))}
+    known.pop("/quit", None)  # another name of /exit
+    lines = []
+    for group, names in COMMAND_GROUPS:
+        rows = [(command.usage, command.description) for name in names if (command := known.pop(name, None))]
+        if group == "message":
+            rows.append((t("tui.command.own_usage"), t("tui.command.own")))
+        lines += _help_rows(group, rows)
+    lines += _help_rows("other", [(command.usage, command.description) for command in known.values()])
+    return "\n".join(lines).strip()
+
+
+_USAGE_CELLS = 30
+
+
+def _help_rows(group: str, rows: list[tuple[str, str]]) -> list[str]:
+    lines = ["", t(f"tui.help.group.{group}")]
+    for usage, description in rows:
+        if cell_len(usage) > _USAGE_CELLS:
+            lines.append(f"  {usage}")
+            usage = ""
+        lines.append(f"  {set_cell_size(usage, _USAGE_CELLS)}  {description}")
+    return lines
 
 
 def control_text(action: ControlAction, result: dict[str, Any], summary: dict[str, Any]) -> str | Text:
@@ -31,7 +54,7 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return _diff_text(result)
     if action.name in {"permission", "mode"}:
         mode = str(result.get(f"{'permission' if action.name == 'permission' else 'interaction'}_mode") or "")
-        text = t(f"control.{action.name}", mode=mode, meaning=t(f"control.{action.name}.{mode}"))
+        text = t(f"control.{action.name}", mode=mode, name=mode_name(mode), meaning=t(f"control.{action.name}.{mode}"))
         # Plan and Ask hold back whatever the permission mode would allow.
         blocking = str(result.get("interaction_mode") or "agent")
         if action.name == "permission" and blocking != "agent":
@@ -39,12 +62,16 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return text if action.argument else f"{text}\n{t(f'control.{action.name}.usage')}"
     if action.name == "cancel_queued":
         return _queue_text(action.argument, result)
+    if action.name == "tasks":
+        return _tasks_text(result)
     if action.name == "rewind":
         return _rewind_text(result)
     if action.name == "effort":
         return effort_notice(result)
     if action.name == "mcp":
         return mcp_text(result["mcp_servers"])
+    if action.name == "hooks":
+        return project_hooks_text(result)
     if action.name == "allow":
         return _allow_text(result)
     if action.name == "rename":
@@ -162,6 +189,41 @@ def mcp_text(servers: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def project_hooks_text(view: dict[str, Any], *, commands: str = "/hooks") -> str:
+    """The hooks this repository brings along, whether they run, and how to change that."""
+    problems = [
+        "  " + t("control.hooks.problem", file=item["file"], reason=_problem_text(item)) for item in view["problems"]
+    ]
+    if view["status"] == "none":
+        return "\n".join([t("control.hooks.none"), *problems])
+    return "\n".join([
+        t("control.hooks", files=", ".join(view["files"])), *_hook_lines(view), *problems,
+        t(f"control.hooks.{view['status']}", commands=commands),
+    ])
+
+
+def _hook_lines(view: dict[str, Any]) -> list[str]:
+    return [
+        f"  {hook['event']}{'' if hook['matcher'] in {'', '*'} else ' (' + hook['matcher'] + ')'}: {hook['command']}"
+        for hook in view["hooks"]
+    ]
+
+
+def _problem_text(item: dict[str, Any]) -> str:
+    return failure_text(item.get("code", ""), item.get("params") or {}, fallback=item["text"])
+
+
+def waiting_text(service: Any) -> str:
+    """What the repository brings along and nobody answered for yet, for the start of a session; empty without any."""
+    return "\n\n".join(filter(None, (mcp_waiting_text(service), _hooks_waiting_text(service))))
+
+
+def _hooks_waiting_text(service: Any) -> str:
+    read = getattr(service, "project_hooks", None)
+    view = read() if callable(read) else {"status": "none"}
+    return t("control.hooks.waiting", hooks="\n".join(_hook_lines(view))) if view["status"] == "unasked" else ""
+
+
 def mcp_waiting_text(service: Any) -> str:
     """What to say when a session opens and its repository has servers nobody answered for; empty without one."""
     waiting = [server for server in getattr(service, "mcp_servers", list)() if server.get("reason") == "unasked"]
@@ -195,6 +257,28 @@ def _queue_text(wanted: str, result: dict[str, Any]) -> str:
         lines.append(t("control.queue.usage"))
     else:
         lines.append(t("control.queue.none"))
+    return "\n".join(lines)
+
+
+def _tasks_text(result: dict[str, Any]) -> str:
+    lines = [t("control.tasks.stopped", task=_start(task["name"], 60)) for task in result.get("stopped") or ()]
+    if result.get("stopping"):
+        lines.append(t("control.tasks.stopping"))
+    elif "wanted" in result and not lines and result["wanted"] != "all":
+        lines.append(t("control.tasks.gone", number=_start(result["wanted"], 20)))
+    tasks = result["tasks"]
+    if not tasks:
+        return "\n".join(lines or [t("control.tasks.none")])
+    lines.append(t("control.tasks"))
+    for task in tasks:
+        began = task.get("started_at")
+        facts = [
+            t(f"control.tasks.{task['kind']}"),
+            duration_text(time.time() - began) if began else "",
+            *(f"http://localhost:{port}" for port in task["ports"]),
+        ]
+        lines.append(f"  {task['number']}  {_start(task['name'], 60)}  ({' · '.join(fact for fact in facts if fact)})")
+    lines.append(t("control.tasks.usage"))
     return "\n".join(lines)
 
 
@@ -235,12 +319,16 @@ def rewind_point_line(point: dict[str, Any]) -> str:
 
 def rewind_plan_text(plan: dict[str, Any]) -> str:
     """Which files would go back, and which would not and why."""
+    files = restorable_files(plan)
     back = [
-        t("control.rewind.deleted", path=item["path"]) if item["action"] == "delete" else item["path"]
-        for item in restorable_files(plan)
+        (t("control.rewind.deleted", path=item["path"]) if item["action"] == "delete" else item["path"])
+        + (t("control.rewind.during", command=item["during"]) if item.get("during") else "")
+        for item in files
     ]
     lines = [t("control.rewind.restorable"), *(f"  {line}" for line in back)] if back else []
     lines.extend(_left_lines(plan))
+    if any(item.get("during") for item in files):
+        lines.append(t("control.rewind.yours"))
     if back:
         lines.append(t("control.rewind.shell"))
     return "\n".join(lines)
@@ -271,18 +359,32 @@ def _start(text: str, limit: int) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
+def _execution_name(execution: str) -> str:
+    key = "tui.status." + {"waiting_for_input": "waiting_input"}.get(execution, execution)
+    name = t(key)
+    return execution if name == key else name
+
+
 def _status_text(summary: dict[str, Any], subagents: list[Any]) -> str:
     execution = str(summary.get("execution") or "")
     rows = [
-        ("control.status.state", " ".join(part for part in (execution, queue_text(summary)) if part)),
+        ("control.status.state", " ".join(part for part in (_execution_name(execution), queue_text(summary)) if part)),
         ("control.status.session", summary.get("session_id")),
-        ("control.status.directory", f"{summary.get('execution_root')} ({summary.get('environment')})"),
+        ("control.status.directory", f"{summary.get('execution_root')} ({t('control.status.' + str(summary.get('environment') or 'local'))})"),
         ("control.status.model", summary.get("model")),
-        ("control.status.permission", summary.get("permission_mode")),
-        ("control.status.mode", summary.get("interaction_mode")),
+        ("control.status.permission", mode_name(str(summary.get("permission_mode") or ""))),
+        ("control.status.mode", mode_name(str(summary.get("interaction_mode") or ""))),
         ("control.status.subagents", len(subagents) or None),
     ]
-    return "\n".join(f"{t(name)}: {value}" for name, value in rows if value)
+    return "\n".join(t("control.status.row", name=t(name), value=value) for name, value in rows if value)
 
 
-__all__ = ["control_text", "help_text", "mcp_text", "rewind_plan_text", "rewind_point_line"]
+def mode_name(mode: str) -> str:
+    """An interaction or permission mode as the other interfaces call it."""
+    for key in (f"acp.mode.{mode}", f"acp.permission.{mode}"):
+        if (name := t(key)) != key:
+            return name
+    return mode
+
+
+__all__ = ["control_text", "help_text", "mcp_text", "mode_name", "project_hooks_text", "rewind_plan_text", "rewind_point_line", "waiting_text"]

@@ -3,7 +3,8 @@
 The terminal belongs to the person: the CLI and TUI draw their own interface
 there, so routine diagnostics (memory recall, selection, extraction) must not
 be interleaved with it. Records at INFO and above go to a log file under the
-Wright home directory; only warnings and errors reach the terminal.
+Wright home directory; only warnings and errors reach the terminal, and not
+even those while the CLI or TUI is drawing it (see ``drawn_terminal``).
 
 ``WRIGHT_LOG_LEVEL`` or ``logging.level`` in the user settings file sets what
 reaches the terminal (default ``WARNING``; ``INFO`` or ``DEBUG`` for
@@ -17,6 +18,8 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from logging import Formatter, StreamHandler, getLogger
 from logging.handlers import RotatingFileHandler
 
@@ -33,13 +36,30 @@ def set_configured_terminal_level(level: str | None) -> None:
     _configured_level = level
 
 
+_drawn: str | None = None
+
+
+@contextmanager
+def drawn_terminal(*, full_screen: bool) -> Iterator[None]:
+    """While an interface draws the terminal, records go to the log file only.
+
+    It says itself what went wrong. A level that was asked for still shows
+    between the lines of the plain interface, but never over a full screen.
+    """
+    global _drawn
+    before, _drawn = _drawn, "screen" if full_screen else "lines"
+    try:
+        yield
+    finally:
+        _drawn = before
+
+
 class _TerminalLevel(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        name = (
-            os.environ.get("WRIGHT_LOG_LEVEL", "").strip().upper()
-            or _configured_level
-            or "WARNING"
-        )
+        asked = os.environ.get("WRIGHT_LOG_LEVEL", "").strip().upper() or _configured_level
+        if _drawn == "screen" or (_drawn == "lines" and not asked):
+            return False
+        name = asked or "WARNING"
         level = logging.getLevelName(name)
         return record.levelno >= (level if isinstance(level, int) else logging.WARNING)
 

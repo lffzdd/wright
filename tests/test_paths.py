@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -76,3 +77,22 @@ def test_mcp_config_paths_user_then_project(tmp_path, monkeypatch):
 def test_a_test_that_undoes_its_patches_does_not_reach_the_real_home(monkeypatch):
     monkeypatch.undo()
     assert wright_home() != (Path.home() / ".wright").resolve()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege there")
+def test_the_wright_home_is_found_again_when_its_link_changes(tmp_path, monkeypatch):
+    from wright.core.paths import wright_home
+
+    base = tmp_path.resolve()
+    link = base / "home"
+    monkeypatch.setenv("WRIGHT_HOME", str(link))
+    assert wright_home() == link  # does not exist yet
+    for name in ("one", "two"):
+        (base / name).mkdir()
+        link.unlink(missing_ok=True)
+        link.symlink_to(base / name)
+        assert wright_home() == wright_home() == base / name
+    (base / "two").rename(base / "three")
+    link.unlink()
+    link.symlink_to(base / "three")  # the same folder under another name
+    assert wright_home() == base / "three"

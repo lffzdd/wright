@@ -6,9 +6,9 @@ export type Choice = NonNullable<Interaction["choices"]>[number];
 export type Action = "shell" | "network" | "http" | "file_write" | "file_read" | "tool";
 
 /** Reasons that only restate "this needs approval" add nothing to the card. */
-const GENERIC_REASONS = new Set(["permission.needs_approval", ""]);
+const GENERIC_REASONS = new Set(["permission.needs_approval", "", "permission.publish"]);
 /** Flags already implied by the action sentence. */
-export const IMPLIED_FLAGS = new Set(["reads_files", "writes_files", "executes_shell", "network_read"]);
+export const IMPLIED_FLAGS = new Set(["reads_files", "writes_files", "executes_shell", "network_read", "memory_egress"]);
 
 export function actionOf(interaction: Interaction): Action {
   const tool = interaction.tool_name || "";
@@ -57,6 +57,19 @@ function isAllEdits(choice: Choice): boolean {
   return Boolean(choice.whole_project && choice.operations?.includes("file_write"));
 }
 
+/** A rule longer than this gets a line of its own. */
+export const LONG_RULE = 56;
+
+/**
+ * The rule on its quick button. The card shows the file's full path right above,
+ * so one far away on the disk goes by its name here and the button stays short.
+ */
+export function quickLabel(choice: Choice, root?: string): string {
+  const text = describeChoice(choice, root);
+  if (choice.resource_kind !== "file" || text.length <= LONG_RULE) return text;
+  return describeChoice({ ...choice, scope: choice.scope.split(/[\\/]/).pop() || choice.scope }, root);
+}
+
 /** One readable line for a remembered rule: what, where, and for how long. */
 export function describeChoice(choice: Choice, root?: string): string {
   const kind = choice.resource_kind;
@@ -72,6 +85,8 @@ export function describeChoice(choice: Choice, root?: string): string {
   }
   if (kind === "shell") {
     const [command] = choice.scope.split(" · ");
+    // The card shows the whole command above; a script again in the button would crowd out the reason.
+    if (choice.scope.length > LONG_RULE || choice.scope.includes("\n")) return t("web.approval.rule_same_command", { lifetime });
     return t("web.approval.rule_shell", { command: command || choice.scope, lifetime });
   }
   if (kind === "command") {

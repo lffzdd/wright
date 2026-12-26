@@ -13,6 +13,10 @@ from ...core.git import git_command
 
 MAX_LIST_ENTRIES = 500
 MAX_READ_CHARS = 200_000
+MAX_PICTURE_BYTES = 40_000_000
+_PICTURES = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"),
+)
 _SKIP_DIRS = frozenset({
     ".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build",
 })
@@ -136,4 +140,21 @@ def read_text(root: Path, relative: str) -> dict[str, object]:
     }
 
 
-__all__ = ["MAX_LIST_ENTRIES", "MAX_READ_CHARS", "PathRejected", "list_directory", "read_text", "resolve_inside"]
+def picture(root: Path, relative: str) -> tuple[Path, str]:
+    """A picture in the project and its media type, told by its content: a page shows nothing else by address."""
+    path = resolve_inside(root, relative)
+    if not path.is_file():
+        raise PathRejected("path is not a file")
+    if path.stat().st_size > MAX_PICTURE_BYTES:
+        raise PathRejected("picture is too large to show")
+    with path.open("rb") as file:
+        head = file.read(4096)
+    for magic, media_type in _PICTURES:
+        if head.startswith(magic) and (media_type != "image/webp" or head[8:12] == b"WEBP"):
+            return path, media_type
+    if path.suffix.lower() == ".svg" and b"<svg" in head:
+        return path, "image/svg+xml"
+    raise PathRejected("path is not a picture")
+
+
+__all__ = ["MAX_LIST_ENTRIES", "MAX_READ_CHARS", "PathRejected", "list_directory", "picture", "read_text", "resolve_inside"]

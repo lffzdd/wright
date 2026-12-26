@@ -120,7 +120,7 @@ def edit_notebook(
         with _path_lock(safe_path):
             runtime.raise_if_cancelled()
             if (now := _backend(runtime).metadata(safe_path)).kind != "file":
-                return ToolResult.fail(_not_a("file", safe_path, now))
+                return _not_a("file", safe_path, now, runtime)
             unread = _unread_or_stale(safe_path, runtime)
             if unread is not None:
                 return unread
@@ -168,7 +168,7 @@ def _proposed_change(
     if wrong := _wrong_arguments(source, kind, mode):
         return ToolResult.fail(wrong)
     if now.kind != "file":
-        return ToolResult.fail(_not_a("file", path, now))
+        return _not_a("file", path, now, runtime)
     view = _remembered_file_view(runtime, path)
     blocked = _must_read(view, now, str(args.get("file")))
     if blocked is not None:

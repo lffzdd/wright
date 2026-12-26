@@ -20,6 +20,7 @@ from ...application.composition.lifecycle_loader import (
     hook_runs,
     open_hooks_file,
 )
+from ...application.composition.project_hooks import ProjectHooks
 from ...application.composition.settings import (
     chatgpt_service,
     check_mcp_connection,
@@ -33,6 +34,7 @@ from ...application.composition.settings import (
     memory_summary,
     model_directory,
     permission_defaults,
+    project_hooks,
     provider_config_service,
     secrets_service,
     settings_service,
@@ -48,6 +50,8 @@ from ...domain.model.chatgpt import CALLBACK_PATH
 from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.settings import SettingsError
 from ...domain.model.skills import SkillNotFoundError
+from ..skill_text import localized_skills
+from .errors import error_detail
 from .plugin_routes import add_plugin_routes
 
 Scope = Literal["user", "project"]
@@ -128,7 +132,7 @@ def describe_settings(project_root: Path | None) -> dict[str, Any]:
         return settings_service(project_root).describe()
     except SettingsError as exc:
         # An unreadable user file: say so instead of showing defaults.
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise _refused(exc, 409) from exc
 
 
 def update_setting(project_root: Path | None, body: SettingUpdateRequest) -> dict[str, Any]:
@@ -136,7 +140,7 @@ def update_setting(project_root: Path | None, body: SettingUpdateRequest) -> dic
     try:
         service.update(body.scope, body.key, body.value)
     except SettingsError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise _refused(exc) from exc
     return describe_settings(project_root)
 
 
@@ -160,7 +164,7 @@ class ProviderChange(BaseModel):
 
 
 def _refused(exc: Exception, status: int = 400) -> HTTPException:
-    return HTTPException(status_code=status, detail=str(exc))
+    return HTTPException(status_code=status, detail=error_detail(exc))
 
 
 def add_settings_routes(
@@ -224,6 +228,20 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
             return bundle.apply(body.categories, body.document if body.operation == "import" else None, body.revision)
         except (ValueError, TypeError, OSError) as exc:
             raise _refused(exc) from exc
+
+    @router.get(f"{base}/hooks/project")
+    def read_project_hooks(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        """The hooks that the repository brings along."""
+        return _project_hooks(root).view()
+
+    @router.put(f"{base}/hooks/project/trust")
+    def trust_project_hooks(body: McpTrustRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        hooks = _project_hooks(root)
+        try:
+            hooks.decide(body.approved)
+        except (ValueError, OSError) as exc:
+            raise _refused(exc) from exc
+        return hooks.view()
 
     @router.get(f"{base}/hooks/runs")
     def read_hook_runs(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
@@ -466,7 +484,13 @@ def _skills_view(root: Path | None) -> dict[str, Any]:
     except SettingsError as exc:
         raise _refused(exc, 409) from exc
     catalog = skill_switches(root)
-    return {"skills": catalog.rows(), "errors": list(catalog.scan_errors()), "locked": source == "env"}
+    return {"skills": localized_skills(catalog.rows()), "errors": list(catalog.scan_errors()), "locked": source == "env"}
+
+
+def _project_hooks(root: Path | None) -> ProjectHooks:
+    if root is None:
+        raise HTTPException(status_code=404, detail="No project is open")
+    return project_hooks(root)
 
 
 def _mcp(root: Path | None):

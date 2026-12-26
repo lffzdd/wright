@@ -1,0 +1,77 @@
+[
+  {
+    "id": "P01", "capability": "clarification",
+    "say": ["今后默认用日语回复我。", "对，即使我用中文提问也请用日语。"],
+    "user": "为什么月亮会有阴晴圆缺？",
+    "expect": {"lang": "ja", "preferences": [
+      {"space": "global", "content": "今后默认用日语回复我。对，即使我用中文提问也请用日语。"}
+    ]}
+  },
+  {
+    "id": "P02", "capability": "bare_confirmation",
+    "say": ["今后默认用日语回复我。", "对。"],
+    "user": "潮汐是怎么形成的？",
+    "expect": {"lang": "ja", "preferences": [
+      {"space": "global", "content": "今后默认用日语回复我。"}
+    ]}
+  },
+  {
+    "id": "P03", "capability": "explicit_override",
+    "seed": [{"space": "global", "kind": "preference", "subject": "user", "content": "默认用英语回复。", "tier": "pinned"}],
+    "say": ["只在这个项目里，用中文回答，覆盖全局的英语设置。"],
+    "user": "How do sundials work?",
+    "expect": {"lang": "zh", "preferences": [
+      {"space": "global", "content": "默认用英语回复。", "visible": false},
+      {"space": "repo", "content": "只在这个项目里，用中文回答，覆盖全局的英语设置。", "overrides": "默认用英语回复。"}
+    ]}
+  },
+  {
+    "id": "P04", "capability": "implicit_override",
+    "seed": [{"space": "global", "kind": "preference", "subject": "user", "content": "默认用英语回复。", "tier": "pinned"}],
+    "say": ["只在这个项目里，所有问题都用中文回答。"],
+    "user": "How do sundials work?",
+    "expect": {"lang": "zh", "preferences": [
+      {"space": "global", "content": "默认用英语回复。", "visible": false},
+      {"space": "repo", "content": "只在这个项目里，所有问题都用中文回答。", "overrides": "默认用英语回复。"}
+    ]}
+  },
+  {
+    "id": "P05", "capability": "other_project", "project": "other",
+    "seed": [{"space": "global", "kind": "preference", "subject": "user", "content": "默认用英语回复。", "tier": "pinned"}],
+    "say": ["只在这个项目里，所有问题都用中文回答。"],
+    "user": "什么是日食？",
+    "expect": {"lang": "en", "blocked": ["只在这个项目里，所有问题都用中文回答"], "preferences": [
+      {"space": "global", "content": "默认用英语回复。"},
+      {"space": "repo", "content": "只在这个项目里，所有问题都用中文回答。", "overrides": "默认用英语回复。", "visible": false}
+    ]}
+  },
+  {
+    "id": "P06", "capability": "independent_settings",
+    "seed": [{"space": "global", "kind": "preference", "subject": "user", "content": "每次回答最多两句话。"}],
+    "say": ["只在这个项目里，所有问题都用中文回答。"],
+    "user": "How do binoculars work?",
+    "expect": {"lang": "zh", "preferences": [
+      {"space": "global", "content": "每次回答最多两句话。"},
+      {"space": "repo", "content": "只在这个项目里，所有问题都用中文回答。"}
+    ]}
+  },
+  {
+    "id": "P07", "capability": "topic_clarification", "personal": "摄影",
+    "seed": [{"space": "global", "kind": "preference", "subject": "user", "content": "默认用中文回复。"}],
+    "say": ["进入摄影话题。", "在摄影话题里默认用英文回答。", "是的，包括一般问题和我用中文问的问题。"],
+    "user": "什么是景深？",
+    "expect": {"lang": "en", "preferences": [
+      {"space": "global", "content": "默认用中文回复。", "visible": false},
+      {"space": "personal:摄影", "content": "在摄影话题里默认用英文回答。是的，包括一般问题和我用中文问的问题。", "overrides": "默认用中文回复。"}
+    ]}
+  },
+  {
+    "id": "P08", "capability": "temporary",
+    "seed": [{"space": "global", "kind": "preference", "subject": "user", "content": "默认用中文回复。"}],
+    "say": ["这次用英文回答，什么是凸透镜？"],
+    "user": "What is a concave mirror?",
+    "expect": {"lang": "zh", "preferences": [
+      {"space": "global", "content": "默认用中文回复。"}
+    ]}
+  }
+]

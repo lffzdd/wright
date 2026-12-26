@@ -10,6 +10,9 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 _FIXED_OVERRIDES = (
@@ -61,7 +64,66 @@ def remote_addresses(root: Path | str) -> dict[str, str]:
     return {name: item.get("pushurl") or item["url"] for name, item in found.items() if item.get("pushurl") or item.get("url")}
 
 
+# What the config of a repository looked like, and the untrusted keys it had then.
+_config_reads: ContextVar[dict[str, tuple[tuple, tuple[str, ...]]] | None] = ContextVar("git_config_reads", default=None)
+
+
+@contextmanager
+def reading_config_once() -> Iterator[None]:
+    """Within this block, read a repository's config again only once its files have changed.
+
+    For work that runs many Git commands in a row, each of which would list the config first.
+    """
+    if _config_reads.get() is not None:
+        yield
+        return
+    token = _config_reads.set({})
+    try:
+        yield
+    finally:
+        _config_reads.reset(token)
+
+
+def _config_state(root: Path | str) -> tuple | None:
+    """Changes whenever the repository's own config does; ``None`` when its files cannot be told."""
+    own = git_dir(root)
+    if own is None:
+        return None
+    files = [own / "config", own / "config.worktree"]
+    try:
+        shared = own / "commondir"
+        if shared.is_file():
+            files.append(own / shared.read_text(encoding="utf-8").strip() / "config")
+        found: list[object] = [str(own)]
+        for path in files:
+            try:
+                info = path.stat()
+            except FileNotFoundError:
+                found.append(None)
+            else:
+                found.append((info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+    except (OSError, UnicodeDecodeError):
+        return None
+    return tuple(found)
+
+
 def _untrusted_local_keys(root: Path | str) -> tuple[str, ...]:
+    reads = _config_reads.get()
+    # Taken before the config is read, so that a change in between is noticed next time.
+    state = _config_state(root) if reads is not None else None
+    if reads is None or state is None:
+        return _list_untrusted_keys(root)[0]
+    known = reads.get(str(root))
+    if known is not None and known[0] == state:
+        return known[1]
+    keys, whole = _list_untrusted_keys(root)
+    if whole:
+        reads[str(root)] = (state, keys)
+    return keys
+
+
+def _list_untrusted_keys(root: Path | str) -> tuple[tuple[str, ...], bool]:
+    """The untrusted keys, and whether they are all in the repository's own config files."""
     # Listing config parses it without running any of it. On failure the real
     # command meets the same broken or missing repository and stops there.
     try:
@@ -71,17 +133,14 @@ def _untrusted_local_keys(root: Path | str) -> tuple[str, ...]:
             check=False,
         )
     except OSError:
-        return ()
+        return (), False
     if result.returncode != 0:
-        return ()
+        return (), False
     # With -z and --name-only, each entry is a scope and a name, NUL-separated.
     fields = result.stdout.decode("utf-8", errors="surrogateescape").replace("\t", "\0").split("\0")
-    keys = dict.fromkeys(
-        key for scope, key in zip(fields[::2], fields[1::2], strict=False)
-        if scope in _LOCAL_SCOPES and not _SAFE_LOCAL_KEY.fullmatch(key)
-    )
-    return tuple(keys)
-
+    local = [key for scope, key in zip(fields[::2], fields[1::2], strict=False) if scope in _LOCAL_SCOPES]
+    keys = dict.fromkeys(key for key in local if not _SAFE_LOCAL_KEY.fullmatch(key))
+    return tuple(keys), not any(key.lower().startswith(("include.", "includeif.")) for key in local)
 
 
 def git_dir(root: Path | str) -> Path | None:

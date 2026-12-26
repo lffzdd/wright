@@ -5,6 +5,8 @@ import {
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { ContextDetailQuery, GitChange, Grants, MessageTarget, ViewState } from "../../types";
+import { FileContext } from "../code/openFile";
+import { useSessionFiles } from "../code/useFileResolver";
 import { InspectorPermissionActivity } from "../permissions/InspectorPermissionActivity";
 import { PermissionsPanel } from "../permissions/permissions";
 import { Icon } from "../ui/Icon";
@@ -191,6 +193,7 @@ export function Inspector({
     useWorkspaceFiles(sessionId, historyOnly, {
       root: state.session.execution_root, ownerId: state.session.project_id, recoverable: state.session.recoverable,
     });
+  const files = useSessionFiles(state);
   const [grants, setGrants] = useState<Grants | null>(null);
   const execution = state.session.execution ?? state.session.status;
   const livePlan = state.session.active && state.connection === "connected"
@@ -284,8 +287,10 @@ export function Inspector({
   const contextShare = contextLimit && typeof contextTotal === "number"
     ? Math.min(100, Math.round((contextTotal / contextLimit) * 100))
     : null;
+  const contextPercent = contextShare === 0 && contextTotal ? "<1" : contextShare;
   const permissionMode = state.session.permission_mode ?? "default";
-  const pendingCount = state.pending_interactions.length;
+  // A question to the person waits too, but it is not a permission.
+  const pendingCount = state.pending_interactions.filter((item) => item.kind === "permission").length;
   const modeKey = `web.perm_short.${permissionMode}`;
   const modeLabel = tr(modeKey) === modeKey ? permissionMode : tr(modeKey);
   const fileCount = (count: number) => {
@@ -296,7 +301,7 @@ export function Inspector({
     { tab: "files", label: tr("web.accessed_files"), value: fileCount(workFiles) },
     { tab: "changes", label: tr("web.overview.changes"), value: uncommitted === null ? "—" : fileCount(uncommitted) },
     { tab: "context", label: tr("web.tab.context"),
-      value: contextShare === null ? "—" : tr("web.overview.context_used", { percent: contextShare }) },
+      value: contextShare === null ? "—" : tr("web.overview.context_used", { percent: contextPercent ?? "" }) },
     { tab: "permissions", label: tr("web.tab.permissions"), alert: pendingCount > 0,
       value: pendingCount ? tr("web.overview.waiting", { count: pendingCount })
         : `${modeLabel} · ${tr(state.session.execution_mode === "host" ? "web.overview.host" : "web.overview.sandbox")}` },
@@ -336,7 +341,7 @@ export function Inspector({
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
     <InspectorTabs tab={tab} onTab={chooseTab} counts={{ changes: changeCount, files: tabCount("files") }}
-      onClose={close} pending={state.pending_interactions.length} splitWith={splitWith} split={split}
+      onClose={close} pending={pendingCount} splitWith={splitWith} split={split}
       onSplit={() => setSplit(!split)} terminalToggle={terminalToggle} />
     {tab === "task" && <OverviewPanel state={state} live={livePlan} rows={overviewRows} subagentId={subagentId}
       onOpenSubagent={setSubagentId} onTab={setTab} onShow={showMessage} onAsk={onFeedback} />}
@@ -345,13 +350,13 @@ export function Inspector({
     {(shows("files") || shows("changes") || filesVisited || changesVisited) && <div ref={panesRef}
       className={`inspector-panes${splitTab ? " split" : ""}`} hidden={!shows("files") && !shows("changes")}>
     {(shows("files") || filesVisited) && <div {...paneProps("files")}>
-      <FilesPanel sessionKey={`${sessionId}:${historyOnly}:${historyProjectId ?? ""}`} canReadFiles={canReadFiles}
+      <FileContext.Provider value={files}><FilesPanel sessionKey={`${sessionId}:${historyOnly}:${historyProjectId ?? ""}`} canReadFiles={canReadFiles}
         historyOnly={historyOnly} accessedFiles={accessedFiles} fileMeta={fileMeta} readTree={readTree}
         readFile={readFile} searchFiles={searchFiles} filePath={filePath}
         focusLine={filePath === focusedFile ? focusLine : undefined}
         openFile={setFilePath} changes={changes ?? []} accessCounts={accessCounts} projectName={projectName}
         projectRoot={state.session.execution_root ?? undefined} openChanges={openChanges} showCall={showCall}
-        onReference={onReference} />
+        onReference={onReference} /></FileContext.Provider>
     </div>}
     {(shows("changes") || changesVisited) && <div {...paneProps("changes")}>
       {historyOnly

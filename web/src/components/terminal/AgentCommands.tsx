@@ -28,7 +28,8 @@ export function CommandMeta({ call, onShow, onRun, onFix }: Actions & { call: Sh
     {call.refused && <span className="agent-command-code err">{tr("web.tool_denied")}</span>}
     {call.code !== null && <span className={`agent-command-code ${call.code === 0 ? "ok" : "err"}`}>
       {tr("web.exit_code", { code: call.code })}</span>}
-    {call.durationMs !== null && <span>{callDuration(call)}</span>}
+    {call.backgroundId && <span>{tr(call.ended ? "web.command.ended" : "web.command.background")}</span>}
+    {call.durationMs !== null && !call.backgroundId && <span>{callDuration(call)}</span>}
     <span className="agent-command-actions">
       {call.command && <button type="button" className="icon-button" aria-label={tr("web.terminal.copy_command")}
         title={tr("web.terminal.copy_command")} onClick={() => { copyText(call.command).catch(() => undefined); }}>
@@ -45,7 +46,10 @@ export function CommandMeta({ call, onShow, onRun, onFix }: Actions & { call: Sh
 
 export function CommandOutput({ call }: { call: ShellCall }) {
   const tr = useT();
-  return <pre className="term-body agent-command-output">{call.output || tr("web.terminal.no_output")}</pre>;
+  return <pre className="term-body agent-command-output">
+    {call.note && <span className="agent-command-full">{`$ ${call.command}\n\n`}</span>}
+    {call.output || tr("web.terminal.no_output")}
+  </pre>;
 }
 
 function CommandRow({ call, open, onToggle, ...actions }: Actions & {
@@ -53,13 +57,13 @@ function CommandRow({ call, open, onToggle, ...actions }: Actions & {
   open: boolean;
   onToggle: () => void;
 }) {
-  const tr = useT();
   let state = callFailed(call) ? "err" : "ok";
   if (callRunning(call) || callWaiting(call)) state = "run";
   return <li className={`agent-command ${state}${open ? " open" : ""}`}>
     <button type="button" className="agent-command-title" aria-expanded={open} onClick={onToggle}>
       <span className="agent-command-status"><StatusIcon call={call} /></span>
-      <code className="agent-command-text" title={call.command}>{call.command || tr("web.terminal.no_command")}</code>
+      {call.note ? <span className="agent-command-text" title={call.command}>{call.note}</span>
+        : <code className="agent-command-text" title={call.command}>{call.command}</code>}
       <Icon name="chevron" size={12} className="agent-command-chevron" />
     </button>
     <CommandMeta call={call} {...actions} />

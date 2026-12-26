@@ -12,15 +12,15 @@ import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ...common.errors import error_display
+from ...common.errors import coded, error_display
 from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
 from ...domain.model.attachment import MAX_ATTACHMENTS_PER_TURN, AttachmentError
+from ...domain.model.command import STOPPED_BY_USER
 from ...domain.model.session.user_command import typed_command
 from ..composition.job_runner import launch_job_run
 from ..composition.runtime import WrightRuntime
 from ..composition.settings import settings_service
-from ..execution.agent_operations import agent_completion_notice
 from ..execution.directory import (
     DirectoryWaitCancelled,
     bind_directory_work,
@@ -31,9 +31,11 @@ from ..session_runtime.events import session_status
 from ..session_runtime.loops import (
     SessionLoopRegistry,
     parse_loop_command,
+    short_interval,
 )
+from ..session_runtime.wake import wake_fields
 from ..settings.command import USAGE as SETTINGS_USAGE
-from ..settings.command import run_settings_command
+from ..settings.command import run_settings_command, settings_rows
 from ..workspace.modes import plan_ready
 from ..workspace.timeline import run_result_fields, turn_message_ids
 from .history_projection import (
@@ -41,6 +43,7 @@ from .history_projection import (
     latest_turn_history_id,
     public_attachment,
 )
+from .notices import completion_notice, end_already_read
 from .user_command import run_user_command
 
 logger = get_logger(__name__)
@@ -56,39 +59,6 @@ class SlashCommand:
     description: str
     usage: str
     handler: SlashHandler | None = None
-
-
-def _completion_notice(rt: WrightRuntime, identifier: str) -> dict | None:
-    """Ask the command owner, then the agent control plane. No flattened task."""
-    commands = rt.runtime_resources.commands
-    if commands is not None:
-        notice = commands.notice(identifier)
-        if notice is not None:
-            return notice
-    return agent_completion_notice(rt.session_state.control_plane, identifier)
-
-
-def _end_already_read(session, identifier: str) -> bool:
-    """Whether a tool result in the conversation already told the model that this task ended.
-
-    Read from the history, not from a flag: a wait that was cancelled, or a
-    result that a rewind removed, never reached the model.
-    """
-    for record in reversed(session.message_records):
-        content = record.message.get("content")
-        if record.message.get("role") != "tool" or not isinstance(content, str) or identifier not in content:
-            continue
-        try:
-            data = json.loads(content).get("data")
-        except (ValueError, AttributeError):
-            continue
-        if (
-            isinstance(data, dict)
-            and data.get("terminal") is True
-            and identifier in (data.get("command_id"), data.get("agent_task_id"))
-        ):
-            return True
-    return False
 
 
 def _notice(rt: WrightRuntime, text: str, *, code: str = "", **params: object) -> None:
@@ -114,7 +84,7 @@ def _render_job_run_finished(store: JobRunLedger, run_id: str, rt: WrightRuntime
     try:
         run = store.get_run(run_id)
     except SchedulingError:
-        _notice(rt, f"durable run {run_id} finished")
+        _notice(rt, f"durable run {run_id} finished", code="notice.job_ended", name=run_id, detail="")
         return
     preview = (run.result or run.error or "").replace("\n", " ").strip()
     if len(preview) > 120:
@@ -123,18 +93,23 @@ def _render_job_run_finished(store: JobRunLedger, run_id: str, rt: WrightRuntime
     _notice(
         rt,
         f"schedule run {run.job_name} [{run.status}] run_id={run.id}{detail}",
+        code=f"notice.job_{run.status}" if run.status in {"completed", "failed", "cancelled"} else "notice.job_ended",
+        name=run.job_name, detail=detail,
     )
 
 
 def _parse_external_event_command(value: str) -> tuple[str, dict]:
     parts = value.strip().split(maxsplit=2)
     if len(parts) < 2:
-        raise ValueError("Usage: /event <name> [JSON object]")
+        raise coded(ValueError("Usage: /event <name> [JSON object]"), "notice.event_usage")
     payload: dict = {}
     if len(parts) == 3:
-        parsed = json.loads(parts[2])
+        try:
+            parsed = json.loads(parts[2])
+        except ValueError:
+            parsed = None
         if not isinstance(parsed, dict):
-            raise ValueError("event payload must be a JSON object")
+            raise coded(ValueError("event payload must be a JSON object"), "notice.event_payload")
         payload = parsed
     return parts[1], payload
 
@@ -147,10 +122,11 @@ def _handle_loop_command(value: str, registry: SessionLoopRegistry, rt: WrightRu
             _notice(rt, "No loop is running", code="notice.no_loops")
             return
         for record in records:
+            every = short_interval(record.interval_seconds)
             _notice(
                 rt,
-                f"  {record.id}  every {record.interval_seconds:g}s  "
-                f"tick={record.tick_count}  {record.name}",
+                f"  {record.id}  every {every}  tick={record.tick_count}  {record.name}",
+                code="notice.loop_row", loop_id=record.id, interval=every, count=record.tick_count, name=record.name,
             )
         return
     if action == "stop":
@@ -165,9 +141,11 @@ def _handle_loop_command(value: str, registry: SessionLoopRegistry, rt: WrightRu
         return
     interval, prompt = payload
     record = registry.create(prompt=prompt, interval_seconds=interval)
+    every = short_interval(record.interval_seconds)
     _notice(
         rt,
-        f"loop {record.id} every {record.interval_seconds:g}s: {record.prompt}",
+        f"loop {record.id} every {every}: {record.prompt}",
+        code="notice.loop_created", loop_id=record.id, interval=every, prompt=record.prompt,
     )
 
 
@@ -225,20 +203,31 @@ def _cmd_event(text: str, rt: WrightRuntime) -> None:
     event_name, event_payload = _parse_external_event_command(text)
     scheduler = rt.services.job_scheduler
     if scheduler is None:
-        raise RuntimeError("autonomy scheduler is not configured")
+        raise coded(RuntimeError("autonomy scheduler is not configured"), "notice.command_unavailable", command="/event")
     event_id = scheduler.emit_event(event_name, event_payload)
-    _notice(rt, f"external event accepted (id={event_id})")
+    _notice(rt, f"external event accepted (id={event_id})", code="notice.event_sent", name=event_name)
 
 
 def _cmd_settings(text: str, rt: WrightRuntime) -> None:
     service = settings_service(rt.project_context.project_root)
-    _notice(rt, run_settings_command(text, service))
+    words = text.split()[1:]
+    if words not in ([], ["all"]):
+        said, code, params = run_settings_command(text, service)
+        _notice(rt, said, code=code, **params)
+        return
+    view = service.describe()
+    rows, paths = settings_rows(view, every=bool(words)), view["paths"]
+    _notice(
+        rt, f"Settings (new sessions use these; environment variables override the files)\n{rows}",
+        code="notice.settings.all" if words else "notice.settings" if rows else "notice.settings.none",
+        rows=rows, user=paths["user"], project=paths["project"] or "-",
+    )
 
 
 def _cmd_loop(text: str, rt: WrightRuntime) -> None:
     registry = rt.services.loop_registry
     if registry is None:
-        raise RuntimeError("in-session loop runtime is not configured")
+        raise coded(RuntimeError("in-session loop runtime is not configured"), "notice.command_unavailable", command="/loop")
     _handle_loop_command(text, registry, rt)
 
 
@@ -272,6 +261,14 @@ def slash_command_matches(
     return tuple(command for command in commands.values() if command.name.startswith(prefix))
 
 
+def _refuse(rt: WrightRuntime, command: str, error: Exception) -> None:
+    """Say why a typed command did nothing."""
+    code, params = error_display(error)
+    if not code:
+        code, params = "notice.command_failed", {"command": command, "reason": str(error)}
+    _notice(rt, f"{command} rejected: {error}", code=code, **params)
+
+
 def dispatch_slash(text: str, rt: WrightRuntime) -> bool:
     """Handle a slash command. Returns True if `text` was a known command."""
     stripped = text.strip()
@@ -286,7 +283,7 @@ def dispatch_slash(text: str, rt: WrightRuntime) -> bool:
             return False
         command.handler(text, rt)
     except Exception as exc:
-        _notice(rt, f"{head} rejected: {exc}")
+        _refuse(rt, head, exc)
     return True
 
 
@@ -319,8 +316,8 @@ def _dispatch_attachment_command(text: str, rt: WrightRuntime) -> tuple[bool, st
             added = drafts.attach_paths([item[1:-1] if len(item) >= 2 and item[0] == item[-1] and item[0] in "\"'" else item for item in shlex.split(tail, posix=os.name != "nt")])
             names = ", ".join(record.filename for record in added)
             _notice(rt, f"Attached: {names}", code="notice.attached", names=names)
-        except (AttachmentError, ValueError) as exc:
-            _notice(rt, str(exc))
+        except (AttachmentError, OSError, ValueError) as exc:
+            _refuse(rt, head, exc)
         return True, None
     if head == "/attachments":
         text, code, params = _attachment_notice(rt)
@@ -335,7 +332,7 @@ def _dispatch_attachment_command(text: str, rt: WrightRuntime) -> tuple[bool, st
             names = ", ".join(record.filename for record in removed)
             _notice(rt, f"Removed: {names}", code="notice.removed", names=names)
         except AttachmentError as exc:
-            _notice(rt, str(exc))
+            _refuse(rt, head, exc)
         return True, None
     if head == "/send":
         return False, tail.strip()
@@ -356,6 +353,8 @@ def _publish_turn_terminal(
     command_id: str,
     started_turn_id: str,
     failure: Exception | None = None,
+    *,
+    first_message: int | None = None,
 ) -> None:
     """Publish the terminal event after the session record exists.
 
@@ -370,7 +369,7 @@ def _publish_turn_terminal(
     run = session.current_run()
     if run is not None:
         payload.update(run_result_fields(run, session))
-    payload["message_ids"] = turn_message_ids(session)
+    payload["message_ids"] = turn_message_ids(session, first_message)
     if failure is not None:
         payload["error"] = _failure_text(failure)
         payload.update(_failure_code(*error_display(failure)))
@@ -396,6 +395,104 @@ def _publish_turn_terminal(
             payload["error"] = detail
             payload.update(_failure_code(run.error_code, run.error_params))
         rt.publisher.publish("turn.failed", payload, turn_id=identity)
+
+
+def _run_turn(
+    rt: WrightRuntime,
+    work: Callable[[], object],
+    opening: dict[str, object],
+    *,
+    command_id: str = "",
+) -> None:
+    """Run one turn of the root agent, whether a person or an event started it.
+
+    It holds the directory meanwhile, can be stopped, and tells every interface
+    when it starts and how it ends. ``opening`` says what started it.
+    """
+    session_state = rt.session_state
+    first_message = len(session_state.message_records)
+    turn_id = f"{session_state.session_id}:{first_message}"
+    coordinator = getattr(rt, "directory_coordinator", None)
+    lease = None
+    token = None
+    rt.agent_idle.clear()
+    if coordinator is not None:
+        try:
+            lease = coordinator.acquire(
+                rt.project_context.execution_root,
+                kind="turn",
+                holder_id=command_id or turn_id,
+                session_id=session_state.session_id,
+                label=f"session {session_state.session_id}",
+                cancel=rt.cancellation_event,
+                on_queued=lambda reason: _publish_execution(rt, "queued", reason),
+            )
+        except DirectoryWaitCancelled:
+            rt.agent_idle.set()
+            _publish_execution(rt, "idle")
+            return
+        token = bind_directory_work(coordinator, lease)
+        _publish_execution(rt, "running")
+    try:
+        rt.publisher.publish(
+            "turn.started",
+            {**opening, "message_index": first_message, "command_id": command_id},
+            turn_id=turn_id,
+        )
+        try:
+            work()
+            _publish_turn_terminal(rt, command_id, turn_id, first_message=first_message)
+        except Exception as exc:
+            # The turn failed before the Agent could record it (for example
+            # while preparing the Run). Record and report it, but keep the
+            # session alive: one bad turn must not close the conversation.
+            logger.warning("turn failed outside the agent loop", exc_info=True)
+            if session_state.current_run_status() not in {"completed", "failed", "cancelled", "interrupted", "idle"}:
+                session_state.mark_failed(_failure_text(exc), *error_display(exc))
+                checkpoint = getattr(rt.agent, "checkpoint", None)
+                if callable(checkpoint):
+                    checkpoint()
+            _publish_turn_terminal(rt, command_id, turn_id, failure=exc, first_message=first_message)
+    finally:
+        if token is not None:
+            reset_directory_work(token)
+        if lease is not None:
+            lease.release()
+        # Before the event: a client that reads the session on seeing "idle"
+        # would otherwise be told "running", and no later event corrects it.
+        rt.agent_idle.set()
+        if coordinator is not None:
+            _publish_execution(rt, "idle")
+
+
+def _wake(rt: WrightRuntime, event: dict) -> None:
+    """Let the agent go on because of ``event``, in a turn of its own that nobody typed."""
+    # A stop meant for an earlier turn must not end this one.
+    rt.cancellation_event.clear()
+    _run_turn(rt, lambda: rt.agent.run_runtime_event(event), {"prompt": "", "wake": wake_fields(event)})
+
+
+def _tell_later(rt: WrightRuntime, identifier: str) -> None:
+    """The agent hears of it with the next message, or it would still count on the task."""
+    keep = getattr(getattr(rt.agent, "ended_meanwhile", None), "keep", None)
+    if callable(keep):
+        keep(identifier)
+
+
+def _tell_ended(rt: WrightRuntime, task: dict, identifier: str) -> None:
+    """Say that background work ended when the agent is not woken for it."""
+    _tell_later(rt, identifier)
+    ended = {"completed": "ended", "failed": "failed", "cancelled": "stopped"}.get(str(task.get("status")), "ended")
+    name = wake_fields({"type": "task_notification", "task": task})["text"] or identifier
+    _notice(rt, f"background task {identifier} {ended}: {name}", code=f"notice.background_{ended}", task=name)
+
+
+def _of_this_request(session, run_id: str) -> bool:
+    """Whether a run works on what the person asked last. Being woken starts a new run for the same request."""
+    active, run = session.active_run(), session.runs.get(run_id)
+    if active is None or run is None:
+        return False
+    return (run.root_run_id or run.run_id) == (active.root_run_id or active.run_id)
 
 
 def process_session_event(
@@ -469,95 +566,51 @@ def process_session_event(
             from ..workspace.references import capture_turn_references
 
             user_input, captured = capture_turn_references(rt, user_input, references)
-        turn_id = f"{session_state.session_id}:{len(session_state.message_records)}"
-        coordinator = getattr(rt, "directory_coordinator", None)
-        lease = None
-        token = None
-        if coordinator is not None:
-            try:
-                lease = coordinator.acquire(
-                    rt.project_context.execution_root,
-                    kind="turn",
-                    holder_id=command_id or turn_id,
-                    session_id=session_state.session_id,
-                    label=f"session {session_state.session_id}",
-                    cancel=rt.cancellation_event,
-                    on_queued=lambda reason: _publish_execution(rt, "queued", reason),
-                )
-            except DirectoryWaitCancelled:
-                agent_idle.set()
-                _publish_execution(rt, "idle")
-                return False
-            token = bind_directory_work(coordinator, lease)
-            _publish_execution(rt, "running")
-        rt.publisher.publish(
-            "turn.started",
+        _run_turn(
+            rt,
+            lambda: rt.agent.run(
+                user_input,
+                cancellation_check=rt.cancellation_event.is_set,
+                attachment_ids=attachment_ids,
+            ),
             {
                 "prompt": user_input,
-                "message_index": len(session_state.message_records),
-                "command_id": command_id,
                 "references": captured,
                 "attachments": [
                     public_attachment(record)
                     for record in session_state.attachment_records(attachment_ids)
                 ],
             },
-            turn_id=turn_id,
+            command_id=command_id,
         )
-        try:
-            rt.agent.run(
-                user_input,
-                cancellation_check=rt.cancellation_event.is_set,
-                attachment_ids=attachment_ids,
-            )
-            _publish_turn_terminal(rt, command_id, turn_id)
-        except Exception as exc:
-            # The turn failed before the Agent could record it (for example
-            # while preparing the Run). Record and report it, but keep the
-            # session alive: one bad turn must not close the conversation.
-            logger.warning("turn failed outside the agent loop", exc_info=True)
-            if session_state.current_run_status() not in {"completed", "failed", "cancelled", "interrupted", "idle"}:
-                session_state.mark_failed(_failure_text(exc), *error_display(exc))
-                checkpoint = getattr(rt.agent, "checkpoint", None)
-                if callable(checkpoint):
-                    checkpoint()
-            _publish_turn_terminal(rt, command_id, turn_id, failure=exc)
-        finally:
-            if token is not None:
-                reset_directory_work(token)
-            if lease is not None:
-                lease.release()
-            # Before the event: a client that reads the session on seeing "idle"
-            # would otherwise be told "running", and no later event corrects it.
-            agent_idle.set()
-            if coordinator is not None:
-                _publish_execution(rt, "idle")
         return False
 
     if event_type == "TASK_DONE":
         agent_idle.clear()
         try:
-            notice = _completion_notice(rt, str(payload))
+            notice = completion_notice(rt, str(payload))
             if notice is None:
                 logger.warning("ignored unknown background completion event: %s", payload)
             else:
                 task = notice["task"]
-                active = rt.session_state.active_run_id
                 task_run = task.get("run_id") or ""
                 identifier = task.get("command_id") or task.get("agent_task_id") or payload
-                if task_run and task_run != active:
-                    _notice(
-                        rt,
-                        f"background task {identifier} for run {task_run} finished: {task.get('status')}",
-                    )
-                elif rt.session_state.current_run_status() == "failed":
+                if task_run and not _of_this_request(rt.session_state, task_run):
+                    _tell_ended(rt, task, str(identifier))
+                elif task.get("cancel_reason") == STOPPED_BY_USER:
+                    # The person knows; a turn about it would only cost.
+                    _tell_later(rt, str(identifier))
+                    # Views only read again when something is published.
+                    _publish_execution(rt, "idle")
+                elif rt.session_state.current_run_status() in {"failed", "cancelled"}:
                     # The turn already failed (a usage limit, a bad key); waking it
-                    # would send the same request again. The next message picks it up.
-                    _notice(rt, f"background task {identifier} finished: {task.get('status')}")
-                elif _end_already_read(rt.session_state, str(identifier)):
+                    # would send the same request again. Or the person stopped it, and
+                    # it should stay stopped. The next message picks the result up.
+                    _tell_ended(rt, task, str(identifier))
+                elif end_already_read(rt.session_state, str(identifier)):
                     logger.debug("background task %s was already read by the agent", identifier)
                 else:
-                    rt.agent.run_runtime_event(notice)
+                    _wake(rt, notice)
         finally:
             agent_idle.set()
         return False
@@ -566,11 +619,7 @@ def process_session_event(
         # Heard already when a request went out since; otherwise it starts a turn of its own.
         state = rt.session_state
         if rt.lifecycle.has_context() and state.active_run_id and state.current_run_status() not in {"failed", "cancelled"}:
-            agent_idle.clear()
-            try:
-                rt.agent.run_runtime_event({"type": "hook_feedback"})
-            finally:
-                agent_idle.set()
+            _wake(rt, {"type": "hook_feedback"})
         return False
 
     if event_type == "DURABLE_RUN_DUE":
@@ -624,7 +673,7 @@ def process_session_event(
                 else None
             )
             if record is not None and loop_registry is not None:
-                rt.agent.run_runtime_event(loop_registry.runtime_event(record))
+                _wake(rt, loop_registry.runtime_event(record))
         except Exception:
             logger.exception("session loop execution failed: %s", payload)
         finally:
@@ -635,7 +684,7 @@ def process_session_event(
 
     if event_type == "AUTONOMY_ERROR":
         logger.error("autonomy scheduler error: %s", payload)
-        _notice(rt, f"autonomy error: {payload}")
+        _notice(rt, f"autonomy error: {payload}", code="notice.scheduler_failed", detail=payload)
         return False
 
     logger.warning("unknown session event: %s", event_type)

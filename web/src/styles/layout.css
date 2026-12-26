@@ -125,7 +125,7 @@
 
 /* ── Top bar ──────────────────────────────────────────────────────────────── */
 .topbar { border-bottom-color: var(--border-subtle); }
-.conversation-head.topbar { height: 52px; flex-basis: 52px; padding: 0 10px; gap: 8px; background: var(--bg); justify-content: flex-start; }
+.conversation-head.topbar { height: var(--head-height); flex-basis: var(--head-height); padding: 0 10px; gap: 8px; background: var(--bg); justify-content: flex-start; }
 
 /* ── .branch-pill ── */
 .branch-pill { background: var(--hover); border-color: transparent; font-family: var(--font-mono); }
@@ -137,8 +137,17 @@
 /* Header: project / title, quiet status, branch chip. */
 .head-crumb { flex: 0 20 auto; min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 13.5px; }
 .head-sep { color: var(--text-muted); opacity: .6; }
-/* No room for the project's name on a phone: the title keeps the space, without a stray slash. */
-@media (max-width: 600px) { .head-crumb, .head-sep { display: none; } }
+/* The inspector has the terminal's button. */
+@media (max-width: 600px) { .conversation-head .terminal-toggle { display: none; } }
+/* With room for all, a long title gives way: it is the part that reads well when cut.
+   Beside open panels the title needs the room itself: the session list names the project
+   and the branch, and the Changes tab counts the files. */
+@container conversation (min-width: 640px) {
+  .head-crumb, .conversation-head .branch-pill, .conversation-head .branch-pill .dirty { flex-shrink: 0; }
+}
+@container conversation (max-width: 639.9px) {
+  .head-crumb, .head-sep, .conversation-head .branch-pill { display: none; }
+}
 
 /* ── .crumbs ── */
 .conversation-head.topbar .crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13.5px; }
@@ -153,9 +162,7 @@
 }
 
 /* ── .run-pill ── */
-.conversation-head .run-pill { align-items: center; gap: 7px; font-size: 12px; font-weight: 500; padding: 0 10px; height: 24px; border-radius: 99px; white-space: nowrap; }
-.conversation-head .run-pill.running, .conversation-head .run-pill.waiting,
-.conversation-head .run-pill.waiting-input, .conversation-head .run-pill.queued { display: inline-flex; }
+.conversation-head .run-pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; padding: 0 10px; height: 24px; border-radius: 99px; white-space: nowrap; }
 .conversation-head .run-pill.running { color: var(--accent); background: var(--accent-subtle); }
 .conversation-head .run-pill.waiting, .conversation-head .run-pill.waiting-input, .conversation-head .run-pill.queued { color: var(--warning); background: var(--warning-soft); box-shadow: inset 0 0 0 1px var(--warning-border); }
 .conversation-head .run-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }

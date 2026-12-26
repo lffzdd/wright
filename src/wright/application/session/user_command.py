@@ -76,6 +76,7 @@ def run_user_command(rt: WrightRuntime, command: str, command_id: str) -> None:
             timeout=_NO_TIMEOUT,
             run_in_background=False,
             allow_background=False,
+            keep_leftovers=True,
             emit_output=live,
             is_cancelled=rt.cancellation_event.is_set,
             root_turn_id="",
@@ -94,7 +95,7 @@ def run_user_command(rt: WrightRuntime, command: str, command_id: str) -> None:
         data, status, output = {}, "failed", f"{type(exc).__name__}: {exc}"
     code = data.get("returncode")
     notes = [str(data["message"])] if data.get("message") else []
-    if data.get("truncated"):
+    if data.get("truncated") and data.get("command_id"):  # nothing of a stopped command is kept
         notes.append(f"Part of the output is left out. shell_output with command_id {data['command_id']} has all of it.")
     result = UserCommand(
         id=identity, command=command, status=status, output=output.rstrip("\n"),

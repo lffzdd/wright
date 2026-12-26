@@ -3,39 +3,21 @@ import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { McpConfigView, ViewState } from "../../types";
+import { ApprovalBar } from "./ApprovalBar";
 
 type Waiting = { name: string; summary?: string };
 
-/** Asks once about the MCP servers a repository brings along. The answer is kept for the project. */
 function McpApproval({ waiting, answer }: {
   waiting: Waiting[]; answer: (name: string, approved: boolean) => Promise<unknown>;
 }) {
   const tr = useT();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   if (!waiting.length) return null;
-  const answerAll = async (approved: boolean) => {
-    setBusy(true); setError("");
-    try {
+  return <ApprovalBar icon={<Plugs size={14} aria-hidden="true" />} question={tr("web.mcp.approval")}
+    rows={waiting.map((server) => ({ key: server.name, text: `${server.name}: ${server.summary}` }))}
+    approve={tr("web.mcp.approve")} refuse={tr("web.mcp.refuse")}
+    answer={async (approved) => {
       for (const server of waiting) await answer(server.name, approved);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return <div className="mcp-approval runbar" role="group" aria-label={tr("web.mcp.approval")}>
-    <Plugs size={14} aria-hidden="true" />
-    <div className="mcp-approval-text">
-      <span>{tr("web.mcp.approval")}</span>
-      {waiting.map((server) => <code key={server.name} title={server.summary}>{server.name}: {server.summary}</code>)}
-      {error && <span className="form-error" role="alert">{error}</span>}
-    </div>
-    <button type="button" className="button" disabled={busy} onClick={() => { void answerAll(false); }}>{tr("web.mcp.refuse")}</button>
-    <button type="button" className="button primary" disabled={busy} onClick={() => { void answerAll(true); }}>
-      {tr("web.mcp.approve")}
-    </button>
-  </div>;
+    }} />;
 }
 
 /** In an open session, where an approved server connects at once. */

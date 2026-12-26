@@ -23,11 +23,14 @@ from ..rendering.permission import (
     choice_text,
     request_rows,
 )
+from .format import key_line, verb_of
+from .styles import GRAY, YELLOW
 
 PERMISSION_FIELDS = (
     "tool_name", "subject", "risk_flags", "reason", "targets", "choices", "principal", "operation",
-    "grant_summary", "preview", "change", "cwd", "command", "http_method", "http_target", "shell_note",
-    "execution_mode", "reason_code", "reason_params", "summary_code", "summary_params", "publication",
+    "grant_summary", "preview", "change", "cwd", "in_project_root", "command", "command_note", "http_method", "http_target",
+    "shell_note", "execution_mode", "reason_code", "reason_params", "summary_code", "summary_params", "publication",
+    "private_memory",
 )
 # Enter counts as an answer only after this long without a key: a request may
 # appear while the person is typing, and must not be approved by that typing.
@@ -35,6 +38,26 @@ _TYPING_PAUSE = 0.5
 
 
 _MORE = "more-answers"
+
+
+def _waiting(text: str) -> Content:
+    """The heading of a dialog that Wright waits for, marked like the rows of the conversation."""
+    return Content.assemble(("◆ ", YELLOW), text)
+
+
+class DialogBox(Vertical):
+    """A dialog at the bottom of the window. The conversation moves up, so that its end stays readable."""
+
+    def on_resize(self, event: Resize) -> None:
+        self._make_room(event.size.height + 1)  # the frame, without the edge of the message box
+
+    def on_unmount(self) -> None:
+        self._make_room(None)
+
+    def _make_room(self, height: int | None) -> None:
+        if self.app.screen_stack:
+            for composer in self.app.screen_stack[0].query("#composer-wrap"):
+                composer.styles.min_height = height
 
 
 class ChoiceButton(Button):
@@ -63,14 +86,14 @@ class PermissionModal(ModalScreen[str]):
         self._seen = False  # moving between the answers shows that the request was noticed
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog", classes="permission"):
-            yield Static(t("permission.title"), classes="dialog-kicker")
-            yield Static(self.tool_name, classes="dialog-title", markup=False)
+        with DialogBox(id="dialog", classes="permission"):
+            yield Static(_waiting(t("permission.title")), classes="dialog-kicker")
+            yield Static(verb_of(self.tool_name), classes="dialog-title", markup=False)
             with VerticalScroll(classes="dialog-details", can_focus=False):
-                for name, value in request_rows(self.request):
+                for name, value in request_rows(self.request, from_top=True):
                     gap = "\n" if "\n" in value else "  "
                     shown = Content.from_rich_text(value) if isinstance(value, Text) else value
-                    yield Static(Content.assemble((name, "#c4a35a"), gap, shown))
+                    yield Static(Content.assemble((name, GRAY), gap, shown))
                 for choice in self.choices:
                     if _has_tasks(choice):
                         label, scope, _ = choice_text(choice)
@@ -86,7 +109,7 @@ class PermissionModal(ModalScreen[str]):
                         button.display = False
                         yield button
             yield Static("", classes="dialog-choice-detail", markup=False)
-            yield Static(t("tui.permission.hint"), classes="dialog-hint", markup=False)
+            yield Static(key_line(t("tui.permission.hint")), classes="dialog-hint")
 
     def _answer(self, number: int, choice: dict[str, Any]) -> ChoiceButton:
         ident = str(choice.get("id") or "deny")
@@ -168,10 +191,12 @@ def _has_tasks(choice: dict[str, Any]) -> bool:
 
 
 class AskUserModal(ModalScreen[str | None]):
+    """A question of the agent. Its options answer like those of an approval; typing goes to the field below."""
+
     BINDINGS: ClassVar[list[Binding]] = [
         Binding("escape", "cancel", "Cancel", show=False),
-        Binding("up", "app.focus_previous", show=False, priority=True),
-        Binding("down", "app.focus_next", show=False, priority=True),
+        Binding("up,shift+tab", "move(-1)", show=False, priority=True),
+        Binding("down,tab", "move(1)", show=False, priority=True),
     ]
 
     def __init__(
@@ -184,36 +209,58 @@ class AskUserModal(ModalScreen[str | None]):
         self.question = question
         self.context = context
         self.options = options
+        self._last_key = time.monotonic()
+        self._seen = False  # a key after a pause shows that the question was noticed
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
-            yield Static(t("cli.answer_needed"), classes="dialog-kicker")
+        with DialogBox(id="dialog"):
+            yield Static(_waiting(t("cli.answer_needed")), classes="dialog-kicker")
             yield Static(self.question, classes="dialog-title", markup=False)
             if self.context:
                 yield Static(self.context, classes="dialog-reason", markup=False)
             if self.options:
                 with VerticalScroll(classes="dialog-options", can_focus=False):
                     for idx, option in enumerate(self.options, start=1):
-                        yield Button(Content(f"{idx}. {option}"), id=f"opt-{idx}", variant="primary")
-            yield Input(placeholder=t("tui.ask.placeholder"), id="answer")
+                        yield ChoiceButton(Content(f"{idx}. {option}"), id=f"opt-{idx}", compact=True)
+            yield Input(placeholder=t("tui.ask.other" if self.options else "tui.ask.placeholder"), id="answer", select_on_focus=False)
+            yield Static(key_line(t("tui.ask.hint" if self.options else "tui.ask.hint_text")), classes="dialog-hint")
 
     def on_mount(self) -> None:
-        self.query_one("#answer", Input).focus()
+        self._last_key = time.monotonic()  # nobody could read it before this
+        self.query_one("#opt-1" if self.options else "#answer").focus()
+
+    async def on_event(self, event: Event) -> None:
+        if isinstance(event, Key):
+            now = time.monotonic()
+            self._seen = self._seen or now - self._last_key >= _TYPING_PAUSE
+            self._last_key = now
+            answer = self.query_one("#answer", Input)
+            if event.key == "enter" and not self._seen:
+                return
+            if self.focused is not answer and event.is_printable and event.character:
+                if self._seen and event.character.isdecimal() and 1 <= int(event.character) <= len(self.options):
+                    self.dismiss(self.options[int(event.character) - 1])
+                else:
+                    answer.focus()
+                    answer.insert_text_at_cursor(event.character)
+                return
+        await super().on_event(event)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        ident = event.button.id or ""
-        if ident.startswith("opt-"):
-            try:
-                idx = int(ident.split("-", 1)[1]) - 1
-            except ValueError:
-                return
-            if 0 <= idx < len(self.options):
-                self.dismiss(self.options[idx])
+        self.dismiss(self.options[int((event.button.id or "").removeprefix("opt-")) - 1])
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         value = event.value.strip()
         if value:
             self.dismiss(value)
+
+    def action_move(self, step: int) -> None:
+        # Priority keys never reach ``on_event``, so the move is noted here.
+        self._seen = True
+        if step > 0:
+            self.focus_next()
+        else:
+            self.focus_previous()
 
     def action_cancel(self) -> None:
         self.dismiss(None)
@@ -231,7 +278,7 @@ class ResumeModal(ModalScreen[str | None]):
         self.sessions = sessions
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with DialogBox(id="dialog"):
             yield Static("/resume", classes="dialog-kicker", markup=False)
             yield Static(t("tui.resume.title"), classes="dialog-title")
             with VerticalScroll(classes="dialog-options", can_focus=False):
@@ -239,6 +286,7 @@ class ResumeModal(ModalScreen[str | None]):
                     goal = str(session.get("user_goal") or t("cli.no_goal")).replace("\n", " ")
                     label = f"{str(session.get('saved_at') or '')[:16].replace('T', ' ')}  {goal}".strip()
                     yield ChoiceButton(Content(label), id=f"session-{index}", compact=True)
+            yield Static(key_line(t("tui.ask.hint")), classes="dialog-hint")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         ident = event.button.id or ""
@@ -249,6 +297,49 @@ class ResumeModal(ModalScreen[str | None]):
         except (ValueError, IndexError):
             return
         self.dismiss(str(session["session_id"]))
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class PickModal(ModalScreen[str | None]):
+    """One of a few settings: ``options`` are the value, its name and what it means."""
+
+    BINDINGS: ClassVar[list[Binding]] = [
+        Binding("escape", "cancel", "Cancel", show=False),
+        Binding("up", "app.focus_previous", show=False, priority=True),
+        Binding("down", "app.focus_next", show=False, priority=True),
+    ]
+
+    def __init__(self, command: str, title: str, options: Sequence[tuple[str, str, str]], current: str) -> None:
+        super().__init__()
+        self.command, self.heading, self.options, self.current = command, title, tuple(options), current
+
+    def compose(self) -> ComposeResult:
+        with DialogBox(id="dialog"):
+            yield Static(self.command, classes="dialog-kicker", markup=False)
+            yield Static(self.heading, classes="dialog-title", markup=False)
+            with Vertical(classes="dialog-choices"):
+                for number, (value, name, _) in enumerate(self.options, 1):
+                    mark = " ✓" if value == self.current else ""
+                    yield ChoiceButton(Content(f"{number}. {name}{mark}"), id=f"pick-{number}", compact=True)
+            yield Static("", classes="dialog-choice-detail", markup=False)
+            yield Static(key_line(t("tui.ask.hint")), classes="dialog-hint")
+
+    def on_mount(self) -> None:
+        values = [value for value, _, _ in self.options]
+        self.query_one(f"#pick-{values.index(self.current) + 1 if self.current in values else 1}").focus()
+
+    def on_descendant_focus(self, event: DescendantFocus) -> None:
+        number = int((event.widget.id or "").removeprefix("pick-"))
+        self.query_one(".dialog-choice-detail", Static).update(self.options[number - 1][2])
+
+    def on_key(self, event: Key) -> None:
+        if event.key.isdecimal() and 1 <= int(event.key) <= len(self.options):
+            self.dismiss(self.options[int(event.key) - 1][0])
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(self.options[int((event.button.id or "").removeprefix("pick-")) - 1][0])
 
     def action_cancel(self) -> None:
         self.dismiss(None)
@@ -268,12 +359,13 @@ class RewindModal(ModalScreen[int | None]):
         self.points = points
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with DialogBox(id="dialog"):
             yield Static("/rewind", classes="dialog-kicker", markup=False)
             yield Static(t("tui.rewind.title"), classes="dialog-title")
             with VerticalScroll(classes="dialog-options", can_focus=False):
                 for point in reversed(self.points):
                     yield ChoiceButton(Content(rewind_point_line(point)), id=f"point-{point['number']}", compact=True)
+            yield Static(key_line(t("tui.ask.hint")), classes="dialog-hint")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(int((event.button.id or "").removeprefix("point-")))
@@ -299,7 +391,7 @@ class RewindFilesModal(ModalScreen[str | None]):
         self.plan = plan
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with DialogBox(id="dialog"):
             yield Static(Content(f"/rewind {rewind_point_line(self.point)}"), classes="dialog-kicker")
             yield Static(t("tui.rewind.confirm"), classes="dialog-title")
             with VerticalScroll(classes="dialog-details rewind-files", can_focus=False):
@@ -308,6 +400,7 @@ class RewindFilesModal(ModalScreen[str | None]):
                 yield ChoiceButton(t("tui.rewind.both"), id="files", compact=True)
                 yield ChoiceButton(t("tui.rewind.chat"), id="chat", compact=True)
                 yield ChoiceButton(t("tui.rewind.cancel"), id="cancel", compact=True, classes="deny")
+            yield Static(key_line(t("tui.ask.hint")), classes="dialog-hint")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(event.button.id if event.button.id in {"files", "chat"} else None)
@@ -333,14 +426,15 @@ class ModelModal(ModalScreen[str | None]):
         self.current = current
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with DialogBox(id="dialog"):
             yield Static("/model", classes="dialog-kicker", markup=False)
             yield Static(t("tui.model.title", model=self.current), classes="dialog-title", markup=False)
             if self.models:
                 with VerticalScroll(classes="dialog-options", can_focus=False):
                     for index, model in enumerate(self.models):
-                        yield ChoiceButton(Content(model), id=f"model-{index}", compact=True)
+                        yield ChoiceButton(Content(f"{model} ✓" if model == self.current else model), id=f"model-{index}", compact=True)
             yield Input(placeholder=t("tui.model.placeholder" if self.models else "tui.model.none"), id="model-input")
+            yield Static(key_line(t("tui.ask.hint")), classes="dialog-hint")
 
     def on_mount(self) -> None:
         # The list is the common way; the field is for a model it does not name.

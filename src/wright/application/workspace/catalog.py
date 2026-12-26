@@ -12,9 +12,9 @@ from pathlib import Path
 from ...common.errors import coded
 from ...core.true_paths import resolved as resolved_path
 from ...core.workspace_registry import (
+    changing_registry,
     identity_for,
     load_registry,
-    save_registry,
 )
 
 
@@ -51,32 +51,30 @@ class WorkspaceCatalog:
                 "error.directory_missing", path=resolved,
             )
         identifier = identity_for(resolved)
-        data = load_registry(self.path)
-        projects = data["projects"]
-        existing = next((item for item in projects if item.get("project_id") == identifier), None)
-        if existing is None:
-            existing = {
-                "project_id": identifier,
-                "name": resolved.name,
-                "root": str(resolved),
-                "registered_at": datetime.now(timezone.utc).isoformat(),
-            }
-            projects.append(existing)
-        if not data.get("selected_project_id"):
-            data["selected_project_id"] = identifier
-        save_registry(data, self.path)
+        with changing_registry(self.path) as data:
+            projects = data["projects"]
+            existing = next((item for item in projects if item.get("project_id") == identifier), None)
+            if existing is None:
+                existing = {
+                    "project_id": identifier,
+                    "name": resolved.name,
+                    "root": str(resolved),
+                    "registered_at": datetime.now(timezone.utc).isoformat(),
+                }
+                projects.append(existing)
+            if not data.get("selected_project_id"):
+                data["selected_project_id"] = identifier
         return {**existing, "selected": data["selected_project_id"] == identifier}
 
     def unregister(self, project_id: str) -> dict[str, object]:
-        data = load_registry(self.path)
-        projects = data["projects"]
-        remaining = [item for item in projects if item.get("project_id") != project_id]
-        if len(remaining) == len(projects):
-            raise _not_registered()
-        data["projects"] = remaining
-        if data.get("selected_project_id") == project_id:
-            data["selected_project_id"] = remaining[0]["project_id"] if remaining else None
-        save_registry(data, self.path)
+        with changing_registry(self.path) as data:
+            projects = data["projects"]
+            remaining = [item for item in projects if item.get("project_id") != project_id]
+            if len(remaining) == len(projects):
+                raise _not_registered()
+            data["projects"] = remaining
+            if data.get("selected_project_id") == project_id:
+                data["selected_project_id"] = remaining[0]["project_id"] if remaining else None
         return {
             "project_id": project_id,
             "removed_from_registry": True,
@@ -85,12 +83,11 @@ class WorkspaceCatalog:
         }
 
     def select(self, project_id: str) -> dict[str, object]:
-        data = load_registry(self.path)
-        match = next((item for item in data["projects"] if item.get("project_id") == project_id), None)
-        if match is None:
-            raise _not_registered()
-        data["selected_project_id"] = project_id
-        save_registry(data, self.path)
+        with changing_registry(self.path) as data:
+            match = next((item for item in data["projects"] if item.get("project_id") == project_id), None)
+            if match is None:
+                raise _not_registered()
+            data["selected_project_id"] = project_id
         return {"selected_project_id": project_id, "root": match.get("root")}
 
     def get(self, project_id: str) -> dict[str, object]:

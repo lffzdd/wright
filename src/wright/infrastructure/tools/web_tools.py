@@ -1,4 +1,5 @@
 from typing import Any
+from urllib.parse import urlsplit
 
 from ...domain.model.tool import AccessTarget, ToolAccess, ToolResult
 from ...domain.model.tool_definition import ALL_ROLES, Tool
@@ -57,7 +58,10 @@ def http_request(
     shown = _shown_response(resp)
     if resp.status_code >= 400:
         # What was wrong with the request is said in the body.
-        return ToolResult.fail(f"HTTP {resp.status_code} {resp.reason_phrase}".rstrip(), data=shown)
+        return ToolResult.fail(
+            f"HTTP {resp.status_code} {resp.reason_phrase}".rstrip(), data=shown,
+            code="error.web_status", params={"host": urlsplit(url).hostname, "status": resp.status_code},
+        )
     return ToolResult.success(shown)
 
 

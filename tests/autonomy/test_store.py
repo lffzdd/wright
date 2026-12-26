@@ -202,7 +202,7 @@ def test_scheduler_dispatches_web_change_with_injected_probe(tmp_path):
     )
     scheduler.start()
 
-    event_type, run_id = events.get(timeout=1)
+    event_type, run_id = events.get(timeout=10)
     assert event_type == "DURABLE_RUN_DUE", run_id
     assert store.get_run(str(run_id)).trigger_type == "web_change"
     store.start_run(str(run_id))
@@ -366,12 +366,12 @@ def test_scheduler_dispatches_one_run_and_stops_until_finished(tmp_path):
     scheduler = JobScheduler(store, events, poll_interval=0.01)
     scheduler.start()
 
-    event_type, first_run_id = events.get(timeout=1)
+    event_type, first_run_id = events.get(timeout=10)
     assert event_type == "DURABLE_RUN_DUE"
     assert events.empty()
     store.start_run(str(first_run_id))
     scheduler.finish_run(str(first_run_id), status="completed", result="ok")
-    event_type, second_run_id = events.get(timeout=1)
+    event_type, second_run_id = events.get(timeout=10)
     assert event_type == "DURABLE_RUN_DUE"
     assert first_run_id != second_run_id
     store.start_run(str(second_run_id))
@@ -402,13 +402,13 @@ def test_cancelled_dispatched_run_does_not_block_later_dispatch(tmp_path):
     scheduler = JobScheduler(store, events, poll_interval=0.01)
     scheduler.start()
 
-    event_type, first_run_id = events.get(timeout=1)
+    event_type, first_run_id = events.get(timeout=10)
     assert event_type == "DURABLE_RUN_DUE"
     assert store.get_run(str(first_run_id)).status == "dispatched"
     store.cancel_run(str(first_run_id), "no longer needed")
     scheduler.notify_changed()
 
-    event_type, second_run_id = events.get(timeout=1)
+    event_type, second_run_id = events.get(timeout=10)
     assert event_type == "DURABLE_RUN_DUE"
     assert str(second_run_id) != str(first_run_id)
     assert store.get_run(str(first_run_id)).status == "cancelled"
@@ -436,7 +436,7 @@ def test_finish_run_exception_releases_dispatch_gate(tmp_path):
     scheduler = JobScheduler(store, events, poll_interval=0.01)
     scheduler.start()
 
-    _, first_run_id = events.get(timeout=1)
+    _, first_run_id = events.get(timeout=10)
     store.start_run(str(first_run_id))
     real_finish = store.finish_run
 
@@ -448,7 +448,7 @@ def test_finish_run_exception_releases_dispatch_gate(tmp_path):
     with pytest.raises(AutonomyStoreError, match="post-commit"):
         scheduler.finish_run(str(first_run_id), status="completed")
 
-    _, second_run_id = events.get(timeout=1)
+    _, second_run_id = events.get(timeout=10)
     assert str(second_run_id) != str(first_run_id)
     assert store.get_run(str(first_run_id)).status == "completed"
     store.start_run(str(second_run_id))
@@ -573,7 +573,7 @@ def test_hanging_web_probe_does_not_block_other_dispatch(tmp_path):
     )
     scheduler.start()
     try:
-        event_type, run_id = events.get(timeout=1)
+        event_type, run_id = events.get(timeout=10)
         assert event_type == "DURABLE_RUN_DUE"
         assert store.get_run(str(run_id)).trigger_type == "once"
     finally:

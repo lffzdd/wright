@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { api } from "../../../api";
-import { present, useT } from "../../../i18n";
+import { getLocale, present, useT } from "../../../i18n";
 import type { HookRun, HooksView } from "../../../types";
-import { formatDuration } from "../../cards/values";
+import { formatDuration } from "../../../numbers";
 import { Icon } from "../../ui/Icon";
 import { Tag } from "../capability";
 import { relativeTime } from "../memory/labels";
+import { ProjectHooks } from "./ProjectHooks";
 import { messageOf, type HooksState } from "./resources";
 
 const RUNS_SHOWN = 5;
@@ -37,7 +38,7 @@ function HookRuns({ runs }: { runs: HookRun[] }) {
           <span className="settings-label row-t">{run.hook}</span>
           <Tag>{run.event}</Tag>
           <Tag tone={RESULT_TONE[run.result]}>{tr(`web.hooks.result.${run.result}`)}</Tag>
-          <span className="hook-run-when" title={when.toLocaleString()}>
+          <span className="hook-run-when" title={when.toLocaleString(getLocale())}>
             {run.duration_ms !== null && <>{formatDuration(run.duration_ms)} · </>}
             {relativeTime(tr, when.toISOString())}
           </span>
@@ -66,6 +67,7 @@ export function HooksCard({ hooks }: { hooks: HooksState }) {
     setChecking(true); setOpenError("");
     const failure = await hooks.refetch();
     void hooks.runs.refetch();
+    void hooks.project.refetch();
     setChecking(false);
     if (failure) return;
     setChecked(true);
@@ -110,6 +112,7 @@ export function HooksCard({ hooks }: { hooks: HooksState }) {
         <code>{hook.command.join(" ")}</code>
       </li>)}
     </ul>}
+    <ProjectHooks hooks={hooks} />
     {runs && (view.path || runs.length > 0) && <HookRuns runs={runs} />}
   </>;
 }

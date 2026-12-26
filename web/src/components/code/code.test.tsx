@@ -5,7 +5,7 @@ import { ToolCard, toolCardFromState, toolCardFromTimeline } from "../cards/Tool
 import { CodeView } from "./CodeView";
 import { CodeWrapContext } from "./codeWrap";
 import { MarkdownContent } from "./Markdown";
-import { parseFileReference } from "./fileRef";
+import { parseFileLink, parseFileReference } from "./fileRef";
 import { languageForPath } from "./highlight";
 import { LatestPlanContext } from "../timeline/latestPlan";
 import { FileContext, OpenFileContext } from "./openFile";
@@ -148,6 +148,34 @@ it("opens only the latest applied plan update", () => {
   expect(cards.map((card) => card.classList.contains("open"))).toEqual([false, true]);
 });
 
+it("folds the latest plan once every step is done", () => {
+  const steps = [{ id: "1", title: "One", status: "completed" }, { id: "2", title: "Two", status: "skipped" }];
+  const { container } = render(<LatestPlanContext.Provider value="p">
+    {toolCardFromTimeline({ id: "p", call_id: "p", kind: "tool", name: "update_plan", phase: "succeeded",
+      arguments: {}, result: { ok: true, data: planAck, display: { objective: "Both", steps } } })}
+  </LatestPlanContext.Provider>);
+  expect(container.querySelector(".plan-tool")?.classList.contains("open")).toBe(false);
+});
+
+it("ends bold text at Chinese punctuation, and leaves other asterisks", () => {
+  const html = (content: string) => render(<MarkdownContent content={content} />).container.querySelector("p")?.innerHTML;
+  expect(html("**例外：**如果没有")).toBe("<strong>例外：</strong>如果没有");
+  expect(html("改用**“新名字”**后重试")).toBe("改用<strong>“新名字”</strong>后重试");
+  expect(html("**结果（*快*）**已保存，**另外**也好"))
+    .toBe("<strong>结果（<em>快</em>）</strong>已保存，<strong>另外</strong>也好");
+  expect(html("甲 ** 乙，** 丙")).toBe("甲 ** 乙，** 丙");
+  expect(html("`**例外：**如果`")).toContain("**例外：**如果</code>");
+});
+
+it("links an address written as code", () => {
+  const { container } = render(<MarkdownContent
+    content={"Open `http://localhost:4173`, or [`https://a.example`](https://b.example) and `http://`."} />);
+  expect([...container.querySelectorAll("a")].map((link) => [link.getAttribute("href"), link.textContent])).toEqual([
+    ["http://localhost:4173", "http://localhost:4173"], ["https://b.example", "https://a.example"],
+  ]);
+  expect(container.querySelector("a")?.getAttribute("target")).toBe("_blank");
+});
+
 it("shows a turned-down plan update with no plan yet as one warning, not the error twice", () => {
   const err = "Unknown step id: step_1";
   const { container } = render(toolCardFromTimeline({ id: "p", kind: "tool", name: "update_plan", phase: "failed",
@@ -198,6 +226,7 @@ it("parses workspace file references and ignores urls or version numbers", () =>
   expect(parseFileReference("file:///repo/src/main.py#L7")).toEqual({ path: "/repo/src/main.py", line: 7 });
   expect(parseFileReference("Markdown.tsx")).toEqual({ path: "Markdown.tsx" });
   expect(parseFileReference("App.tsx:116")).toEqual({ path: "App.tsx", line: 116 });
+  expect(parseFileReference("src/host.py:300-364")).toEqual({ path: "src/host.py", line: 300 });
   expect(parseFileReference("https://example.com/a.ts:116")).toBeNull();
   expect(parseFileReference("https://example.com/a.ts")).toBeNull();
   expect(parseFileReference("v1.2.3")).toBeNull();
@@ -249,4 +278,78 @@ it("highlights and opens only server-verified files and requests resolution for 
   fireEvent.click(screen.getByText("web"));
   expect(openFile).toHaveBeenCalledTimes(countBefore);
   expect(container.querySelector('[data-file-path="v1.2.3"]')).toBeNull();
+});
+
+it("reads any name in a link, with the addresses models write", () => {
+  expect(parseFileLink("sandbox:/repo/clean.csv")).toEqual({ path: "/repo/clean.csv" });
+  expect(parseFileLink("sandbox:///repo/clean.csv")).toEqual({ path: "/repo/clean.csv" });
+  expect(parseFileLink("file:///repo/a%20b.md#L5")).toEqual({ path: "/repo/a b.md", line: 5 });
+  expect(parseFileLink("%E6%8A%A5%E5%91%8A.md")).toEqual({ path: "./报告.md" });
+  expect(parseFileLink("docs/start.md#update-it")).toEqual({ path: "docs/start.md" });
+  expect(parseFileLink("./out/")).toEqual({ path: "./out" });
+  for (const other of ["https://example.com", "mailto:a@example.com", "#part", "//example.com/a", "javascript:alert(1)"]) {
+    expect(parseFileLink(other)).toBeNull();
+  }
+});
+
+it("opens a linked file in the panel and never leaves the page for one", () => {
+  const openFile = vi.fn();
+  const resolve = (path: string) => (path === "/repo/clean.csv" ? "clean.csv" : null);
+  render(<FileContext.Provider value={{ resolve }}><OpenFileContext.Provider value={openFile}>
+    <MarkdownContent content={"[data](sandbox:/repo/clean.csv) and [gone](gone.csv)"} />
+  </OpenFileContext.Provider></FileContext.Provider>);
+  expect(fireEvent.click(screen.getByText("data"))).toBe(false);
+  expect(openFile).toHaveBeenCalledWith("clean.csv", undefined);
+  expect(fireEvent.click(screen.getByText("gone"))).toBe(false);
+  expect(openFile).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("gone").hasAttribute("data-file-resolvable")).toBe(false);
+});
+
+it("draws a picture of the project in the answer, and names one that is not there", () => {
+  const openFile = vi.fn();
+  const resolve = (path: string) => (path === "out/sales.png" ? path : null);
+  render(<FileContext.Provider value={{ resolve, pictureUrl: (path) => `/picture?path=${path}` }}>
+    <OpenFileContext.Provider value={openFile}>
+      <MarkdownContent content={"![Sales](out/sales.png)\n\n![Lost](lost.png)"} />
+    </OpenFileContext.Provider></FileContext.Provider>);
+  const picture = screen.getByRole("img", { name: "Sales" });
+  expect(picture.getAttribute("src")).toBe("/picture?path=out/sales.png");
+  fireEvent.click(picture);
+  expect(openFile).toHaveBeenCalledWith("out/sales.png", undefined);
+  expect(screen.getByText("Lost")).toBeTruthy();
+  fireEvent.error(picture);
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.getByText("Sales")).toBeTruthy();
+});
+
+it("follows a table of contents, and names pictures on the web instead of loading them", () => {
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = function () { scrolled(this.textContent); };
+  const badge = "[![CI](https://example.com/badge.svg)](https://example.com/ci) ![Photo](https://example.com/p.png)";
+  render(<MarkdownContent content={`[Go](#快速-start--go)\n\n${badge}\n\n## 快速 Start / Go!`} />);
+  expect(fireEvent.click(screen.getByText("Go"))).toBe(false);
+  expect(scrolled).toHaveBeenCalledWith("快速 Start / Go!");
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.getByRole("link", { name: "CI" }).getAttribute("href")).toBe("https://example.com/ci");
+  expect(screen.getByRole("link", { name: "Photo" }).getAttribute("href")).toBe("https://example.com/p.png");
+});
+
+it("opens web links beside the console, while other links stay in it", () => {
+  render(<MarkdownContent content={"[docs](https://example.com/a) and [part](#part)"} />);
+  const link = screen.getByRole("link", { name: "docs" });
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(screen.getByRole("link", { name: "part" }).getAttribute("target")).toBeNull();
+});
+
+it("names a picture it has no address for", () => {
+  const { container } = render(<MarkdownContent content={"![Logo](img/a.png) ![](b.png) ![Web](data:image/png;base64,AA==)"} />);
+  expect(screen.getByText("Logo").tagName).toBe("EM");
+  expect([...container.querySelectorAll("img")].map((image) => image.alt)).toEqual(["Web"]);
+});
+
+it("keeps the marks of a task list", () => {
+  render(<MarkdownContent content={"- [x] Read the folders\n- [ ] Add tests\n- plain"} />);
+  expect(screen.getAllByRole("listitem").map((item) => item.textContent?.replace(/\s+/g, " ").trim()))
+    .toEqual(["☑ Read the folders", "☐ Add tests", "plain"]);
 });

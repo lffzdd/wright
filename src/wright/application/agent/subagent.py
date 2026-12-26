@@ -95,13 +95,14 @@ SPAWN_AGENT_PARAMETERS = {
 
 SPAWN_AGENT_DESCRIPTION = (
     "Hand a self-contained subtask to a child subagent with an isolated context. "
-    "Consecutive spawn_agent calls may run concurrently; the control plane "
-    "records agent_task_id, parent/child links, status, budget, and usage. "
+    "Calls sent in one reply run at the same time. A call sent in a later reply only "
+    "starts once the earlier ones have finished, so send the calls for independent "
+    "subtasks together. "
+    "The child shares the workspace and permission boundary, but not your "
+    "history, long-term memory, or ask_user: put everything it needs in the task. "
     "agent_task_id identifies this delegation, not a reusable Agent. "
     "Use get_agent, wait_agent, or cancel_agent with that id. "
-    "Child Agents share the workspace and permission boundary, but not parent "
-    "history, long-term memory, or ask_user. "
-    "run_in_background=true is root-only; completion notifies the parent session."
+    "run_in_background=true is root-only; you are told when it ends, with its result, both while you work and after your reply."
 )
 
 
@@ -427,6 +428,7 @@ def make_spawn_agent_tool(
             child_session,
             bind_identity(child_session),
             allow_background=False,
+            limits=delegation.command_limits,
         )
         child_resources = RuntimeResources(child_session.session_id, commands=child_commands)
         child_assembly = delegation.assemble_child(child_session, child_resources, journal_factory) if delegation.assemble_child else assemble_tool_capabilities(
@@ -567,8 +569,8 @@ def make_spawn_agent_tool(
                 return ToolResult.fail(finished.error, data=agent_execution_view(finished))
             launched = agent_execution_view(record)
             launched["message"] = (
-                "Delegation is running in the background. Use get_agent, "
-                "wait_agent, or cancel_agent with this agent_task_id."
+                "Delegation is running in the background. You are told when it ends. Use get_agent, "
+                "wait_agent, or cancel_agent with this agent_task_id before that."
             )
             return ToolResult.success(launched)
         return run_child()

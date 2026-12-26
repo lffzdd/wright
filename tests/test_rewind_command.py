@@ -40,6 +40,9 @@ class Writer(test_session_switching.Model):
             self.calls += 1
             yield response(calls=[{"id": f"call_{self.calls}", "name": "write", "arguments": {
                 "file": "a.txt", "content": text.removeprefix("write ") + "\n"}}])
+        elif last["role"] == "user" and text.startswith("run "):
+            self.calls += 1
+            yield response(calls=[{"id": f"call_{self.calls}", "name": "shell", "arguments": {"command": text.removeprefix("run ")}}])
         else:
             yield response(content="done" if last["role"] == "tool" else f"heard {text}")
 
@@ -109,6 +112,12 @@ def test_the_message_comes_back_and_is_not_sent_again(session, line, left, said)
     assert _prompts(session.service) == ["write one", "something else"]
 
 
+def test_the_size_of_the_context_is_known_after_going_back(session):
+    before = session.service.view()["context_tokens"]
+    _run(session.service, "/rewind 2 chat")
+    assert 0 < session.service.view()["context_tokens"] < before
+
+
 def test_a_turn_without_changes_needs_no_second_answer(session, directory):
     result, _ = _run(session.service, "/rewind 3")
     assert result["taken"]["prompt"] == "just talk"
@@ -127,11 +136,20 @@ def test_a_file_changed_by_hand_stays_and_is_named(session):
     assert _file(session).read_text() == "by hand\n"
 
 
+def test_a_file_that_changed_while_a_command_ran_is_marked(session):
+    """The person may have saved it then; its contents do not tell."""
+    assert "saved yourself" not in _run(session.service, "/rewind 2")[1]
+    session.service.set_execution_policy(permission_mode="bypass")
+    _wait(session.service, "run echo formatted > a.txt")
+    _result, said = _run(session.service, "/rewind 4")
+    assert "a.txt (changed while this ran: echo formatted > a.txt)" in said and "saved yourself" in said
+
+
 def test_a_busy_session_refuses(session, model):
     session.service.submit("slow one")
     with pytest.raises(SessionServiceError) as caught:
         _run(session.service, "/rewind 1 chat")
-    assert "/stop-all" in error_text(caught.value)
+    assert "/tasks stop all" in error_text(caught.value)
     model.release.set()
 
 

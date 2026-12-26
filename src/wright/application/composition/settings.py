@@ -21,10 +21,16 @@ from ...core.paths import (
     wright_home,
 )
 from ...core.temp_files import prune_session_temps, session_temp, shared_temp
+from ...domain.gateway.tool_capabilities import CommandLimits
 from ...domain.model.llm.catalog import ModelRouter
 from ...domain.model.llm.providers import ProviderConfigError, ProviderRegistry
 from ...domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
-from ...domain.model.settings import KnowledgeSettings, SettingsError, WrightSettings
+from ...domain.model.settings import (
+    KnowledgeSettings,
+    SettingsError,
+    ToolsSettings,
+    WrightSettings,
+)
 from ...infrastructure.chatgpt import LocalChatGPTAuth
 from ...infrastructure.config.bundle import ConfigBundle
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
@@ -64,6 +70,8 @@ from ..skills.catalog import EnabledSkills
 from ..workspace.mcp_config import McpConfigService
 from .knowledge import knowledge_status as inspect_knowledge
 from .knowledge import rebuild_knowledge, try_knowledge_search
+from .lifecycle_loader import hooks_path
+from .project_hooks import ProjectHooks
 
 logger = get_logger(__name__)
 _chatgpt_lock = threading.Lock()
@@ -101,6 +109,12 @@ def settings_service(project_root: Path | None) -> SettingsService:
 
 def secrets_service() -> SecretsService:
     return SecretsService(DotenvSecretStore(), model_keys=_model_keys)
+
+
+def project_hooks(project_root: Path) -> ProjectHooks:
+    """The hooks a project brings along, with the user's answer to them."""
+    hooks = settings_service(None).load().hooks
+    return ProjectHooks(project_root, project_root, trust_all=hooks.trust_project, chosen=hooks_path(hooks.config))
 
 
 def _model_keys() -> tuple[str, ...]:
@@ -185,6 +199,12 @@ def skill_switches(project_root: Path | None) -> EnabledSkills:
     directories = skill_directories(project_root) if project_root is not None else [user_skills_dir(), builtin_skills_dir()]
     shared = SharedFolders(project_root) if project_root is not None else None
     return EnabledSkills(SkillRegistry(directories, PluginLibrary(), shared), disabled_skills(project_root), write_disabled_skills(project_root))
+
+
+def command_limits(tools: ToolsSettings) -> CommandLimits:
+    if tools.shell_output == "default":
+        return CommandLimits(hard_timeout=tools.shell_timeout)
+    return CommandLimits(shown_bytes=int(tools.shell_output), hard_timeout=tools.shell_timeout)
 
 
 def load_settings(project_root: Path | None) -> WrightSettings:
@@ -338,6 +358,7 @@ class TemporaryRoots:
         self._pruned = False
 
     def __call__(self, session_id: str, apart: tuple[Path, ...]) -> tuple[Path, ...]:
+        """``apart`` are paths without links."""
         try:
             own = session_temp(session_id)
         except OSError:
@@ -349,7 +370,7 @@ class TemporaryRoots:
         shared = shared_temp() if self._shared_allowed() else None
         # A project in /tmp keeps its neighbours out of reach, and nothing Wright
         # itself relies on may sit in a folder that commands can change.
-        if shared is None or any(path.resolve().is_relative_to(shared) for path in (own, *apart)):
+        if shared is None or any(path.is_relative_to(shared) for path in (own.resolve(), *apart)):
             return (own,)
         return own, shared
 
@@ -396,6 +417,7 @@ def write_disabled_skills(project_root: Path | None) -> Callable[[tuple[str, ...
 __all__ = [
     "TemporaryRoots",
     "chatgpt_service",
+    "command_limits",
     "disabled_skills",
     "knowledge_status",
     "load_settings",

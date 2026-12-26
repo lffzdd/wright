@@ -6,6 +6,7 @@ Recall blocks, hook text, and runtime events are not user input.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from ...domain.model.memory import (
@@ -421,26 +422,47 @@ def turn_write_results(session_state: Any) -> list[dict[str, Any]]:
     return results
 
 
-def sole_memory_fact(session_state: Any) -> tuple[str, str] | None:
-    """A memory-only turn about a single fact. Never infer a link from text."""
+def _written_facts(data: Any) -> tuple[dict, ...]:
+    if not isinstance(data, dict):
+        return ()
+    items = data.get("facts", [data.get("fact")])
+    return tuple(item for item in items if isinstance(item, dict)) if isinstance(items, list) else ()
+
+
+@dataclass(frozen=True)
+class MemoryWrites:
+    targets: tuple[dict, ...]
+    rejected: bool
+
+
+def memory_only_writes(session_state: Any) -> MemoryWrites | None:
+    """Distinguish a pure write turn from a turn with independent work."""
     start = int(getattr(session_state, "active_turn_start_step", 0))
-    targets = set()
+    targets = []
+    attempted = rejected = False
     for execution in getattr(session_state, "tool_executions", {}).values():
         if execution.step <= start:
             continue
-        name, _ = _tool_invocation(execution.call)
+        name, args = _tool_invocation(execution.call)
         if name in {"memory_read", "memory_search", "memory_space"}:
             continue
         if name not in {"memory_write", "memory_update"}:
             return None
         result = execution.result
         if result is None or not result.ok:
+            attempted = True
+            # With no arguments there was no proposed content to withhold.
+            rejected |= bool(args)
             continue
-        fact = result.data.get("fact") if isinstance(result.data, dict) else None
-        if not isinstance(fact, dict) or not fact.get("id") or not fact.get("space_id"):
-            return None
-        targets.add((fact["space_id"], fact["id"]))
-    return targets.pop() if len(targets) == 1 else None
+        items = _written_facts(result.data)
+        if not items or any(not item.get("id") or not item.get("space_id") for item in items):
+            # Historical bare success logs carry neither inputs nor ids.
+            rejected |= bool(args)
+            continue
+        targets.extend(items)
+    if attempted or rejected or targets:
+        return MemoryWrites(tuple(targets), rejected)
+    return None
 
 
 def turn_handled_facts(session_state: Any) -> tuple[str, ...]:
@@ -453,10 +475,9 @@ def turn_handled_facts(session_state: Any) -> tuple[str, ...]:
             continue
         if _tool_invocation(execution.call)[0] not in ("memory_write", "memory_update"):
             continue
-        data = execution.result.data
-        fact = data.get("fact") if isinstance(data, dict) else None
-        if isinstance(fact, dict) and isinstance(fact.get("id"), str) and fact["id"] not in ids:
-            ids.append(fact["id"])
+        for fact in _written_facts(execution.result.data):
+            if isinstance(fact.get("id"), str) and fact["id"] not in ids:
+                ids.append(fact["id"])
     return tuple(ids)
 
 

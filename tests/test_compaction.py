@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,6 +15,7 @@ from wright.application.agent.compaction import (
 )
 from wright.application.agent.context import since_last_summary
 from wright.application.composition.agent_factory import create_agent
+from wright.application.workspace.context_usage import calibrate, context_used
 from wright.application.workspace.timeline import project_timeline
 from wright.domain.model.session import (
     COMPACT_SUMMARY_SOURCE,
@@ -108,6 +110,29 @@ def test_compact_summarizes_and_the_next_request_starts_from_the_summary(tmp_pat
     # The summarized records stay in the transcript.
     stored = json.dumps([record.message for record in session.message_records], ensure_ascii=False)
     assert "FIRST-QUESTION" in stored
+
+
+def test_the_size_shown_follows_the_conversation_down_after_a_summary(tmp_path):
+    session = Session.create("size", tmp_path)
+    agent = create_agent(ScriptLLM([_final("a long story. " * 4_000), _final("ok"), "short summary"]), [], session)
+    agent.run("tell me a story")
+    agent.run("shorter")
+    before = context_used(session)
+    assert before > 10_000
+    told = []
+    agent._model_turn.ui.on_usage = lambda *_args, context_tokens=None: told.append(context_tokens)
+    agent.compact()
+    assert context_used(session) < before / 3
+    assert told[-1] == context_used(session)
+
+
+def test_the_size_shown_counts_from_what_the_provider_counted():
+    session = SimpleNamespace(request_context_breakdown={"used": 900}, context_history=[
+        {"estimated": 500, "actual": 400}, {"estimated": 800, "actual": 1_000}, {"estimated": 850},
+    ])
+    assert context_used(session) == calibrate(session.request_context_breakdown, session.context_history)["calibrated_used"]
+    assert context_used(session) == 1_100
+    assert context_used(SimpleNamespace(request_context_breakdown={}, context_history=[])) == 0
 
 
 def test_compact_with_nothing_to_summarize_is_refused(tmp_path):

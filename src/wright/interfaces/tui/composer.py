@@ -22,9 +22,8 @@ class MultilineComposer(TextArea):
     # Windows Terminal keeps ctrl+v for itself.
     BINDINGS: ClassVar = [Binding("ctrl+v,alt+v", "paste", "Paste", show=False)]
 
-    _MIN_VISIBLE_ROWS = 3
+    _MIN_VISIBLE_ROWS = 1
     _MAX_VISIBLE_ROWS = 6
-    _FRAME_ROWS = 2
 
     class Submitted(Message):
         def __init__(self, value: str) -> None:
@@ -52,6 +51,13 @@ class MultilineComposer(TextArea):
 
     class EscapePressed(Message):
         pass
+
+    class PageTurned(Message):
+        """Page up or down, which turns the pages of the conversation."""
+
+        def __init__(self, step: int) -> None:
+            super().__init__()
+            self.step = step
 
     class ModeStepped(Message):
         """Shift+Tab, which the app turns into the next mode."""
@@ -173,7 +179,7 @@ class MultilineComposer(TextArea):
             self._MAX_VISIBLE_ROWS,
             max(self._MIN_VISIBLE_ROWS, self.wrapped_document.height),
         )
-        self.styles.height = rows + self._FRAME_ROWS
+        self.styles.height = rows
 
     def on_key(self, event: Key) -> None:
         # iTerm2's xterm modifyOtherKeys protocol represents Shift+Enter as
@@ -214,6 +220,11 @@ class MultilineComposer(TextArea):
             event.prevent_default()
             event.stop()
             self.post_message(self.EscapePressed() if event.key == "escape" else self.ModeStepped())
+            return
+        if event.key in {"pageup", "pagedown"}:
+            event.prevent_default()
+            event.stop()
+            self.post_message(self.PageTurned(-1 if event.key == "pageup" else 1))
             return
         if event.key in {"up", "down"} and self._leaves_text(event.key):
             if self._recall(-1 if event.key == "up" else 1):

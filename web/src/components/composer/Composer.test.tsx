@@ -42,6 +42,61 @@ describe("composer input", () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it("sends a command typed in full with one Enter, and reads the list once", async () => {
+    const commands = vi.spyOn(api, "commands").mockResolvedValue([
+      { name: "/compact", description: "Shorten", usage: "" }, { name: "/compare", description: "Compare", usage: "" }]);
+    vi.spyOn(api, "skillSwitches").mockResolvedValue({ skills: [] } as never);
+    const { box, submit } = mount("");
+    for (const value of ["/", "/comp", "/compact"]) {
+      fireEvent.change(box, { target: { value, selectionStart: value.length } });
+      await screen.findByRole("option", { name: /compact/ });
+    }
+    expect(commands).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(box, { key: "Enter" });
+    await act(async () => undefined);
+    expect(submit.mock.calls.map((call) => call[1])).toEqual(["/compact"]);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("completes a command that is not typed out yet", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue([{ name: "/compact", description: "Shorten", usage: "" }]);
+    vi.spyOn(api, "skillSwitches").mockResolvedValue({ skills: [] } as never);
+    const { box, submit } = mount("");
+    fireEvent.change(box, { target: { value: "/comp", selectionStart: 5 } });
+    await screen.findByRole("option", { name: /compact/ });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(submit).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Remove .*compact/ })).toBeTruthy();
+  });
+
+  it("does not open the command list over the box after the command was sent", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue([{ name: "/compact", description: "Shorten", usage: "" }]);
+    vi.spyOn(api, "skillSwitches").mockResolvedValue({ skills: [] } as never);
+    const { box, submit } = mount("");
+    fireEvent.change(box, { target: { value: "/compact", selectionStart: 8 } });
+    fireEvent.submit(box.closest("form")!);
+    await act(async () => undefined);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("shows a picture that waits to be sent as itself", async () => {
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:shot", revokeObjectURL: () => undefined }));
+    function Harness() {
+      const [draft, setDraft] = useState<Draft>(emptyDraft());
+      return <Composer sessionId="draft:p" connection="connected" draft={draft} deferUploads running={false}
+        updateDraft={(_, patch) => setDraft(patch)} submit={async () => "accepted"} cancel={async () => undefined} />;
+    }
+    const { container } = render(<Harness />);
+    const files = [new File(["x"], "shot.png", { type: "image/png" }), new File(["x"], "notes.md", { type: "text/markdown" })];
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files } });
+    await screen.findByText("shot.png");
+    expect(Array.from(container.querySelectorAll(".chip img"), (image) => image.getAttribute("src"))).toEqual(["blob:shot"]);
+    fireEvent.click(screen.getByRole("button", { name: /Remove shot\.png/ }));
+    expect(container.querySelector(".chip img")).toBeNull();
+    expect(screen.getByText("notes.md")).toBeDefined();
+  });
+
   it("does not submit while an attachment is still uploading", async () => {
     let finish!: (value: Awaited<ReturnType<typeof api.uploadAttachment>>) => void;
     vi.spyOn(api, "uploadAttachment").mockReturnValue(new Promise((resolve) => { finish = resolve; }));

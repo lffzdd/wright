@@ -87,6 +87,9 @@ function stampTurnResult(items: TimelineItem[], turnId: string | undefined, payl
   const fields: Partial<TimelineItem> = {};
   if (typeof payload.turn_elapsed_ms === "number") fields.turn_elapsed_ms = payload.turn_elapsed_ms;
   if (usage && typeof usage === "object") fields.turn_usage = usage as TimelineItem["turn_usage"];
+  if (payload.turn_changes && typeof payload.turn_changes === "object") {
+    fields.turn_changes = payload.turn_changes as TimelineItem["turn_changes"];
+  }
   if (typeof payload.model_turns === "number") fields.model_turns = payload.model_turns;
   if (!Object.keys(fields).length) return items;
   let last = items.length - 1;
@@ -165,10 +168,14 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     // session's opening stays for its first turn: a message can start both at once.
     next.notices = state.notices.filter((item) => item.kind === "opening").map((item) => ({ ...item, kind: "opened" }));
     next.session = { ...state.session, status: "running" };
-    if (next.timeline) next.timeline = [...next.timeline, {
-      id: `${event.turn_id || event.event_id}:user`, kind: "text", role: "user",
-      turn_id: event.turn_id, text: next.active_turn.prompt, attachments: next.active_turn.attachments,
-    }];
+    const turn = event.turn_id || event.event_id;
+    const wake = event.payload.wake as { name?: string; text?: string } | undefined;
+    if (next.timeline) next.timeline = [...next.timeline, wake
+      ? { id: `${turn}:wake`, kind: "wake", turn_id: event.turn_id, name: wake.name, text: wake.text }
+      : {
+        id: `${turn}:user`, kind: "text", role: "user",
+        turn_id: event.turn_id, text: next.active_turn.prompt, attachments: next.active_turn.attachments,
+      }];
     const commandId = String(event.payload.command_id ?? "");
     next.queued_commands = next.queued_commands.filter((item) => item.command_id !== commandId);
     next.queue_depth = next.queued_commands.length;
@@ -304,6 +311,8 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     next = addNotice(next, event);
   } else if (["system.notice", "system.checkpoint_error", "task.updated"].includes(event.type)) {
     next = addNotice(next, event);
+  } else if (event.type === "session.hooks_updated") {
+    next.project_hooks = event.payload.project_hooks as ViewState["project_hooks"];
   } else if (event.type === "session.mcp_updated") {
     if (Array.isArray(event.payload.mcp_servers)) next.mcp_servers = event.payload.mcp_servers as ViewState["mcp_servers"];
   } else if (event.type === "session.policy_updated") {

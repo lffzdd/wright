@@ -2,21 +2,28 @@ import { Lightbulb, Paperclip } from "@phosphor-icons/react";
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { MarkdownContent } from "../code/Markdown";
 import { useT } from "../../i18n";
+import type { Attachment } from "../../types";
 import { CheckIcon, CopyIcon, EditIcon, ForkIcon, RegenerateIcon, RequestsIcon } from "../ui/chromeIcons";
 import { splitSentText } from "../session/sentText";
 import { RevealCallContext } from "../timeline/revealCall";
+import { MessageImages } from "./MessageImages";
+import { MessageEditor } from "./MessageEditor";
+import { useMessageEdit } from "./messageEdit";
 import { SentText } from "./SentText";
-import { formatDuration } from "./values";
+import { formatDuration } from "../../numbers";
 
 export const UserMessage = memo(function UserMessage({
-  text, userLabel, timestamp, tocId, enter, interjection, onEdit,
+  text, userLabel, timestamp, tocId, enter, interjection, images, sessionId, onEdit,
 }: {
   text: string; userLabel?: string; timestamp?: string; tocId?: string; enter?: boolean; interjection?: boolean;
+  /** Pictures sent with it, of the session they are stored in. */
+  images?: Attachment[]; sessionId?: string;
   onEdit?: () => void;
 }) {
   const tr = useT();
   const { typed, files } = splitSentText(text);
-  return <div className={`msg-row user-msg${enter ? " enter" : ""}`} data-toc-id={tocId}>
+  const edit = useMessageEdit(sessionId, tocId);
+  return <div className={`msg-row user-msg${enter ? " enter" : ""}${edit ? " editing" : ""}`} data-toc-id={tocId}>
     <div className="msg-actions">
       {onEdit && <MessageActionButton label={tr("web.edit_resend")} onClick={onEdit}><EditIcon size={15} /></MessageActionButton>}
       <MessageCopyButton text={typed || files.join(", ")} label={tr("web.copy_message")} />
@@ -26,7 +33,9 @@ export const UserMessage = memo(function UserMessage({
         <span><strong>{userLabel || tr("web.you")}</strong> <span className="muted">{tr(interjection ? "web.user_interjection" : "web.user_instruction")}</span></span>
         {timestamp && <span className="mono muted u-meta">{timestamp}</span>}
       </div>
-      {typed && <SentText text={typed} />}
+      {images && images.length > 0 && sessionId && <MessageImages images={images} sessionId={sessionId} />}
+      {edit && <MessageEditor edit={edit} />}
+      {!edit && typed && <SentText text={typed} />}
       {files.length > 0 && <div className="msg-files">
         {files.map((name) => <span key={name} title={name}><Paperclip size={12} /><span>{name}</span></span>)}
       </div>}

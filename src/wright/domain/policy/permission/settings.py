@@ -1793,10 +1793,16 @@ class PermissionRule:
         return format_authority(host, self.port) if self.port else host
 
     def covers(self, executable: str, executable_target: str, arguments: tuple[str, ...], execution_mode: str) -> bool:
-        """Program identity only: Shell cwd stays in scope and the sandbox still bounds it."""
+        """Program identity only: Shell cwd stays in scope and the sandbox still bounds it.
+
+        The program is the file its path leads to, under the name it was called
+        by: one shim serves many names. The folder it was found in does not
+        count, since version managers give every terminal its own.
+        """
         return (self.kind == "command" and execution_mode == self.execution_mode
                 and executable_target == self.executable_target
-                and (executable, *arguments)[:len(self.argv)] == self.argv)
+                and PurePosixPath(executable).name == PurePosixPath(self.argv[0]).name
+                and arguments[:len(self.argv) - 1] == self.argv[1:])
 
     def matches(
         self,

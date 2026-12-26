@@ -21,7 +21,19 @@ def never_the_real_home(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def isolated_permission_state(tmp_path, monkeypatch, request):
+def the_environment_stays_as_it_was():
+    """``load_env`` and code like it write to ``os.environ`` themselves, which ``monkeypatch`` does not undo."""
+    before = dict(os.environ)
+    yield
+    if assembly := sys.modules.get("wright.application.composition.runtime"):
+        assembly._env_project = None
+    for name in os.environ.keys() - before.keys():
+        del os.environ[name]
+    os.environ.update(before)
+
+
+@pytest.fixture(autouse=True)
+def isolated_permission_state(the_environment_stays_as_it_was, tmp_path, monkeypatch, request):
     if os.name == "nt" and request.node.get_closest_marker("native_sandbox") and os.getenv("WRIGHT_SANDBOX_INTEGRATION") == "1":
         return
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "wright-state"))
@@ -44,6 +56,7 @@ def isolated_temporary_folders(tmp_path_factory, monkeypatch):
 
     root = tmp_path_factory.getbasetemp().resolve()
     monkeypatch.setattr(temp_files, "_parent", lambda: root)
+    monkeypatch.setenv("TMPDIR", str(root))  # for a Wright that the test starts
 
 
 @pytest.fixture(autouse=True)
@@ -145,7 +158,11 @@ def clear_web_tool_caches():
 
 
 @pytest.fixture(autouse=True)
-def _english_interface():
-    """The interface language belongs to the process; a test that changes it must not affect the next one."""
+def _english_interface(monkeypatch):
+    """The interface language belongs to the process; a test that changes it must not affect the next one.
+
+    A Wright that a test starts would otherwise speak the language of the machine.
+    """
+    monkeypatch.setenv("LC_ALL", "en_US.UTF-8")
     yield
     set_locale("en")

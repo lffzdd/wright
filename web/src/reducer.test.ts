@@ -190,6 +190,12 @@ describe("UI event reducer", () => {
     expect(next.mcp_servers).toEqual(servers);
   });
 
+  it("replaces the project's hooks when they are answered for", () => {
+    const hooks = { status: "approved", files: [".claude/settings.json"], hooks: [], problems: [] };
+    const next = applyEvent(state, event(1, "session.hooks_updated", { project_hooks: hooks }));
+    expect(next.project_hooks).toEqual(hooks);
+  });
+
   it("keeps cache hits and cost from task usage, and keeps them when a later event omits them", () => {
     let next = applyEvent(state, event(1, "usage.task", { prompt_tokens: 30 }));
     expect(next.usage.cache_read_tokens).toBeNull();
@@ -304,6 +310,22 @@ describe("UI event reducer", () => {
     ] }, "run-1"));
     const texts = next.timeline?.filter((item) => item.kind === "text").map((item) => [item.id, item.text]);
     expect(texts).toEqual([["msg_4", "go"], ["msg_5", "first"], ["msg_7", "also this"], ["msg_8", "second"]]);
+  });
+
+  it("shows the work of a turn nobody typed, behind what started it", () => {
+    let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", {
+      prompt: "", wake: { name: "command", text: "npm test" },
+    }, "abc:4"));
+    expect(next.active_turn?.turn_id).toBe("abc:4");
+    next = applyEvent(next, event(2, "tool.finished", { call_id: "call-a", name: "read", ok: true }, "abc:4"));
+    next = applyEvent(next, event(3, "content.delta", { piece: "All passed." }, "abc:4"));
+    next = applyEvent(next, event(4, "turn.completed", { turn_elapsed_ms: 1200 }, "step-9"));
+    expect(next.timeline).toMatchObject([
+      { kind: "wake", name: "command", text: "npm test", turn_id: "abc:4" },
+      { kind: "tool", call_id: "call-a" },
+      { kind: "text", role: "assistant", text: "All passed.", turn_elapsed_ms: 1200 },
+    ]);
+    expect(next.active_turn).toBeNull();
   });
 
   it("keeps live ids for a role whose saved ids do not line up", () => {

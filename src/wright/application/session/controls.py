@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -27,6 +29,7 @@ _IMMEDIATE = {
     "/stop": "stop_current",
     "/stop-all": "stop_all",
     "/cancel": "cancel_queued",
+    "/tasks": "tasks",
     "/status": "status",
     "/context": "context",
     "/diff": "diff",
@@ -42,6 +45,7 @@ _IMMEDIATE = {
     "/doc": "document",
     "/rewind": "rewind",
     "/mcp": "mcp",
+    "/hooks": "hooks",
     "/env": "environment",
     "/environment": "environment",
     "/close": "close",
@@ -127,6 +131,8 @@ def apply_control(
         return service.stop_all()
     if action.name == "cancel_queued":
         return _cancel_queued(service, action.argument)
+    if action.name == "tasks":
+        return _tasks(service, action.argument)
     if action.name == "status":
         return service.activity()
     if action.name == "context":
@@ -162,7 +168,7 @@ def apply_control(
             return {"references": service.staged_references()}
         return service.stage_reference(action.argument)
     if action.name == "document":
-        path_text, data = _read_user_file(action.argument)
+        path_text, data = _read_user_file(action.argument, Path(service.runtime.session_state.workspace_dir))
         return service.add_document(service.session_id, path_text, data)
     if action.name == "rename":
         if not action.argument:
@@ -172,6 +178,10 @@ def apply_control(
         return _rewind(service, action.argument)
     if action.name == "mcp":
         return _mcp(service, action.argument)
+    if action.name == "hooks":
+        if action.argument not in {"", "trust", "distrust"}:
+            raise ValueError("use /hooks, /hooks trust or /hooks distrust")
+        return service.trust_project_hooks(action.argument == "trust") if action.argument else service.project_hooks()
     if action.name == "environment":
         summary = service.summary()
         return {
@@ -269,15 +279,42 @@ def _cancel_queued(service: Any, wanted: str) -> dict[str, Any]:
     return {"cancelled": None, "queued": service.queued_messages()}
 
 
-def _read_user_file(argument: str) -> tuple[str, bytes]:
-    from pathlib import Path
-
+def _tasks(service: Any, argument: str) -> dict[str, Any]:
+    """List what runs in the background, or stop the one with a number, or all."""
+    tasks = service.background_tasks()
     if not argument:
-        raise ValueError("document requires a file path")
-    path = Path(argument).expanduser()
+        return {"tasks": tasks}
+    verb, _, wanted = argument.partition(" ")
+    wanted = wanted.strip().removeprefix("#")
+    if verb != "stop" or not wanted:
+        raise ValueError("use /tasks, /tasks stop NUMBER or /tasks stop all")
+    chosen = [task for task in tasks if wanted in {"all", str(task["number"])}]
+    stopped = [task for task in chosen if service.stop_background(task["id"])["stopped"]]
+    return {"tasks": service.background_tasks(), "wanted": wanted, "stopped": stopped, "stopping": len(chosen) > len(stopped)}
+
+
+def _read_user_file(argument: str, project: Path) -> tuple[str, bytes]:
+    """A relative path starts in the project, wherever Wright itself was started."""
+    if not argument:
+        raise coded(ValueError("document requires a file path"), "notice.doc_usage")
+    path = project / Path(argument).expanduser()
+    if not path.exists():
+        path = project / Path(_unquoted(argument)).expanduser()
+    if not path.exists():
+        raise coded(ValueError("document path does not exist"), "error.path_missing", path=path)
     if not path.is_file():
-        raise ValueError("document path is not a file")
+        code = "error.path_is_folder" if path.is_dir() else "error.path_is_special"
+        raise coded(ValueError("document path is not a file"), code, path=path)
     return path.name, path.read_bytes()
+
+
+def _unquoted(typed: str) -> str:
+    """A path the way a terminal pastes a dropped file: in quotes, or with ``\\`` before each space."""
+    try:
+        words = shlex.split(typed, posix=os.name != "nt")
+    except ValueError:
+        return typed
+    return words[0].strip("\"'") if len(words) == 1 else typed
 
 
 __all__ = ["ControlAction", "apply_control", "interpret_control", "restorable_files", "rewind_to", "unknown_command"]

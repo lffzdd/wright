@@ -58,9 +58,10 @@ class TurnBegin(RendererMessage):
 
 
 class SystemNotice(RendererMessage):
-    def __init__(self, text: str | Text) -> None:
+    def __init__(self, text: str | Text, code: str = "") -> None:
         super().__init__()
         self.text = text
+        self.code = code
 
 
 class UserMessage(RendererMessage):
@@ -92,7 +93,6 @@ class StatusChanged(RendererMessage):
 
 
 class AgentEventNotice(RendererMessage):
-    def __init__(self, data: dict[str, Any], text: str) -> None:
+    def __init__(self, data: dict[str, Any]) -> None:
         super().__init__()
         self.data = data
-        self.text = text

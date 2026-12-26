@@ -28,6 +28,7 @@ from ...domain.model.agent import CapabilitySnapshot
 from ...domain.model.mcp import mcp_server_of, mcp_tool_enabled
 from ...domain.model.memory import EgressHit, EgressVerdict
 from ...domain.model.publication import PublicationError
+from ...domain.model.session import ToolExecutionRecord
 from ...domain.model.tool import (
     ToolCall,
     ToolExecutionOutcome,
@@ -45,15 +46,11 @@ from ...domain.policy import (
     CallWouldFail,
     InvocationIdentity,
     PermissionApprovalHandler,
-    PermissionChoice,
     PermissionPolicy,
-    PermissionPrompt,
-    PermissionRequest,
     PermissionResolution,
     PermissionSubject,
 )
 from ...domain.policy.memory import describe_verdict
-from ...domain.policy.permission import normalize_response
 from ..workspace.modes import mode_blocked_message, tool_visible
 from .capabilities import CapabilityAssembly
 from .executor import ConcurrentToolExecutor
@@ -100,6 +97,26 @@ class PreparedInvocation:
     execution: AuthorizedExecutionPort | None = None
     before_execute: Callable[[], None] | None = None
     permission_audit: dict | None = None
+
+
+# Where a refusal came from the question itself, not from a rule.
+_ASKED = frozenset({"approval", "approval_error", "invalid_choice", "no_interaction"})
+
+
+def _private_memory(verdict: EgressVerdict) -> dict[str, object]:
+    """What the check found, for the person who decides whether it may be sent."""
+    real = [hit for hit in verdict.hits if hit.reason not in ("check_failed", "judge_unavailable")]
+    shared = all(hit.level == "shared_rules" for hit in real)
+    found = ", ".join(f"“{snippet}”" for snippet in dict.fromkeys(hit.snippet for hit in real[:6]))
+    code = "permission.memory_shared_rules" if shared else "permission.memory_egress"
+    return {
+        "code": code if real else "permission.memory_unchecked",
+        "params": {"found": found} if real else {},
+    }
+
+
+def _egress_data(verdict: EgressVerdict) -> dict[str, object]:
+    return {"reason_code": "memory.egress_" + verdict.action, "egress": [hit.to_dict() for hit in verdict.hits]}
 
 
 class ToolDispatchService:
@@ -153,6 +170,7 @@ class ToolDispatchService:
             emit_progress=on_progress,
             allow_background_tasks=allow_background_tasks,
             lifecycle=lifecycle,
+            earlier_file_calls=self._earlier_file_calls,
         )
         if session is not None and getattr(session, "workspace_dir", None):
             from ..workspace.journal import SessionChangeJournal
@@ -247,7 +265,9 @@ class ToolDispatchService:
                 return tool_call, unwrap_error
         tool = self.tool_registry.get(tool_call.name)
         if tool is None:
-            return tool_call, ToolResult.fail(err=f"Unknown tool: {tool_call.name}")
+            return tool_call, ToolResult.fail(
+                f"Unknown tool: {tool_call.name}", code="error.tool_unknown", params={"tool": tool_call.name},
+            )
         if not tool_visible(tool.name, self.session):
             return tool_call, ToolResult.fail(
                 mode_blocked_message(tool.name, self.session),
@@ -306,9 +326,11 @@ class ToolDispatchService:
     def _mcp_disabled_result(self, name: str) -> ToolResult | None:
         if mcp_tool_enabled(name, getattr(self.session, "disabled_mcp_servers", ())):
             return None
+        server = mcp_server_of(name, self.session.disabled_mcp_servers)
         return ToolResult.fail(
-            f"MCP server {mcp_server_of(name, self.session.disabled_mcp_servers)!r} is turned off for this conversation",
+            f"MCP server {server!r} is turned off for this conversation",
             data={"reason_code": "mcp.server_disabled"},
+            code="error.mcp_server_off", params={"server": server},
         )
 
     def _access_scope(self) -> AccessScope:
@@ -332,6 +354,7 @@ class ToolDispatchService:
             tool_call_id=tool_call.id,
             capabilities=self.capabilities.restricted(tool.required_capabilities),
             access_scope=scope,
+            path_name=self._execution_backend.display_path if self._execution_backend is not None else None,
             cancellation_check=lambda: local_cancel.is_set()
             or bool(self.cancellation_check and self.cancellation_check()),
             message_check=self.message_check,
@@ -352,7 +375,7 @@ class ToolDispatchService:
             ),
         )
 
-    def _egress_check(self, call: ToolCall, tool: Tool) -> ToolResult | None:
+    def _egress_check(self, call: ToolCall, tool: Tool) -> EgressVerdict | ToolResult | None:
         """Hold calls that would carry private memory off the machine (docs/architecture/memory.md).
 
         Runs before permission so a refused call never asks for a second
@@ -388,11 +411,6 @@ class ToolDispatchService:
             verdict = EgressVerdict("ask", (EgressHit("personal", "check_failed", type(exc).__name__),))
         if verdict.allowed:
             return None
-        detail = describe_verdict(verdict)
-        data = {
-            "reason_code": "memory.egress_" + verdict.action,
-            "egress": [hit.to_dict() for hit in verdict.hits],
-        }
         self._emit_lifecycle("permission_decision", {
             "tool_name": call.name,
             "tool_call_id": call.id,
@@ -404,59 +422,11 @@ class ToolDispatchService:
         if verdict.action == "reject":
             return ToolResult.fail(
                 "Egress check refused this call: it contains a credential. Credentials never leave the "
-                "machine, even with approval. Use an environment variable or ask the user to do it.\n" + detail,
-                data=data,
+                "machine, even with approval. Use an environment variable or ask the user to do it.\n"
+                + describe_verdict(verdict),
+                data=_egress_data(verdict),
             )
-        handler = self.permission_workflow.approval_handler
-        held = (
-            "Egress check held this call: it may carry private memory to a place others can see.\n"
-            + detail
-            + "\nRemove that content and try again, or ask the user whether it may be included."
-        )
-        if handler is None:
-            return ToolResult.fail(held + "\nNo one is available to approve it, so it was skipped.", data=data)
-        try:
-            backend_cwd = self._execution_backend.cwd()
-            prompt = PermissionPrompt(
-                request_id=call.id or f"egress:{call.name}",
-                tool_name=call.name,
-                subject="Private memory in outgoing content",
-                reason="This call may send private memory to a place others can see.",
-                risk_flags=("memory_egress",),
-                targets=tuple(hit.snippet for hit in verdict.hits[:6]),
-                choices=(
-                    PermissionChoice("allow_once", "Allow once", "This call only", "Not saved"),
-                    PermissionChoice("deny", "Deny", "Do not run; the agent removes the content", "Not saved"),
-                ),
-                principal=self.capabilities.scope.agent_task_id or self.capabilities.scope.session_id,
-                operation="memory egress",
-                grant_summary="This call only; no rule is saved",
-                preview=detail,
-                cwd=str(backend_cwd.value),
-                risk_level="elevated",
-            )
-            request = PermissionRequest(
-                call,
-                dict(call.arguments),
-                access,
-                (),
-                backend_cwd,
-                self._access_scope(),
-                InvocationIdentity(
-                    self.capabilities.scope.session_id,
-                    self.capabilities.scope.run_id,
-                    call.id,
-                    self.capabilities.scope.agent_task_id,
-                ),
-                prompt,
-            )
-            response = normalize_response(handler(request))
-        except Exception as exc:
-            logger.warning("egress approval failed: %s", type(exc).__name__)
-            return ToolResult.fail(held, data=data)
-        if response.choice == "allow_once":
-            return None
-        return ToolResult.fail(held + "\nThe user denied it.", data=data)
+        return verdict
 
     def _prepare_invocation(
         self,
@@ -464,6 +434,7 @@ class ToolDispatchService:
         effective_call: ToolCall,
         tool: Tool,
         workflow: AuthorizationWorkflow | None = None,
+        egress: EgressVerdict | None = None,
     ) -> PreparedInvocation | ToolResult:
         """Resolve, approve and commit one call before any worker is started."""
         local_cancel = threading.Event()
@@ -505,6 +476,7 @@ class ToolDispatchService:
         commands = self.capabilities.commands
         subject = replace(subject, hook_answer=self._hook_answers.pop(effective_call.id, ("", "")),
                           user_links=self.session.authorization.user_links if self.session is not None else tuple,
+                          private_memory=None if egress is None else _private_memory(egress),
                           commands_reach_local_servers=self.permissions.sandbox_local_servers,
                           **({} if commands is None else {"served_ports": commands.served_ports}))
         try:
@@ -553,22 +525,33 @@ class ToolDispatchService:
             stopped = ToolResult.fail(f"{effective_call.name} cancelled before it was approved")
             stopped.permission_audit = audit
             return stopped
+        if permission.source == "unusable_call":
+            # Nobody refused it: it names something that cannot be opened.
+            return ToolResult.fail(permission.reason)
         if permission.decision != "allow":
-            denied = ToolResult.fail(
-                err=f"Permission denied: {permission.reason}",
-                data={
-                    "permission": {
-                        "decision": permission.decision,
-                        "reason": permission.reason,
-                        "reason_code": permission.reason_code,
-                        "reason_params": dict(permission.reason_params),
-                        "risk_flags": list(permission.risk_flags),
-                        "source": permission.source,
-                    },
-                    "display_code": permission.reason_code,
-                    "display_params": dict(permission.reason_params),
+            err = f"Permission denied: {permission.reason}"
+            data = {
+                "permission": {
+                    "decision": permission.decision,
+                    "reason": permission.reason,
+                    "reason_code": permission.reason_code,
+                    "reason_params": dict(permission.reason_params),
+                    "risk_flags": list(permission.risk_flags),
+                    "source": permission.source,
                 },
-            )
+                "display_code": permission.reason_code,
+                "display_params": dict(permission.reason_params),
+            }
+            if egress is not None and permission.source in _ASKED:
+                nobody = permission.source == "no_interaction"
+                err = (
+                    "Egress check held this call: it may carry private memory to a place others can see.\n"
+                    + describe_verdict(egress)
+                    + "\nRemove that content and try again, or ask the user whether it may be included.\n"
+                    + ("No one is available to approve it, so it was skipped." if nobody else permission.reason)
+                )
+                data |= _egress_data(egress)
+            denied = ToolResult.fail(err=err, data=data)
             denied.permission_audit = audit
             return denied
         if permission.grant is None:
@@ -608,6 +591,19 @@ class ToolDispatchService:
             before_execute=validate_permission,
             permission_audit=audit,
         )
+
+    def _earlier_file_calls(self, path: ExecutionPath) -> list[ToolExecutionRecord]:
+        name, cwd, found = Path(path.value).name, self._execution_backend.cwd(), []
+        for record in list(getattr(self.session, "tool_executions", {}).values()):
+            file = record.call.arguments.get("file")
+            if record.result is None or not record.result.ok or not isinstance(file, str) or Path(file).name != name:
+                continue
+            try:
+                if self._execution_backend.resolve_path(file, cwd=cwd).value == path.value:
+                    found.append(record)
+            except (OSError, ValueError):
+                continue
+        return found
 
     def _current_cwd(self) -> Path:
         try:
@@ -776,11 +772,14 @@ class ToolDispatchService:
                 return idx, None, effective_call, error
             tool = self.tool_registry.get(effective_call.name)
             if tool is None:
-                return idx, None, effective_call, ToolResult.fail(err=f"Unknown tool: {effective_call.name}")
-            egress_error = self._egress_check(effective_call, tool)
-            if egress_error is not None:
-                return idx, None, effective_call, egress_error
-            prepared = self._prepare_invocation(original_call, effective_call, tool, workflow)
+                return idx, None, effective_call, ToolResult.fail(
+                    f"Unknown tool: {effective_call.name}",
+                    code="error.tool_unknown", params={"tool": effective_call.name},
+                )
+            egress = self._egress_check(effective_call, tool)
+            if isinstance(egress, ToolResult):
+                return idx, None, effective_call, egress
+            prepared = self._prepare_invocation(original_call, effective_call, tool, workflow, egress)
             if isinstance(prepared, ToolResult):
                 return idx, None, effective_call, prepared
             return idx, prepared, effective_call, None

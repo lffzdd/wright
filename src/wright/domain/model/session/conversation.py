@@ -73,6 +73,8 @@ class ConversationMessage:
 # running. Both are user-authored; only the first marks a turn boundary.
 USER_INPUT_SOURCE = "user_input"
 USER_INTERJECTION_SOURCE = "user_interjection"
+# What ended in the background while a turn ran, added to that turn.
+BACKGROUND_NOTICE_SOURCE = "background_notice"
 USER_AUTHORED_SOURCES = frozenset({USER_INPUT_SOURCE, USER_INTERJECTION_SOURCE})
 # A summary of everything before it. Requests start from the latest one; the
 # records it replaced stay in the transcript.
@@ -113,6 +115,7 @@ class MessageRecord:
 
 
 __all__ = [
+    "BACKGROUND_NOTICE_SOURCE",
     "COMPACT_SUMMARY_HEADER",
     "COMPACT_SUMMARY_SOURCE",
     "USER_AUTHORED_SOURCES",

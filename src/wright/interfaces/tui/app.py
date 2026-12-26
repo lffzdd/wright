@@ -15,8 +15,10 @@ from uuid import uuid4
 from rich.text import Text
 from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Container, Horizontal, Vertical
+from textual.content import Content
 from textual.events import Key
+from textual.markup import escape
 from textual.timer import Timer
 from textual.widgets import Static
 
@@ -41,14 +43,20 @@ from ...application.session.service import (
     SessionService,
     SessionServiceError,
     plan_brief,
+    plan_steps,
     set_session_model,
 )
+from ...application.session.title import is_unlabeled
+from ...application.workspace.context_usage import context_used
 from ...application.workspace.references import active_mention_query, shown_words
-from ...core.logger import get_logger
+from ...core.git import head_branch
+from ...core.logger import drawn_terminal, get_logger
 from ...core.true_paths import resolved
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.gateway.runtime_types import EditorUnavailable
 from ...domain.model.mcp import MCP_TOOL_PREFIX
+from ...domain.model.settings import REASONING_EFFORTS
+from ..cli.first_model import connect_provider_beside_a_loop, open_with_model
 from ..cli.resume_select import choose_resume_session
 from ..cli.startup import (
     joined_text,
@@ -57,15 +65,17 @@ from ..cli.startup import (
     still_running_elsewhere,
 )
 from ..command_names import mcp_prompt_commands
-from ..commands import control_text, mcp_waiting_text
+from ..commands import control_text, mode_name, waiting_text
 from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
-from ..rendering.activity import usage_line
+from ..lost_terminal import end_with_terminal
+from ..rendering.activity import plan_progress, usage_line, wake_text
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
 from ..rendering.notify import TurnNotifier
+from ..rendering.wrapping import wrap_rich_text, wrap_textual_input
 from ..session_operations import session_operations
 from ..take_out import take_out
 from ..typed_input import send_typed
@@ -83,7 +93,10 @@ from .composer import MultilineComposer
 from .format import (
     _context_ring,
     _json_text,
-    _task_usage_detail,
+    fitting_keys,
+    in_plan_pane,
+    key_line,
+    task_usage_detail,
 )
 from .history_search import HistorySearchModal
 from .messages import (
@@ -106,21 +119,29 @@ from .modals import (
     AskUserModal,
     ModelModal,
     PermissionModal,
+    PickModal,
     ResumeModal,
     RewindFilesModal,
     RewindModal,
 )
+from .plan import PlanPane
 from .renderer import TUIRenderer
 from .session_control import available_models
-from .slash import SlashCompletion, tui_help_text, tui_slash_commands
-from .styles import APP_CSS
+from .slash import SlashCompletion, menu_window, tui_help_text, tui_slash_commands
+from .styles import ANSI_COLORS, APP_CSS, GRAY
+from .transcript import Asked, GroupRow, Transcript
 from .view_models import ToolView
+from .welcome import Welcome, WelcomeRow
 
 logger = get_logger(__name__)
 
 _QUIT_SECONDS = 2.0
 _ESCAPE_SECONDS = 1.5
 _MODE_HINT_SECONDS = 5.0
+_PATH_LENGTH = 48
+_RETRY_NOTICE = "notice.model_retry"
+# Commands that offer a list when no value is given, and where the current one is.
+_PICKED = {"permission": "permission_mode", "mode": "interaction_mode", "effort": "reasoning_effort"}
 
 
 def _of_shown_session(handler: Callable[[Any, Any], None]) -> Callable[[Any, Any], None]:
@@ -150,7 +171,8 @@ class WrightTUI(App):
         Binding("ctrl+c", "interrupt", "Interrupt", show=False),
         Binding("ctrl+x", "stop_turn", "Stop", priority=True),
         Binding("ctrl+shift+x", "stop_all", "Stop all", priority=True),
-        Binding("ctrl+e", "toggle_tools", "Toggle tools", show=False),
+        Binding("ctrl+o", "toggle_tools", "Toggle tools", show=False),
+        Binding("ctrl+t", "toggle_plan", "Plan", show=False),
         Binding("ctrl+g", "edit_message", "Edit in your editor", show=False),
         Binding("ctrl+r", "search_history", "Search messages", show=False),
         Binding("ctrl+l", "scroll_end", "Scroll to bottom", show=False),
@@ -169,6 +191,9 @@ class WrightTUI(App):
     ) -> None:
         """``joined`` is the open session when another process runs it. ``first`` is sent at once."""
         super().__init__()
+        self.ansi_theme_dark = ANSI_COLORS
+        wrap_rich_text()
+        wrap_textual_input()
         self._first = first
         self.rt = rt
         self.directory = directory
@@ -188,9 +213,11 @@ class WrightTUI(App):
         self._draft: AssistantBlock | None = None
         self._reasoning: ReasoningBlock | None = None
         self._tools: dict[str, ToolBlock] = {}
+        self._agents: dict[str, SubagentBlock] = {}
         self._draining = False
         self._active_request: InteractionRequest | None = None
         self._slash_completion = SlashCompletion()
+        self._completed_text = ""  # what the menu was made for
         self._mentions: list[dict[str, Any]] = []
         self._mention_index = 0
         self._documents: list[str] = []
@@ -223,22 +250,25 @@ class WrightTUI(App):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="status"):
-            yield Static("wright", id="brand")
-            yield Static("", id="status-model", markup=False)
-            yield Static("", id="status-workspace", markup=False)
-            yield Static("● idle", id="status-state")
+            yield Static("", id="branch", markup=False)
+            yield Static("", id="workspace", markup=False)
             yield Static("", id="status-meta", markup=False)
             yield Static("○", id="context")
-        yield VerticalScroll(id="transcript")
+        with Container(id="conversation"):
+            yield Transcript(id="transcript")
+            yield Asked()
         with Vertical(id="composer-wrap"):
+            yield PlanPane()
             yield Activity()
             yield Static("", id="attachments", markup=False)
             yield Static("", id="slash-suggestions", markup=False)
-            yield MultilineComposer(
-                placeholder=t("tui.placeholder_idle"),
-                id="composer",
-            )
-            yield Static(t("tui.hint"), id="composer-hint")
+            with Horizontal(id="composer-box"):
+                yield Static("❯", id="prompt-mark", markup=False)
+                yield MultilineComposer(
+                    placeholder=t("tui.placeholder_idle"),
+                    id="composer",
+                )
+            yield Static("", id="composer-hint", markup=False)
 
     def on_mount(self) -> None:
         self.renderer.attach(self)
@@ -278,11 +308,10 @@ class WrightTUI(App):
 
     def _seed_history(self, view: dict[str, Any] | None = None) -> None:
         """Draw what is on record. ``view`` also has the turn in progress and the queue."""
-        transcript = self.query_one("#transcript", VerticalScroll)
+        transcript = self._transcript()
         if self.rt.resumed:
             sid = self.rt.session_state.session_id
-            status = self.rt.session_state.current_run_status()
-            transcript.mount(SystemBlock(f"resumed {sid}  ({status})"))
+            transcript.mount(SystemBlock(t("history.resumed", session=sid)))
         session = self.rt.session_state
         records = session.message_records
         positions = {record.id: index for index, record in enumerate(records)}
@@ -303,6 +332,10 @@ class WrightTUI(App):
         # The messages of this session come first; behind them, those of the project's other sessions.
         others = [prompt.text for prompt in past.entries() if prompt.text not in here] if past is not None else []
         self.query_one("#composer", MultilineComposer).set_history([*others, *here])
+        if not (history or active or queued or session.turns or self.rt.resumed or self._first):
+            transcript.add_class("empty")
+            transcript.mount(Welcome())
+            return
         if history or active:
             for item in history:
                 turn_id = str(item.get("turn_id") or "")
@@ -320,7 +353,7 @@ class WrightTUI(App):
                     if not isinstance(tool, dict):
                         continue
                     ok = tool.get("ok")
-                    transcript.mount(ToolBlock(ToolView(
+                    view_model = ToolView(
                         key=str(tool.get("call_id") or ""),
                         name=str(tool.get("name") or "tool"),
                         arguments=tool.get("arguments") if isinstance(tool.get("arguments"), dict) else {},
@@ -329,16 +362,19 @@ class WrightTUI(App):
                         display=tool.get("display"),
                         error=str(tool.get("err") or ""),
                         failure=tool,
-                    )))
+                    )
+                    if not in_plan_pane(view_model):
+                        transcript.mount(ToolBlock(view_model))
                     restored = True
                 if item.get("assistant"):
                     transcript.mount(AssistantBlock(str(item["assistant"])))
                     restored = True
             if restored:
-                transcript.mount(SystemBlock("earlier turns above  ·  new messages follow"))
+                transcript.mount(SystemBlock(t("history.divider")))
             if active:
                 self._seed_active_turn(active)
             self._seed_queue(queued)
+            transcript.regroup()
             self._follow_output()
             return
         for turn in session.turns:
@@ -374,7 +410,7 @@ class WrightTUI(App):
                     status = "running"
                 else:
                     status = "done" if result.get("ok") else "error"
-                transcript.mount(ToolBlock(ToolView(
+                view_model = ToolView(
                     key=call_id,
                     name=execution.call.name,
                     arguments=execution.call.arguments,
@@ -382,7 +418,9 @@ class WrightTUI(App):
                     result=result.get("data") if result and result.get("ok") else None,
                     error=str(result.get("err", "")) if result and not result.get("ok") else "",
                     failure=result,
-                )))
+                )
+                if not in_plan_pane(view_model):
+                    transcript.mount(ToolBlock(view_model))
                 restored = True
 
             answer = turn.parsed.get("final_answer")
@@ -395,16 +433,17 @@ class WrightTUI(App):
                 if usage.total_tokens:
                     transcript.mount(TaskUsageBlock(
                         usage_line(usage.total_tokens),
-                        _task_usage_detail(
+                        task_usage_detail(
                             usage.prompt_tokens,
                             usage.completion_tokens,
                             usage.total_tokens,
                         ),
                     ))
-            transcript.mount(SystemBlock("earlier turns above  ·  new messages follow"))
-        if waiting := mcp_waiting_text(self.service):
+            transcript.mount(SystemBlock(t("history.divider")))
+        if waiting := waiting_text(self.service):
             transcript.mount(SystemBlock(waiting))
         self._seed_queue(queued)
+        transcript.regroup()
         self._follow_output()
 
     def _seed_active_turn(self, turn: dict[str, Any]) -> None:
@@ -423,6 +462,8 @@ class WrightTUI(App):
                 transcript.mount(reasoning)
                 if item["id"] == unfinished.format(kind="reasoning"):
                     self._reasoning = reasoning
+            elif item["kind"] == "wake":
+                transcript.mount(SystemBlock(wake_text(item)))
             elif item.get("role") == "user":
                 transcript.mount(UserBlock(_message_text(item)))
             elif item["id"] == unfinished.format(kind="assistant"):
@@ -432,7 +473,9 @@ class WrightTUI(App):
 
     def _seed_queue(self, queued: list[dict[str, Any]]) -> None:
         for item in queued:
-            self._transcript().mount(UserBlock(_message_text({**item, "text": item.get("prompt")})))
+            self._transcript().mount(UserBlock(
+                _message_text({**item, "text": item.get("prompt")}), command_id=str(item.get("command_id") or ""),
+            ))
 
     @staticmethod
     def _history_user_before(records: list[Any], assistant_index: int) -> tuple[str, list[str]]:
@@ -455,8 +498,8 @@ class WrightTUI(App):
             return content.strip(), attachment_ids if isinstance(attachment_ids, list) else []
         return "", []
 
-    def _transcript(self) -> VerticalScroll:
-        return self.query_one("#transcript", VerticalScroll)
+    def _transcript(self) -> Transcript:
+        return self.query_one("#transcript", Transcript)
 
     def _close_draft(self, text: str | None = None) -> None:
         draft = self._draft
@@ -480,6 +523,11 @@ class WrightTUI(App):
             self._transcript().mount(self._reasoning)
         return self._reasoning
 
+    def _end_reasoning(self) -> None:
+        if self._reasoning is not None:
+            self._reasoning.finish()
+            self._reasoning = None
+
     def _follow_output(self) -> None:
         """Go to the newest output and stay there until the reader scrolls away.
 
@@ -491,7 +539,7 @@ class WrightTUI(App):
     @_of_shown_session
     def on_turn_begin(self, _event: TurnBegin) -> None:
         self._close_draft()
-        self._reasoning = None
+        self._end_reasoning()
         self._refresh_status()
 
     @_of_shown_session
@@ -500,6 +548,7 @@ class WrightTUI(App):
         if reasoning:
             self._ensure_reasoning().update_reasoning(reasoning)
         if content:
+            self._end_reasoning()
             self._ensure_draft().set_draft(content)
         self._refresh_status()
 
@@ -509,6 +558,7 @@ class WrightTUI(App):
 
     @_of_shown_session
     def on_final_answer(self, event: FinalAnswer) -> None:
+        self._end_reasoning()
         if self._draft is None:
             block = AssistantBlock(event.text)
             self._transcript().mount(block)
@@ -522,22 +572,57 @@ class WrightTUI(App):
 
     @_of_shown_session
     def on_tool_upsert(self, event: ToolUpsert) -> None:
+        self._end_reasoning()
         tool = event.tool
         existing = self._tools.get(tool.key)
+        if existing is None and in_plan_pane(tool):
+            return
         if existing is None:
             block = ToolBlock(tool)
             self._tools[tool.key] = block
             self._transcript().mount(block)
+            self._transcript().regroup(newest=True)
         else:
             existing.apply(tool)
 
     @_of_shown_session
     def on_system_notice(self, event: SystemNotice) -> None:
-        self._transcript().mount(SystemBlock(event.text))
+        transcript = self._transcript()
+        last = transcript.children[-1] if transcript.children else None
+        if event.code == _RETRY_NOTICE and isinstance(last, SystemBlock) and last.code == event.code:
+            # Only the latest attempt matters.
+            last.update(event.text)
+            return
+        block = SystemBlock(event.text, code=event.code)
+        transcript.mount(block)
+        if str(event.text).count("\n") >= transcript.size.height > 0:
+            self.call_after_refresh(self._read_from_top, block)
+
+    def _read_from_top(self, block: SystemBlock) -> None:
+        """An answer longer than the window, such as /help, is read from its first line."""
+        if not block.is_attached:
+            return
+        transcript = self._transcript()
+        if not block.region.height:  # not laid out yet, so its place is unknown
+            self.set_timer(0.02, lambda: self._read_from_top(block))
+            return
+        transcript.bring_to_top(block)
 
     @_of_shown_session
     def on_agent_event_notice(self, event: AgentEventNotice) -> None:
-        self._transcript().mount(SubagentBlock(event.data, event.text))
+        data = event.data
+        task_id = str(data.get("task_id") or "")
+        if (known := self._agents.get(task_id)) is not None:
+            known.apply(data)
+            return
+        block = self._agents[task_id] = SubagentBlock(data)
+        call = self._tools.get(str(data.get("tool_call_id") or ""))
+        if call is None:
+            self._transcript().mount(block)
+        else:
+            # The same work, told better: the call's own card would only repeat it.
+            self._transcript().mount(block, after=call)
+            call.display = False
 
     @_of_shown_session
     def on_user_message(self, event: UserMessage) -> None:
@@ -649,7 +734,13 @@ class WrightTUI(App):
         if value == "/help":
             self.renderer.on_system_notice(tui_help_text())
             return
+        if value == "/connect":
+            self._connect_provider()
+            return
         action = interpret_control(value)
+        if action is not None and action.name in _PICKED and not action.argument and self.service is not None:
+            self.run_worker(self._pick(action), group="session-control", exit_on_error=False)
+            return
         if action is not None and action.name == "new":
             self._open_other(environment=action.argument or "local")
             return
@@ -675,25 +766,7 @@ class WrightTUI(App):
             self.run_worker(self._rewind(action), group="session-control", exit_on_error=False)
             return
         if action is not None:
-            assert self.service is not None
-            try:
-                if action.name in {"copy", "export"}:
-                    # Not the method of this app: it would try the clipboard here again.
-                    self.renderer.on_system_notice(
-                        take_out(self.service, self.rt.session_state, action, super().copy_to_clipboard))
-                    return
-                result = apply_control(self.service, action, plan_prompt=t("plan.start_message"))
-            except (SessionServiceError, ValueError, OSError) as exc:
-                self.renderer.on_system_notice(error_text(exc))
-                return
-            if action.name == "document":
-                self._documents.append(str(result["id"]))
-                text = t("control.reference", listing=result["filename"])
-            else:
-                text = control_text(action, result, self.service.summary())
-            if text:
-                self.renderer.on_system_notice(text)
-            self._refresh_status()
+            self._run_control(action)
             return
         if value == "/language" or value.startswith("/language "):
             self._set_language(value.removeprefix("/language").strip())
@@ -711,7 +784,7 @@ class WrightTUI(App):
         if show_joined_history(self.renderer, self.service, value):
             return
         documents, self._documents = self._documents, []
-        self._transcript().mount(block := UserBlock(value))
+        self._transcript().mount(block := UserBlock(value, command_id=own_command_id()))
         self._follow_output()
         images = composer.images.of(value)
         # A prompt of an MCP server is asked for first, which may take a while. So may storing images.
@@ -736,7 +809,7 @@ class WrightTUI(App):
 
     def _send(self, service: Any, value: str, documents: list[str], block: UserBlock) -> None:
         try:
-            send_typed(service, value, own_command_id(), **({"document_ids": documents} if documents else {}))
+            send_typed(service, value, block.command_id, **({"document_ids": documents} if documents else {}))
         except SessionServiceError as exc:
             self._not_sent(exc, value, documents, block)
         self._refresh_status()
@@ -747,7 +820,7 @@ class WrightTUI(App):
         async with self._sending:  # in the order they were typed
             try:
                 await asyncio.to_thread(
-                    send_typed, service, value, own_command_id(), images,
+                    send_typed, service, value, block.command_id, images,
                     **({"document_ids": documents} if documents else {}),
                 )
             except SessionServiceError as exc:
@@ -762,6 +835,70 @@ class WrightTUI(App):
         composer = self.query_one("#composer", MultilineComposer)
         if not composer.text.strip():
             composer.set_text(value)
+
+    def _run_control(self, action: ControlAction) -> None:
+        assert self.service is not None
+        waiting = self._waiting_messages() if action.name == "stop_all" else set()
+        try:
+            if action.name in {"copy", "export"}:
+                # Not the method of this app: it would try the clipboard here again.
+                self.renderer.on_system_notice(
+                    take_out(self.service, self.rt.session_state, action, super().copy_to_clipboard))
+                return
+            result = apply_control(self.service, action, plan_prompt=t("plan.start_message"))
+        except (SessionServiceError, ValueError, OSError) as exc:
+            self.renderer.on_system_notice(error_text(exc))
+            return
+        if action.name == "cancel_queued" and result.get("cancelled"):
+            waiting = {str(result["cancelled"].get("command_id"))}
+        self._take_back(waiting)
+        if action.name == "document":
+            self._documents.append(str(result["id"]))
+            text = t("control.reference", listing=result["filename"])
+        else:
+            text = control_text(action, result, self.service.summary())
+        if text:
+            self.renderer.on_system_notice(text)
+        self._refresh_status()
+
+    def _waiting_messages(self) -> set[str]:
+        """The ids of the messages still in the queue."""
+        listed = getattr(self.service, "queued_messages", list)()
+        return {str(item.get("command_id")) for item in listed}
+
+    def _take_back(self, command_ids: set[str]) -> None:
+        """Messages removed from the queue were never sent, so they leave the conversation."""
+        for block in self.query(UserBlock):
+            if block.command_id in command_ids:
+                block.remove()
+
+    async def _pick(self, action: ControlAction) -> None:
+        """A list for ``/permission``, ``/mode`` or ``/effort`` without a value."""
+        assert self.service is not None
+        summary = self.service.summary()
+        if action.name == "effort":
+            if not summary["takes_effort"]:
+                self._run_control(action)  # says so
+                return
+            title, current = t("effort.title"), str(summary["reasoning_effort"])
+            options = [(value, t(f"effort.name.{value}"), t(f"effort.hint.{value}")) for value in REASONING_EFFORTS]
+        else:
+            title, current = t(f"control.{action.name}.title"), str(summary[_PICKED[action.name]])
+            values = ("agent", "plan", "ask") if action.name == "mode" else ("default", "acceptEdits", "auto", "bypass")
+            options = [(value, mode_name(value), t(f"control.{action.name}.{value}")) for value in values]
+        chosen = await self.push_screen_wait(PickModal(f"/{action.name}", title, options, current))
+        if chosen:
+            self._run_control(replace(action, argument=chosen))
+
+    def _connect_provider(self) -> None:
+        """Hand the terminal to the questions about provider and key, as on the first start."""
+        try:
+            with self.suspend():
+                said = connect_provider_beside_a_loop(str(self.service.summary().get("model") or "") if self.service is not None else "")
+        except SuspendNotSupported:
+            said = t("cli.connect.unavailable")
+        if said:
+            self.renderer.on_system_notice(said)
 
     def _set_language(self, raw: str) -> None:
         """Change interface copy without rebuilding the agent or clearing the session."""
@@ -781,13 +918,18 @@ class WrightTUI(App):
         self._refresh_status()
         try:
             for block in self.query(ToolBlock):
-                tool = getattr(block, "_tool", None)
+                tool = getattr(block, "tool", None)
                 if tool is not None:
                     block.apply(tool)
             for block in self.query(ReasoningBlock):
                 refresh = getattr(block, "refresh_language", None)
                 if callable(refresh):
                     refresh()
+            for row in self.query(GroupRow):
+                row.draw()
+            self.query_one(Activity).refresh_language()
+            for page in self.query(Welcome):
+                page.refresh(recompose=True)
         except Exception:
             pass
 
@@ -845,12 +987,13 @@ class WrightTUI(App):
         if viewed is not None and hasattr(viewed, "bind_collector"):
             viewed.bind_collector(interrupt=self._interrupt_for_interaction)
         try:
-            self.query_one("#transcript", VerticalScroll).remove_children()
+            self._transcript().remove_children()
         except Exception:
             pass
         self._draft = None
         self._reasoning = None
         self._tools = {}
+        self._agents = {}
         self._seed_history(view)
         if getattr(opened, "attached", False):
             renderer.on_system_notice(joined_text(opened))
@@ -971,9 +1114,15 @@ class WrightTUI(App):
             self._render_mention_suggestions()
             return
         self._mentions = []
-        typing_command = event.text.startswith("/") and self.service is not None
-        self._slash_completion.update(event.text, self.service.skills() if typing_command else (), self._mcp_prompts() if typing_command else ())
+        self._complete_command(event.text)
         self._render_slash_suggestions()
+
+    def _complete_command(self, text: str) -> None:
+        self._completed_text = text
+        typing_command = text.startswith("/") and self.service is not None
+        self._slash_completion.update(
+            text, self.service.skills() if typing_command else (), self._mcp_prompts() if typing_command else (),
+        )
 
     def on_multiline_composer_slash_navigate(
         self, event: MultilineComposer.SlashNavigate,
@@ -1026,6 +1175,9 @@ class WrightTUI(App):
             self.on_multiline_composer_slash_complete(event)
             return
         composer = self.query_one("#composer", MultilineComposer)
+        if composer.text != self._completed_text:
+            # Enter came before the menu had followed the last keys.
+            self._complete_command(composer.text)
         text, runs = self._slash_completion.accept(composer.text)
         composer.set_text(text)
         if runs:
@@ -1036,6 +1188,7 @@ class WrightTUI(App):
     ) -> None:
         self._mentions = []
         self._slash_completion.update("")
+        self._completed_text = self.query_one("#composer", MultilineComposer).text
         self._render_slash_suggestions()
 
     def _render_mention_suggestions(self) -> None:
@@ -1046,11 +1199,11 @@ class WrightTUI(App):
         if not self._mentions:
             suggestions.update("")
             return
-        lines = []
-        for index, item in enumerate(self._mentions):
-            marker = "❯" if index == self._mention_index else " "
-            lines.append(f"{marker} {item.get('path')}")
-        suggestions.update("\n".join(lines))
+        lines = [
+            f"{'❯' if selected else ' '} {item.get('path')}"
+            for selected, item in menu_window(self._mentions, self._mention_index)
+        ]
+        suggestions.update(Content("\n").join([Content("\n".join(lines)), Content("  ") + key_line(t("tui.slash_hint"))]))
 
     def _render_slash_suggestions(self) -> None:
         suggestions = self.query_one("#slash-suggestions", Static)
@@ -1065,7 +1218,8 @@ class WrightTUI(App):
             f"{'❯' if selected else ' '} {command.name:<{width}} {' '.join(command.description.split())}"
             for selected, command in self._slash_completion.window()
         ]
-        suggestions.update(Text("\n".join([*lines, "  " + t("tui.slash_hint")])))
+        place = f"{self._slash_completion.selected_index + 1}/{len(matches)}  │  " if len(matches) > len(lines) else ""
+        suggestions.update(Content("\n").join([Content("\n".join(lines)), Content.styled(f"  {place}", GRAY) + key_line(t("tui.slash_hint"))]))
 
     def _request_quit(self) -> None:
         if self.directory is None and self.service is not None:
@@ -1106,6 +1260,40 @@ class WrightTUI(App):
         elif isinstance(screen, AskUserModal):
             screen.dismiss(None)
         self._refresh_status()  # says that it is stopping; the end of the turn says that it stopped
+
+    def on_transcript_passed(self, event: Transcript.Passed) -> None:
+        self.query_one(Asked).show(event.message)
+
+    def on_asked_chosen(self, event: Asked.Chosen) -> None:
+        self._transcript().bring_to_top(event.message)
+
+    def action_toggle_plan(self) -> None:
+        if not self.query_one(PlanPane).toggle():
+            self.notify(t("tui.plan.none"), timeout=_QUIT_SECONDS)
+
+    def on_transcript_typed(self, event: Transcript.Typed) -> None:
+        """Typing goes on in the message box, wherever the keyboard was."""
+        composer = self.query_one("#composer", MultilineComposer)
+        composer.focus()
+        if event.text:
+            composer.insert(event.text)
+
+    def on_transcript_copied(self, event: Transcript.Copied) -> None:
+        self.copy_to_clipboard(event.text)
+        self.notify(t("tui.copied"), timeout=_QUIT_SECONDS)
+
+    def on_multiline_composer_page_turned(self, event: MultilineComposer.PageTurned) -> None:
+        transcript = self._transcript()
+        transcript.scroll_page_up(animate=False) if event.step < 0 else transcript.scroll_page_down(animate=False)
+
+    def on_welcome_row_chosen(self, event: WelcomeRow.Chosen) -> None:
+        """A command runs; a sentence is put in the box, to be sent or changed."""
+        composer = self.query_one("#composer", MultilineComposer)
+        composer.focus()
+        if event.send:
+            composer.post_message(MultilineComposer.Submitted(event.text))
+        else:
+            composer.set_text(event.text)
 
     def on_multiline_composer_escape_pressed(self) -> None:
         self._escape()
@@ -1150,21 +1338,18 @@ class WrightTUI(App):
     def action_stop_all(self) -> None:
         if self.service is None:
             return
+        waiting = self._waiting_messages()
         try:
             self.service.stop_all(own_command_id())
         except SessionServiceError as exc:
             self.renderer.on_system_notice(error_text(exc))
             return
+        self._take_back(waiting)
         self.renderer.on_system_notice(t("tui.stopping_all"))
         self._refresh_status()
 
     def action_toggle_tools(self) -> None:
-        tools = list(self.query(ToolBlock))
-        if not tools:
-            return
-        any_collapsed = any(t.collapsed for t in tools)
-        for tool in tools:
-            tool.collapsed = not any_collapsed
+        self._transcript().show_all()
 
     def action_edit_message(self) -> None:
         """Hand the terminal to the person's editor with the message in it. Wright keeps working meanwhile."""
@@ -1209,13 +1394,11 @@ class WrightTUI(App):
                 event.prevent_default()
                 event.stop()
                 self._escape()
-            elif event.key in ("i", "enter"):
-                event.prevent_default()
-                event.stop()
-                try:
-                    self.query_one("#composer", MultilineComposer).focus()
-                except Exception:
-                    pass
+
+    def _session_title(self) -> str:
+        """The name of the session, once it has one of its own."""
+        state = self.rt.session_state
+        return "" if is_unlabeled(state) else " ".join(state.display_title().split())[:60]
 
     def _refresh_status(self) -> None:
         try:
@@ -1226,60 +1409,75 @@ class WrightTUI(App):
                 idle = execution == "idle"
                 context_tokens = int(view.get("context_tokens") or 0)
                 context_limit = view.get("context_limit")
-                plan = str(view.get("plan_brief") or "")
+                plan = view.get("plan_brief")
+                steps = view.get("plan_steps") or []
                 model = str(view.get("model") or "")
                 ws_dir = view.get("workspace_dir")
                 pending = view.get("draft_attachments") or []
                 staged = view.get("staged_references") or []
                 queue_reason = queue_text(view)
+                background = int(view.get("background_commands") or 0)
                 # Modes other than the usual ones change what Wright may do, so they stay in sight.
-                modes = [
-                    str(view.get(key)) for key, usual in (("interaction_mode", "agent"), ("permission_mode", "default"))
+                planning = "plan" in (view.get("interaction_mode"), view.get("permission_mode"))
+                modes = list(dict.fromkeys(
+                    mode_name(str(view.get(key)))
+                    for key, usual in (("interaction_mode", "agent"), ("permission_mode", "default"))
                     if view.get(key) not in (None, usual)
-                ]
+                ))
             else:
                 idle_event = getattr(self.rt, "agent_idle", None)
                 idle = idle_event is None or idle_event.is_set()
                 execution = "idle" if idle else "running"
-                context_tokens = int(getattr(self.rt.session_state, "context_tokens", 0) or 0)
+                context_tokens = context_used(self.rt.session_state)
                 context_limit = getattr(getattr(self.rt, "agent", None), "context_limit", None)
                 plan = plan_brief(self.rt.session_state)
+                steps = plan_steps(self.rt.session_state)
                 model = str(getattr(getattr(self.rt, "llm", None), "model", "") or "")
                 ws_dir = getattr(self.rt.session_state, "workspace_dir", None)
                 drafts = getattr(self.rt, "draft_attachments", None)
                 pending = drafts.summaries() if drafts is not None else []
                 staged = []
                 queue_reason = ""
-                modes = []
+                background = 0
+                modes, planning = [], False
             self.query_one(Activity).follow(self.renderer, execution)
+            pane = self.query_one(PlanPane)
+            pane.follow(steps, idle=idle)
+            waiting = set() if idle or self.service is None else self._waiting_messages()
+            for block in self.query(UserBlock):
+                block.show_waiting(bool(block.command_id) and block.command_id in waiting)
             composer = self.query_one("#composer", MultilineComposer)
             composer.placeholder = t("tui.placeholder_idle") if idle else t("tui.placeholder_busy")
-            self.query_one("#composer-hint", Static).update(self._mode_hint or t("tui.hint"))
+            hint = self.query_one("#composer-hint", Static)
+            in_transcript = getattr(self.focused, "id", None) == "transcript"
+            shown_keys = "tui.hint_scroll" if in_transcript else "tui.hint" if idle else "tui.hint_busy"
+            keys = fitting_keys(t(shown_keys), hint.content_size.width or self.size.width)
+            hint.update(self._mode_hint or key_line(keys))
+            mark = self.query_one("#prompt-mark", Static)
+            own_command = composer.text.startswith("!")
+            mark.set_class(own_command, "command")
             context, tooltip, context_class = _context_ring(context_tokens, context_limit)
             meta_parts = []
-            if plan:
-                meta_parts.append(plan)
+            if plan:  # the pane names the step
+                meta_parts.append(plan_progress({**plan, "current": ""} if pane.display else plan))
             if execution == "queued" and queue_reason:
                 meta_parts.append(queue_reason)
             elif execution == "waiting_for_input":
                 meta_parts.append(t("tui.status.waiting"))
-            meta_parts.extend(modes)
-            if model:
-                self.query_one("#status-model", Static).update(f"🤖 {model}")
-            ws_name = Path(ws_dir).name if ws_dir else Path.cwd().name
-            self.query_one("#status-workspace", Static).update(f"📁 {ws_name}")
-            labels = {
-                "idle": "● " + t("tui.status.idle"),
-                "running": "⏳ " + t("tui.status.running"),
-                "queued": "⏳ " + t("tui.status.queued"),
-                "waiting_for_input": "⏳ " + t("tui.status.waiting_input"),
-                "cancelling": "⏳ " + t("tui.status.cancelling"),
-                "closing": "○ " + t("tui.status.closing"),
-                "closed": "○ " + t("tui.status.closed"),
-            }
-            status_state = self.query_one("#status-state", Static)
-            status_state.update(labels.get(execution, f"⏳ {execution}"))
-            status_state.set_class(execution not in {"idle", "closed"}, "running")
+            if background:
+                meta_parts.append(t("tui.status.background", count=background))
+            if execution in {"closing", "closed"}:
+                meta_parts.append(t(f"tui.status.{execution}"))
+            box = self.query_one("#composer-box")
+            # The box parses its captions as markup, and neither is ours.
+            box.border_subtitle = escape(" · ".join(part for part in (model, *modes) if part))
+            box.border_title = escape(self._session_title())
+            box.set_class(planning, "plan")
+            folder = Path(ws_dir) if ws_dir else Path.cwd()
+            branch = head_branch(folder) or ""
+            self.query_one("#branch", Static).update(branch)
+            self.query_one("#branch").display = bool(branch)
+            self.query_one("#workspace", Static).update(_short_path(folder))
             self.query_one("#status-meta", Static).update("  ·  ".join(meta_parts))
             attachment_bar = self.query_one("#attachments", Static)
             if pending:
@@ -1312,6 +1510,15 @@ class WrightTUI(App):
             pass
 
 
+def _short_path(folder: Path) -> str:
+    """The folder from home on. Of a long path the end counts."""
+    try:
+        shown = Path("~") / folder.relative_to(Path.home())
+    except ValueError:
+        shown = folder
+    return str(shown) if len(str(shown)) <= _PATH_LENGTH else str(Path("…", *shown.parts[-2:]))
+
+
 def _message_text(item: dict[str, Any]) -> str:
     """A message on its way, with its images named."""
     labels = [
@@ -1322,6 +1529,7 @@ def _message_text(item: dict[str, Any]) -> str:
 
 
 def run_tui(args: Any) -> None:
+    end_with_terminal()
     require_interactive_tty()
     from ...application.session.directory import SessionDirectory, SessionDirectoryError
 
@@ -1341,7 +1549,7 @@ def run_tui(args: Any) -> None:
     renderer = TUIRenderer()
     hub = InteractionHub()
     try:
-        opened = directory.open(
+        opened = open_with_model(lambda: directory.open(
             environment=getattr(args, "environment", None),
             model=getattr(args, "model", None),
             resume=getattr(args, "resume", None),
@@ -1349,7 +1557,7 @@ def run_tui(args: Any) -> None:
             interaction_broker=hub,
             resume_chooser=choose_resume_session,
             fork=bool(getattr(args, "fork_session", False)),
-        )
+        ), workspace)
     except SessionDirectoryError as exc:
         directory.shutdown()
         raise SystemExit(open_error_text(exc, workspace)) from exc
@@ -1378,7 +1586,8 @@ def run_tui(args: Any) -> None:
         workspace, model=getattr(args, "model", None), transport=getattr(args, "transport", None),
     )
     try:
-        app.run()
+        with drawn_terminal(full_screen=True):
+            app.run()
     finally:
         left_running = still_running_elsewhere(directory, app.rt.session_state.session_id)
         directory.shutdown()

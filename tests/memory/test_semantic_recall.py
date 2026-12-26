@@ -9,6 +9,7 @@ from tests.memory.helpers import Clock, episode, write
 from tests.memory.test_tools_and_manager import _setup
 from wright.application.memory.recall import prepare_turn_context
 from wright.domain.model.llm.events import ContentDone, UsageEvent
+from wright.infrastructure.llm.context_selector import LlmContextSelector
 
 
 @pytest.fixture
@@ -328,3 +329,30 @@ def test_fact_labels_are_request_local_and_do_not_rewrite_content(archive):
     assert result.selected_fact_ids == (other.id,)
     assert other.content in requests[0] and other.id not in requests[0]
     assert other.id in result.fact_text and "f-1 |" not in result.fact_text
+
+
+@pytest.mark.parametrize("task,manifest,expand,translated", [
+    ("Plan a trip", "历史任务", True, True),
+    ("安排出行", "历史任务", True, False),
+    ("Plan a trip", "history", True, False),
+    ("Plan a trip", "历史任务", False, False),
+])
+def test_translation_uses_only_existing_first_pass_budget(task, manifest, expand, translated):
+    calls = []
+
+    def model(messages, **kwargs):
+        calls.append(messages[0]["content"])
+        yield ContentDone(json.dumps({
+            "translated_terms": [3, "English", "出行", "交通", "旅行", "计划"],
+            "search_terms": ["travel", "trip", "plan", "tour"],
+        }))
+
+    result = LlmContextSelector(model).select(
+        task=task, fact_manifest=manifest, episode_manifest="", allow_expansion=expand,
+    )
+    assert len(calls) == 1
+    assert ("translated_terms" in calls[0]) == translated
+    expected = ("出行", "交通", "旅行", "travel", "trip", "plan") if translated else (
+        "travel", "trip", "plan", "tour",
+    )
+    assert result.search_terms == (expected if expand else ())

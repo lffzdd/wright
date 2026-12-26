@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
-from ....core.text_lines import bare_lines
+from ....core.text_lines import bare_lines, with_line_ends_of
 from ....domain.gateway.execution import ExecutionPath
 from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import ToolResult
@@ -26,7 +26,6 @@ from .common import (
     _remembered_file_view,
     _safe_path,
     _stamp_write_view,
-    _with_line_ends_of,
     _write_text,
 )
 from .diff import edit_diff
@@ -139,7 +138,7 @@ def _apply_edits(
     updated = content
     replacements = 0
     for index, (old, new, every) in enumerate(planned):
-        old, new = _with_line_ends_of(content, old), _with_line_ends_of(content, new)
+        old, new = with_line_ends_of(content, old), with_line_ends_of(content, new)
         prefix = f"edits[{index}]: " if batched else ""
         if not old:
             return ToolResult.fail(f"{prefix}old_text must be non-empty")
@@ -158,12 +157,15 @@ def _apply_edits(
                 hint = "; data.closest is the nearest text in the file" if closest else ""
                 if closest:
                     data["closest"] = closest
-            return ToolResult.fail(f"{prefix}old_text not found{hint}", data=data)
+            return ToolResult.fail(f"{prefix}old_text not found{hint}", data=data, code="error.edit_not_found")
         if count > 1 and not every:
             data = _ambiguous_data(updated, old, count)
             if batched:
                 data["edit_index"] = index
-            return ToolResult.fail(f"{prefix}old_text found {count} times, replacement is ambiguous", data=data)
+            return ToolResult.fail(
+                f"{prefix}old_text found {count} times, replacement is ambiguous", data=data,
+                code="error.edit_ambiguous", params={"count": count},
+            )
         applied = count if every else 1
         updated = updated.replace(old, new, applied)
         replacements += applied
@@ -192,7 +194,7 @@ def edit_file(
         with _path_lock(safe_path):
             runtime.raise_if_cancelled()
             if (now := _backend(runtime).metadata(safe_path)).kind != "file":
-                return ToolResult.fail(_not_a("file", safe_path, now))
+                return _not_a("file", safe_path, now, runtime)
             # Text that is found exactly is proof enough of knowing it, from a search for instance.
             view = _remembered_file_view(runtime, safe_path)
             content, encoding = _read_text(safe_path, runtime)
@@ -233,7 +235,7 @@ def _proposed_change(
     if isinstance(planned, str):
         return ToolResult.fail(planned)
     if now.kind != "file":
-        return ToolResult.fail(_not_a("file", path, now))
+        return _not_a("file", path, now, runtime)
     view = _remembered_file_view(runtime, path)
     if view is not None and view.is_complete and view.untouched(now):
         outcome = _apply_edits(

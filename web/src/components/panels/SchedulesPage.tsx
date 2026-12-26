@@ -9,7 +9,6 @@ import { Field, PageNotice, noteOf, preview, stamp, type Notice } from "./shared
 import { api } from "../../api";
 import { useT } from "../../i18n";
 
-const STATUS_TONES: Record<string, "ok" | "warning"> = { active: "ok", paused: "warning" };
 
 function runTone(status: string): "ok" | "danger" | "accent" | "neutral" {
   if (status === "completed") return "ok";
@@ -117,8 +116,10 @@ export function SchedulesPage({ projectId, openSession }: {
     {!projectId ? <EmptyState icon={<Clock size={22} />} title={tr("web.panel.no_project")} /> : <div className="cap-stack">
       {formOpen && <div className="cap-form">
         <h3>{tr(editing ? "web.panel.edit_schedule" : "web.panel.add_schedule")}</h3>
-        <Field label={tr("web.panel.name")}><input value={name} onChange={(event) => setName(event.target.value)} autoFocus /></Field>
-        <Field label={tr("web.panel.prompt")}><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={4} /></Field>
+        <Field label={tr("web.panel.name")}><input value={name} onChange={(event) => setName(event.target.value)} autoFocus
+          placeholder={tr("web.panel.schedule_name_example")} /></Field>
+        <Field label={tr("web.panel.prompt")}><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={4}
+          placeholder={tr("web.panel.schedule_prompt_example")} /></Field>
         {when && <WhenField value={when} onChange={setWhen} />}
         <div className="dialog-actions">
           <button type="button" className="button" onClick={() => { setFormOpen(false); setEditing(null); }}>{tr("web.cancel")}</button>
@@ -134,7 +135,7 @@ export function SchedulesPage({ projectId, openSession }: {
         return <Row key={id} title={title} preview={preview(row.prompt)}
           meta={<>
             <Tag>{describeTrigger(row.trigger as Trigger | undefined, tr)}</Tag>
-            {status && <Tag tone={STATUS_TONES[status] ?? "neutral"}>{tr(`web.panel.schedule_status.${status}`)}</Tag>}
+            {status && status !== "active" && <Tag tone={status === "paused" ? "warning" : "neutral"}>{tr(`web.panel.schedule_status.${status}`)}</Tag>}
             {next && status === "active" && <span className="cap-row-time">{tr("web.panel.next_run", { time: shortTime(next) })}</span>}
           </>}
           side={<Switch label={tr("web.panel.toggle_schedule", { name: title })} checked={status === "active"} disabled={!toggleable} onChange={(on) => { act(id, on ? "resume" : "pause").catch(() => undefined); }} />}

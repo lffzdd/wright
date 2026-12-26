@@ -14,22 +14,28 @@
  */
 import { Icon } from "../ui/Icon";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useT } from "../../i18n";
+import { present, useT } from "../../i18n";
 import type { Interaction } from "../../types";
 import { useShellReadiness } from "./useShellReadiness";
 import { Select } from "../ui/Select";
 import { PublicationSummary } from "./PublicationSummary";
+import { Expandable } from "../cards/StructuredOutput";
 import { DiffBody } from "../cards/ToolBodies";
+import { shownTool } from "../cards/toolKinds";
 import { SubagentBadge } from "../timeline/SubagentBadge";
 import { useDelegationTitle } from "../timeline/subagentIndex";
 import { commandRuleDetails } from "./permission-resource";
 import {
-  DIGIT_ARM_MS, IMPLIED_FLAGS, actionOf, approvalReason, describeChoice, directoryGroup, directoryLevels, displayPath,
-  isMac, keptChoiceLabel, mayNeedNetwork, quickChoice, quickRuleDetails, rank, sentence, targetOf, type Choice,
+  DIGIT_ARM_MS, IMPLIED_FLAGS, LONG_RULE, actionOf, approvalReason, describeChoice, directoryGroup, directoryLevels,
+  displayPath,
+  isMac, keptChoiceLabel, mayNeedNetwork, quickChoice, quickLabel,
+  quickRuleDetails, rank, sentence, targetOf, type Choice,
 } from "./approvalChoices";
 
 /** Longer changes start folded: the answers should stay in view. */
 const CHANGE_ROWS = 40;
+/** Whether a change needs its own scrolling; a few lines simply show. */
+const isLong = (diff: string) => diff.split("\n").length > 8;
 
 export { DIGIT_ARM_MS, describeChoice, displayPath, quickChoice } from "./approvalChoices";
 
@@ -108,6 +114,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const selected = remembered.find((choice) => choice.id === picked && usable(choice)) ?? defaultPick;
 
   const reason = approvalReason(interaction, risks, outsideScope);
+  const memory = present(interaction.private_memory?.code, interaction.private_memory?.params, "");
   // A push or pull request shows all it does, so flags would only repeat it.
   const badges = interaction.publication ? [] : [
     ...(outsideScope ? ["path_outside_scope"] : []),
@@ -141,12 +148,13 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   // These details describe the remembered rule, so they sit with its button, not under the target.
   const quickDetails = quickRuleDetails(quick, host);
   const quickNote = quickDetails && tr("web.approval.quick_note", { details: quickDetails });
-  const longRule = Boolean(quick) && describeChoice(quick as Choice, root).length > 56;
+  const quickText = quick ? quickLabel(quick, root) : "";
+  const longRule = quickText.length > LONG_RULE;
   const quickShown = Boolean(quick) && (!network || quick?.resource_kind === "sandbox_network");
   const sessionButton = quick && quickShown && <button type="button"
     className={`perm-choice session${longRule ? " long" : ""}`} disabled={busy || shellBlocked}
     onClick={() => choose(quick.id)} title={quick.resource_kind === "command" ? quick.scope : describeChoice(quick, root)}>
-    {label(quick.id, tr("web.approval.allow_quick", { rule: describeChoice(quick, root) }))}<kbd>2</kbd>
+    {label(quick.id, tr("web.approval.allow_quick", { rule: quickText }))}<kbd>2</kbd>
   </button>;
 
   // Digits answer in button order: allow once, the quick rule or the whole batch, deny.
@@ -194,19 +202,24 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
       <header className={`approval-head perm-head${compact ? " pm-pend-h" : ""}`} title={tr("web.audit_recorded")}>
         {compact ? <span className="wdot" aria-hidden="true" /> : <Icon name="shield" className="approval-icon" />}
         <h3 id={headingId}>{compact ? tr("web.approval.headline") : ask}</h3>
-        {interaction.tool_name && <span className="tool-tag mono">{interaction.tool_name}</span>}
+        {interaction.tool_name && <span className="tool-tag mono">{shownTool(interaction.tool_name)}</span>}
         {!compact && <span className="hint-k">{tr("web.approval.digit_hint")}</span>}
       </header>
 
       <div className="approval-body">
+        {/* First: a long request scrolls, and this must not start out of sight. */}
+        {memory && <p className="approval-memory">{memory}</p>}
         {interaction.agent_task_id && <SubagentBadge taskId={interaction.agent_task_id} />}
         {batch && <ol className="approval-tasks">{tasks.map((task, index) => <li key={index}>{task}</li>)}</ol>}
         {batch && <p className="hint">{tr("web.approval.first_of_batch")}</p>}
         {!batch && delegation && delegationTitle && <strong className="approval-delegation">{delegationTitle}</strong>}
         {interaction.publication && <PublicationSummary publication={interaction.publication} />}
+        {interaction.command_note && <p className="approval-note">
+          {tr("web.approval.command_note", { note: interaction.command_note })}
+        </p>}
         {!batch && !interaction.publication && <div className={`approval-target perm-cmd ${action === "shell" ? "is-command" : ""}`}>
           {action === "shell" && <span className="approval-prompt pr" aria-hidden="true">$ </span>}
-          <code className="perm-target" title={target}>{shownTarget}</code>
+          <Expandable><code className="perm-target" title={target}>{shownTarget}</code></Expandable>
           <button type="button" className="icon-button approval-copy" aria-label={tr("web.copy_target")}
             onClick={copyTarget}>{copied ? <Icon name="check" size={12} strokeWidth={2.2} /> : <Icon name="copy" size={12} />}</button>
         </div>}
@@ -218,7 +231,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
           <span title={tr(readsOpenly ? "web.sandbox.open_note" : "web.sandbox.scope_note")}>{tr(readsOpenly ? "web.sandbox.open_short" : "web.sandbox.scope_short", { paths: sandboxPaths.join(", ") })}</span>
         </div>}
 
-        {interaction.change?.diff && <div className="approval-change tool-card-body">
+        {interaction.change?.diff && <div className={`approval-change tool-card-body${isLong(interaction.change.diff) ? " long" : ""}`}>
           <DiffBody text={interaction.change.diff} path={shownTarget} limit={CHANGE_ROWS} />
         </div>}
         {interaction.change?.diff_truncated && <p role="status" className="hint">{tr("web.preview_truncated")}</p>}

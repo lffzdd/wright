@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Sequence
 from typing import Any
 
@@ -18,9 +19,29 @@ def choice_text(choice: dict[str, Any]) -> tuple[str, str, str]:
     choice_id = str(choice.get("id") or "")
     label = present(f"permission.choice.{choice_id}", fallback=str(choice.get("label") or choice_id))
     scope_code = {"allow_once": "permission.scope.once", "deny": "permission.scope.none"}.get(choice_id, "")
-    scope = present(scope_code, fallback=str(choice.get("scope") or ""))
+    scope = _program_scope(choice) or present(scope_code, fallback=str(choice.get("scope") or ""))
     lifetime = present(f"permission.lifetime.{choice.get('lifetime', 'once')}", fallback=str(choice.get("persistence") or ""))
     return label, scope, lifetime
+
+
+def choice_detail(choice: dict[str, Any]) -> str:
+    """The exact program or address a rule is bound to; for other answers their sentence says it all."""
+    if choice.get("resource_kind") in {"file", "directory", "sandbox_network", "invocation"}:
+        return ""
+    return choice_text(choice)[1]
+
+
+def _program_scope(choice: dict[str, Any]) -> str:
+    """The exact program a rule is bound to, and what it covers besides."""
+    resource = choice.get("resource") or {}
+    if choice.get("resource_kind") != "command" or not resource.get("argv") or resource.get("programs"):
+        return ""
+    match = "prefix" if resource.get("command_match") == "argv_prefix" else "program"
+    place = "host" if resource.get("execution_mode") == "host" else "sandbox"
+    return t(
+        "permission.scope.command", command=shlex.join(str(part) for part in resource["argv"]),
+        match=t(f"permission.scope.command.{match}"), place=t(f"permission.scope.command.{place}"),
+    )
 
 
 def answer_text(choice: dict[str, Any], cwd: str = "") -> str:
@@ -135,6 +156,12 @@ def _may_need_network(payload: dict[str, Any]) -> bool:
     return bool(flags & {"network_fetch", "package_manager"} or _NETWORK_COMMAND.search(str(payload.get("command") or "")))
 
 
+def boundary_text(prompt: dict[str, Any]) -> str:
+    """Where the command runs and what it can reach."""
+    folder = t("permission.project_folder") if prompt.get("in_project_root") else str(prompt.get("cwd") or "")
+    return present(shell_note_code(prompt), {"cwd": folder}, fallback=str(prompt.get("shell_note") or ""))
+
+
 def shell_note_code(prompt: dict[str, Any]) -> str:
     """Which sentence tells what an approved command can reach."""
     if prompt.get("execution_mode") == "host":
@@ -142,17 +169,29 @@ def shell_note_code(prompt: dict[str, Any]) -> str:
     return "permission.shell_note_open" if prompt.get("sandbox_reads_openly") else "permission.shell_note"
 
 
+# That it needs an answer is plain from being asked. The web console leaves out the same ones.
+_GENERIC_REASONS = frozenset({"permission.needs_approval", "permission.publish"})
+
+# Lines of a command that may fill a small window on their own.
+_LONG_COMMAND = 10
 # What the request itself does not show. A flag without a text only repeats it.
 _RISKS = frozenset({
     "recursive_delete", "deletes_files", "may_delete_files", "modifies_git_state", "may_modify_git", "writes_git_control",
-    "package_manager", "private_network", "memory_egress", "protected_path", "path_outside_scope",
+    "package_manager", "private_network", "protected_path", "path_outside_scope",
 })
 
 
-def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
+def private_memory_text(payload: dict[str, Any]) -> str:
+    """What the call would send out of memory, as a sentence; empty for most calls."""
+    found = payload.get("private_memory")
+    return present(str(found.get("code") or ""), found.get("params") or {}) if isinstance(found, dict) else ""
+
+
+def request_rows(payload: dict[str, Any], *, from_top: bool = False) -> list[tuple[str, str | Text]]:
     """Name and value of what helps to answer; the answers themselves say what they allow.
 
     What is about to happen comes first, because a small window cuts the end off.
+    ``from_top`` is for a window that opens at the first row: printed text ends at the last one.
     """
     text = {key: str(value) for key, value in payload.items() if isinstance(value, str)}
     subject, command, cwd = text.get("subject", ""), text.get("command", ""), text.get("cwd", "")
@@ -160,7 +199,7 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
     if text.get("reason_code") == "permission.outside_sandbox":
         boundary = ""  # the reason says it
     elif boundary:
-        boundary = present(shell_note_code(payload), {"cwd": cwd}, fallback=boundary)
+        boundary = boundary_text(payload)
     # This one repeats the target and the first answer.
     once = text.get("summary_code") == "permission.scope.invocation_only"
     grant = "" if once else present(
@@ -172,14 +211,21 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
     proposed = payload.get("change")
     change = diff_text(without_file_names(str(proposed.get("diff") or ""))) if isinstance(proposed, dict) else Text()
     change.rstrip()
+    reason = "" if text.get("reason_code") in _GENERIC_REASONS else present(
+        text.get("reason_code", ""), payload.get("reason_params") or {}, fallback=text.get("reason", ""))
+    long = from_top and command.count("\n") >= _LONG_COMMAND
     rows = [
+        ("permission.reason", private_memory_text(payload)),
         ("permission.subject", subject if subject != command else ""),
+        # Below a long script it would be out of sight.
+        ("permission.reason", reason if long else ""),
+        ("permission.command_note", text.get("command_note", "")),
         ("permission.command", command),
         ("tui.permission.http", f"{text.get('http_method', '')} {text.get('http_target', '')}".strip()),
         ("permission.preview", preview),
         ("permission.change", change),
-        ("permission.directory", "" if boundary else cwd),
-        ("permission.reason", present(text.get("reason_code", ""), payload.get("reason_params") or {}, fallback=text.get("reason", ""))),
+        ("permission.directory", "" if boundary or payload.get("in_project_root") else cwd),
+        ("permission.reason", "" if long else reason),
         ("permission.grant", grant),
         ("permission.boundary", boundary),
         ("permission.risk", ", ".join(t(f"terminal.risk.{flag}") for flag in risks)),
@@ -188,4 +234,4 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
     return [(t(name), value) for name, value in rows if value]
 
 
-__all__ = ["answer_text", "arrange_choices", "choice_text", "request_rows"]
+__all__ = ["answer_text", "arrange_choices", "boundary_text", "choice_text", "private_memory_text", "request_rows"]

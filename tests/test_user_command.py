@@ -115,6 +115,18 @@ def test_a_running_command_can_be_stopped_and_the_next_one_runs(service):
     assert service.runtime.publisher.display.view()["user_command"] is None
 
 
+@posix_only
+def test_a_stopped_command_that_printed_a_lot_is_recorded(service):
+    send_typed(service, "!seq 1 20000; echo begun >&2; sleep 60", "long")
+    deadline = time.monotonic() + 20
+    while "begun" not in (service.runtime.publisher.display.view()["user_command"] or {}).get("output", ""):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    service.stop_current()
+    stopped, = _wait(service, "user_command.finished", 1)
+    assert stopped["status"] == "stopped" and stopped["output"].endswith("begun")
+
+
 def test_a_command_takes_no_files(service):
     with pytest.raises(SessionServiceError) as refused:
         send_typed(service, "!ls", "files", document_ids=["doc"])
@@ -170,3 +182,11 @@ def test_the_environment_is_the_persons_without_wrights_keys(monkeypatch):
     env = own_environment()
     assert "OPENAI_API_KEY" not in env
     assert (env["OTHER_KEY"], env["KUBECONFIG"], env["PAGER"]) == ("their own", "/etc/cluster", "cat")
+
+
+@posix_only
+def test_a_server_started_with_an_ampersand_runs_on(service):
+    done = _run(service, "sleep 30 & echo up")
+    assert done["status"] == "completed" and done["exit_code"] == 0 and "background" in done["note"]
+    (task,) = service.background_tasks()
+    assert service.stop_background(task["id"])["stopped"]

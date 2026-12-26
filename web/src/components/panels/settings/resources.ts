@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
 import type {
-  HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, PluginRow, SettingScope, SkillSwitchesView,
+  HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, PluginRow, ProjectHooksView, SettingScope,
+  SkillSwitchesView,
 } from "../../../types";
 import type { Run } from "./useRuntimeSettings";
 
@@ -48,6 +49,15 @@ function useResource<T>(load: () => Promise<T>, key: string, run: Run): Resource
   };
   const reload = useCallback(() => { void refetch(); }, [refetch]);
   return { data, error, apply, reload, refetch };
+}
+
+/** Read a resource again when a setting it depends on was changed. */
+export function useReloadOnChange(value: unknown, reload: () => void) {
+  const previous = useRef<unknown>(undefined);
+  useEffect(() => {
+    if (previous.current !== undefined && previous.current !== value) reload();
+    previous.current = value;
+  }, [value, reload]);
 }
 
 export function useSecrets(run: Run) {
@@ -114,10 +124,18 @@ export function useMcpConfig(projectId: string | null, run: Run) {
 }
 export type McpConfigState = ReturnType<typeof useMcpConfig>;
 
+const NO_HOOKS: ProjectHooksView = { status: "none", files: [], hooks: [], problems: [] };
+
 /** `path` is the saved setting: choosing another file reads that one. */
 export function useHooks(projectId: string | null, path: string, run: Run) {
   const file = useResource<HooksView>(() => api.hooks(), `hooks:${path}`, run);
   const runs = useResource<{ runs: HookRun[] }>(() => api.hookRuns(projectId), `hook-runs:${projectId}`, run);
-  return { ...file, runs };
+  const project = useResource<ProjectHooksView>(
+    async () => projectId ? api.projectHooks(projectId) : NO_HOOKS, `project-hooks:${projectId}`, run,
+  );
+  return {
+    ...file, runs, project,
+    approveProject: (approved: boolean) => project.apply(() => api.approveProjectHooks(projectId, approved)),
+  };
 }
 export type HooksState = ReturnType<typeof useHooks>;

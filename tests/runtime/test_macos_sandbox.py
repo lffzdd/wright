@@ -49,7 +49,7 @@ def test_macos_probe_runs_real_profile_with_temporary_authority(monkeypatch):
     assert sandbox._probe("/usr/bin/sandbox-exec") == (True, "")
     arguments = observed["arguments"]
     assert arguments[3:7] == ["/bin/bash", "--noprofile", "--norc", "-c"]
-    assert arguments[7].startswith("source ")
+    assert str(observed["scratch"] / "command.sh") in arguments[7]
     assert "/usr/bin/true" not in arguments[7]
     assert observed["command"].startswith("/usr/bin/true\n")
     assert '(deny default)' in arguments[2]

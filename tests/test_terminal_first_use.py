@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from rich.console import Console
+from textual import events
 from textual.app import App
 
 from wright import main as entry
@@ -22,11 +23,14 @@ from wright.application.session.controls import (
     next_mode,
     unknown_command,
 )
+from wright.application.session.service import plan_brief
 from wright.domain.model.settings import SETTING_SPECS
 from wright.interfaces.cli.console_renderer import ConsoleRenderer
 from wright.interfaces.cli.input import CliInputController
 from wright.interfaces.commands import control_text
 from wright.interfaces.i18n import catalog, set_locale, t
+from wright.interfaces.rendering.activity import plan_progress
+from wright.interfaces.rendering.contracts import TURN_FAILED
 from wright.interfaces.rendering.permission import request_rows
 from wright.interfaces.tui.app import WrightTUI
 from wright.interfaces.tui.blocks import (
@@ -34,19 +38,22 @@ from wright.interfaces.tui.blocks import (
     ReasoningBlock,
     SystemBlock,
     ToolBlock,
+    UserBlock,
 )
 from wright.interfaces.tui.composer import MultilineComposer
-from wright.interfaces.tui.messages import ToolUpsert
+from wright.interfaces.tui.messages import SystemNotice, ToolUpsert
 from wright.interfaces.tui.modals import (
     AskUserModal,
     ModelModal,
     PermissionModal,
+    PickModal,
     ResumeModal,
 )
 from wright.interfaces.tui.renderer import TUIRenderer
 from wright.interfaces.tui.slash import SlashCompletion
 from wright.interfaces.tui.styles import APP_CSS
 from wright.interfaces.tui.view_models import ToolView
+from wright.interfaces.tui.welcome import Welcome, WelcomeRow
 
 SOURCE = Path(entry.__file__).parent
 
@@ -64,8 +71,8 @@ def no_model(tmp_path, monkeypatch):
         for name in spec.env:
             monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr("wright.launch.load_env", lambda: None)
-    monkeypatch.setattr("wright.application.composition.runtime.load_env", lambda: None)
+    monkeypatch.setattr("wright.launch.load_env", lambda *_: None)
+    monkeypatch.setattr("wright.application.composition.runtime.load_env", lambda *_: None)
     monkeypatch.setattr("wright.interfaces.cli.startup.model_directory", lambda: SimpleNamespace(choices=lambda _llm: ()))
     project = tmp_path / "project"
     project.mkdir()
@@ -104,7 +111,7 @@ def test_doctor_reports_a_missing_model(no_model):
 
 
 def test_a_missing_workspace_is_a_message(monkeypatch, tmp_path):
-    monkeypatch.setattr("wright.launch.load_env", lambda: None)
+    monkeypatch.setattr("wright.launch.load_env", lambda *_: None)
     monkeypatch.setattr(sys, "argv", ["wright", "--ui", "cli", "--workspace", str(tmp_path / "gone")])
     with pytest.raises(SystemExit, match="workspace does not exist"):
         entry.main()
@@ -152,6 +159,33 @@ def test_brackets_in_console_text_are_not_markup():
     renderer.show_submitted_input("why [/x]", queued=True)
     said = renderer._console.file.getvalue()
     assert "/compact [instructions] [/x]" in said and "why [/x]" in said
+
+
+def test_a_failed_turn_stands_out_and_does_not_count_nothing():
+    console = ConsoleRenderer()
+    console._console = Console(file=io.StringIO(), width=100, force_terminal=True, color_system="standard")
+    tui, sent = TUIRenderer(), []
+    tui._emit = sent.append
+    for renderer in (console, tui):
+        renderer.on_usage_summary(0, 0, 0)
+        renderer.on_system_notice("it failed", code=TURN_FAILED)
+    said = console._console.file.getvalue()
+    assert "tokens" not in said and "\x1b[31m✗ it failed" in said
+    assert [type(message) for message in sent] == [SystemNotice]
+    assert SystemBlock("it failed", code=sent[0].code).has_class("failed")
+    assert not SystemBlock("compacted").has_class("failed")
+
+
+def test_the_header_tells_the_plan_in_the_language_of_the_interface():
+    steps = [SimpleNamespace(status="completed", title="Look"), SimpleNamespace(status="in_progress", title="修" * 50)]
+    state = SimpleNamespace(plan_manager=SimpleNamespace(steps=steps))
+    set_locale("zh-CN")
+    assert plan_progress(plan_brief(state)) == "计划 1/2 · " + "修" * 31 + "…"
+    steps[1].status = "completed"
+    assert plan_progress(plan_brief(state)) == "计划 2/2"
+    set_locale("en")
+    assert plan_progress(plan_brief(state)) == "Plan 2/2"
+    assert plan_progress(plan_brief(SimpleNamespace())) == ""
 
 
 # --- approvals
@@ -406,8 +440,142 @@ async def test_enter_in_the_command_menu_uses_the_highlighted_command(tui):
         await pilot.pause()
         assert service.policy["permission_mode"] == "plan"
         assert "only reads" in app.renderer.notices[-1]
-        assert "plan" in str(app.query_one("#status-meta").render())
+        assert str(app.query_one("#composer-box").border_subtitle) == "local/m · Plan"
+        assert app.query_one("#composer-box").has_class("plan")
         assert service.submitted == []
+
+
+@pytest.mark.anyio
+async def test_enter_right_after_the_last_key_runs_what_was_typed(tui):
+    """Keys that arrive together, before the menu has followed them."""
+    app, _service = tui
+    async with app.run_test() as pilot:
+        await pilot.press("slash")
+        await pilot.pause()
+        for key in (*"mode", "enter"):
+            app.post_message(events.Key(key, key if len(key) == 1 else "\r"))
+        await _until(pilot, lambda: not app.query_one(MultilineComposer).text)
+        await _until(pilot, lambda: isinstance(app.screen, PickModal))
+        assert app.renderer.notices == []  # /help stands first in the menu of "/"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("earlier", [0, 40])
+async def test_a_long_answer_is_read_from_its_first_line(tui, earlier):
+    app, _service = tui
+    async with app.run_test(size=(100, 24)) as pilot:
+        for number in range(earlier):
+            app.renderer.on_system_notice(f"earlier {number}")
+        await pilot.pause()
+        await pilot.press(*"/help", "enter")
+        transcript = app.query_one("#transcript")
+
+        def first_line_on_top():
+            block = app.query(SystemBlock).last()
+            return "/ref PATH" in str(block.render()) and block.region.y - transcript.region.y == 2  # its margin and the padding
+
+        await _until(pilot, first_line_on_top)
+        for _ in range(5):
+            await pilot.pause()
+        assert first_line_on_top()  # and it stays there
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("ends", ["starts", "/cancel 7", "/stop-all", "ctrl+shift+x"])
+async def test_a_message_says_that_it_waits_until_it_starts_or_is_removed(tui, ends):
+    app, service = tui
+    queued = {}
+    service.view = lambda: {**service.summary(), "execution": "running"}
+    service.submit = lambda value, command_id="", **_: queued.update({command_id: {"command_id": command_id, "number": 7, "prompt": value}})
+    service.queued_messages = lambda: list(queued.values())
+    service.cancel_queued = lambda _id, target: queued.pop(target) and {"type": "command.accepted"}
+    service.stop_all = lambda *_: queued.clear()
+    async with app.run_test(size=(100, 40)) as pilot:
+        await pilot.press(*"later", "enter")
+        await _until(pilot, lambda: "waiting  ·  /cancel removes it" in _screen(app))
+        if ends == "starts":
+            queued.clear()
+            app._refresh_status()
+        elif ends.startswith("/"):
+            await pilot.press(*ends, "enter")
+        else:
+            await pilot.press(ends)
+        await _until(pilot, lambda: "waiting  ·" not in _screen(app))
+        assert len(app.query(UserBlock)) == (1 if ends == "starts" else 0)
+
+
+@pytest.mark.anyio
+async def test_an_empty_session_says_what_can_be_asked(tui):
+    app, service = tui
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        assert "Say what you want done" in _screen(app)
+        await pilot.click(app.query(WelcomeRow).first())
+        composer = app.query_one(MultilineComposer)
+        assert composer.text == "Explain what this project does and how to run it"  # still to be sent
+        await pilot.press("enter")
+        await _until(pilot, lambda: not app.query(Welcome))
+        assert service.submitted == ["Explain what this project does and how to run it"]
+
+
+@pytest.mark.anyio
+async def test_a_row_of_the_first_page_runs_its_command(tui):
+    app, _service = tui
+    async with app.run_test(size=(100, 40)) as pilot:
+        await pilot.pause()
+        await pilot.click(app.query(WelcomeRow).last())
+        await _until(pilot, lambda: "/permission" in "\n".join(map(str, app.renderer.notices)))
+
+
+@pytest.mark.anyio
+async def test_the_time_of_a_thought_stays_when_the_answer_starts(tui):
+    app, _service = tui
+    async with app.run_test(size=(100, 40)) as pilot:
+        app.renderer.on_reasoning_delta("Hm, let me see")
+        await _until(pilot, lambda: "Thinking…" in _screen(app) and "let me see" in _screen(app))
+        app.renderer.on_content_delta("Done")
+        await _until(pilot, lambda: "◆ Thought for 0s" in _screen(app))
+        assert "let me see" not in _screen(app)
+
+
+@pytest.mark.anyio
+async def test_the_turn_can_be_stopped_with_the_mouse(tui):
+    app, service = tui
+    service.view = lambda: {**service.summary(), "execution": "running"}
+    app.rt.agent_idle.clear()
+    async with app.run_test(size=(100, 40)) as pilot:
+        await _until(pilot, lambda: "[stop]" in _screen(app))
+        await pilot.click("#stop")
+        assert service.stopped == 1
+
+
+@pytest.mark.anyio
+async def test_a_mode_command_without_a_value_offers_the_choices(tui):
+    app, service = tui
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.press(*"/permission", "enter")
+        await pilot.pause()
+        assert isinstance(app.screen, PickModal)
+        assert app.focused.id == "pick-1"  # the one in force
+        await pilot.press("down", "enter")
+        await pilot.pause()
+        assert service.policy["permission_mode"] == "acceptEdits"
+        assert "without asking" in app.renderer.notices[-1]
+
+
+@pytest.mark.anyio
+async def test_a_dialog_leaves_the_end_of_the_conversation_in_sight(tui):
+    app, _service = tui
+    async with app.run_test(size=(100, 30)) as pilot:
+        for number in range(40):
+            app._transcript().mount(SystemBlock(f"line {number}"))
+        app.push_screen(PermissionModal(tool_name="write", subject="a.py", choices=CHOICES))
+        await pilot.pause()
+        await pilot.pause()
+        assert "line 39" in _screen(app) and "a.py" not in _screen(app).split("line 39")[0]
+        app.screen.dismiss("deny")
+        await pilot.pause()
+        assert app.query_one("#composer-wrap").styles.min_height is None
 
 
 @pytest.mark.anyio
@@ -522,7 +690,7 @@ async def test_shift_tab_steps_through_the_modes(tui):
             seen.append((service.policy["interaction_mode"], service.policy["permission_mode"]))
             assert not app._notifications  # it would cover the message box
         assert seen == [("agent", "acceptEdits"), ("plan", "acceptEdits"), ("agent", "default")]
-        assert "Permission mode: default" in str(app.query_one("#composer-hint").render())
+        assert "Permission mode: Ask (default)" in str(app.query_one("#composer-hint").render())
         app._show_keys_hint()
         assert "/help" in str(app.query_one("#composer-hint").render())
 
@@ -623,3 +791,17 @@ def test_an_approval_says_each_thing_once_and_nothing_internal(locale):
         t("permission.command"): command, t("permission.directory"): "/project",
         t("permission.reason"): t("permission.outside_sandbox"), t("permission.risk"): t("terminal.risk.package_manager"),
     }
+    plain = dict(request_rows({"subject": "a.py", "cwd": "/project", "reason_code": "permission.needs_approval", "reason": "x"}))
+    assert t("permission.reason") not in plain
+
+
+def test_the_reason_stands_above_a_script_that_fills_the_window():
+    def reason_first(command, **options):
+        asked = {"subject": "x", "reason_code": "permission.outside_sandbox", "reason": "x", "command": command}
+        names = [name for name, _ in request_rows(asked, **options)]
+        return names.index(t("permission.reason")) < names.index(t("permission.command"))
+
+    script = "python3 - <<'PY'\n" + "pass\n" * 20 + "PY"
+    assert reason_first(script, from_top=True)
+    assert not reason_first(script)  # printed, the end is what stays in sight
+    assert not reason_first("ls", from_top=True)

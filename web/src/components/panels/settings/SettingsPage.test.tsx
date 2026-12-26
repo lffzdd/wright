@@ -4,6 +4,7 @@ import type {
   McpConfigView, ModelOverview, PermissionDefaultsView, ProviderStatus, RuntimeSetting, RuntimeSettingsView,
   SecretsView, SkillSwitchesView,
 } from "../../../types";
+import { api } from "../../../api";
 import { SettingsPage } from "../SettingsPage";
 
 afterEach(() => {
@@ -112,6 +113,8 @@ type Call = { url: string; method: string; body: unknown };
  * write with the next one. ``settings`` lists runtime settings views.
  */
 function stubServer(responses: {
+  /** Tokens without prices, as with a ChatGPT plan. */
+  unpricedUsage?: boolean;
   settings?: RuntimeSettingsView[];
   secrets?: SecretsView[];
   permissions?: PermissionDefaultsView[];
@@ -143,6 +146,7 @@ function stubServer(responses: {
       body = checks[Math.min(idx, checks.length - 1)];
     } else if (url.includes("/settings/mcp")) body = pick("mcp", responses.mcp, mcp(), write);
     else if (url.includes("/settings/plugins")) body = { plugins: [] };
+    else if (url.includes("/settings/hooks/project")) body = { status: "none", files: [], hooks: [], problems: [] };
     else if (url.includes("/settings/hooks")) body = { path: "", error: null, hooks: [] };
     else if (url.includes("/settings/usage")) {
       const recentDays = Array.from({ length: 14 }, (_, idx) => {
@@ -151,7 +155,7 @@ function stubServer(responses: {
         if (day === "2026-11-23") return { day, cost_usd: 3.5, tokens: 24000, requests: 8 };
         if (day === "2026-11-24") return { day, cost_usd: 4.0, tokens: 30000, requests: 10 };
         return { day, cost_usd: 0, tokens: 0, requests: 0 };
-      });
+      }).map((day) => responses.unpricedUsage ? { ...day, cost_usd: 0 } : day);
       body = {
         month: "2026-11",
         days: [
@@ -281,15 +285,28 @@ describe("SettingsPage rows", () => {
     ]);
   });
 
+  it("closes on Escape after the focused control is gone", async () => {
+    stubServer({});
+    const onClose = vi.fn();
+    render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} onClose={onClose} />);
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("shows a server refusal", async () => {
     stubServer();
     page();
     openSection("Context & cost");
     const limit = await screen.findByLabelText("Context limit");
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "llm.context_limit must be at least 0" }), { status: 400 })));
+    const refusal = {
+      message: "llm.context_limit must be at least 0",
+      code: "error.setting_minimum", params: { key: "llm.context_limit", minimum: "0" },
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: refusal }), { status: 400 })));
     fireEvent.change(limit, { target: { value: "-1" } });
     fireEvent.blur(limit);
-    expect((await screen.findByRole("alert")).textContent).toBe("llm.context_limit must be at least 0");
+    expect((await screen.findByRole("alert")).textContent).toBe("Context limit must be at least 0.");
   });
 
   it("matches trigger width and aligns settings dropdowns to the right edge", async () => {
@@ -387,6 +404,16 @@ describe("SettingsPage models", () => {
     expect(screen.getByText("From the environment")).toBeTruthy();
     expect(screen.getByText("Anthropic")).toBeTruthy();
     expect(screen.getByText("Alibaba Qwen")).toBeTruthy();
+  });
+
+  it.each([["needs_key", true], ["ready", false]] as const)("lists providers %s before the roles: %s", async (status, first) => {
+    const models = { ...overview, providers: overview.providers.map((item) => ({ ...item, status })) };
+    stubServer({ settings: [view({}, models)] });
+    page();
+    openSection("Models");
+    const providers = await screen.findByRole("button", { name: /Add provider/ });
+    const role = screen.getByText("Main model");
+    expect(Boolean(providers.compareDocumentPosition(role) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(first);
   });
 
   it("shows provider readiness and saves a key, then fetches that provider's models", async () => {
@@ -599,7 +626,7 @@ describe("SettingsPage permissions", () => {
     const calls = stubServer({ permissions: [permissions(), permissions("bypass")] });
     page("ws");
     openSection("Permissions");
-    fireEvent.click(await screen.findByRole("radio", { name: /Don't ask/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Full auto/ }));
     await vi.waitFor(() => expect(writes(calls)).toEqual([
       { url: "/api/v1/workspaces/ws/settings/permissions/mode", method: "PUT", body: { mode: "bypass" } },
     ]));
@@ -863,7 +890,7 @@ it("places About last and renders Loom usage cards, bar chart, and budget meter"
   expect(tabs.at(-1)?.textContent).toBe("About");
 
   openSection("Usage & billing");
-  expect(await screen.findByText("Usage for 2026-11")).toBeTruthy();
+  expect(await screen.findByText("Usage for November 2026")).toBeTruthy();
   expect(container.querySelectorAll(".ustat")).toHaveLength(3);
   expect(screen.getByText("+13% vs last month")).toBeTruthy();
   expect(screen.getByText("In 50K · Out 16K")).toBeTruthy();
@@ -876,6 +903,19 @@ it("places About last and renders Loom usage cards, bar chart, and budget meter"
 
   openSection("About");
   expect(await screen.findByText("v0.1.0 · macOS (arm64)")).toBeTruthy();
+});
+
+it("shows no amount when none of the month's requests has a price", async () => {
+  stubServer();
+  const totals = {
+    cost_usd: 0, tokens: 2200, input_tokens: 2000, output_tokens: 200, requests: 21,
+    sessions: 7, avg_session_minutes: 1, unknown: 21, reserved_usd: 0, pending: 0,
+  };
+  vi.spyOn(api, "modelUsage").mockResolvedValue({ month: "2026-12", days: [], totals });
+  const { container } = page();
+  openSection("Usage & billing");
+  expect(await screen.findByText("No price known for these models")).toBeTruthy();
+  expect(container.querySelector(".ustat-v")?.textContent).toBe("—");
 });
 
 it("toggles an MCP server persistently without a live session and renders model capability icons", async () => {
@@ -905,4 +945,12 @@ it("toggles an MCP server persistently without a live session and renders model 
   expect(writes(calls)).toEqual([
     { url: "/api/v1/settings/mcp/user/docs/enabled", method: "PUT", body: { enabled: false } },
   ]);
+});
+
+it("charts tokens when no day has a price", async () => {
+  stubServer({ unpricedUsage: true });
+  page();
+  openSection("Usage & billing");
+  const chart = await screen.findByRole("list", { name: "Daily tokens · last 14 days" });
+  expect(chart.querySelector(".ubar.today")?.getAttribute("aria-label")).toMatch(/30(,000|k)/i);
 });

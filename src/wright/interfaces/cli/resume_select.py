@@ -21,7 +21,7 @@ def choose_resume_session(recent: list[dict]) -> str:
             goal = goal[:37] + "..."
         print(
             f"  [{index}] {item['saved_at']} ({item['session_id']}) "
-            f'| "{goal}" (status: {item["status"]})'
+            f'| "{goal}"'
         )
     print()
     choice = prompt_toolkit.prompt(t("cli.choice_prompt")).strip()

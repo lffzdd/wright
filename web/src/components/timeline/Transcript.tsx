@@ -1,3 +1,4 @@
+import { Info } from "@phosphor-icons/react";
 import { memo, useMemo, type ReactNode } from "react";
 import { present, useT } from "../../i18n";
 import type { TimelineItem, ViewState } from "../../types";
@@ -12,23 +13,48 @@ import { spawnCallIds, UnplacedSubagents } from "./SubagentGroup";
 import { persisted, segmentId, TurnBlock, type MessageActions } from "./TurnBlock";
 import { TurnProcess } from "./TurnProcess";
 import { appendStep, latestPlanCall, narrationIds, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
-import { summarizeTurns, turnKeys } from "./turnSummary";
+import { startsTurn, summarizeTurns, turnKeys } from "./turnSummary";
+import { WakeDivider } from "./WakeDivider";
 
 const NO_ITEMS: TimelineItem[] = [];
 
+/** What Wright is doing about a problem: said while it does it, and over with the next notice or a failed turn. */
+const PASSING = new Set(["notice.model_retry", "notice.context_overflow", "notice.compacting"]);
+
+function stillPassing(state: ViewState): boolean {
+  if (state.active_turn || state.session.execution === "running") return true;
+  return state.timeline?.at(-1)?.kind !== "status";
+}
+
 /** Keeps a compaction notice only if no later one replaced it, and the last five notices. */
-const visibleNotices = (notices: ViewState["notices"]) => notices
+const visibleNotices = (notices: ViewState["notices"], passing: boolean) => notices
+  .filter((notice, index, all) => !PASSING.has(notice.code ?? "") || (passing && index === all.length - 1))
   .filter((notice, index, all) => notice.code !== "notice.context_compact"
     || !all.slice(index + 1).some((item) => item.code === notice.code))
   .slice(-5);
+
+/** Notices that say the same one after another, as one line with how often it was said. */
+function NoticeList({ state }: { state: ViewState }) {
+  const lines: { id: string; text: string; count: number }[] = [];
+  for (const notice of visibleNotices(state.notices, stillPassing(state))) {
+    const text = present(notice.code, notice.params, notice.text);
+    const last = lines.at(-1);
+    if (last?.text === text) last.count += 1;
+    else lines.push({ id: notice.id, text, count: 1 });
+  }
+  return lines.map((line) => <div className="system-notice" role="status" key={line.id}>
+    <Info size={13} aria-hidden="true" /><span>{line.text}</span>
+    {line.count > 1 && <span className="notice-count">×{line.count}</span>}
+  </div>);
+}
 
 const isUserText = (item: { kind: string; role?: string }) => item.kind === "text" && item.role === "user";
 
 type ItemSegment = Extract<Segment, { type: "item" }>;
 
-/** A user message, a command the person ran or a compaction marker stands between turns, never inside one. */
+/** A message, what woke the agent, the person's own command or a compaction marker stands between turns, not in one. */
 const standsAlone = (segment: Segment): segment is ItemSegment => (
-  segment.type === "item" && (isUserText(segment.item) || ["compaction", "command"].includes(segment.item.kind))
+  segment.type === "item" && (isUserText(segment.item) || ["compaction", "command", "wake"].includes(segment.item.kind))
 );
 
 /** What the transcript needs to know about each settled or running turn, read off the timeline once. */
@@ -37,10 +63,15 @@ function indexTurns(timeline: TimelineItem[]) {
   const keyOf = new Map<string, string>();
   const ordinals = new Map<string, number>();
   const replies = new Map<string, TimelineItem>();
+  let messages = 0;
   timeline.forEach((item, index) => {
     const key = keys[index];
     keyOf.set(item.id, key);
-    if (isUserText(item) && !item.interjection && !ordinals.has(key)) ordinals.set(key, ordinals.size);
+    if (startsTurn(item) && !ordinals.has(key)) {
+      if (item.kind !== "wake") messages += 1;
+      // The requests of a turn that an event started are listed with the message before it.
+      if (messages) ordinals.set(key, messages - 1);
+    }
     if (key && item.kind === "text" && item.role === "assistant" && item.text) replies.set(key, item);
   });
   return { keys, keyOf, ordinals, replies, summaries: summarizeTurns(timeline, keys) };
@@ -51,6 +82,8 @@ export type TranscriptProps = {
   userLabel?: string;
   timestamp?: string;
   entering: (key: string) => boolean;
+  /** The title of the session that this one waits for. */
+  queuedBehind?: string;
   /** Same object while the actions on offer are the same, so finished turns need not render again. */
   messageActions?: MessageActions;
   onViewChanges?: () => void;
@@ -64,7 +97,7 @@ export type TranscriptProps = {
  * around it does, such as the composer on every keystroke.
  */
 export const Transcript = memo(function Transcript({
-  state, userLabel, timestamp, entering, messageActions, onViewChanges, onSuggest, onViewRequests,
+  state, userLabel, timestamp, entering, messageActions, onViewChanges, onSuggest, onViewRequests, queuedBehind,
 }: TranscriptProps) {
   const tr = useT();
   const timeline = state.timeline ?? NO_ITEMS;
@@ -95,7 +128,7 @@ export const Transcript = memo(function Transcript({
   let lastPrompt = -1;
   // A message sent mid-turn does not start a turn: steps after it stay live.
   segments.forEach((segment, index) => {
-    if (segment.type === "item" && isUserText(segment.item) && !segment.item.interjection) lastPrompt = index;
+    if (segment.type === "item" && startsTurn(segment.item)) lastPrompt = index;
   });
   const turnRunning = Boolean(state.active_turn);
   // History can only be rewritten when nothing is running, queued or waiting.
@@ -128,10 +161,12 @@ export const Transcript = memo(function Transcript({
     const enterKey = item.turn_id !== undefined && !item.interjection ? `user:${item.turn_id}` : item.id;
     const onEdit = actions && item.id === editableId ? () => actions.edit(item.id, splitSentText(item.text || "").typed) : undefined;
     return <UserMessage key={item.id} text={item.text || ""} userLabel={userLabel} timestamp={timestamp} tocId={item.id}
-      interjection={item.interjection} enter={entering(enterKey)} onEdit={onEdit} />;
+      interjection={item.interjection} enter={entering(enterKey)} onEdit={onEdit}
+      images={item.attachments} sessionId={sessionId} />;
   };
   const renderAlone = ({ item }: ItemSegment) => {
     if (item.kind === "command") return <OwnCommand key={item.id} item={item} />;
+    if (item.kind === "wake") return <WakeDivider key={item.id} name={item.name} text={item.text} />;
     return isUserText(item) ? renderUser(item) : <CompactionDivider key={item.id} text={item.text || ""} />;
   };
   const renderTurn = (key: string, nodeKey: string, first: number, group: Segment[]) => {
@@ -144,6 +179,7 @@ export const Transcript = memo(function Transcript({
       footer={closingSegment.get(key) === first + group.length - 1}
       summary={summaries.get(key)} reply={reply}
       regenerateFrom={reply && reply.id === regenerateReplyId ? editableId : undefined}
+      retryFrom={key === latestKey ? editableId : undefined}
       ordinal={ordinals.get(key)} thinkingId={live ? thinkingId : undefined} sessionId={sessionId}
       actions={actions} entering={entering} onViewChanges={onViewChanges} onSuggest={onSuggest}
       onViewRequests={onViewRequests} />;
@@ -174,7 +210,8 @@ export const Transcript = memo(function Transcript({
   return <LatestPlanContext.Provider value={latestPlan}>
     {timeline.length > 0 ? <>
       {renderTurnGroups()}
-      {pendingPrompt && <UserMessage text={pendingPrompt} userLabel={userLabel} timestamp={timestamp}
+      {pendingPrompt && <UserMessage text={pendingPrompt} images={state.active_turn?.attachments} sessionId={sessionId}
+        userLabel={userLabel} timestamp={timestamp}
         tocId={activeTurn ? `${activeTurn}:user` : "pending-user"}
         enter={entering(activeTurn ? `user:${activeTurn}` : "pending-user")} />}
       {(liveSegments.length > 0 || liveText) && <div className="turn">
@@ -189,13 +226,11 @@ export const Transcript = memo(function Transcript({
     </> : <HistoryTurns state={state} />}
     {state.session.execution === "queued" && <p className="hint queue-reason" role="status">
       {tr("web.queued_reason", { reason: present(
-        state.session.queue_code, { name: state.session.queue_name ?? "", pid: state.session.queue_pid ?? "" },
+        state.session.queue_code, { name: queuedBehind || state.session.queue_name || "", pid: state.session.queue_pid ?? "" },
         state.session.queue_reason || tr("web.queued_default"),
       ) })}
     </p>}
     <UnplacedSubagents placed={spawnCallIds([...segments, ...liveSegments])} />
-    {visibleNotices(state.notices).map((notice) => <div className="system-notice" role="status" key={notice.id}>
-      {present(notice.code, notice.params, notice.text)}
-    </div>)}
+    <NoticeList state={state} />
   </LatestPlanContext.Provider>;
 });

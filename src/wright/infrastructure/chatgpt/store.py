@@ -13,9 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from ...core.file_lock import FileLock
+from ...core.json_file import replace_text
 from ...core.paths import wright_home
 from ...domain.model.chatgpt import SHARING_SCOPE
-from ..config.files import replace_text
 
 _LOCK = threading.RLock()
 _REFRESH_LOCK = threading.Lock()

@@ -1,5 +1,6 @@
 """Boundaries that modes, grants and remembered rules must not cross."""
 
+import sys
 from pathlib import PurePosixPath
 
 import pytest
@@ -198,3 +199,19 @@ def test_git_read_prefix_is_only_offered_inside_the_sandbox(execution_mode, offe
     ids = {choice.id for choice in result.prompt.choices}
     assert ("allow_project_command_prefix" in ids) is offered
     assert "allow_project_command_executable" in ids
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege there")
+def test_a_linked_file_in_the_wright_home_is_protected_where_it_really_is(tmp_path, monkeypatch):
+    from wright.infrastructure.config.permission_store import protected_permission_paths
+
+    base = tmp_path.resolve()
+    home, dotfiles = base / "wright", base / "dotfiles"
+    home.mkdir()
+    dotfiles.mkdir()
+    monkeypatch.setenv("WRIGHT_HOME", str(home))
+    assert home / "AGENTS.md" in protected_permission_paths()  # also before it exists
+    (dotfiles / "AGENTS.md").write_text("mine")
+    (home / "AGENTS.md").symlink_to(dotfiles / "AGENTS.md")
+    (home / "skills").symlink_to(dotfiles)
+    assert {dotfiles, dotfiles / "AGENTS.md"} <= set(protected_permission_paths())

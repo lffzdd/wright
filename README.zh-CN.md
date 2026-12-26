@@ -12,9 +12,9 @@
 
 [快速开始](#快速开始) · [长期记忆](#长期记忆) · [功能演示](#功能演示) · [隐私与权限](#隐私与权限) · [用户指南](docs/zh-CN/README.md)
 
-![Wright 在新会话中用 Decimal 处理金额，写入记住的邮箱地址前先请求批准](docs/assets/tour-memory.gif)
+![Wright 在新会话中用 Decimal 处理金额，推送记住的邮箱地址前先请求批准](docs/assets/tour-memory.gif)
 
-<sub>新会话里，Wright 记得用 <code>Decimal</code> 处理金额。要把保存的邮箱地址写进 <code>AUTHORS</code> 时，它会先请你确认。<a href="docs/assets/tour-memory.mp4">观看完整演示（42 秒）</a></sub>
+<sub>新会话里，Wright 记得用 <code>Decimal</code> 处理金额。推送的内容里带有保存的邮箱地址时，它会先请你确认。<a href="docs/assets/tour-memory.mp4">观看完整演示（71 秒）</a></sub>
 
 > Wright 仍处于早期开发阶段，版本之间可能有不兼容的改动。
 
@@ -70,11 +70,11 @@ uv tool install git+https://github.com/lffzdd/wright
 
 ## 功能演示
 
-**查看模型请求。** 从失败的测试一路跟到修复，查看模型调用了哪些工具、收到了哪些测试结果。[观看 MP4](docs/assets/tour-context.mp4)
+**查看模型请求。** 逐次回看一次修复中的模型调用，查看模型每次收到了什么。[观看 MP4](docs/assets/tour-context.mp4)
 
 ![逐次查看修复过程中的模型调用，包括系统提示、工具结果和回复](docs/assets/tour-context.gif)
 
-**修复两个 bug 并跑通测试。** 这次使用 DeepSeek V4 Pro，用时 17 秒，花费 $0.006。[观看 MP4](docs/assets/demo.mp4)
+**修复两个 bug 并跑通测试。** 这次通过 ChatGPT 套餐使用 gpt-6-luna，用时 22 秒。[观看 MP4](docs/assets/demo.mp4)
 
 ![Wright 在 Web 控制台里修复两个 bug 并跑通测试](docs/assets/demo.gif)
 

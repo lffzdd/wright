@@ -36,9 +36,12 @@ def terminal(monkeypatch):
     monkeypatch.setattr(module, "is_terminal", lambda: True)
     monkeypatch.setattr(module, "_TYPING_PAUSE", 0.1)
     asking, ask = threading.Event(), module._ask
+    menus: list[list[str]] = []
 
     def tell_and_ask(*args):
         asking.set()  # what was typed before has been dropped
+        if menu := args[3]:
+            menus.append([answer for answer, _detail in menu.rows])
         return ask(*args)
 
     monkeypatch.setattr(module, "_ask", tell_and_ask)
@@ -48,7 +51,7 @@ def terminal(monkeypatch):
         typing: list[threading.Thread] = []
         yield SimpleNamespace(
             keys=keys, prompter=ConsolePrompter(renderer), said=lambda: renderer._console.file.getvalue(), typing=typing,
-            asking=asking,
+            asking=asking, menus=menus,
         )
         # A late key would go to the next test's pipe, which may get the same file descriptor.
         asking.set()
@@ -80,7 +83,7 @@ def test_a_clear_answer_is_taken(terminal, typed, answer):
     assert "Not an answer" not in terminal.said()
 
 
-@pytest.mark.parametrize("unclear", ["please also run the tests", "4", "0", "", "yes, but not there", "allow"])
+@pytest.mark.parametrize("unclear", ["please also run the tests", "4", "0", "yes, but not there", "allow"])
 def test_an_unclear_answer_asks_again_and_says_what_is_accepted(terminal, unclear):
     _type(terminal, f"{unclear}\r", "2\r")
     assert terminal.prompter.collect_permission(REQUEST) == "allow_session_rule"
@@ -92,9 +95,30 @@ def test_the_other_answers_are_shown_when_asked_for(terminal):
     choices = [CHOICES[0], {**CHOICES[1], "lifetime": "session"}, *more, CHOICES[2]]
     _type(terminal, "5\r", "4\r", "5\r")
     assert terminal.prompter.collect_permission({**REQUEST, "choices": choices}) == "allow_user_sandbox_network"
-    before, after = terminal.said().split("Type a number from 1 to 4")
-    assert "4. More options" in before and "all projects" not in before
-    assert "4. Remember for all projects" in after
+    assert "Type a number from 1 to 4" in terminal.said()
+    before, *_again, after = terminal.menus
+    assert before[3] == "More options…" and not any("all projects" in answer for answer in before)
+    assert "all projects" in after[3]
+
+
+UP, DOWN = "\x1b[A", "\x1b[B"
+
+
+@pytest.mark.parametrize(("typed", "answer"), [
+    (("\r",), "allow_once"), ((DOWN, "\r"), "allow_session_rule"), ((UP, "\r"), "deny"), (("3", UP, "\r"), "allow_session_rule"),
+])
+def test_the_arrows_choose_and_enter_takes_the_marked_answer(terminal, typed, answer):
+    _type(terminal, *typed)
+    assert terminal.prompter.collect_permission(REQUEST) == answer
+    assert "Allow this? " in terminal.said()  # the menu is gone; what was chosen stays
+
+
+@pytest.mark.parametrize(("typed", "answer"), [
+    (("\r",), "red"), ((DOWN, "\r"), "blue"), (("2\r",), "blue"), (("green\r",), "green"),
+])
+def test_a_question_is_answered_from_its_options_or_in_other_words(terminal, typed, answer):
+    _type(terminal, *typed)
+    assert terminal.prompter.collect_user({"question": "Which color?", "options": ["red", "blue"]}) == answer
 
 
 def test_y_is_no_answer_when_allowing_once_is_not_offered(terminal):

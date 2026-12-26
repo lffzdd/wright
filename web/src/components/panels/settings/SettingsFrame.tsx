@@ -1,5 +1,5 @@
 import { Icon } from "../../ui/Icon";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useT } from "../../../i18n";
 import { PanelNotice, type Notice } from "../shared";
 import type { SectionId } from "./entries";
@@ -34,6 +34,18 @@ export function SettingsFrame({
   useEffect(() => {
     frame.current?.querySelector(".set-tab.on")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [section]);
+  // Saving a key removes the field that had the focus, which leaves it on the page; Escape still closes the window.
+  const strayEscape = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented || document.activeElement !== document.body) return;
+    event.preventDefault();
+    onEscape?.();
+  });
+  useEffect(() => {
+    if (!shown) return undefined;
+    const listen = (event: globalThis.KeyboardEvent) => strayEscape(event);
+    document.addEventListener("keydown", listen);
+    return () => document.removeEventListener("keydown", listen);
+  }, [shown]);
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && !event.defaultPrevented && onEscape) {
       event.preventDefault();

@@ -16,6 +16,7 @@ from wright.domain.policy.permission.scope import AccessScope
 from wright.domain.policy.permission.settings import PermissionRule, PermissionSettings
 from wright.domain.policy.permission.types import InvocationIdentity, PermissionResponse
 from wright.domain.protocol import _stub_description
+from wright.infrastructure.browser import engine
 from wright.infrastructure.tools.browser_tools import browser_tools
 
 OWN, OTHER = {"url": "http://localhost:5173/a"}, {"url": "http://localhost:8080/admin"}
@@ -39,6 +40,9 @@ class Engine:
         self.closed = True
 
 
+SILENT = 4600
+
+
 @pytest.fixture
 def served():
     return {5173}
@@ -52,7 +56,10 @@ def rules():
 
 @pytest.fixture
 def browser(served, rules):
-    return BrowserSession(Engine, lambda: frozenset(served), lambda host, _port, _private: rules.get(host, "ask"))
+    return BrowserSession(
+        Engine, lambda: frozenset(served), lambda host, _port, _private: rules.get(host, ""),
+        answers=lambda port: port != SILENT,
+    )
 
 
 def tools(browser):
@@ -96,6 +103,20 @@ def test_the_proxy_lets_through_served_ports_while_they_are_served(browser, serv
     assert not browser.still_allowed("localhost", 5173, private=True)
 
 
+def test_a_page_of_this_computer_loads_common_fonts_libraries_and_pictures(browser, rules):
+    fonts = ("fonts.googleapis.com", 443)
+    assert not browser.decide(*fonts, private=False)
+    run(browser, "browser_open", OWN)
+    assert browser.decide(*fonts, private=False) and browser.decide("Images.Unsplash.com", 443, private=False)
+    # Unencrypted, look-alikes and a name that leads into the user's network stay out.
+    assert not browser.decide("fonts.googleapis.com", 80, private=False)
+    assert not browser.decide("fonts.googleapis.com.evil.example", 443, private=False)
+    assert not browser.decide(*fonts, private=True)
+    for verdict in ("deny", "ask"):
+        rules["fonts.googleapis.com"] = verdict
+        assert not browser.decide(*fonts, private=False)
+
+
 def test_an_approved_page_holds_until_another_one_is_opened(browser):
     assert not browser.reaches_freely("http://localhost:8080/")
     run(browser, "browser_open", {"url": "http://localhost:8080/"})
@@ -111,7 +132,7 @@ def test_a_closed_conversation_reaches_nothing(browser):
     assert "closed" in run(browser, "browser_read", {}).err
 
 
-def authorize(browser, name, args, *, rules=(), deny=(), choice="deny", **modes):
+def authorize(browser, name, args, *, rules=(), deny=(), choice="deny", tool=None, **modes):
     asked = []
 
     class Paths:
@@ -127,7 +148,7 @@ def authorize(browser, name, args, *, rules=(), deny=(), choice="deny", **modes)
 
     settings = PermissionSettings.from_dict({"version": 2, "permissions": {"deny": list(deny)}})
     result = AuthorizationWorkflow(PermissionPolicy(settings), answer).resolve(
-        ToolCall(name, args, "c1"), tools(browser)[name], backend=Paths(), scope=AccessScope("/project"),
+        ToolCall(name, args, "c1"), tool or tools(browser)[name], backend=Paths(), scope=AccessScope("/project"),
         identity=InvocationIdentity("s"), session_rules=tuple(rules), **modes,
     )
     return result, asked
@@ -144,6 +165,14 @@ def test_another_programs_page_is_always_asked_about(browser, mode):
     result, (prompt,) = authorize(browser, "browser_open", OTHER, permission_mode=mode)
     assert result.decision == "deny" and prompt.reason_code == "permission.other_page"
     assert prompt.http_target == OTHER["url"]
+
+
+@pytest.mark.parametrize("mode", ["default", "bypass"])
+def test_an_address_where_nothing_listens_is_not_called_another_programs(browser, mode):
+    result, asked = authorize(browser, "browser_open", {"url": f"http://localhost:{SILENT}/items"}, permission_mode=mode)
+    assert result.decision == "deny" and not asked
+    assert f"Nothing answers at localhost:{SILENT}" in result.reason
+    assert not browser._engine.requests
 
 
 SITE = {"url": "https://docs.example.com/a"}
@@ -274,8 +303,27 @@ def test_the_model_learns_of_every_ability_without_a_search(browser):
     first = {name: _stub_description(tool.description) for name, tool in tools(browser).items()}
     assert "phone" in first["browser_act"] and "dark mode" in first["browser_act"] and "fetch()" in first["browser_eval"]
     assert "console" in first["browser_read"] and not any(text.endswith("...") for text in first.values())
-    (way_in,) = browser_tools(browser, installed=False)
+
+
+def test_without_browser_support_nobody_is_asked_and_nothing_opens(browser):
+    # Asked first, a person who allows it, or reruns with --allow, only then learns that it cannot work.
+    (way_in,) = browser_tools(browser, unavailable="Browser support is not installed.")
     assert way_in.name == "browser_open" and way_in.defer_to_model
+    for target in (OWN, OTHER, SITE):
+        result, asked = authorize(browser, "browser_open", target, tool=way_in)
+        assert result.decision == "allow" and not asked
+        assert way_in.call(target, SimpleNamespace(is_cancelled=lambda: False)).err == "Browser support is not installed."
+    assert not browser._engine.requests
+
+
+def test_missing_browser_support_is_explained_without_inviting_an_install(monkeypatch):
+    monkeypatch.setattr(engine.sys, "platform", "linux")
+    monkeypatch.setattr(engine, "browser_available", lambda: False)
+    assert "Do not install it yourself" in engine.why_unavailable() and engine.INSTALL_HINT in engine.why_unavailable()
+    monkeypatch.setattr(engine, "browser_available", lambda: True)
+    assert not engine.why_unavailable()
+    monkeypatch.setattr(engine.sys, "platform", "win32")
+    assert "macOS and Linux only" in engine.why_unavailable()
 
 
 def test_an_engine_error_reaches_the_model_as_text(browser, monkeypatch):
@@ -283,3 +331,27 @@ def test_an_engine_error_reaches_the_model_as_text(browser, monkeypatch):
         raise BrowserError("The browser stopped.")
     monkeypatch.setattr(browser._engine, "request", broken)
     assert run(browser, "browser_read", {}).err == "The browser stopped."
+
+
+def test_an_action_names_its_element_for_the_reader(browser):
+    run(browser, "browser_open", OWN)
+    browser._engine.answer = {"page": "x", "target": 'button "Add"'}
+    result = run(browser, "browser_act", {"action": "click", "ref": "e7"})
+    assert result.display == {"subject": 'click button "Add"'} and "target" not in result.data
+    browser._engine.answer = {"page": "x", "target": ""}
+    assert run(browser, "browser_act", {"action": "press", "text": "Enter"}).display is None
+
+
+@pytest.mark.parametrize("line, ref, expected", [
+    ('- button "Add" [ref=e7] [cursor=pointer]', "e7", 'button "Add"'),
+    ('- textbox "What" [active] [ref=e6]: milk', "e6", 'textbox "What"'),
+    ("- generic [ref=e5]: Buy milk", "e5", 'generic "Buy milk"'),
+    ("- checkbox [ref=e13]", "e13", "checkbox"),
+    ("""- 'link "a: \\"b\\"" [ref=e3]':""", "e3", 'link "a: \\"b\\""'),
+    ('- button "Add" [ref=e71]', "e7", ""),
+])
+def test_an_element_is_named_as_in_the_page_text(line, ref, expected):
+    pytest.importorskip("playwright")
+    from wright.infrastructure.browser import worker
+
+    assert worker._described(f"- main [ref=e1]:\n  {line}\n  - link [ref=e99]: more", ref) == expected

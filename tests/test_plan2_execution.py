@@ -13,6 +13,7 @@ from wright.application.permission.service import PermissionService
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.session_runtime.live_resources import RuntimeResources
 from wright.application.tool_execution.dispatch import ToolDispatchService
+from wright.domain.gateway.tool_capabilities import CommandLimits
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolCall, ToolResult
 from wright.domain.model.tool_definition import ALL_ROLES, Tool
@@ -259,6 +260,7 @@ def test_one_executor_refreshes_scope_for_shell_and_child(tmp_path):
     def inspect(_args, runtime):
         assert runtime.execution is not None
         observed["cwd"] = runtime.execution.cwd().value
+        observed["limits"] = runtime.capabilities.commands.get.__self__.limits
         observed["additional"] = runtime.access_scope.additional
         observed["marker"] = runtime.execution.read_text(
             runtime.execution.resolve_path("marker.txt"), encoding="utf-8"
@@ -275,7 +277,7 @@ def test_one_executor_refreshes_scope_for_shell_and_child(tmp_path):
             (AccessTarget("file", "marker.txt", "file_read", kind="file"),),
             subject="marker.txt",
         ),
-        required_capabilities=frozenset({"execution"}),
+        required_capabilities=frozenset({"execution", "commands"}),
         roles=ALL_ROLES,
     )
 
@@ -319,7 +321,7 @@ def test_one_executor_refreshes_scope_for_shell_and_child(tmp_path):
             None,
             RuntimeResources(
                 parent.session_id,
-                commands=CommandExecution(parent, identity),
+                commands=CommandExecution(parent, identity, limits=CommandLimits(shown_bytes=30_000, hard_timeout=90)),
                 identity=identity,
             ),
             workspace_dir=workspace,
@@ -349,6 +351,7 @@ def test_one_executor_refreshes_scope_for_shell_and_child(tmp_path):
     assert observed["cwd"] == str(extra.resolve())
     assert observed["additional"] == (extra.resolve(),)
     assert observed["marker"] == "marker"
+    assert observed["limits"] == CommandLimits(shown_bytes=30_000, hard_timeout=90)
 
 
 def test_agent_child_persistent_directory_uses_child_checkpoint(tmp_path, monkeypatch):

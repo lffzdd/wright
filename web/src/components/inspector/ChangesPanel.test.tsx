@@ -26,7 +26,7 @@ const deferred = <T,>() => {
 };
 const panel = (state = view(), feedback?: (text: string) => void) => <ChangesPanel
   sessionId={state.session.session_id} state={state} onFeedback={feedback} />;
-const scopeLabels: Record<string, string> = { git: "Uncommitted changes", session: "This session" };
+const scopeLabels: Record<string, string> = { git: "Uncommitted", session: "This session" };
 const scope = (value: string) => fireEvent.click(screen.getByRole("radio", { name: scopeLabels[value] }));
 const openFile = async () => fireEvent.click(await screen.findByRole("button", { name: /M\s*src\/a.txt/ }));
 

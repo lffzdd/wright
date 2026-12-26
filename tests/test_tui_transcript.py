@@ -1,0 +1,208 @@
+"""Walking the conversation with the keyboard, and folding calls that only look."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from tests.test_tui import ScrollTestApp
+from wright.interfaces.tui.blocks import (
+    AssistantBlock,
+    ReasoningBlock,
+    ToolBlock,
+    UserBlock,
+)
+from wright.interfaces.tui.format import _tool_body
+from wright.interfaces.tui.messages import ToolUpsert
+from wright.interfaces.tui.plan import PlanPane, plan_rows
+from wright.interfaces.tui.renderer import ToolView, TUIRenderer
+from wright.interfaces.tui.transcript import GroupRow
+
+
+def make_app():
+    return ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+
+
+def looked(key, name="read", status="done", **more):
+    arguments = {"file_path": f"{key}.py"} if name == "read" else {"pattern": key}
+    return ToolBlock(ToolView(key, name, arguments, status, **more))
+
+
+async def show(app, pilot, *blocks):
+    transcript = app.query_one("#transcript")
+    for block in blocks:
+        await transcript.mount(block)
+        transcript.regroup(newest=True)
+    await pilot.pause()
+    return transcript
+
+
+@pytest.mark.anyio
+async def test_calls_that_only_look_fold_into_one_row():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        calls = [looked("a"), looked("b"), looked("x", "grep", "error", error="bad pattern")]
+        shell = ToolBlock(ToolView("s", "shell", {"command": "make"}, "done"))
+        transcript = await show(app, pilot, *calls, shell, looked("c"))
+        group = transcript.query_one(GroupRow)
+        assert "Read 2 files, Searched 1 time · 1 failed" in str(group.render())
+        assert not any(call.display for call in calls)
+        assert shell.display and transcript.children[-1].display  # one call alone stays as it is
+        await pilot.click(group)
+        assert all(call.display for call in calls)
+
+
+@pytest.mark.anyio
+async def test_a_group_follows_a_call_that_ends_later():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        late = looked("b", status="running")
+        group = (await show(app, pilot, looked("a"), late)).query_one(GroupRow)
+        assert "failed" not in str(group.render())
+        late.apply(ToolView("b", "read", {"file_path": "b.py"}, "error", error="gone"))
+        assert "1 failed" in str(group.render())
+
+
+@pytest.mark.anyio
+async def test_a_thought_between_two_looks_folds_with_them():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        between, last = ReasoningBlock("which one?"), ReasoningBlock("done now")
+        await show(app, pilot, looked("a"), between, looked("b"), last)
+        assert not between.display and last.display
+
+
+@pytest.mark.anyio
+async def test_the_arrows_choose_open_and_close_an_entry():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        ask, card, answer = UserBlock("fix it"), looked("a"), AssistantBlock("**Fixed**")
+        transcript = await show(app, pilot, ask, card, answer)
+        app.query_one("#composer").focus()
+        await pilot.press("tab")
+        assert app.focused is transcript and answer.has_class("chosen")
+        await pilot.press("up", "right")
+        assert card.has_class("chosen") and not card.collapsed and not answer.has_class("chosen")
+        await pilot.press("left")
+        assert card.collapsed
+        await pilot.press("down", "shift+left")
+        assert ask.has_class("chosen")
+        await pilot.press("tab")
+        assert app.focused is app.query_one("#composer") and not ask.has_class("chosen")
+
+
+@pytest.mark.anyio
+async def test_left_leaves_a_call_for_the_group_it_is_in():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        first, second = looked("a"), looked("b")
+        transcript = await show(app, pilot, first, second)
+        group = transcript.query_one(GroupRow)
+        transcript.focus()
+        await pilot.press("right", "down")
+        assert first.has_class("chosen")
+        await pilot.press("left")
+        assert group.has_class("chosen") and not first.display
+
+
+@pytest.mark.anyio
+async def test_a_letter_goes_on_in_the_message_box():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        transcript = await show(app, pilot, UserBlock("hello"))
+        transcript.focus()
+        await pilot.press("h", "i")
+        composer = app.query_one("#composer")
+        assert app.focused is composer and composer.text == "hi"
+
+
+@pytest.mark.anyio
+async def test_the_chosen_entry_can_be_copied(monkeypatch):
+    copied = []
+    monkeypatch.setattr("wright.interfaces.tui.app.copy_text", lambda text: copied.append(text) or True)
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        run = ToolBlock(ToolView("s", "shell", {"command": "make"}, "done", output="built\n"))
+        transcript = await show(app, pilot, AssistantBlock("**Fixed** `a`"), run)
+        transcript.focus()
+        await pilot.press("ctrl+y", "up", "ctrl+y")
+        await pilot.pause()
+        assert copied == ["$ make\nbuilt", "**Fixed** `a`"]
+
+
+@pytest.mark.anyio
+async def test_the_message_scrolled_past_stays_in_sight():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        long = "\n\n".join(f"line {n}" for n in range(40))
+        first, second = UserBlock("first question\nwith details"), UserBlock("second question")
+        transcript = await show(app, pilot, first, AssistantBlock(long), second, AssistantBlock(long))
+        pinned = app.query_one("#asked")
+        transcript.scroll_end(animate=False)
+        await pilot.pause()
+        assert pinned.display and "second question" in str(pinned.render())
+        transcript.scroll_to(y=second.virtual_region.y - 5, animate=False)
+        await pilot.pause()
+        assert "first question with details" in str(pinned.render())
+        await pilot.click(pinned)
+        await pilot.pause()
+        assert not pinned.display
+        assert first.region.y > pinned.region.y
+
+
+@pytest.mark.anyio
+async def test_the_message_is_pinned_when_the_output_grows():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        answer = AssistantBlock("one line")
+        transcript = await show(app, pilot, UserBlock("question"), answer)
+        transcript.anchor()
+        await pilot.pause()
+        assert not app.query_one("#asked").display
+        answer.set_draft("\n\n".join(f"line {n}" for n in range(60)))
+        await pilot.pause(0.1)
+        assert transcript.scroll_y > 0 and app.query_one("#asked").display
+        assert app.query_one("#asked").region.bottom <= transcript.content_region.y
+
+
+def plan_call(status="done", **more):
+    return ToolView("p", "update_plan", {"steps": [{"id": "1", "title": "Look"}]}, status, **more)
+
+
+@pytest.mark.anyio
+async def test_the_plan_shows_above_the_message_box_and_not_as_rows():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        transcript = app.query_one("#transcript")
+        app.on_tool_upsert(ToolUpsert(plan_call("running")))
+        app.on_tool_upsert(ToolUpsert(plan_call()))
+        await pilot.pause()
+        assert not transcript.query(ToolBlock)
+        app.on_tool_upsert(ToolUpsert(plan_call("error", error="no steps")))
+        await pilot.pause()
+        assert len(transcript.query(ToolBlock)) == 1
+
+
+def test_the_plan_pane_shows_itself_while_there_is_work():
+    pane = PlanPane()
+    steps = [{"title": f"step {n}", "status": "completed" if n < 6 else "in_progress" if n == 6 else "pending"} for n in range(12)]
+    assert not pane.toggle()
+    pane.follow(steps, idle=False)
+    assert pane.display
+    pane.follow(steps, idle=True)
+    assert not pane.display
+    assert pane.toggle() and pane.display
+    pane.follow(steps, idle=True)
+    assert pane.display  # as asked
+    pane.follow([{"title": "new", "status": "pending"}], idle=False)
+    assert pane.display and pane.toggle() and not pane.display
+    rows = plan_rows(steps).plain.splitlines()
+    assert "▶ step 6" in rows and rows[-1].strip() == "5 more steps" and len(rows) == 8
+
+
+def test_changes_that_a_command_printed_are_colored():
+    diff = "diff --git a/x b/x\n@@ -1 +1 @@\n-old\n+new\n"
+    body = _tool_body(ToolView("s", "shell", {"command": "git diff"}, "done", output=diff))
+    printed = body.renderables[-1]
+    assert {str(span.style) for span in printed.spans} >= {"red", "green"}

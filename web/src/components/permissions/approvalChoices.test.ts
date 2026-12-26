@@ -35,3 +35,11 @@ describe("approval choices", () => {
     expect(mayNeedNetwork(shell("ls github"))).toBe(false);
   });
 });
+
+it("does not repeat a script in the button that allows it again", () => {
+  const shell = (scope: string): Choice => ({
+    id: "s", label: "", scope, persistence: "", resource_kind: "shell", lifetime: "session",
+  });
+  expect(describeChoice(shell("npm test"))).toBe("“npm test” for this session");
+  expect(describeChoice(shell("python3 - <<'PY'\nprint(1)\nPY"))).toBe("this exact command for this session");
+});

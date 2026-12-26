@@ -27,7 +27,7 @@ it("sums the turn's subagents as they report, and stops the ones still running",
   // Finished in an earlier turn: not part of what is going on now.
   state = report(state, "old", { status: "completed", steps: 9, usage: 90_000 });
   const { container, rerender } = render(<SubagentsBar state={state} onOpen={onOpen} />);
-  expect(container.textContent).toBe("2 subagents · 2 running7 steps50k tokensStop all");
+  expect(container.textContent).toBe("2 subagents · 2 running7 steps50K tokensStop all");
   fireEvent.click(screen.getByRole("button", { name: /2 subagents/ }));
   expect(onOpen).toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Stop all" }));

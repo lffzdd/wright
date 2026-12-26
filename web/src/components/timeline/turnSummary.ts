@@ -1,7 +1,9 @@
-import type { TimelineItem } from "../../types";
+import type { TimelineItem, TurnChanges } from "../../types";
 import { toolCategory } from "../cards/toolKinds";
 
-export type TurnFileChange = { path: string; additions: number; deletions: number; isNew?: boolean };
+export type TurnFileChange = {
+  path: string; additions: number; deletions: number; isNew?: boolean; deleted?: boolean; binary?: boolean;
+};
 
 export type TurnSummary = {
   toolCalls: number; files: number; additions: number; deletions: number; ended: "done" | "failed" | "cancelled" | "interrupted";
@@ -39,6 +41,34 @@ function editPath(item: TimelineItem): string {
   return item.call_id || item.id;
 }
 
+const isAbsolute = (path: string) => /^(?:\/|[A-Za-z]:[\\/])/.test(path);
+
+/**
+ * The server's record of the turn: net lines, and files that commands and subagents changed.
+ * It covers the project only, so edits of files elsewhere are kept from the steps.
+ */
+function recordedChanges(changes: TurnChanges, counted: TurnFileChange[]) {
+  const recorded = changes.files.map((file): TurnFileChange => ({
+    path: file.path, additions: file.additions, deletions: file.deletions,
+    ...(file.kind === "add" && !file.renamed_from ? { isNew: true } : {}),
+    ...(file.kind === "delete" ? { deleted: true } : {}),
+    ...(file.binary ? { binary: true } : {}),
+  }));
+  const elsewhere = counted.filter((file) => isAbsolute(file.path)
+    && !recorded.some((known) => file.path.replace(/\\/g, "/").endsWith(`/${known.path}`)));
+  const total = (key: "additions" | "deletions") => (
+    changes[key] + elsewhere.reduce((sum, file) => sum + file[key], 0)
+  );
+  return {
+    fileChanges: [...recorded, ...elsewhere], files: changes.count + elsewhere.length,
+    additions: total("additions"), deletions: total("deletions"),
+  };
+}
+
+export const startsTurn = (item: TimelineItem) => (
+  item.kind === "wake" || (item.kind === "text" && item.role === "user" && !item.interjection)
+);
+
 /**
  * What a finished turn did: tool calls made and files its successful edits
  * touched, keyed by turn id. Counts come only from the recorded steps, so a
@@ -46,12 +76,13 @@ function editPath(item: TimelineItem): string {
  */
 /**
  * The turn each item belongs to. Live items carry a turn id; history loaded
- * from disk does not, so a turn there runs from one prompt to the next.
+ * from disk does not, so a turn there runs from one prompt, or one event that
+ * woke the agent, to the next.
  */
 export function turnKeys(items: TimelineItem[]): string[] {
   let current = "";
   return items.map((item) => {
-    if (item.kind === "text" && item.role === "user" && !item.interjection) current = item.turn_id || `after:${item.id}`;
+    if (startsTurn(item)) current = item.turn_id || `after:${item.id}`;
     // A compaction marker or a command of the person sits between turns and belongs to none.
     if (item.kind === "compaction" || item.kind === "command") return "";
     return item.turn_id || current;
@@ -59,7 +90,9 @@ export function turnKeys(items: TimelineItem[]): string[] {
 }
 
 export function summarizeTurns(items: TimelineItem[], keys = turnKeys(items)): Map<string, TurnSummary> {
-  const turns = new Map<string, TurnSummary & { paths: Set<string>; byPath: Map<string, TurnFileChange> }>();
+  const turns = new Map<string, TurnSummary & {
+    paths: Set<string>; byPath: Map<string, TurnFileChange>; recorded?: TurnChanges;
+  }>();
   items.forEach((item, index) => {
     const key = keys[index];
     if (!key) return;
@@ -77,6 +110,7 @@ export function summarizeTurns(items: TimelineItem[], keys = turnKeys(items)): M
       if (usage.cache_read_tokens != null) turn.cacheReadTokens = usage.cache_read_tokens;
       if (typeof usage.cost_usd === "number") turn.costUsd = usage.cost_usd;
     }
+    if (item.turn_changes) turn.recorded = item.turn_changes;
     if (item.suggestions?.length) turn.suggestions = item.suggestions;
     if (item.kind === "status" && (item.status === "failed" || item.status === "cancelled" || item.status === "interrupted")) {
       turn.ended = item.status;
@@ -100,9 +134,11 @@ export function summarizeTurns(items: TimelineItem[], keys = turnKeys(items)): M
     });
   });
   const out = new Map<string, TurnSummary>();
-  for (const [id, { paths, byPath, ...turn }] of turns) {
-    const fileChanges = [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
-    out.set(id, { ...turn, files: paths.size, ...(fileChanges.length ? { fileChanges } : {}) });
+  for (const [id, { paths, byPath, recorded, ...turn }] of turns) {
+    const counted = [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
+    const { fileChanges, ...totals } = recorded ? recordedChanges(recorded, counted)
+      : { fileChanges: counted, files: paths.size };
+    out.set(id, { ...turn, ...totals, ...(fileChanges.length ? { fileChanges } : {}) });
   }
   return out;
 }

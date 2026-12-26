@@ -11,7 +11,7 @@ From lowest to highest precedence:
 2. User file: `~/.wright/settings.json` (under `WRIGHT_HOME`).
 3. Project file: `{project}/.wright/settings.json`, project-safe keys only.
 4. Environment variables, including those loaded from `~/.wright/.env` and the
-   allowlisted keys of a project `.env`.
+   allowlisted keys of the `.env` in the project Wright was started for.
 5. Command-line flags (`--model`, `--transport`, `--with-rag`) for that run.
 
 A model chosen inside a session (`/model`) is stored with the session and wins
@@ -51,7 +51,7 @@ sessions.
 | `memory.enabled` | boolean | true | `WRIGHT_MEMORY_ENABLED` | no |
 | `memory.recall` | boolean | true | `WRIGHT_MEMORY_RECALL` | no |
 | `memory.auto_extract` | boolean | true | `WRIGHT_MEMORY_AUTO_EXTRACT` | no |
-| `logging.level` | `DEBUG` … `CRITICAL` | `WARNING` | `WRIGHT_LOG_LEVEL` | no |
+| `logging.level` (what reaches the terminal; the full-screen TUI writes only to `~/.wright/logs/wright.log`, and the CLI shows log lines only when a level is set) | `DEBUG` … `CRITICAL` | `WARNING` | `WRIGHT_LOG_LEVEL` | no |
 | `logging.request_days` | integer ≥ 0 | 14 (0: record no requests) | `WRIGHT_REQUEST_LOG_DAYS` | no |
 | `knowledge.enabled` | boolean | false | `WRIGHT_KNOWLEDGE_ENABLED` | no |
 | `knowledge.paths` | list of paths in the project | `docs`, `README.md` | `WRIGHT_KNOWLEDGE_PATHS` | yes |
@@ -68,6 +68,7 @@ sessions.
 | `sandbox.shared_tmp` | bool | `true` | `WRIGHT_SANDBOX_SHARED_TMP` | no |
 | `sandbox.cache_limit_gb` | integer | `10` | `WRIGHT_SANDBOX_CACHE_LIMIT_GB` | no |
 | `hooks.config` | path | empty (no hooks) | `WRIGHT_HOOKS_CONFIG` | no |
+| `hooks.trust_project` | boolean | false | `WRIGHT_TRUST_PROJECT_HOOKS` | no |
 
 The schema lives in `domain/model/settings.py` (`SETTING_SPECS`); this table
 follows it. `skills.disabled` drops those skills from the catalog the model
@@ -75,7 +76,7 @@ sees and makes `load_skill` refuse them; it is read on every request, so the
 Context tab's switches take effect on the next one. A body loaded before the
 switch stays in the conversation. The `memory.*` switches are described in [memory.md](memory.md#配置); a
 project file cannot set them, so a cloned repository cannot turn memory back
-on. `mcp.trust_project`, `sandbox.*` and `hooks.config` are about trust and
+on. `mcp.trust_project`, `sandbox.*` and `hooks.*` are about trust and
 code execution, so only the user file or the environment may set them; see
 [permissions.md](permissions.md). `--trust-project-mcp`, `--execution-mode` and
 `--hooks-config` still win for one run. An empty environment variable counts as unset. Booleans in the
@@ -135,7 +136,9 @@ a change counts at once. All of them are user-only: a repository must not choose
 who reviews its commands or what is let through. A damaged `auto_mode.block` or
 `auto_mode.never` is an error instead of an empty list.
 `tools.disabled` excludes named built-ins from new sessions and their subagents, `tools.shell_timeout`
-caps command lifetime, and `tools.shell_output` caps retained output.
+caps command lifetime, and `tools.shell_output` sets how many bytes of a command's output one result
+shows the model (8,000 by default). Subagents and scheduled runs keep to both. The setting does not
+change what is stored, so `shell_output` still finds lines in the rest.
 
 The About section supports selected configuration categories. Bundles exclude
 credential files and MCP credential values; Hooks bundles carry the file
@@ -282,7 +285,8 @@ all of them.
 **CLI and TUI:**
 
 ```
-/settings                                 list keys, values and sources
+/settings                                 list what differs from the defaults, with its source
+/settings all                             list every key
 /settings set [--project] KEY VALUE       write to the user (or project) file
 /settings unset [--project] KEY           remove the key from that file
 ```

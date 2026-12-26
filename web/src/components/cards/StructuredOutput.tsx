@@ -8,7 +8,11 @@ import { CodeView } from "../code/CodeView";
  * Caps tall tool output at a few lines with a fade and a "Show all" toggle,
  * so the timeline never nests one scroll box inside another.
  */
-export function Expandable({ children }: { children: ReactNode }) {
+export function Expandable({ children, end = false }: {
+  children: ReactNode;
+  /** What matters is at the end, as in the output of a command that failed: shows that part while clipped. */
+  end?: boolean;
+}) {
   const tr = useT();
   const box = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
@@ -16,14 +20,17 @@ export function Expandable({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
-    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
+    const measure = () => {
+      setOverflows(element.scrollHeight > element.clientHeight + 1);
+      if (end) element.scrollTop = element.scrollHeight;
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [children]);
-  return <div className={`expandable${open ? " open" : ""}${overflows && !open ? " clipped" : ""}`}>
+  }, [children, end, open]);
+  return <div className={`expandable${open ? " open" : ""}${overflows && !open ? " clipped" : ""}${end ? " from-end" : ""}`}>
     <div ref={box} className="expandable-body">{children}</div>
     {(overflows || open) && <button type="button" className="expandable-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
       <CaretDown size={11} className={open ? "flipped" : ""} aria-hidden="true" />

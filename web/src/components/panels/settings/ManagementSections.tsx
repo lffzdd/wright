@@ -1,14 +1,16 @@
+import { formatTokens } from "../../../numbers";
 import { LogoMark } from "../../ui/chromeIcons";
 import { Icon } from "../../ui/Icon";
 import { useEffect, useState, type CSSProperties } from "react";
 import { api } from "../../../api";
-import { useT } from "../../../i18n";
+import { getLocale, useT } from "../../../i18n";
 import type { ModelUsageView } from "../../../types";
 import { PanelNotice, noteOf, type Notice } from "../shared";
 import { ConfigurationBundle } from "./ConfigurationBundle";
 import { present, type Entry, type SectionContext } from "./entries";
-import { formatTokens, TextSetting } from "./fields";
+import { TextSetting } from "./fields";
 import { cacheShare } from "../../ui/CacheRate";
+import { monthName } from "./monthName";
 import { UsageByModel } from "./UsageByModel";
 
 export function usageEntries(ctx: SectionContext): Entry[] {
@@ -66,13 +68,21 @@ function deltaTone(delta: number): string {
   return "";
 }
 
-function UsageChart({ days, title, currency }: {
-  days: Array<{ day: string; cost_usd: number }>;
-  title: string;
+/** Each day's cost, or its tokens when no day has a price, as with a ChatGPT plan. */
+function UsageChart({ usage, currency, integer }: {
+  usage: ModelUsageView;
   currency: Intl.NumberFormat;
+  integer: Intl.NumberFormat;
 }) {
   const tr = useT();
-  const peak = days.reduce((max, day) => Math.max(max, day.cost_usd), 0);
+  const recent = Boolean(usage.recent_days?.length);
+  const days = recent ? usage.recent_days! : usage.days;
+  if (!days.length) return null;
+  const priced = days.some((day) => day.cost_usd > 0) || !days.some((day) => day.tokens > 0);
+  const valueOf = (day: { cost_usd: number; tokens: number }) => priced ? day.cost_usd : day.tokens;
+  const shown = (value: number) => priced ? currency.format(value) : formatTokenCount(value, integer);
+  const title = tr(`web.settings.usage_daily${priced ? "" : "_tokens"}${recent ? "_14" : ""}`);
+  const peak = days.reduce((max, day) => Math.max(max, valueOf(day)), 0);
   const scale = Math.max(peak, 0.01);
   const axisDays = days.length <= 2
     ? days.map((day) => shortDay(day.day))
@@ -84,12 +94,12 @@ function UsageChart({ days, title, currency }: {
   return <div className="chart">
     <div className="chart-h">
       <span>{title}</span>
-      <span className="mono">{tr("web.settings.usage_peak", { value: currency.format(peak) })}</span>
+      <span className="mono">{tr("web.settings.usage_peak", { value: shown(peak) })}</span>
     </div>
     <ol className="ubars" aria-label={title}>
       {days.map((day, index) => {
-        const pct = peak > 0 ? (day.cost_usd / scale) * 100 : 0;
-        const tip = `${shortDay(day.day)} · ${currency.format(day.cost_usd)}`;
+        const pct = peak > 0 ? (valueOf(day) / scale) * 100 : 0;
+        const tip = `${shortDay(day.day)} · ${shown(valueOf(day))}`;
         const today = index === days.length - 1;
         return <li key={day.day}>
           <div className={`ubar${today ? " today" : ""}`} data-tip={tip} aria-label={tip}
@@ -145,7 +155,7 @@ function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
   if (error) return <p className="settings-problem" role="alert">{error}</p>;
   if (!usage) return <p className="hint" role="status">{tr("web.panel.loading")}</p>;
   const totals = summarizeUsage(usage);
-  const currency = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+  const currency = new Intl.NumberFormat(getLocale(), { style: "currency", currency: "USD", maximumFractionDigits: 2 });
   const integer = new Intl.NumberFormat();
   const change = usage.comparison?.delta_pct ?? null;
   // Compared with a month of next to nothing, a percentage says nothing.
@@ -170,16 +180,17 @@ function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
       ? tr("web.settings.usage_avg_under_min")
       : tr("web.settings.usage_avg_min", { minutes: Math.round(totals.avg_session_minutes) });
   }
-  const series = usage.recent_days?.length ? usage.recent_days : usage.days;
-  const chartTitle = tr(usage.recent_days?.length ? "web.settings.usage_daily_14" : "web.settings.usage_daily");
   const projected = usage.forecast?.projected_cost_usd ?? 0;
+  // Nothing is priced: a zero would read as free.
+  const costUnknown = totals.cost_usd === 0 && totals.unknown > 0;
   const coverage = totals.unknown ? tr("web.settings.usage_unknown", { count: totals.unknown }) : "";
   return <div className="srow stack">
-    <h3 className="set-sec-h">{tr("web.settings.usage_month", { month: usage.month })}</h3>
+    <h3 className="set-sec-h">{tr("web.settings.usage_month", { month: monthName(usage.month) })}</h3>
     <dl className="ustats">
       <div className="ustat">
         <dt className="ustat-l">{tr("web.context.cost")}</dt>
-        <dd className="ustat-v">{currency.format(totals.cost_usd)}</dd>
+        <dd className="ustat-v">{costUnknown ? "—" : currency.format(totals.cost_usd)}</dd>
+        {costUnknown && <dd className="ustat-s">{tr("web.settings.usage_no_price")}</dd>}
         {delta !== null && <dd className={`ustat-s${deltaTone(delta)}`}>{deltaLabel}</dd>}
       </div>
       <div className="ustat">
@@ -194,7 +205,7 @@ function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
         {durationLabel && <dd className="ustat-s">{durationLabel}</dd>}
       </div>
     </dl>
-    {series.length > 0 && <UsageChart days={series} title={chartTitle} currency={currency} />}
+    <UsageChart usage={usage} currency={currency} integer={integer} />
     <UsageByModel rows={usage.models ?? []} currency={currency} />
     <BudgetMeter cost={totals.cost_usd} budget={budget} projected={projected} alert={alert} currency={currency} />
     <p className="hint">{tr("web.settings.usage_coverage")} {coverage}</p>

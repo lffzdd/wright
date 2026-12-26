@@ -34,7 +34,7 @@ export function WhenField({ value, onChange }: { value: When; onChange: (next: W
   return <div className="dialog-field"><span>{tr("web.panel.when")}</span>
     <Segmented label={tr("web.panel.when")} value={value.mode} onChange={(mode) => onChange({ ...value, mode })}
       options={[{ value: "interval", label: tr("web.panel.when_interval") }, { value: "clock", label: tr("web.panel.when_clock") }]} />
-    {value.mode === "interval" ? <div className="interval-field">
+    {value.mode === "interval" ? <div className="interval-field"><span aria-hidden="true">{tr("web.panel.every")}</span>
       <input aria-label={tr("web.panel.run_every")} type="number" min={1} value={value.count}
         onChange={(event) => onChange({ ...value, count: event.target.value })} />
       <Select className="field-select" ariaLabel={tr("web.panel.interval_unit")} value={value.unit}

@@ -33,7 +33,7 @@ def _tui(name, arguments, result: ToolResult) -> tuple[str, str]:
     view.settle(result.to_dict())
     console = Console(file=io.StringIO(), width=100, color_system=None)
     console.print(_tool_body(view))
-    return _tool_title(view), console.file.getvalue()
+    return _tool_title(view).plain, console.file.getvalue()
 
 
 FILE = {"content": "     1\timport os\n     2\tprint(1)\n", "start_line": 1, "start_column": 1, "end_line": 2,
@@ -43,7 +43,7 @@ FILE = {"content": "     1\timport os\n     2\tprint(1)\n", "start_line": 1, "st
 def test_reading_a_file_says_how_much_and_keeps_the_text_out_of_the_console():
     assert _console("read", {"file": "src/a.py"}, ToolResult.success(FILE)) == "✓ read · src/a.py · 2 lines"
     title, body = _tui("read", {"file": "src/a.py"}, ToolResult.success(FILE))
-    assert title == "✓ read · src/a.py · 2 lines"
+    assert title == "◆ Read src/a.py · 2 lines"
     assert "import os" in body and "next_start_line" not in body
 
 
@@ -110,7 +110,49 @@ def test_removed_and_added_lines_that_look_like_headers_stay():
 def test_a_plan_is_a_list():
     steps = [{"title": "Look", "status": "completed", "note": ""}, {"title": "Fix", "status": "in_progress", "note": "now"}]
     said = _console("update_plan", {}, ToolResult.success("Plan updated", display={"objective": "", "steps": steps}))
-    assert said.split("\n") == ["✓ update_plan · 1 of 2 done", "    ✓ Look", "    ▸ Fix (now)"]
+    assert said.split("\n") == ["✓ plan · 1 of 2 done", "    ✓ Look", "    ▸ Fix (now)"]
+
+
+def _plan_result(*states, titles=("Look", "Fix")):
+    steps = [{"title": title, "status": status, "note": ""} for title, status in zip(titles, states, strict=True)]
+    return ToolResult.success("Plan updated", display={"objective": "", "steps": steps})
+
+
+def test_a_plan_that_moves_on_shows_the_step_it_is_at():
+    renderer = ConsoleRenderer()
+    renderer._console = Console(file=io.StringIO(), width=100, color_system=None)
+
+    def said(result):
+        renderer._console.file = io.StringIO()
+        renderer.on_tool_result(ToolCall("update_plan", {}, "c"), result)
+        return renderer._console.file.getvalue().strip("\n").split("\n")
+
+    renderer.on_turn_started()
+    assert said(_plan_result("in_progress", "pending")) == ["✓ plan · 0 of 2 done", "    ▸ Look", "    ○ Fix"]
+    assert said(_plan_result("completed", "in_progress")) == ["✓ plan · 1 of 2 done", "    ▸ Fix"]
+    assert said(_plan_result("completed", "in_progress", titles=("Look", "Repair"))) == [
+        "✓ plan · 1 of 2 done", "    ✓ Look", "    ▸ Repair"]
+    assert said(_plan_result("completed", "completed", titles=("Look", "Repair"))) == ["✓ plan · 2 of 2 done"]
+    renderer.on_turn_started()
+    assert len(said(_plan_result("completed", "completed", titles=("Look", "Repair")))) == 3
+
+
+def test_a_change_the_person_just_approved_is_not_printed_again():
+    renderer = ConsoleRenderer()
+    renderer._console = Console(file=io.StringIO(), width=100, color_system=None)
+
+    def said(patch, **data):
+        renderer._console.file = io.StringIO()
+        result = ToolResult.success(data or None, display={"diff": patch, "additions": 1, "deletions": 1})
+        renderer.on_tool_result(ToolCall("edit", {"file": "a.py"}, "c"), result)
+        return renderer._console.file.getvalue().strip("\n").split("\n")
+
+    patch = "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-old\n+new\n"
+    renderer.on_turn_started()
+    renderer.present_permission({"tool_name": "edit", "subject": "a.py", "change": {"diff": patch}}, answers=False)
+    assert "+new" in renderer._console.file.getvalue()
+    assert said(patch) == ["✓ edit · a.py · +1 −1"]
+    assert "    +other" in said(patch.replace("+new", "+other"))
 
 
 def test_unknown_results_are_named_values_without_the_empty_ones():
@@ -145,3 +187,48 @@ def test_shortening_leaves_short_text_alone():
     text = outcome("tool", "one\ntwo").detail
     assert shorten(text, 2).plain == "one\ntwo"
     assert shorten(text, 1).plain == "one\n… 1 more line"
+
+
+def _ran(code: int, output: str, **more) -> ToolResult:
+    data = {"output": output, "returncode": code, "truncated": False, **more}
+    return ToolResult.success(data) if code == 0 else ToolResult.fail(f"Command exited with code {code}", data=data)
+
+
+@pytest.mark.parametrize(("result", "note"), [
+    (_ran(0, "1\n2\n"), "2 lines"), (_ran(0, ""), "no output"), (_ran(0, "1\n", truncated=True), "long output"),
+    (_ran(3, "boom\n"), "exit code 3"), (ToolResult.fail("No such\nfolder"), "No such"),
+])
+def test_the_title_of_a_command_says_how_it_went(result, note):
+    assert _tui("shell", {"command": "make"}, result)[0] in {f"◆ Run make · {note}", f"✗ Run make · {note}"}
+    assert _tui("shell", {"command": "make"}, result)[0].startswith("◆") is result.ok
+
+
+def test_an_exit_code_is_told_in_the_interface_language():
+    set_locale("zh-CN")
+    assert "退出码 3" in _console("shell", {"command": "make"}, _ran(3, "boom\n"))
+    assert "退出码 3" in _tui("shell", {"command": "make"}, _ran(3, "boom\n"))[1]
+
+
+def test_an_answered_question_shows_its_answer_once():
+    result = ToolResult.success({"question": "Add a footer?", "answer": "Yes"})
+    assert _console("ask_user", {"question": "Add a footer?"}, result) == "✓ ask_user · Add a footer? · Yes"
+
+
+@pytest.mark.parametrize("name, arguments, data, display, subject", [
+    ("shell_output", {"command_id": "cmd_1"}, {"command_id": "cmd_1", "description": "node\nserver.js", "output": ""}, None, "$ node server.js"),
+    ("shell_kill", {"command_id": "cmd_1"}, {"command_id": "cmd_1", "description": "node server.js"}, None, "$ node server.js"),
+    ("browser_act", {"action": "click", "ref": "e7"}, {"page": "x"}, {"subject": 'click button "Add"'}, 'click button "Add"'),
+    ("browser_act", {"action": "click", "ref": "e7"}, {"page": "x"}, None, "click"),
+])
+def test_a_row_says_what_an_id_stands_for(name, arguments, data, display, subject):
+    tool = ToolView("1", name, arguments, status="done", result=data, display=display)
+    assert _tool_title(tool).plain.endswith(f" {subject}")
+    said = _console(name, arguments, ToolResult.success(data, display=display))
+    assert f" · {subject}" in said
+
+
+def test_a_long_command_is_named_in_the_agents_words():
+    arguments = {"command": "python3 - <<'PY'\nimport sqlite3\nPY", "description": "Revenue by city"}
+    title, body = _tui("shell", arguments, _ran(0, "1\n"))
+    assert title.startswith("◆ Run Revenue by city") and "import sqlite3" in body
+    assert "shell · Revenue by city · $ python3 - <<'PY' import sqlite3" in _console("shell", arguments, _ran(0, "1\n"))

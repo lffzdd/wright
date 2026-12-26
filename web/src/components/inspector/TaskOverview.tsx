@@ -1,7 +1,8 @@
 import { CaretRight, Check } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
-import { useT } from "../../i18n";
+import { getLocale, useT } from "../../i18n";
 import type { PlanStep, ViewState, WaitReason } from "../../types";
+import { formatElapsed } from "../../numbers";
 import { givenGoal } from "../session/session";
 import type { InspectorTab } from "./InspectorTabs";
 
@@ -17,8 +18,8 @@ export function shortTime(seconds: number, now = new Date()): string {
   const date = new Date(seconds * 1000);
   const sameDay = date.toDateString() === now.toDateString();
   return sameDay
-    ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    ? date.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleString(getLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 const titleCase = (value: string) => value.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -75,12 +76,12 @@ function StepRow({ step, index, duration, expanded, onToggle }: {
   // What a blocked step waits for is its note, and is shown once.
   const note = step.wait_reason?.kind === "blocked" ? "" : stepMeta(step.status, step.note);
   const ended = typeof step.ended_at === "number" ? step.ended_at : null;
-  // The row shows how long; the full wording and end time sit in the tooltip.
+  // The row shows how long and nothing else, so the column reads as one kind of number;
+  // the full wording and the end time sit in the tooltip.
   const timeTitle = [
     duration && tr("web.step_elapsed", { duration }),
-    ended !== null && tr("web.step_ended", { time: new Date(ended * 1000).toLocaleString() }),
+    ended !== null && tr("web.step_ended", { time: new Date(ended * 1000).toLocaleString(getLocale()) }),
   ].filter(Boolean).join(" · ");
-  const timeText = duration || (ended !== null ? shortTime(ended) : "");
   const statusKey = `web.plan.status.${step.status}`;
   const statusLabel = tr(statusKey) === statusKey ? step.status : tr(statusKey);
   return <li className={`step-card ${step.status}`}>
@@ -90,7 +91,7 @@ function StepRow({ step, index, duration, expanded, onToggle }: {
       <div className="step-head">
         <strong title={step.title}>{step.title}</strong>
         {active && <span className="current-step">{tr("web.current_step")}</span>}
-        {timeText && <span className="step-time" title={timeTitle} aria-label={timeTitle}>{timeText}</span>}
+        {duration && <span className="step-time" title={timeTitle} aria-label={timeTitle}>{duration}</span>}
       </div>
       {note && <StepNote note={note} expanded={expanded} onToggle={onToggle} />}
       {step.wait_reason && <small className="plan-wait" role="status">{waitText(step.wait_reason)}</small>}
@@ -110,7 +111,8 @@ function PlanSteps({ state, live }: { state: ViewState; live: boolean }) {
     if (typeof step.elapsed_ms !== "number") return "";
     const running = live && step.ended_at === null && typeof observedAt === "number";
     const extra = running ? Math.max(0, clock - observedAt * 1000) : 0;
-    return `${((step.elapsed_ms + extra) / 1000).toFixed(1)}s`;
+    const total = step.elapsed_ms + extra;
+    return total < 10_000 ? `${(total / 1000).toFixed(1)}s` : formatElapsed(total);
   };
   const toggle = (id: string) => setExpanded((open) => {
     const next = new Set(open);
@@ -146,7 +148,7 @@ export function TaskOverview({ state, live, rows, onTab, activity }: {
       <div className="card-kicker"><span>{tr("web.goal")}</span>
         {steps.length > 0 && <span className="goal-progress-copy">
           {tr("web.steps_completed", { done, total: steps.length })}</span>}</div>
-      {goal ? <p>{goal}</p> : <p className="empty-small">{tr("web.no_goal")}</p>}
+      {goal ? <p className="goal-text" title={goal}>{goal}</p> : <p className="empty-small">{tr("web.no_goal")}</p>}
       {steps.length > 0
         && <div className="progress"><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></div>}
     </section>

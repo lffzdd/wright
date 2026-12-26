@@ -26,7 +26,7 @@ type Decision = "allow" | "ask" | "deny";
 
 function modeIcon(mode: string): IconName {
   if (mode === "bypass") return "shieldCheck";
-  if (mode === "acceptEdits") return "zap";
+  if (mode === "acceptEdits") return "edit";
   if (mode === "auto") return "eye";
   if (mode === "plan") return "compass";
   return "shield";

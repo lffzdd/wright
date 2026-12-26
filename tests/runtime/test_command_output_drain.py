@@ -78,3 +78,30 @@ def test_a_pipe_nobody_closes_does_not_hold_the_result(run):
     outcome = run([b"done\n"])
     assert outcome.ok and outcome.data["output"] == "done\n"
     assert time.monotonic() - started < 3
+
+
+def test_the_output_setting_limits_what_one_result_shows_not_what_is_kept(tmp_path):
+    from wright.application.composition.settings import command_limits
+    from wright.domain.model.settings import ToolsSettings
+
+    session = Session.create("long", tmp_path)
+    limits = command_limits(ToolsSettings(shell_output="10000"))
+    commands = CommandExecution(session, bind_identity(session), limits=limits)
+    lines = [f"line {number} passed\n".encode() for number in range(20_000)]
+    lines[9_000] = b"FAILED tests/test_middle.py\n"
+    outcome = commands.execute(command="pytest", timeout=5, run_in_background=False, execution=Execution([*lines, None]),
+                               allow_background=True, emit_output=None, is_cancelled=lambda: False,
+                               root_turn_id="t", run_id="r", access_scope=None, set_cwd=None)
+    assert 9_000 < len(outcome.data["output"]) < 11_000
+    assert outcome.data["storage_truncated"] is False
+    commands.close()
+
+
+def test_a_session_that_runs_no_command_leaves_no_folder(tmp_path):
+    from wright.core.temp_files import temp_base
+
+    before = set(temp_base().rglob("wright-cmd-*"))
+    session = Session.create("goal", tmp_path)
+    commands = CommandExecution(session, bind_identity(session))
+    assert set(temp_base().rglob("wright-cmd-*")) == before
+    commands.close()

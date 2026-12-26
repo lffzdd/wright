@@ -83,3 +83,8 @@ def test_a_match_in_a_line_too_long_to_show_is_not_called_no_match(log, find):
     log.append(b"x" * 3_000_000 + b"error\n")
     text = log.search(find("error"), 0, 8_000).text
     assert "no line matches" not in text and len(text) < 1_000
+
+
+def test_a_pattern_may_ask_for_the_lines_that_do_not_say_something(log, find):
+    log.append(b"case 1 ok\ncase 2 BROKEN\ncase 3 ok\n")
+    assert log.search(find(r"^case (?!\d+ ok$)"), 0, 8_000).text == "10|case 2 BROKEN\n"

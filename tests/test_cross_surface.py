@@ -131,7 +131,7 @@ def test_effort_is_shown_or_set_the_same_way_everywhere():
     assert apply_control(service, interpret_control("/effort"))["reasoning_effort"] == "default"
     result = apply_control(service, interpret_control("/effort high"))
     assert result == {"reasoning_effort": "high", "takes_effort": True}
-    assert "high" in effort_notice(result)
+    assert "High" in effort_notice(result)
 
 
 def test_file_references_are_identity_until_execution(tmp_path):
@@ -318,7 +318,7 @@ def test_cli_session_switch_moves_the_renderer_listener():
     assert old_hub.interrupt is not None
     assert controller._hub is not old_hub
     assert notices[0] == "history"
-    assert "worktree" in notices[1]
+    assert "saved" in notices[1]
 
 
 def _runtime(root: Path):

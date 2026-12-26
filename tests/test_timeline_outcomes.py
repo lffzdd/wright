@@ -1,5 +1,6 @@
 """Failed and cancelled turns stay visible where they happened."""
 
+import subprocess
 import time
 from threading import Event
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ from wright.application.composition.agent_factory import create_agent
 from wright.application.session.dispatch import _publish_turn_terminal
 from wright.application.session.history_projection import project_history
 from wright.application.session_runtime.publisher import EventPublisher
+from wright.application.workspace.journal import SessionChangeJournal
 from wright.application.workspace.timeline import project_timeline, run_result_fields
 from wright.domain.model.llm.usage import UsageRecord
 from wright.domain.model.session import Session
@@ -265,3 +267,61 @@ def test_steps_are_counted_once_for_all_finished_runs(tmp_path):
         return session.turns.reads
 
     assert reads(3) == reads(30)
+
+
+def test_what_woke_the_agent_stands_between_its_answers(tmp_path):
+    session = Session.create("goal", tmp_path)
+    _turn(session, "start it", answer="The server runs.")
+    session.append_message({"role": "user", "content": "{}"}, source="runtime_event")
+    session.append_message({"role": "assistant", "content": "That was the old one."}, source="model")
+    shown = [(item["kind"], item["text"]) for item in project_timeline(session)][1:]
+    assert shown == [("text", "The server runs."), ("wake", ""), ("text", "That was the old one.")]
+
+
+def _call(session, call_id):
+    call = ToolCall("shell", {"command": "true"}, call_id)
+    session.record_assistant_turn("", {}, "tool_calls", tool_calls=[call])
+
+
+def test_a_turn_lists_what_it_left_changed_commands_included(tmp_path, monkeypatch):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "notes.txt").write_text("one\n")
+    (root / "notes.db").write_bytes(b"\0old")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    session = Session.create("goal", root)
+    journal = SessionChangeJournal(session)
+
+    def edit(call_id, text):
+        before = (root / "notes.txt").read_text()
+        (root / "notes.txt").write_text(text)
+        journal.note_text(root / "notes.txt", before=before, after=text, existed=True, call_id=call_id, tool_name="edit")
+
+    session.begin_user_turn("first")
+    session.append_user_message("first")
+    for call_id in ("e1", "e2", "c1"):
+        _call(session, call_id)
+    edit("e1", "one\ntwo\nthree\n")
+    edit("e2", "one\ntwo\n")
+    held = journal.capture()
+    (root / "notes.db").write_bytes(b"\0new")
+    (root / "made.txt").write_text("made\n")
+    journal.commit_capture(held, call_id="c1", tool_name="shell")
+    session.mark_completed()
+    session.begin_user_turn("second")
+    session.append_user_message("second")
+    session.record_assistant_turn("nothing to do", {"final_answer": "nothing to do"}, "final")
+    session.mark_completed()
+
+    stamped = [item for item in project_timeline(session) if "turn_elapsed_ms" in item]
+    assert "turn_changes" not in stamped[1]
+    # Net lines: what the second edit took back does not count.
+    assert stamped[0]["turn_changes"] == {
+        "count": 3, "additions": 2, "deletions": 0,
+        "files": [
+            {"path": "made.txt", "kind": "add", "additions": 1, "deletions": 0},
+            {"path": "notes.db", "kind": "modify", "additions": 0, "deletions": 0, "binary": True},
+            {"path": "notes.txt", "kind": "modify", "additions": 1, "deletions": 0},
+        ],
+    }

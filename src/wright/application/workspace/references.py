@@ -13,6 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ...common.errors import coded
 from ...core.paths import project_id
 from .files import PathRejected, resolve_inside
 from .search import search_files
@@ -76,6 +77,11 @@ def search_file_references(project_root: Path, query: str, *, limit: int = 20) -
     ]
 
 
+def _not_a_file(message: str, path: Path) -> ReferenceError:
+    code = "error.path_is_folder" if path.is_dir() else "error.path_is_special" if path.exists() else "error.path_missing"
+    return coded(ReferenceError(message), code, path=path)
+
+
 def identify_reference(
     project_root: Path,
     raw: str,
@@ -91,9 +97,9 @@ def identify_reference(
     if Path(text).is_absolute() or text.startswith("~"):
         path = Path(text).expanduser().resolve()
         if not path.is_file():
-            raise ReferenceError("external reference is not a file")
+            raise _not_a_file("external reference is not a file", path)
         if not _under_any(path, external_roots or []):
-            raise ReferenceError("external path is not in an authorized directory")
+            raise coded(ReferenceError("external path is not in an authorized directory"), "error.reference_outside", path=path)
         return {
             "kind": "file",
             "path": str(path),
@@ -106,7 +112,7 @@ def identify_reference(
     except PathRejected as exc:
         raise ReferenceError(str(exc)) from exc
     if not resolved.is_file():
-        raise ReferenceError("reference path is not a file")
+        raise _not_a_file("reference path is not a file", resolved)
     relative = resolved.relative_to(project_root.expanduser().resolve()).as_posix()
     return {
         "kind": "file",

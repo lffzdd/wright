@@ -1,5 +1,6 @@
 /* Tokens, element defaults, shared controls and utilities. */
 :root, html.dark {
+  --head-height: 52px;
   --step-read: #60a5fa;
   --step-search: #fbbf24;
   --step-shell: #a9aaff;
@@ -306,6 +307,11 @@ kbd, .kbd {
   font: 500 10.5px/16px var(--font-mono); color: var(--text-muted);
   background: var(--bg-card-secondary); border: 1px solid var(--border-subtle); border-bottom-width: 2px; border-radius: 4px;
 }
+/* Nobody presses these on a phone, and the labels beside them need the room. */
+@media (hover: none), (max-width: 600px) {
+  :is(.perm-choice, .rb-stop, .sidebar .sb-search, .sidebar .new-btn) kbd,
+  .hint-k { display: none; }
+}
 
 /* ── .icon-button ── */
 .icon-button { width: 28px; height: 28px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-secondary); }
@@ -439,6 +445,7 @@ html[data-mono="system"] { --font-mono: ui-monospace, SFMono-Regular, Menlo, Con
 .app-viewport[data-code-wrap] .search-hit > * { min-width: 0; }
 .app-viewport[data-code-wrap] .tool-card-body .diff-body { width: auto; }
 .app-viewport[data-code-wrap] .tool-card-body .diff-body > div:not(.diff-meta) { grid-template-columns: 40px 40px 18px minmax(0, 1fr); }
+.app-viewport[data-code-wrap] .tool-card-body .diff-body:is(.no-old, .no-new) > div:not(.diff-meta) { grid-template-columns: 40px 18px minmax(0, 1fr); }
 .app-viewport[data-code-wrap] .tool-card-body .diff-text {
   white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; text-overflow: clip;
 }

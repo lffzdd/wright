@@ -18,6 +18,7 @@ from wright.application.session_runtime.events import UiEventEnvelope
 from wright.application.workspace.timeline import project_timeline
 from wright.common.errors import coded, error_display
 from wright.domain.gateway.credentials import CredentialError
+from wright.domain.model.command.record import CommandOutcome
 from wright.domain.model.llm.catalog import ModelRouteError
 from wright.domain.model.llm.model_errors import (
     ModelReplyError,
@@ -28,9 +29,11 @@ from wright.domain.model.llm.model_errors import (
 )
 from wright.domain.model.session import Session
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
+from wright.infrastructure.tools.command.command import _project
 from wright.interfaces.cli.input import CliInputController
 from wright.interfaces.i18n import catalog, error_text, set_locale
 from wright.interfaces.rendering.subscriber import RendererEventSubscriber
+from wright.interfaces.rendering.tool import call_failure
 from wright.interfaces.web.auth import BootstrapAuth
 from wright.interfaces.web.runtime_manager import RuntimeManager
 from wright.interfaces.web.server import create_app
@@ -199,10 +202,12 @@ def _failed_event(**payload):
 def test_a_failed_turn_is_explained_in_the_terminal():
     set_locale("zh-CN")
     notices: list[str] = []
-    show = RendererEventSubscriber(SimpleNamespace(on_system_notice=notices.append, on_turn_begin=lambda: None, on_turn_ended=str))
+    show = RendererEventSubscriber(SimpleNamespace(
+        on_system_notice=lambda text, **_: notices.append(text), on_turn_begin=lambda: None, on_turn_ended=str,
+    ))
     show(_failed_event(error="HTTP 401", code="error.key_refused", params={"model": "openai/m"}))
     show(_failed_event(error="odd {thing}"))
-    assert notices[0].startswith("本轮失败：厂商拒绝了 openai/m 的 Key") and "wright --chatgpt-login" in notices[0]
+    assert notices[0].startswith("本轮失败：厂商拒绝了 openai/m 的 Key") and "/connect" in notices[0] and "wright --chatgpt-login" in notices[0]
     assert notices[1] == "本轮失败：odd {thing}"
 
 
@@ -253,3 +258,23 @@ def test_the_web_console_receives_the_code_with_the_original_text(tmp_path, monk
         "message": "checkpoint not found: nope", "code": "error.session_not_found", "params": {"session_id": "nope"},
     }
     assert client.get("/api/v1/sessions/nope/preview").json()["detail"]["code"] == "error.session_not_found"
+
+
+def test_a_first_message_without_a_model_says_to_choose_one(tmp_path, monkeypatch):
+    for name in ("OPENAI_MODEL", "WRIGHT_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("wright.application.composition.runtime.load_env", lambda: None)
+    set_locale("zh-CN")
+    with pytest.raises(SessionDirectoryError) as caught:
+        _directory(tmp_path, monkeypatch).open()
+    assert error_display(caught.value) == ("error.no_model", {})
+    assert "还没有选择模型" in error_text(caught.value)
+
+
+def test_a_stopped_command_says_so_in_the_language_of_the_interface():
+    data = {"output": "started\n", "returncode": -15}
+    result = _project(CommandOutcome(False, "The command was cancelled before it ended.", data, cancelled=True))
+    assert "cancelled before it ended" in result.err  # what the model reads
+    set_locale("zh-CN")
+    assert call_failure(result.to_dict(), result.err) == "没有运行完就停止了。"
+    assert _project(CommandOutcome(False, "Command exited with code 1", data)).display is None

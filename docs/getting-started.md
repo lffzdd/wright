@@ -11,7 +11,7 @@ uv tool install git+https://github.com/lffzdd/wright
 ## Run your first task
 
 1. Open a terminal in the project you want to work on. Run `wright`. Keep this terminal open while using the local Web console.
-2. Open **Settings → Models**, add a provider key and pick a model. For ChatGPT or a custom server, see [Models](models.md).
+2. Select **Connect a model**, or open **Settings → Models**, and add a provider key. Your first provider also sets the main model, which you can change under **Model assignment**. For ChatGPT or a custom server, see [Models](models.md).
 
    ![Expand DeepSeek in Settings → Models, enter the API key and select Save and verify](assets/guides/getting-started.en.png)
 
@@ -24,11 +24,13 @@ If you later ask Wright to run tests, check the command and directory before app
 
 ## Work only in the terminal
 
-1. Connect a provider. Put its key in `~/.wright/.env`, for example `DEEPSEEK_API_KEY=...`, or run `wright --chatgpt-login` to use a [ChatGPT plan](models.md).
-2. Run `wright --ui tui` in your project. Until a default model is set, it lists the models you can use. Start with one of them, for example `wright --ui tui --model deepseek/deepseek-v4-pro`.
-3. Type `/settings set llm.model PROVIDER/MODEL` to make that model the default. From then on, `wright --ui tui` is enough.
+1. Run `wright --ui tui` in your project.
+2. The first time, it asks for a provider. Paste its API key, or sign in to use a [ChatGPT plan](models.md). Then choose a model, which becomes the default. For Ollama or a custom server, choose the last entry and follow the steps it prints.
+3. Say what you want done. `/model` changes the model later. If a key stops working, `/connect` replaces it without leaving the session.
 
-Type `/` for the commands, `@` to include a file and `/help` for the keys. `esc` or `ctrl+x` stops the current turn. `ctrl+c` clears the message or stops the turn, and pressing it twice quits. Messages you send during a turn wait in a queue. `/cancel` lists them with a number, and `/cancel 2` removes number 2.
+The interface follows the language of your system. `/language en` or `/language zh-CN` changes it.
+
+Type `/` for the commands, `@` to include a file and `/help` for the keys. `esc` or `ctrl+x` stops the current turn. `ctrl+c` clears the message or stops the turn, and pressing it twice quits. Messages you send during a turn wait in a queue. `/cancel` lists them with a number, and `/cancel 2` removes number 2. `/tasks` lists the commands and subagents running in the background, and `/tasks stop 1` stops number 1.
 
 To show Wright a screenshot, copy it and press `ctrl+v` (`alt+v` on Windows), or drop image files into the terminal. `[Image #1]` appears in your message; delete it to leave the image out. Over SSH the clipboard is out of reach, so save the image on that computer and use `/attach PATH`.
 
@@ -37,6 +39,8 @@ For a long message, press `ctrl+g` to write it in your own editor (`$VISUAL` or 
 A long text you paste appears as `[Pasted text #1 +45 lines]`, and Wright gets all of it. One backspace removes it, and `ctrl+g` shows it in full.
 
 `shift+tab` steps through the modes: ask before changes, edit files freely, plan only. The first two can be switched while Wright works, and so can the others with `/permission`, except plan. In `--ui cli`, `ctrl+c` stops a turn instead of `esc`.
+
+In the full-screen terminal, `tab` moves to the conversation. There the up and down keys choose an entry, left and right close and open it, `shift+left` and `shift+right` jump between your messages, and `ctrl+y` copies the entry. Press `tab` again or type a letter to return to the message box. `page up` and `page down` scroll at any time. When Wright reads or searches several things in a row, they take one line that you can open. The plan stands above the message box while Wright works; `ctrl+t` shows or hides it. Once your message has scrolled away, it stays in one line at the top, and a click goes back to it.
 
 `/rename TITLE` names the session, so you find it again in `/resume` and the web console. `/clear` starts a new session and keeps this one saved.
 

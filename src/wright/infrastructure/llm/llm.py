@@ -233,15 +233,23 @@ class LLMClient(ILLMProvider):
         return undo
 
     def _refresh_credential(self) -> None:
-        """A sign-in token expires within the hour; ask the router for a live one."""
+        """Use the credential that is set now: a sign-in token expires within the hour, and a key can be replaced."""
         route = self._route
-        if route is None or not route.refreshes or self.router is None or route.ref != self.model:
+        if route is None or self.router is None or route.ref != self.model:
             return
-        fresh = self.router(route.ref)
+        try:
+            fresh = self.router(route.ref)
+        except ModelRouteError:
+            if route.refreshes:
+                raise
+            return  # taken out of the settings meanwhile; this session keeps what it started with
         self._route = fresh
-        if fresh.api_key != self._api_key:
-            self._api_key = fresh.api_key
-            self._client = None
+        if (fresh.base_url, fresh.api_key) == (route.base_url, self._api_key):
+            return
+        if fresh.auth != route.auth and self.transport_name != "responses":
+            self.transport_name = choose_protocol(fresh, self.transport_preference)
+        self.base_url, self._api_key = fresh.base_url, fresh.api_key
+        self._client = None
 
     def __call__(
         self,

@@ -23,8 +23,8 @@ from ...application.session_runtime.errors import SessionServiceError
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.workspace.worktree import WorktreeError
-from ..command_names import session_commands, unknown_session_command
-from ..commands import control_text, help_text, mcp_waiting_text
+from ..command_names import terminal_commands, unknown_session_command
+from ..commands import control_text, help_text, waiting_text
 from ..first_message import FirstMessage
 from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
@@ -35,7 +35,9 @@ from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
 from ..take_out import take_out, terminal_clipboard
 from ..typed_input import send_typed
+from .completion import LineCompleter
 from .console_renderer import ConsoleRenderer
+from .first_model import connect_provider
 from .main_prompt import main_prompt
 from .prompter import ConsolePrompter, is_terminal
 from .startup import joined_text
@@ -217,7 +219,11 @@ class CliInputController:
         action = interpret_control(value)
         renderer = self._renderer
         if renderer is not None and value == "/help":
-            renderer.on_system_notice(help_text(session_commands()))
+            renderer.on_system_notice(help_text(terminal_commands()))
+            return True
+        if renderer is not None and value == "/connect":
+            if said := connect_provider(str(self._service.summary().get("model") or "")):
+                renderer.on_system_notice(said)
             return True
         if renderer is not None and (unknown := unknown_session_command(value, self._service)):
             renderer.on_system_notice(t("cli.command.unknown", command=unknown))
@@ -254,7 +260,7 @@ class CliInputController:
             text = t("control.model.changed", model=action.argument)
         elif action.name == "model":
             choices = "\n".join(f"  {name}" for name in self._service.model_choices())
-            text = t("control.model", model=result.get("model"), choices=choices)
+            text = t("control.model" if choices else "control.model.only", model=result.get("model"), choices=choices)
         else:
             text = control_text(action, result, self._service.summary())
         if text:
@@ -295,7 +301,7 @@ class CliInputController:
         else:
             closing.close(wait_timeout=0)
         if self._renderer is not None:
-            self._renderer.on_system_notice("session closed")
+            self._renderer.on_system_notice(t("session.closed_here"))
 
     def _switch_session(self, kind: str, argument: str) -> None:
         """Show a new or saved session. One still open here is shown as it is, with the work it is doing."""
@@ -360,14 +366,14 @@ class CliInputController:
                 if getattr(opened.runtime, "resumed", False):
                     renderer.render_session_history(opened.runtime.session_state)
             renderer.on_system_notice(
-                f"viewing {opened.session_id} ({opened.runtime.session_state.environment})"
+                t("session.viewing", session=opened.session_id)
             )
             if joined:
                 renderer.on_system_notice(joined_text(opened))
             self.show_waiting_servers()
 
     def show_waiting_servers(self) -> None:
-        if self._renderer is not None and (waiting := mcp_waiting_text(self._service)):
+        if self._renderer is not None and (waiting := waiting_text(self._service)):
             self._renderer.on_system_notice(waiting)
 
     def read_main_input(self, *, queueing: bool = False) -> str | None:
@@ -481,6 +487,7 @@ class CliInputController:
         def read() -> None:
             self._prompt_session = main_prompt(
                 self._past_prompts, self._images, self._texts, self._step_mode,
+                LineCompleter(lambda: (self._service, self._directory)),
             ) if self._read_main is None else None
             hub = self._hub
             if hub is not None:

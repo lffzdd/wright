@@ -4,21 +4,25 @@ from __future__ import annotations
 
 import argparse
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 from ...application.composition.model_sdk import preload_model_sdk
 from ...application.composition.settings import load_settings
 from ...application.session.directory import SessionDirectory, SessionDirectoryError
 from ...application.session_runtime.errors import SessionServiceError
+from ...core.logger import drawn_terminal
 from ...core.true_paths import resolved
 from ..first_message import first_message
 from ..i18n import error_text, t
 from ..interaction import InteractionHub
+from ..lost_terminal import end_with_terminal
 from ..rendering.attach import attach_renderer
 from ..rendering.notify import TurnNotifier
 from ..session_operations import session_operations
 from .args import runtime_config_from_args
 from .console_renderer import ConsoleRenderer
+from .first_model import open_with_model
 from .prompter import ConsolePrompter
 from .repl import Repl
 from .resume_select import choose_resume_session
@@ -34,6 +38,7 @@ def _write_terminal(sequence: str) -> None:
 
 
 def run_console(args: argparse.Namespace) -> None:
+    end_with_terminal()
     first = first_message(args)
     renderer = ConsoleRenderer()
     hub = InteractionHub()
@@ -42,7 +47,7 @@ def run_console(args: argparse.Namespace) -> None:
     workspace = resolved(config.workspace or Path.cwd())
     try:
         directory = SessionDirectory(workspace, base_args=args, interface="cli", operations=session_operations)
-        opened = directory.open(
+        opened = open_with_model(lambda: directory.open(
             environment=getattr(args, "environment", None),
             model=config.model,
             resume=getattr(args, "resume", None),
@@ -50,7 +55,7 @@ def run_console(args: argparse.Namespace) -> None:
             interaction_broker=hub,
             resume_chooser=choose_resume_session,
             fork=bool(getattr(args, "fork_session", False)),
-        )
+        ), workspace)
     except SessionDirectoryError as exc:
         raise SystemExit(open_error_text(exc, workspace)) from exc
     if sys.stdout.isatty():
@@ -77,7 +82,9 @@ def run_console(args: argparse.Namespace) -> None:
     )
     preload_model_sdk(workspace, model=config.model, transport=config.transport)
     try:
-        repl.run()
+        # Piped output is read by a program or later; there the warnings stay.
+        with drawn_terminal(full_screen=False) if sys.stdout.isatty() else nullcontext():
+            repl.run()
     finally:
         left_running = still_running_elsewhere(directory, repl.service.session_id)
         directory.shutdown()

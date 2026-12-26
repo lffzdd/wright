@@ -75,6 +75,9 @@ class AgentExecution:
             raise ExecutionNotFound("agent", agent_task_id) from exc
 
 
+_NOTICE_RESULT = 6_000
+
+
 def agent_completion_notice(control, agent_task_id: str) -> dict | None:
     """Model event for a finished delegation. Native status is not rewritten."""
     try:
@@ -87,7 +90,7 @@ def agent_completion_notice(control, agent_task_id: str) -> dict | None:
         "status": record.status,
         "root_turn_id": record.root_turn_id[:180],
         "description": record.task[:500],
-        "result": record.result[:2_000],
+        "result": record.result[:_NOTICE_RESULT],
         "output": "",
         "error": record.error[:1_000],
         "returncode": None,
@@ -96,7 +99,10 @@ def agent_completion_notice(control, agent_task_id: str) -> dict | None:
     }
     return {
         "type": "task_notification",
-        "follow_up": "Use get_agent, wait_agent, or cancel_agent with agent_task_id.",
+        "follow_up": (
+            "This is its whole result." if len(record.result) <= _NOTICE_RESULT
+            else "The result is cut here. Read all of it with get_agent and this agent_task_id."
+        ),
         "task": body,
     }
 

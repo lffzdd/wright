@@ -57,6 +57,18 @@ def test_generate_title_returns_empty_when_the_model_fails():
     assert generate_title(FakeTitleModel(), "   ", "done") == ""
 
 
+@pytest.mark.parametrize(("request_text", "reply", "rule"), [
+    ("Add an AUTHORS file", "已添加 AUTHORS。", "which is not Chinese"),
+    ("加一个 AUTHORS 文件", "Added AUTHORS.", "in Chinese"),
+    ("AUTHORSファイルを追加して", "追加しました。", "language of the user's request, at most 16"),
+])
+def test_the_title_follows_the_request_and_not_the_reply(request_text, reply, rule):
+    """Told only to use the request's language, gpt-6-luna followed a Chinese reply 9 times in 15."""
+    model = FakeTitleModel()
+    generate_title(model, request_text, reply)
+    assert rule in model.calls[0][-1]["content"].rsplit("\n\n", 1)[-1]
+
+
 def _titled_runtime(model, *, label=""):
     runtime = _runtime()
     state = runtime.session_state

@@ -101,6 +101,7 @@ function stubApi({
     else if (url.includes("/settings/permissions")) response = permsPayload;
     else if (url.includes("/settings/skills")) response = { skills: [], errors: [], locked: false };
     else if (url.includes("/settings/mcp")) response = mcpPayload;
+    else if (url.includes("/settings/hooks/project")) response = { status: "none", files: [], hooks: [], problems: [] };
     else if (url.includes("/settings/hooks")) response = { path: "", error: null, hooks: [] };
     else if (url.includes("/settings/files/") && url.endsWith("/open")) response = { key: "keys", opened: "file" };
     else if (url.includes("/settings/files/")) {

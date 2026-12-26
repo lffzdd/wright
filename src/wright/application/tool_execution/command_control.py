@@ -22,7 +22,7 @@ def _commands(runtime: ToolRuntime | None):
 def shell_output(
     command_id: str,
     offset: int | None = None,
-    limit: int = 8000,
+    limit: int | None = None,
     timeout: float | None = None,
     pattern: str = "",
     runtime: ToolRuntime | None = None,
@@ -92,7 +92,7 @@ shell_output_tool = Tool(
             "command_id": {"type": "string"},
             "pattern": {"type": "string", "description": "Regular expression, ignoring case; only lines that match it"},
             "offset": {"type": "integer", "minimum": 0, "description": "Byte to read from; omit for the beginning and the end"},
-            "limit": {"type": "integer", "default": 8000, "minimum": 1},
+            "limit": {"type": "integer", "minimum": 1, "description": "Bytes to return; omit for the usual size"},
             "timeout": {"type": "number", "minimum": 0, "description": f"Seconds to wait for the command to end before reading, up to {MAX_TOOL_WAIT_SECONDS}; omit to read now"},
         },
         "required": ["command_id"],

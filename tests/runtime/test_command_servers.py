@@ -1,6 +1,10 @@
 """Commands that serve on a port: what the call reports about them."""
 
+import os
 import socket
+import subprocess
+import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -117,3 +121,74 @@ def test_a_relay_that_hangs_up_does_not_count_as_a_server():
     with socket.create_server(("127.0.0.1", 0)) as relay:
         threading.Thread(target=lambda: relay.accept()[0].close(), daemon=True).start()
         assert not port_serves(relay.getsockname()[1])
+
+
+def test_a_background_command_that_listens_without_saying_so_counts(commands):
+    process, found = Process(), [frozenset(), frozenset({8123})]
+    process.listening_ports = lambda: found[0] if len(found) == 1 else found.pop(0)
+    execution = SimpleNamespace(grant=SimpleNamespace(listen_ports=()), cwd=lambda: ".", display_path=str,
+                                start_shell=lambda _command, **_: process)
+    outcome = commands.execute(
+        command="serve", description="Start the\nsite", timeout=5, run_in_background=True, execution=execution, allow_background=True,
+        emit_output=None, is_cancelled=lambda: False, root_turn_id="", run_id="", access_scope=None, set_cwd=None,
+    )
+    until = time.monotonic() + 5
+    while not commands.served_ports():  # it takes a moment to listen
+        assert time.monotonic() < until
+        time.sleep(0.05)
+    assert commands.served_ports() == {8123} and commands.in_background()[0]["ports"] == [8123]
+    [listed] = commands.in_background()
+    assert (listed["name"], listed["command"]) == ("Start the site", "serve")
+    commands.terminate(outcome.data["command_id"])
+    assert commands.served_ports() == frozenset()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not tell which ports a command listens on")
+def test_the_ports_of_a_process_group_are_found():
+    from wright.infrastructure.runtime.listeners import listening_ports
+
+    script = "import socket, time\na = socket.create_server(('127.0.0.1', 0))\nprint(a.getsockname()[1], flush=True)\ntime.sleep(30)"
+    server = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        port = int(server.stdout.readline())
+        assert listening_ports(server.pid) == {port}
+        assert port not in listening_ports(os.getpid())
+    finally:
+        server.kill()
+        server.wait()
+        server.stdout.close()
+
+
+def _launch(commands, script, notices):
+    commands._notify = notices.append
+    execution = SimpleNamespace(
+        grant=SimpleNamespace(listen_ports=()), cwd=lambda: ".", display_path=str,
+        start_shell=lambda _command, **_options: script,
+    )
+    return commands.execute(
+        command="serve", timeout=5, run_in_background=True, execution=execution, allow_background=True,
+        emit_output=None, is_cancelled=lambda: False, root_turn_id="", run_id="", access_scope=None, set_cwd=None,
+    )
+
+
+@pytest.mark.parametrize("returncode", [0, 1])
+def test_a_background_command_that_ends_at_once_is_not_said_to_run(commands, returncode):
+    notices, ended = [], Process()
+    ended.returncode = returncode
+    outcome = _launch(commands, ended, notices)
+    assert outcome.ok is (returncode == 0)
+    assert outcome.data["returncode"] == returncode and outcome.data["terminal"] is True
+    assert "already ended" in outcome.data["message"] and "is running" not in outcome.data["message"]
+    # The model just read it, so nothing wakes it for this later.
+    assert notices == []
+
+
+def test_the_end_of_a_background_command_is_announced_once_it_ran(commands):
+    notices, process = [], Process()
+    outcome = _launch(commands, process, notices)
+    assert outcome.ok and "is running in the background" in outcome.data["message"] and notices == []
+    process.returncode = 1
+    deadline = time.monotonic() + 3
+    while not notices and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert notices == [outcome.data["command_id"]]

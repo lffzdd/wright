@@ -147,3 +147,34 @@ for (const locale of ["en", "zh-CN"]) {
     await expect.poll(() => page.evaluate(() => (window as unknown as { decisions: Array<{ answer: string }> }).decisions[0]?.answer)).toBe("allow_once");
   });
 }
+
+test("an opened menu takes the keyboard, and Escape closes it and gives the focus back", async ({ page }) => {
+  await permissionPage(page, "policy");
+  const trigger = page.locator(".composer .select-permissions");
+  await trigger.click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitemradio").first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitemradio").nth(1)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
+for (const width of [1040, 1100, 1280, 1440, 1920]) {
+  test(`nothing in the top bar overlaps beside open panels at ${width}px`, async ({ page }) => {
+    await permissionPage(page, "file", "en", width);
+    await page.route(/\/git(\?|$)/, (route) => route.fulfill({ json: { git: true, branch: "feat/one-shot-run", uncommitted_count: 12 } }));
+    await page.reload();
+    await page.getByRole("button", { name: /^Open inspector/ }).click();
+    const head = page.locator(".conversation-head");
+    await expect(head.locator(".branch-pill")).toBeAttached();
+    await expect(head.getByRole("status")).toHaveText("Permission required");
+    await expect.poll(async () => {
+      const boxes = await head.locator(".head-crumb, .title, .branch-pill, .run-pill, button").evaluateAll((nodes) => nodes
+        .map((node) => node.getBoundingClientRect()).filter((box) => box.width).map((box) => [box.left, box.right]));
+      return boxes.slice(1).filter(([left], index) => left < boxes[index][1] - 0.5).length;
+    }).toBe(0);
+    expect((await head.locator(".title").boundingBox())!.width).toBeGreaterThan(100);
+  });
+}

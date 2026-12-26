@@ -18,6 +18,9 @@ from ...domain.model.tool import ToolCall, ToolResult
 # comes back as an event. A message without it was sent from another window.
 _OWN = uuid4().hex[:12]
 
+# The code of the notice that says why a turn failed.
+TURN_FAILED = "turn_failed"
+
 
 def own_command_id() -> str:
     return _OWN + uuid4().hex[12:]
@@ -104,7 +107,7 @@ class Renderer(ABC):
         """Checkpoint 持久化失败。默认不输出，交互渲染器应明确告警。"""
 
     def on_agent_event(self, event: dict[str, Any]) -> None:
-        """子 Agent 控制面事件。默认不输出。"""
+        """子 Agent 的最新状态，每次变化都会再来一次；``doing`` 是它正在做的调用。默认不输出。"""
 
     def on_system_notice(self, text: str, *, code: str = "", params: dict | None = None) -> None:
         """Host-level status line (slash feedback, durable run, autonomy). Default: no-op."""

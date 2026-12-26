@@ -46,7 +46,7 @@ export function FilesPanel({
   accessCounts: Record<string, number>;
   fileMeta: (path: string) => FileMeta;
   readTree: (path: string) => Promise<{ entries: TreeEntry[] }>;
-  readFile: (path: string) => Promise<{ content: string; binary?: boolean }>;
+  readFile: (path: string) => Promise<{ content: string; binary?: boolean; picture?: string }>;
   searchFiles: (query: string) => Promise<Array<{ path: string }>>;
   filePath: string;
   /** A line to scroll to and mark in the open file. */

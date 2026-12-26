@@ -57,6 +57,25 @@ def test_preference_persists_outside_the_session(tmp_path, monkeypatch):
     assert saved["interface_language"] == "zh-CN"
 
 
+@pytest.mark.parametrize(("variables", "expected"), [
+    ({"LANG": "zh_CN.UTF-8"}, "zh-CN"),
+    ({"LANG": "en_US.UTF-8", "LC_MESSAGES": "zh_TW.UTF-8"}, "zh-CN"),
+    ({"LANG": "zh_CN.UTF-8", "LC_ALL": "C"}, "en"),
+    ({"LANG": "de_DE.UTF-8", "LC_ALL": ""}, "en"),
+    ({}, "en"),
+])
+def test_until_a_language_is_saved_the_system_decides(tmp_path, monkeypatch, variables, expected):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path))
+    for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+    assert activate_saved_locale() == expected
+    assert not (tmp_path / "preferences.json").exists()
+    set_locale("en", persist=True)
+    assert activate_saved_locale() == "en"
+
+
 def test_model_instructions_ignore_interface_language():
     english = build_system_prompt(())
     assert english.count("Follow the user's language.") == 1

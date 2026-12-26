@@ -21,7 +21,7 @@ When you agree, choose **Start** above the message box. Wright leaves Plan mode 
 
 ## Take a turn back
 
-Under a message choose **Edit and resend**, or **Regenerate reply** under an answer. That turn and everything after it leave the conversation. The dialog lists the files those turns changed. Keep **Restore files to before this message** checked to put them back; files created since are deleted.
+Under a message choose **Edit and resend**, or **Regenerate reply** under an answer. That turn and everything after it leave the conversation. You edit the message where it stands, and the files those turns changed are listed before you send it. Keep **Restore files to before this message** checked to put them back; files created since are deleted.
 
 Some files stay as they are, and the dialog says why: files that you or another program changed since, committed files, and binary or large files. Files that Git ignores and files outside the project are not restored. Saved memory stays.
 

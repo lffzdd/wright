@@ -92,7 +92,7 @@ def read_pdf(safe_path, runtime: ToolRuntime, pages: str | None, max_chars: int,
         reader = pypdf.PdfReader(BytesIO(content))
         # Many files only restrict printing or copying: they open with an empty password.
         if reader.is_encrypted and not reader.decrypt(""):
-            return ToolResult.fail("PDF needs a password to open", data={"content": ""})
+            return ToolResult.fail("PDF needs a password to open", data={"content": ""}, code="error.pdf_password")
         count = len(reader.pages)
         selected = page_range(pages, count)
         shown: list[str] = []

@@ -11,7 +11,7 @@ import pytest
 
 from tests.model_helpers import use_local_provider
 from wright.application.composition.settings import load_settings, settings_service
-from wright.core.logger import get_logger, set_configured_terminal_level
+from wright.core.logger import drawn_terminal, get_logger, set_configured_terminal_level
 from wright.core.paths import project_settings_path, user_settings_path
 from wright.domain.model.settings import SETTING_SPECS, SettingsError, WrightSettings
 from wright.domain.policy.settings import resolve_settings
@@ -41,6 +41,7 @@ _LEGACY = {
     "WRIGHT_SEARCH_PROVIDER": ("tools.web_search", "Brave", "brave"),
     "WRIGHT_CHECK_EDITS": ("tools.check_edits", "0", False),
     "WRIGHT_TRUST_PROJECT_MCP": ("mcp.trust_project", "1", True),
+    "WRIGHT_TRUST_PROJECT_HOOKS": ("hooks.trust_project", "1", True),
     "WRIGHT_DEFAULT_EXECUTION": ("sandbox.default_execution", "host", "host"),
     "WRIGHT_SANDBOX_EGRESS": ("sandbox.egress", "legacy", "legacy"),
     "WRIGHT_HOOKS_CONFIG": ("hooks.config", "/opt/hooks.json", "/opt/hooks.json"),
@@ -308,6 +309,22 @@ def test_log_level_from_user_file_reaches_the_terminal_filter(tmp_path, clean_en
     assert shown == ["visible"]
 
 
+def test_log_lines_stay_out_of_a_drawn_terminal(clean_env, monkeypatch):
+    logger = get_logger("wright.test.drawn_terminal")
+    terminal = next(h for h in logger.handlers if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler))
+    shown = []
+    monkeypatch.setattr(terminal, "emit", lambda record: shown.append(record.getMessage()))
+    monkeypatch.delenv("WRIGHT_LOG_LEVEL", raising=False)
+    with drawn_terminal(full_screen=False):
+        logger.warning("not between the lines")
+        monkeypatch.setenv("WRIGHT_LOG_LEVEL", "WARNING")
+        logger.warning("asked for")
+    with drawn_terminal(full_screen=True):
+        logger.error("never over a full screen")
+    logger.warning("after")
+    assert shown == ["asked for", "after"]
+
+
 def test_runtime_is_built_from_the_settings_files(tmp_path, clean_env):
     from wright.application.composition.runtime import (
         RuntimeConfig,
@@ -377,12 +394,12 @@ def test_runtime_reports_a_missing_provider_key_without_exiting(tmp_path, clean_
 
 
 def test_trust_and_sandbox_keys_stay_user_only_and_fall_back_to_the_strict_default():
-    project = {"mcp": {"trust_project": True}, "sandbox": {"default_execution": "host", "egress": "legacy"}}
+    project = {"mcp": {"trust_project": True}, "hooks": {"trust_project": True}, "sandbox": {"default_execution": "host", "egress": "legacy"}}
     resolved = resolve_settings(project=project)
-    assert resolved.settings.mcp.trust_project is False
+    assert resolved.settings.mcp.trust_project is False and resolved.settings.hooks.trust_project is False
     assert resolved.settings.sandbox.default_execution == "sandbox"
     assert resolved.settings.sandbox.egress == "proxy"
-    assert len(resolved.warnings) == 3
+    assert len(resolved.warnings) == 4
     # A typo in the user file keeps the sandbox, not the host.
     typo = resolve_settings(user={"sandbox": {"default_execution": "hots", "egress": "open"}})
     assert typo.settings.sandbox.default_execution == "sandbox"

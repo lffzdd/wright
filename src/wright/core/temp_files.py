@@ -4,21 +4,30 @@
 scripts and logs, so it must stay out of reach of sandboxed commands. They may
 write to the shared ``/tmp``; Wright's folder is therefore never inside it when
 another place exists.
+
+A session's folder is the ``TMPDIR`` of its commands, and programs such as tsx,
+PostgreSQL and gpg-agent put sockets there. A socket's path has at most 103
+characters on macOS, whose own temporary folder uses up half of them.
 """
 
 from __future__ import annotations
 
 import hashlib
 import os
-import shutil
 import stat
 import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
+from .remove_tree import remove_tree
+
 _UNUSED_SECONDS = 7 * 24 * 3600
+# Windows does not tell which process still runs, and one may run for long.
+_LEFT_BEHIND_SECONDS = (30 if sys.platform == "win32" else 1) * 24 * 3600
+_DARWIN_USER_TEMP_DIR = 65537  # _CS_DARWIN_USER_TEMP_DIR, which Python has no name for
 _lock = threading.Lock()
 _fallbacks: dict[Path, Path] = {}
 
@@ -31,9 +40,19 @@ def shared_temp() -> Path | None:
     return path if path.is_dir() else None
 
 
+def _long_default() -> Path | None:
+    """The folder macOS gives each account, such as ``/var/folders/v_/<30 characters>/T``."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        return Path(os.confstr(_DARWIN_USER_TEMP_DIR) or "").resolve()
+    except (OSError, ValueError):
+        return None
+
+
 def _parent() -> Path:
     usual, shared = Path(tempfile.gettempdir()).resolve(), shared_temp()
-    if shared is None or not usual.is_relative_to(shared):
+    if shared is None or not (usual.is_relative_to(shared) or usual == _long_default()):
         return usual
     other = Path("/var/tmp").resolve()
     if other.is_dir() and os.access(other, os.W_OK | os.X_OK) and not other.is_relative_to(shared):
@@ -77,8 +96,9 @@ def temp_base() -> Path:
 def private_directory(prefix: str) -> Path:
     """A new directory for Wright's own files."""
     parent = temp_base() / "run"
-    if not _make_private(parent):
-        raise OSError(f"{parent} is not a private directory")
+    for folder in (parent, parent := parent / str(os.getpid())):
+        if not _make_private(folder):
+            raise OSError(f"{folder} is not a private directory")
     return Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
 
 
@@ -94,27 +114,63 @@ def session_temp(session_id: str) -> Path:
     path = parent / _folder_name(session_id)
     if not _make_private(parent) or not _make_private(path):
         raise OSError(f"{path} is not a private directory")
+    _use_own_group(path)
     return path
 
 
+def _use_own_group(path: Path) -> None:
+    """On macOS files take the group of their folder, which below ``/var/tmp`` is wheel.
+
+    Programs and tests expect a file they create to belong to the person's own group.
+    """
+    if sys.platform == "win32":
+        return
+    try:
+        if path.stat().st_gid != os.getgid():
+            os.chown(path, -1, os.getgid())
+    except OSError:
+        pass  # The folder works all the same.
+
+
 def delete_session_temp(session_id: str) -> None:
-    shutil.rmtree(temp_base() / "sessions" / _folder_name(session_id), ignore_errors=True)
+    remove_tree(temp_base() / "sessions" / _folder_name(session_id))
 
 
 def prune_session_temps(*, keep: str = "") -> None:
-    """Remove folders of sessions that nobody used for a week."""
-    kept, limit = _folder_name(keep), time.time() - _UNUSED_SECONDS
+    """Remove folders of sessions that nobody used for a week, and what a killed Wright left behind.
+
+    That includes the text of its commands, which may hold secrets.
+    """
+    kept = _folder_name(keep)
+    _prune("sessions", _UNUSED_SECONDS, lambda name: name == kept)
+    _prune("run", _LEFT_BEHIND_SECONDS, _runs)
+
+
+def _runs(process: str) -> bool:
+    if not process.isdigit() or sys.platform == "win32":  # there, asking with a signal would end it
+        return False
     try:
-        entries = list((temp_base() / "sessions").iterdir())
+        os.kill(int(process), 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError):
+        return True
+    return True
+
+
+def _prune(name: str, seconds: int, needed: Callable[[str], bool]) -> None:
+    limit = time.time() - seconds
+    try:
+        entries = list((temp_base() / name).iterdir())
     except OSError:
         return
     for path in entries:
         try:
-            unused = path.name != kept and path.lstat().st_mtime < limit
+            unused = path.lstat().st_mtime < limit and not needed(path.name)
         except OSError:
             continue
         if unused:
-            shutil.rmtree(path, ignore_errors=True)
+            remove_tree(path)
 
 
 __all__ = ["delete_session_temp", "private_directory", "prune_session_temps", "session_temp", "shared_temp", "temp_base"]

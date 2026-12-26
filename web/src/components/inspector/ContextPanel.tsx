@@ -1,10 +1,11 @@
+import { formatTokens } from "../../numbers";
 import { ArrowsInSimple, ArrowUpRight, CaretRight, ListMagnifyingGlass } from "@phosphor-icons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { ContextBreakdown, ContextCategory, ContextDetail, ContextDetailQuery, ContextGroup, ContextItem, ContextPoint, ContextRequest, ContextTurn, McpServerView, MessageTarget, SkillView, ViewState } from "../../types";
 import { SegmentedControl } from "../ui/SegmentedControl";
-import { compact, ContextDetailView, exact, Shade, TURN_PARTS, TurnLegend } from "./ContextDetail";
+import { ContextDetailView, exact, Shade, TURN_PARTS, TurnLegend } from "./ContextDetail";
 import { ContextRequestDialog } from "./ContextRequest";
 import { McpSection, SkillsSection } from "./ContextSources";
 
@@ -170,8 +171,8 @@ export function ContextPanel({
   const history = breakdown?.history ?? [];
   const radius = 28;
   const circumference = 2 * Math.PI * radius;
-  const sub = [model, limit !== null && limit > usedTokens ? tr("web.context.remaining", { tokens: compact.format(limit - usedTokens) }) : ""].filter(Boolean).join(" · ");
-  const tokens = (value: number | null | undefined) => value == null ? "—" : compact.format(value);
+  const sub = [model, limit !== null && limit > usedTokens ? tr("web.context.remaining", { tokens: formatTokens(limit - usedTokens) }) : ""].filter(Boolean).join(" · ");
+  const tokens = (value: number | null | undefined) => value == null ? "—" : formatTokens(value);
   const folded = breakdown?.folded;
 
   return <div className="context-panel">
@@ -189,7 +190,7 @@ export function ContextPanel({
           <b aria-hidden="true">{percent(used)}</b>
         </div>}
         <div className="ctx-hero-copy">
-          <div className="ctx-num" title={[`${exact.format(usedTokens)} tok`, anchor ? tr("web.context.anchor", { actual: compact.format(anchor.actual), drift: signed((anchor.estimated - anchor.actual) / (anchor.actual || 1)) }) : ""].filter(Boolean).join("\n")}>{compact.format(usedTokens)}{limit ? <small> / {compact.format(limit)}</small> : null}</div>
+          <div className="ctx-num" title={[`${exact.format(usedTokens)} tok`, anchor ? tr("web.context.anchor", { actual: formatTokens(anchor.actual), drift: signed((anchor.estimated - anchor.actual) / (anchor.actual || 1)) }) : ""].filter(Boolean).join("\n")}>{formatTokens(usedTokens)}{limit ? <small> / {formatTokens(limit)}</small> : null}</div>
           {sub ? <div className="ctx-sub">{sub}</div> : null}
           {level === "warn" || level === "danger" ? <div className="ctx-alert" role="status">{tr("web.context.near_limit")}</div> : null}
         </div>
@@ -197,20 +198,20 @@ export function ContextPanel({
       </div>
       <div className="ctx-bar" aria-hidden="true">
         {filled.map((item) => <i key={item.id} className={`ctx-c-${item.id}${groupOf(item) === "reserve" ? " reserve" : ""}`} style={{ width: `${(item.tokens / scale) * 100}%` }} title={`${label(item.id)} · ${exact.format(item.tokens)} tok`} />)}
-        {foldAt != null && foldAt > 0 && foldAt < scale ? <span className="ctx-fold-mark" style={{ left: `${(foldAt / scale) * 100}%` }} title={tr("web.context.fold_at", { tokens: compact.format(foldAt) })} /> : null}
+        {foldAt != null && foldAt > 0 && foldAt < scale ? <span className="ctx-fold-mark" style={{ left: `${(foldAt / scale) * 100}%` }} title={tr("web.context.fold_at", { tokens: formatTokens(foldAt) })} /> : null}
       </div>
       {history.length >= 2
         ? <Trend points={history} foldAt={foldAt} initiallyOpen={used !== null && used >= TREND_OPEN_AT} />
         : null}
-      {folded && folded.count > 0 ? <p className="hint ctx-folded">{tr("web.context.folded", { count: folded.count, tokens: compact.format(folded.tokens) })}</p> : null}
+      {folded && folded.count > 0 ? <p className="hint ctx-folded">{tr("web.context.folded", { count: folded.count, tokens: formatTokens(folded.tokens) })}</p> : null}
       {grouped.filter((entry) => entry.items.length > 0).map(({ group, items }) => {
         const sum = items.reduce((acc, item) => acc + item.tokens, 0);
         const single = group === "reserve";
         const open = !single && openGroups[group];
         return <div key={group} className={`ctx-group ${group}${open ? " open" : ""}`}>
-          {single ? <div className="ctx-group-head" title={tr("web.context_group.reserve_hint")}><span>{tr(`web.context_group.${group}`)}</span><span className="ctx-group-fill" /><span className="ctx-legend-tokens">{compact.format(sum)}</span></div>
+          {single ? <div className="ctx-group-head" title={tr("web.context_group.reserve_hint")}><span>{tr(`web.context_group.${group}`)}</span><span className="ctx-group-fill" /><span className="ctx-legend-tokens">{formatTokens(sum)}</span></div>
             : <button type="button" className="ctx-group-head" aria-expanded={open} onClick={() => setOpenGroups({ ...openGroups, [group]: !open })}>
-              <CaretRight size={11} className="ctx-caret" aria-hidden="true" /><span>{tr(`web.context_group.${group}`)}</span><GroupBar items={items} sum={sum} /><span className="ctx-legend-tokens">{compact.format(sum)}</span>
+              <CaretRight size={11} className="ctx-caret" aria-hidden="true" /><span>{tr(`web.context_group.${group}`)}</span><GroupBar items={items} sum={sum} /><span className="ctx-legend-tokens">{formatTokens(sum)}</span>
             </button>}
           {/* The turn legend shares the switch's line, so both views' rows start at the same height. */}
           {open && group === "conversation" && breakdown?.turns && <div className="ctx-view-row">
@@ -270,7 +271,7 @@ function CategoryRow({ category, label, total, max, onOpen }: {
     <span className={`ctx-dot ctx-c-${category.id}`} aria-hidden="true" />
     <span className="ctx-legend-label">{label}</span>
     {category.count && category.count > 1 ? <span className="ctx-count">{category.count}</span> : null}
-    <span className="ctx-legend-tokens">{compact.format(category.tokens)}</span>
+    <span className="ctx-legend-tokens">{formatTokens(category.tokens)}</span>
   </>;
   const title = `${exact.format(category.tokens)} tok · ${percent(total ? category.tokens / total : 0)}`;
   // Only the reply reserve has nothing to list.
@@ -315,7 +316,7 @@ function TurnList({ turns, omitted, all, rows, onOpen }: {
           <TurnShade turn={turn} max={max} />
           <span className="ctx-turn-n">{turn.index + 1}</span>
           <span className="ctx-turn-label">{turn.label}</span>
-          <span className="ctx-legend-tokens">{compact.format(turn.tokens)}</span>
+          <span className="ctx-legend-tokens">{formatTokens(turn.tokens)}</span>
           <CaretRight size={11} className="ctx-caret" aria-hidden="true" />
         </button>
       </li>)}
@@ -364,7 +365,7 @@ function Trend({ points, foldAt, initiallyOpen }: { points: ContextPoint[]; fold
   return <div className={`ctx-trend${open ? " open" : ""}`}>
     <button type="button" className="ctx-trend-head" aria-expanded={open} onClick={() => setOpen(!open)}>
       <CaretRight size={11} className="ctx-caret" aria-hidden="true" />
-      <span>{title}</span><span className="ctx-legend-tokens">{compact.format(first)} → {compact.format(last)}</span>
+      <span>{title}</span><span className="ctx-legend-tokens">{formatTokens(first)} → {formatTokens(last)}</span>
     </button>
     {open ? <div className="ctx-trend-chart" onMouseLeave={() => setHover(null)}>
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={title}>
@@ -375,7 +376,7 @@ function Trend({ points, foldAt, initiallyOpen }: { points: ContextPoint[]; fold
           </linearGradient>
         </defs>
         <polygon points={area} fill={`url(#${fill})`} />
-        {showFold ? <line className="ctx-trend-fold" x1="0" x2={width} y1={y(foldAt!)} y2={y(foldAt!)}><title>{tr("web.context.fold_at", { tokens: compact.format(foldAt!) })}</title></line> : null}
+        {showFold ? <line className="ctx-trend-fold" x1="0" x2={width} y1={y(foldAt!)} y2={y(foldAt!)}><title>{tr("web.context.fold_at", { tokens: formatTokens(foldAt!) })}</title></line> : null}
         {/* One hover band per request, centred on its point; under the line so it stays visible. */}
         {values.map((value, index) => <rect key={index} className="ctx-trend-hit" x={Math.max(0, x(index) - step / 2)} y="0" width={index === 0 || index === values.length - 1 ? step / 2 : step} height={height}
           onMouseEnter={() => setHover(index)}>

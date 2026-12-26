@@ -57,6 +57,9 @@ class WindowsProcessHandle:
     def listens(self):
         return False
 
+    def listening_ports(self):
+        return frozenset()
+
     def group_alive(self):
         with self._lock:
             alive = bool(self.job and native.job_active(self.job))

@@ -1,86 +1,137 @@
 """Fullscreen layout applied by WrightTUI."""
 
+from rich.terminal_theme import TerminalTheme
+
+# The palette of Grok Build's GrokNight theme (Apache License 2.0): neutral grays with TokyoNight accents.
+# What "red" or "cyan" in a text means here. Textual's own set has one shrill pink for both red and magenta.
+_COLORS = [
+    (28, 28, 28), (247, 118, 142), (158, 206, 106), (224, 175, 104),
+    (122, 162, 247), (187, 154, 247), (125, 207, 255), (225, 225, 225),
+]
+ANSI_COLORS = TerminalTheme((20, 20, 20), (225, 225, 225), _COLORS, [(108, 108, 108), *_COLORS[1:]])
+
+GREEN, RED, YELLOW, VIOLET, GOLD = "#9ece6a", "#f7768e", "#e0af68", "#bb9af7", "#ffdb8d"
+TEXT, SOFT, GRAY, DIM = "#e1e1e1", "#c8c8c8", "#787878", "#585858"
+
 APP_CSS = """
 Screen {
-    background: #14181d;
-    color: #dce3eb;
+    background: #141414;
+    color: #e1e1e1;
+    overflow: hidden;  /* a tall dialog covers the conversation, it does not make the window scroll */
 }
 
 #status {
     dock: top;
-    height: 3;
-    background: #191f27;
-    color: #9aa9ba;
-    padding: 1 2;
+    height: 2;
+    padding: 1 2 0 2;
+    color: #787878;
 }
 
-#brand {
+#branch {
     width: auto;
-    color: #a9c7ee;
-    text-style: bold;
+    max-width: 40%;
+    padding-right: 1;
+    color: #c8c8c8;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
-#status-model {
+#workspace {
     width: auto;
-    padding: 0 1;
-    color: #bfa8e6;
-}
-
-#status-workspace {
-    width: auto;
-    padding: 0 1;
-    color: #8da4be;
-}
-
-#status-state {
-    width: auto;
-    padding: 0 1;
-    color: #94b9ae;
-}
-
-#status-state.running {
-    color: #d7bb82;
-    text-style: bold;
+    max-width: 50%;
+    color: #787878;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 #status-meta {
     width: 1fr;
-    color: #9aa9ba;
     text-align: right;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 #context {
     width: auto;
     padding-left: 2;
-    color: #94c9b2;
+    color: #e1e1e1;
 }
 
 #context.warning {
-    color: #c4a35a;
+    color: #e0af68;
+}
+
+#conversation {
+    height: 1fr;
+    layers: output pinned;
+}
+
+/* Lies in the empty row over the output, inset like the messages. */
+#asked {
+    layer: pinned;
+    dock: top;
+    height: 1;
+    margin: 0 3 0 2;
+    padding: 0 2;
+    background: #242424;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#asked:hover {
+    background: #2c2c2c;
+}
+
+#plan {
+    height: auto;
+    padding: 0 1 1 2;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 #transcript {
+    layer: output;
     height: 1fr;
-    padding: 1 3;
+    padding: 1 2;
     scrollbar-size: 1 1;
-    scrollbar-background: #14181d;
-    scrollbar-color: #354456;
-    scrollbar-color-hover: #6682a1;
+    scrollbar-background: #111111;
+    scrollbar-color: #242424;
+    scrollbar-color-hover: #505058;
 }
 
 #composer-wrap {
     dock: bottom;
     height: auto;
-    background: #14181d;
+    background: #141414;
     padding: 0 2 1 2;
 }
 
 #activity {
-    height: 1;
-    padding: 0 2;
-    color: #d7bb82;
+    height: 2;
+    padding: 0 0 1 0;
+}
+
+#doing {
+    width: 1fr;
+    color: #bb9af7;
     text-wrap: nowrap;
     text-overflow: ellipsis;
+}
+
+#turn-time {
+    width: auto;
+    color: #787878;
+}
+
+#stop {
+    display: none;
+    width: auto;
+    padding-left: 1;
+    color: #787878;
+}
+
+#stop:hover {
+    color: #f7768e;
 }
 
 #attachments {
@@ -88,166 +139,254 @@ Screen {
     height: auto;
     margin: 0 1;
     padding: 0 1;
-    color: #b9c8d8;
-    background: #202a35;
-    border-left: solid #52718f;
+    color: #c8c8c8;
+    background: #1c1c1c;
+    border-left: solid #505058;
 }
 
-#composer {
-    height: 5;
-    min-height: 5;
-    max-height: 8;
-    background: #191f27;
-    border: round #354456;
+#composer-box {
+    height: auto;
+    border: round #323237;
+    border-title-align: right;
+    border-title-color: #787878;
+    border-subtitle-align: right;
+    border-subtitle-color: #787878;
     padding: 0 1;
 }
 
-#composer:focus {
-    border: round #83a9d4;
+#composer-box:focus-within {
+    border: round #505058;
+}
+
+/* Plan mode only looks: the box says so. */
+#composer-box.plan {
+    border: round #ffdb8d;
+}
+
+#prompt-mark {
+    width: 2;
+    color: #c8c8c8;
+}
+
+#prompt-mark.command {
+    color: #e0af68;
+}
+
+#composer, #composer:focus {
+    width: 1fr;
+    height: 1;
+    max-height: 8;
+    background: transparent;
+    border: none;
+    padding: 0;
+}
+
+#composer .text-area--cursor-line {
+    background: transparent;
 }
 
 #composer-hint {
-    height: 1;
-    padding: 0 2;
-    color: #8091a5;
+    height: 2;
+    padding: 1 0 0 0;
+    color: #787878;
 }
 
 #slash-suggestions {
     display: none;
     height: auto;
-    max-height: 8;
-    margin: 0 1;
+    max-height: 11;
+    margin: 0;
     padding: 0 1;
-    background: #202a35;
-    border: round #52718f;
-    color: #b9c8d8;
+    background: #1c1c1c;
+    border: round #505058;
+    color: #c8c8c8;
     text-wrap: nowrap;
     text-overflow: ellipsis;
 }
 
+/* One empty line between blocks: margins that meet count once. */
 .msg {
     height: auto;
-    margin: 0 0 1 0;
+    margin: 1 0;
     padding: 0 0 0 1;
 }
 
 .user {
-    color: #c3d8f2;
-    background: #1c2734;
-    border-left: thick #83a9d4;
+    color: #e1e1e1;
+    background: #242424;
     padding: 1 2;
 }
 
-.assistant {
-    color: #dce3eb;
-    border-left: solid #527767;
+.assistant, .assistant.draft {
+    color: #e1e1e1;
     padding: 0 2;
-}
-
-.assistant.draft {
-    color: #bdcbdc;
-    border-left: solid #6682a1;
 }
 
 .reasoning {
     height: auto;
-    margin: 0 0 1 1;
-    color: #a4afc2;
-    background: #191f27;
+    margin: 1 0;
+    background: transparent;
     border: none;
-    border-left: solid #696b88;
     padding: 0;
 }
 
 .reasoning-body {
-    color: #a4afc2;
-    padding: 0 1 1 1;
+    color: #787878;
+    margin: 0 0 0 2;
+    padding: 0 1 0 1;
+    border-left: solid #414141;
 }
 
-.subagent {
+.welcome {
+    width: 100%;
     height: auto;
-    margin: 0 0 1 1;
-    background: #171d26;
-    border-left: solid #7c6f9e;
-    padding: 0 1;
+    align-horizontal: center;
 }
 
-.subagent.running {
-    border-left: solid #68a0cf;
+/* Until the first message, the page stands in the middle. */
+#transcript.empty {
+    align-vertical: middle;
 }
 
-.subagent.completed {
-    border-left: solid #5da984;
+#welcome-box {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    border: round #323237;
+    padding: 1 2;
 }
 
-.subagent.failed {
-    border-left: solid #cf6868;
+#welcome-logo {
+    width: auto;
+    padding: 1 4 0 1;
+    color: #bb9af7;
+}
+
+#welcome-menu {
+    width: 52;
+    max-width: 100%;
+    height: auto;
+}
+
+.welcome-head {
+    margin-bottom: 1;
+    color: #787878;
+}
+
+WelcomeRow {
+    width: 100%;
+    height: 1;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+WelcomeRow:hover {
+    background: #242424;
+}
+
+WelcomeRow.first-key {
+    margin-top: 1;
 }
 
 .system {
-    color: #94a2b3;
-    border-left: solid #354456;
-    text-style: italic;
+    color: #787878;
+    padding: 0 2;
+}
+
+.system.failed {
+    color: #f7768e;
 }
 
 .usage {
     height: auto;
-    margin: 0 0 1 2;
-    color: #8999ad;
+    margin: 1 0 1 2;
+    color: #787878;
 }
 
 .usage:hover {
-    color: #dce3eb;
+    color: #e1e1e1;
 }
 
 .tool {
     height: auto;
-    margin: 0 0 1 1;
-    background: #191f27;
+    margin: 1 0;
+    background: transparent;
     border: none;
-    border-left: solid #354456;
     padding: 0;
 }
 
-.tool.running {
-    color: #d7bb82;
+/* Closed cards are one line each, and follow each other without a gap. */
+.tool.-collapsed, .reasoning.-collapsed {
+    margin: 0;
 }
 
-.tool.done {
-    color: #94c9b2;
+Collapsible Contents {
+    padding: 0;
 }
 
-.tool.error {
-    color: #e49b9b;
+.group {
+    height: 1;
+    padding: 0 2;
+    color: #c8c8c8;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.group:hover {
+    background: #2c2c2c;
+}
+
+.member {
+    margin-left: 2;
+}
+
+.tool.member.-collapsed, .reasoning.member.-collapsed {
+    margin: 0 0 0 2;
+}
+
+/* The entry the arrow keys are at. Column 0 is free in all of them. */
+.chosen {
+    background: #242424;
+    outline-left: thick #7aa2f7;
 }
 
 .tool-body {
-    color: #b0bdcc;
-    padding: 0 1 1 1;
+    color: #c8c8c8;
+    margin: 0 0 0 2;
+    padding: 0 1;
+    border-left: solid #414141;
+}
+
+.tool.error .tool-body {
+    border-left: solid #f7768e;
+}
+
+.tool.running .tool-body, .tool.awaiting .tool-body {
+    border-left: solid #bb9af7;
 }
 
 ModalScreen {
-    align: center middle;
+    align: center bottom;
+    background: transparent;
 }
 
 #dialog {
-    width: 72;
-    max-width: 95%;
+    width: 100%;
+    margin: 0 2;
     height: auto;
     max-height: 90%;
-    background: #191f27;
-    border: round #83a9d4;
+    background: #1c1c1c;
+    border: round #505058;
     padding: 1 2;
 }
 
 .dialog-kicker {
-    color: #8aa0b8;
-    text-style: italic;
+    color: #787878;
 }
 
 .dialog-title {
     text-style: bold;
-    color: #f0f0f0;
+    color: #e1e1e1;
     margin: 1 0;
 }
 
@@ -257,11 +396,11 @@ ModalScreen {
 }
 
 .dialog-meta {
-    color: #c4a35a;
+    color: #e0af68;
 }
 
 .dialog-reason {
-    color: #9a9a9a;
+    color: #787878;
     margin: 1 0;
 }
 
@@ -294,18 +433,18 @@ ModalScreen {
     height: auto;
     max-height: 3;
     padding: 0 1;
-    color: #9a9a9a;
+    color: #787878;
 }
 
 .dialog-hint {
-    color: #8091a5;
+    color: #787878;
 }
 
 ChoiceButton {
     width: 100%;
     height: 1;
-    background: #191f27;
-    color: #b9c8d8;
+    background: #1c1c1c;
+    color: #c8c8c8;
     text-align: left;
     content-align: left middle;
     text-wrap: nowrap;
@@ -313,12 +452,25 @@ ChoiceButton {
 }
 
 ChoiceButton:focus {
-    background: #2b4059;
-    color: #f0f0f0;
+    background: #363636;
+    color: #e1e1e1;
+    text-style: bold;
 }
 
 ChoiceButton.deny {
-    color: #e49b9b;
+    color: #f7768e;
+}
+
+#dialog Input {
+    height: 3;
+    background: #1c1c1c;
+    color: #e1e1e1;
+    border: round #323237;
+    padding: 0 1;
+}
+
+#dialog Input:focus {
+    border: round #505058;
 }
 
 .dialog-options {
@@ -333,27 +485,44 @@ ChoiceButton.deny {
     margin: 1 0;
     padding: 0;
     border: none;
-    background: #191f27;
-    color: #b9c8d8;
+    background: #1c1c1c;
+    color: #c8c8c8;
     text-wrap: nowrap;
     text-overflow: ellipsis;
 }
 
 #history-list > .option-list--option-highlighted {
-    background: #2b4059;
-    color: #f0f0f0;
+    background: #363636;
+    color: #e1e1e1;
 }
 
 #history-preview {
     max-height: 8;
-    color: #8fa3b8;
+    color: #787878;
 }
 
 Tooltip {
-    background: #253241;
-    color: #e0e8f2;
-    border: round #6682a1;
+    background: #242424;
+    color: #e1e1e1;
+    border: round #505058;
     padding: 1 2;
     max-width: 60;
+}
+
+CollapsibleTitle, CollapsibleTitle:focus {
+    max-width: 100%;
+    color: #c8c8c8;
+    background: transparent;
+    text-style: none;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+CollapsibleTitle:hover, CollapsibleTitle:focus {
+    background: #2c2c2c;
+}
+
+ChoiceButton:focus {
+    color: #e1e1e1;
 }
 """

@@ -37,10 +37,12 @@ export function NewSkill({ projectId, onSaved, onCancel }: {
       <input value={id} onChange={(event) => setId(event.target.value)} placeholder="release-notes" autoFocus />
     </Field>
     <Field label={tr("web.panel.skill_when")}>
-      <input value={description} onChange={(event) => setDescription(event.target.value)} />
+      <input value={description} onChange={(event) => setDescription(event.target.value)}
+        placeholder={tr("web.panel.skill_when_example")} />
     </Field>
     <Field label={tr("web.panel.skill_body")}>
-      <textarea className="mono" value={body} onChange={(event) => setBody(event.target.value)} rows={8} />
+      <textarea className="mono" value={body} onChange={(event) => setBody(event.target.value)} rows={8}
+        placeholder={tr("web.panel.skill_body_example")} />
     </Field>
     <div className="dialog-field"><span>{tr("web.panel.scope")}</span>
       <Segmented label={tr("web.panel.scope")} value={scope} onChange={setScope} options={[

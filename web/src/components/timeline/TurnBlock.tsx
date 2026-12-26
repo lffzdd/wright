@@ -14,6 +14,7 @@ export type MessageActions = {
   regenerate: (userMessageId: string) => void;
   edit: (userMessageId: string, text: string) => void;
   fork: (replyId: string) => void;
+  modelSettings?: () => void;
 };
 
 export const persisted = (id: string) => /^msg_\d+$/.test(id);
@@ -39,6 +40,8 @@ export type TurnBlockProps = {
   reply?: TimelineItem;
   /** The prompt to resend for a new version of `reply`; set only where that is offered. */
   regenerateFrom?: string;
+  /** The prompt to send again when this turn failed; set only where that is offered. */
+  retryFrom?: string;
   /** Position among the user turns, counted from 0. */
   ordinal?: number;
   thinkingId?: string;
@@ -52,12 +55,24 @@ export type TurnBlockProps = {
 
 const OUTCOME_LABELS: Record<string, string> = { cancelled: "web.turn_cancelled", interrupted: "web.turn_interrupted" };
 
-function TurnOutcome({ status, detail, enter }: { status?: string; detail?: string; enter?: boolean }) {
+/** Failures that are put right under Settings > Models. */
+const MODEL_SETUP = new Set([
+  "error.key_missing", "error.key_or_sign_in_missing", "error.key_refused", "error.sign_in",
+  "error.model_unknown", "error.model_unreachable",
+]);
+
+function TurnOutcome({ status, detail, enter, onRetry, onSettings }: {
+  status?: string; detail?: string; enter?: boolean; onRetry?: () => void; onSettings?: () => void;
+}) {
   const tr = useT();
   const label = tr(OUTCOME_LABELS[status ?? ""] ?? "web.turn_failed");
   return <div className={`turn-outcome ${status === "cancelled" ? status : "failed"}${enter ? " enter" : ""}`} role="status">
     <strong>{label}</strong>
     {detail && <span className="turn-outcome-detail">{detail}</span>}
+    {(onRetry || onSettings) && <div className="turn-outcome-actions">
+      {onSettings && <button type="button" className="button" onClick={onSettings}>{tr("web.open_model_settings")}</button>}
+      {onRetry && <button type="button" className="button" onClick={onRetry}>{tr("web.retry")}</button>}
+    </div>}
   </div>;
 }
 
@@ -75,7 +90,7 @@ function TurnReply({ item, narration, turn }: { item: TimelineItem; narration: b
 }
 
 function TurnSegment({ segment, narration, turn }: { segment: Segment; narration: boolean; turn: TurnBlockProps }) {
-  const { entering } = turn;
+  const { actions, entering, retryFrom } = turn;
   if (segment.type === "steps") {
     return <StepGroup steps={segment.steps} live={turn.live} thinkingId={turn.thinkingId}
       sessionId={turn.sessionId} entering={entering} />;
@@ -83,9 +98,13 @@ function TurnSegment({ segment, narration, turn }: { segment: Segment; narration
   const item = segment.item;
   if (item.kind === "text") return <TurnReply item={item} narration={narration} turn={turn} />;
   if (item.kind === "status") {
-    // The line below the turn says how it ended; Wright's exit has nothing to add to that.
-    if ((!item.text || item.status === "interrupted") && turn.summary?.ended === item.status) return null;
+    // The line below the turn says how it ended, except for a failure, which only this card tells.
+    const saidBelow = turn.summary?.ended === item.status && item.status !== "failed";
+    if (saidBelow && (!item.text || item.status === "interrupted")) return null;
+    const canRetry = actions && retryFrom && item.status === "failed";
     return <TurnOutcome status={item.status} enter={entering(item.id)}
+      onRetry={canRetry ? () => actions.regenerate(retryFrom) : undefined}
+      onSettings={MODEL_SETUP.has(item.code ?? "") ? actions?.modelSettings : undefined}
       detail={present(item.code, item.params, item.text ?? "")} />;
   }
   if (item.kind === "approval" && item.interaction && item.decision) {

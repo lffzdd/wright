@@ -68,4 +68,18 @@
 
 ## 启用钩子
 
-[钩子示例](../../examples/lifecycle-hooks.example.json)演示如何在调用工具前或 Agent 停止时执行检查。脚本名是占位符，请换成自己审查过的脚本，去掉不用的条目。用 `wright --hooks-config /absolute/path/to/hooks.json` 显式加载配置。钩子在本机执行，不单独触发工具审批，启用前务必核对命令。
+[钩子示例](../../examples/lifecycle-hooks.example.json)演示如何在调用工具前或 Agent 停止时执行检查。脚本名是占位符，请换成自己审查过的脚本，去掉不用的条目。只用一次时，运行 `wright --hooks-config /absolute/path/to/hooks.json`；想每个会话都用，在 `~/.wright/settings.json` 里把 `hooks.config` 设为它的路径。`matcher` 里多个工具用 `|` 分开，例如 `edit|write`；`*` 代表任意文字。
+
+Claude Code 格式的文件也能用，可以直接填 `~/.claude/settings.json`。这些钩子看到的仍是它们熟悉的工具名，如 `Bash`。Wright 没有的事件（如 `Notification`）会跳过。
+
+### 仓库自带的钩子
+
+仓库可以在 `.claude/settings.json`、`.claude/settings.local.json` 或 `.wright/hooks.json` 里自带钩子。你批准之前，它们不会运行。打开项目时 Wright 会列出这些命令，你对全部钩子回答一次：
+
+- **网页控制台**：在输入框上方选**运行**或**不运行**。之后可以在设置页查看和更改。
+- **终端界面**：输入 `/hooks` 查看，再输入 `/hooks trust` 或 `/hooks distrust`。当前会话立即生效。
+- **会话之外，例如运行 `wright -p` 之前或在编辑器里使用时**：在项目目录里运行 `wright hooks` 查看，再运行 `wright hooks trust` 或 `wright hooks distrust`。
+
+Wright 会为这个项目记住答案，Wright 为它建的 worktree 也适用；仓库改动钩子后会重新询问。在 CI 里可以设置 `WRIGHT_TRUST_PROJECT_HOOKS=1`（`hooks.trust_project`），不询问直接运行；只对你信任的仓库这样做。
+
+钩子在本机的沙箱外执行，不单独触发工具审批，启用前务必核对命令。

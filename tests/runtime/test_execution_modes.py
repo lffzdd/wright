@@ -270,6 +270,21 @@ def test_shell_wrapper_keeps_command_syntax_out_of_the_trailer(tmp_path):
     assert cwd_file.read_text().strip() == str(tmp_path.resolve())
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
+@pytest.mark.parametrize("shell", ["/bin/bash", "/bin/zsh"])
+def test_a_shell_error_does_not_name_the_file_the_command_came_from(tmp_path, shell):
+    import subprocess
+
+    from wright.infrastructure.runtime.shell_script import bash_launch_script
+
+    if not Path(shell).exists():
+        pytest.skip(f"no {shell}")
+    script = bash_launch_script("cd nosuch\ncat <<EOF\nkept $((1 + 2))\nEOF\nnosuchcommand", tmp_path, tmp_path / "cwd")
+    result = subprocess.run([shell, "-c", script], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode == 127 and result.stdout == "kept 3\n"
+    assert "nosuchcommand" in result.stderr and str(tmp_path) not in result.stderr
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
 def test_host_cancellation_escalates_ignored_sigterm(tmp_path):
     backend = LocalExecutionBackend(tmp_path, lambda: tmp_path)

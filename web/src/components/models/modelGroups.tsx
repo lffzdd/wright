@@ -1,7 +1,8 @@
+import { formatTokens } from "../../numbers";
 import type { CSSProperties, ReactNode } from "react";
 import type { ModelOverview } from "../../types";
 import { Icon } from "../ui/Icon";
-import { formatTokens, formatUsd } from "../panels/settings/fields";
+import { formatUsd } from "../panels/settings/fields";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
 import { providerBrand } from "../panels/settings/providerBrand";
 

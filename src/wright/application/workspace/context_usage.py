@@ -85,6 +85,7 @@ _SYSTEM_KEYS = frozenset({"role", "tools", "rules"})
 # itself, which reads like the memory content rather than how to use it.
 _SYSTEM_HEADINGS = {
     "Long-term memory": "system_memory", "Project instructions": "system_project", "Skills": "skill_catalog",
+    "Environment": "system_environment",
 }
 _LABEL_CHARS = 80
 _ARG_KEYS = ("path", "file_path", "command", "cmd", "query", "pattern", "url", "name", "skill", "task")
@@ -310,6 +311,20 @@ def calibrate(breakdown: dict[str, Any], history: Any) -> dict[str, Any]:
     report["calibrated_used"] = max(0, anchor["actual"] + used - anchor["estimated"])
     report["anchor"] = {"actual": anchor["actual"], "estimated": anchor["estimated"]}
     return report
+
+
+def context_used(session: Any) -> int:
+    """How full the context is, as one number: what /context and the Context tab show for the last request."""
+    breakdown = getattr(session, "request_context_breakdown", None)
+    if not isinstance(breakdown, Mapping):
+        return 0
+    used = breakdown.get("used")
+    if not isinstance(used, int):
+        return 0
+    for point in reversed(getattr(session, "context_history", None) or ()):
+        if isinstance(point.get("actual"), int) and isinstance(point.get("estimated"), int):
+            return max(0, point["actual"] + used - point["estimated"])
+    return used
 
 
 def empty_context(limit: int | None) -> dict[str, Any]:
@@ -625,6 +640,7 @@ __all__ = [
     "calibrate",
     "classify_context",
     "context_detail",
+    "context_used",
     "empty_context",
     "history_entry",
 ]

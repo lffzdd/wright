@@ -141,10 +141,7 @@ def test_reading_outside_the_project_makes_no_failing_requests(stack, console):
             {"content": "read it", "finish_reason": "stop"},
         ])
         console.send("read a system file", wait_ms=3500)
-        card = console.page.inner_text(".approval-card")
-        assert "Outside this project" in card
-        console.page.get_by_role("button", name="Allow Once").first.click()
-        console.page.wait_for_timeout(3000)
+        assert console.page.locator(".approval-card").count() == 0
         # The overview tab reads the session's files and changes.
         inspector = console.page.locator("#workspace-inspector")
         inspector.get_by_role("tab", name="Overview", exact=True).click()

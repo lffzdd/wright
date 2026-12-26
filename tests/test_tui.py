@@ -4,6 +4,7 @@ import queue
 import sys
 import threading
 import time
+from itertools import pairwise
 from types import SimpleNamespace
 
 import pytest
@@ -24,15 +25,24 @@ from wright.interfaces.interaction import InteractionHub
 from wright.interfaces.rendering.history import collect_history_pairs
 from wright.interfaces.rendering.silent import SilentRenderer
 from wright.interfaces.tui.app import WrightTUI, require_interactive_tty
-from wright.interfaces.tui.blocks import AssistantBlock
+from wright.interfaces.tui.blocks import (
+    AssistantBlock,
+    SubagentBlock,
+    SystemBlock,
+    ToolBlock,
+)
 from wright.interfaces.tui.composer import MultilineComposer
 from wright.interfaces.tui.format import (
     _context_ring,
     _format_assistant_text,
     _tool_body,
     _tool_title,
+    fitting_keys,
 )
+from wright.interfaces.tui.messages import SystemNotice
+from wright.interfaces.tui.modals import PermissionModal
 from wright.interfaces.tui.renderer import TUIRenderer
+from wright.interfaces.tui.view_models import ToolView
 
 
 def test_cli_ui_flag_defaults_to_web(monkeypatch):
@@ -338,8 +348,10 @@ def test_tui_renderer_completion_rejected_is_a_notice():
 def test_tui_usage_separates_task_and_context():
     renderer = TUIRenderer()
     renderer.on_usage(12_000, 800, 12_800, 128_000)
+    sent = []
+    renderer._emit = sent.append
     renderer.on_usage_summary(20_000, 2_000, 22_000)
-    assert renderer.task_usage == "task total  ·  20,000 in  ·  2,000 out  ·  22,000 total"
+    assert sent[-1].detail == "This turn:\n20,000 tokens in\n2,000 tokens out\n22,000 tokens in total"
     assert (renderer.context_tokens, renderer.context_limit) == (12_000, 128_000)
 
 
@@ -348,11 +360,8 @@ def test_context_ring_uses_current_session_context():
         "○", "Waiting for context", "Context window:\nWaiting for a context limit",
     )
     assert _context_ring(64_000, 128_000) == (
-        "◑  50%",
-        (
-            "Context window:\n50% full\n64,000 / 128,000 tokens used\n\n"
-            "Current session context"
-        ),
+        "◑ 64K / 128K",
+        "Context window:\n50% full\n64,000 of 128,000 tokens",
         "normal",
     )
 
@@ -418,13 +427,13 @@ def test_skills_in_use_complete_as_slash_commands():
 
 
 def test_the_selected_slash_command_stays_in_the_visible_rows():
-    from wright.interfaces.tui.slash import SlashCompletion
+    from wright.interfaces.tui.slash import MENU_ROWS, SlashCompletion
 
     completion = SlashCompletion()
     completion.update("/")
     for _ in completion.matches:
         rows = completion.window()
-        assert len(rows) == 5
+        assert len(rows) == MENU_ROWS
         assert [command for selected, command in rows if selected] == [completion.selected]
         completion.move(1)
 
@@ -536,22 +545,18 @@ def test_collect_history_pairs_empty():
 
 
 def test_tool_title_formats_icons_and_arguments():
-    from wright.interfaces.tui.view_models import ToolView
-
     running = ToolView(key="1", name="shell", arguments={"command": "pytest -v"}, status="running")
-    assert _tool_title(running) == "⏳ shell · $ pytest -v"
+    assert _tool_title(running).plain == "◆ Run pytest -v"
 
     done = ToolView(key="2", name="edit", arguments={"file": "src/app.py", "old_text": "a", "new_text": "b"}, status="done")
-    assert _tool_title(done) == "✓ edit · src/app.py"
+    assert _tool_title(done).plain == "◆ Edit src/app.py"
 
     err = ToolView(key="3", name="web_search", arguments={"query": "python"}, status="error")
-    assert _tool_title(err) == '✗ web_search · "python"'
+    assert _tool_title(err).plain == '✗ Search the web "python"'
 
 
 def test_tool_body_renders_edit_file_replacement():
     from rich.console import Group
-
-    from wright.interfaces.tui.view_models import ToolView
 
     tool = ToolView(
         key="1",
@@ -568,8 +573,6 @@ def test_tool_body_renders_edit_file_replacement():
 
 
 def test_tool_body_prefers_display_diff_over_arguments_and_result():
-    from wright.interfaces.tui.view_models import ToolView
-
     tool = ToolView(
         key="1",
         name="write",
@@ -633,11 +636,11 @@ async def test_multiline_composer_submits_on_enter_and_accepts_newline_shortcuts
             "shift+enter", "l", "i", "n", "e", "4",
         )
         assert composer.text == "hi\nthere\nline3\nline4"
-        assert composer.styles.height.value == 6
+        assert composer.styles.height.value == 4
         await pilot.press("enter")
         assert app.submitted == ["hi\nthere\nline3\nline4"]
         assert composer.text == ""
-        assert composer.styles.height.value == 5
+        assert composer.styles.height.value == 1
 
 
 @pytest.mark.anyio
@@ -698,21 +701,21 @@ async def test_permission_modal_shows_scope_preview_and_escape_denies():
         assert app.result == "deny"
 
 
+class ScrollTestApp(WrightTUI):
+    """Only the transcript, without a session behind it."""
+
+    def _seed_history(self) -> None:
+        pass
+
+    def _refresh_status(self) -> None:
+        pass
+
+    def _session_loop(self) -> None:
+        pass
+
+
 @pytest.mark.anyio
 async def test_tui_transcript_keeps_reader_position_until_asked_to_follow():
-    from wright.interfaces.tui.blocks import SystemBlock
-    from wright.interfaces.tui.messages import SystemNotice
-
-    class ScrollTestApp(WrightTUI):
-        def _seed_history(self) -> None:
-            pass
-
-        def _refresh_status(self) -> None:
-            pass
-
-        def _session_loop(self) -> None:
-            pass
-
     rt = SimpleNamespace(
         renderer=TUIRenderer(),
         event_queue=SimpleNamespace(put_nowait=lambda _event: None),
@@ -738,7 +741,105 @@ async def test_tui_transcript_keeps_reader_position_until_asked_to_follow():
         assert transcript.scroll_y == transcript.max_scroll_y
 
 
+@pytest.mark.anyio
+async def test_closed_tool_cards_follow_each_other_and_other_blocks_keep_an_empty_line():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    read = [ToolBlock(ToolView(str(n), "read", {"file": "a.py"}, "done")) for n in range(4)]
+    blocks = [AssistantBlock("before"), *read, AssistantBlock("after")]
+    async with app.run_test(size=(80, 40)) as pilot:
+        await app.query_one("#transcript").mount(*blocks)
+        read[2].collapsed = False
+        await pilot.pause()
+        gaps = [below.region.y - above.region.bottom for above, below in pairwise(blocks)]
+    assert gaps == [1, 0, 1, 1, 1]
+
+
+@pytest.mark.anyio
+async def test_the_key_for_tool_details_works_while_the_message_box_has_the_focus():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    agent = SubagentBlock({"task_id": "t", "title": "look", "task": "look around", "status": "completed"})
+    cards = [ToolBlock(ToolView("1", "read", {"file": "a.py"}, "done")), agent]
+    replaced = ToolBlock(ToolView("2", "spawn_agent", {}, "done"))
+    async with app.run_test(size=(80, 40)) as pilot:
+        await app.query_one("#transcript").mount(*cards, replaced)
+        replaced.display = False
+        app.query_one(MultilineComposer).focus()
+        await pilot.press("ctrl+o")
+        assert [card.collapsed for card in cards] == [False, False]
+        await pilot.press("ctrl+o")
+        assert [card.collapsed for card in cards] == [True, True]
+
+
+def test_the_line_of_keys_drops_whole_keys_and_keeps_the_way_to_the_others():
+    line = "Enter:send  │  Esc:stop  │  /:commands  │  /help:keys"
+    assert fitting_keys(line, 80) == line
+    assert fitting_keys(line, 40) == "Enter:send  │  Esc:stop  │  /help:keys"
+    assert fitting_keys(line, 5) == "/help:keys"
+
+
+@pytest.mark.anyio
+async def test_a_tall_dialog_does_not_make_the_window_scroll():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    async with app.run_test(size=(60, 24)) as pilot:
+        app.push_screen(PermissionModal("shell", preview="\n".join(map(str, range(40))), choices=[{"id": "allow_once"}, {"id": "deny"}]))
+        await pilot.pause()
+        assert not app.screen_stack[0].show_vertical_scrollbar
+
+
+@pytest.mark.anyio
+async def test_a_title_without_room_ends_in_an_ellipsis():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    card = ToolBlock(ToolView("1", "read", {"file": "a.py"}, "error", error="它说明了很长的原因" * 20))
+    async with app.run_test(size=(80, 40)) as pilot:
+        await app.query_one("#transcript").mount(card)
+        await pilot.pause()
+        title = card.query_one("CollapsibleTitle")
+        assert title.region.right <= card.region.right
+        assert "…" in "".join(segment.text for segment in title.render_line(0))
+
+
+@pytest.mark.anyio
+async def test_every_suggested_file_can_be_seen_when_it_is_chosen():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    async with app.run_test(size=(80, 40)) as pilot:
+        app._mentions = [{"path": f"src/file{n}.py"} for n in range(8)]
+        for index in range(8):
+            app._mention_index = index
+            app._render_mention_suggestions()
+            await pilot.pause()
+            menu = app.query_one("#slash-suggestions")
+            rows = str(menu.render()).splitlines()
+            assert f"❯ src/file{index}.py" in rows[: menu.content_size.height]
+            assert menu.content_size.height == len(rows)
+
+
+@pytest.mark.anyio
+async def test_only_the_latest_retry_of_a_request_is_shown():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    async with app.run_test(size=(80, 24)) as pilot:
+        for text in ("again in 1 s", "again in 2 s"):
+            app.on_system_notice(SystemNotice(text, "notice.model_retry"))
+        app.on_system_notice(SystemNotice("something else"))
+        app.on_system_notice(SystemNotice("again in 1 s, next request", "notice.model_retry"))
+        await pilot.pause()
+        shown = [str(block.render()) for block in app.query(SystemBlock)]
+    assert shown == ["again in 2 s", "something else", "again in 1 s, next request"]
+
+
 def test_finished_background_task_does_not_wake_a_failed_turn(tmp_path):
+    from wright.application.session_runtime.publisher import EventPublisher
     from wright.domain.model.session import Session
 
     session = Session.create("root", tmp_path)
@@ -753,6 +854,8 @@ def test_finished_background_task_does_not_wake_a_failed_turn(tmp_path):
         agent_idle=threading.Event(),
         runtime_resources=SimpleNamespace(commands=SimpleNamespace(notice=lambda _id: notice)),
         agent=SimpleNamespace(run_runtime_event=woken.append),
+        publisher=EventPublisher(project_id="project", session_id=session.session_id),
+        cancellation_event=threading.Event(),
         event_renderer=SimpleNamespace(on_system_notice=lambda text, **_kw: notices.append(text)),
     )
 
@@ -769,6 +872,7 @@ def test_finished_background_task_does_not_wake_a_failed_turn(tmp_path):
 
 @pytest.mark.parametrize("key", ["command_id", "agent_task_id"])
 def test_a_result_the_agent_already_read_does_not_wake_it(tmp_path, key):
+    from wright.application.session_runtime.publisher import EventPublisher
     from wright.domain.model.session import Session
 
     session = Session.create("root", tmp_path)
@@ -781,6 +885,8 @@ def test_a_result_the_agent_already_read_does_not_wake_it(tmp_path, key):
         agent_idle=threading.Event(),
         runtime_resources=SimpleNamespace(commands=SimpleNamespace(notice=lambda _id: notice)),
         agent=SimpleNamespace(run_runtime_event=woken.append),
+        publisher=EventPublisher(project_id="project", session_id=session.session_id),
+        cancellation_event=threading.Event(),
         event_renderer=SimpleNamespace(on_system_notice=lambda *_a, **_kw: None),
     )
 
@@ -800,10 +906,7 @@ def test_a_result_the_agent_already_read_does_not_wake_it(tmp_path, key):
 
 
 def test_a_shell_result_shows_its_output_and_the_persons_own_command_is_open():
-    from wright.interfaces.tui.blocks import ToolBlock
     from wright.interfaces.tui.format import _tool_body
-    from wright.interfaces.tui.view_models import ToolView
-
     def text(tool):
         console = Console(width=100, file=io.StringIO())
         console.print(_tool_body(tool))

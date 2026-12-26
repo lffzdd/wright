@@ -287,6 +287,14 @@ def test_system_prompt_is_split_into_sections():
     assert system["count"] == 1
 
 
+def test_the_environment_part_of_the_system_prompt_has_a_name_the_interface_can_translate():
+    view = _turn_view()
+    system = _Message("system", "You are helpful.\n\n# Environment\n\n- Platform: darwin")
+    view.entries = (system, *view.entries[1:])
+    prompt = next(item for item in classify_context(view)["categories"] if item["id"] == "system_prompt")
+    assert [item["key"] for item in prompt["items"]].count("system_environment") == 1
+
+
 def test_context_adds_up_each_turn():
     report = classify_context(_turn_view())
     first, second = report["turns"]
@@ -894,6 +902,11 @@ def test_workspace_http_isolates_projects_and_preferences(tmp_path: Path, monkey
         commands = client.get("/api/v1/commands")
         assert commands.status_code == 200
         assert any(item["name"] == "/help" for item in commands.json())
+        assert client.put(
+            "/api/v1/preferences", json={"interface_language": "zh-CN"}, headers={"origin": "http://testserver"},
+        ).status_code == 200
+        said = {item["name"]: item["description"] for item in client.get("/api/v1/commands").json()}
+        assert said["/compact"] == "总结目前的对话以腾出上下文"
         removed = client.delete(
             f"/api/v1/workspaces/{other_id}",
             headers={"origin": "http://testserver"},

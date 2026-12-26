@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -109,20 +110,18 @@ def _facts(manager) -> list[dict]:
     return rows
 
 
-def _session_turn(runtime, data: dict, *, all_contexts: bool = False) -> dict:
-    """Run one user turn, keeping the store as the main agent left it."""
+def _calls(session, start: int = 0) -> list[dict]:
+    return [
+        {"name": e.call.name, "arguments": e.call.arguments, "ok": None if e.result is None else e.result.ok,
+         "error": "" if e.result is None else (e.result.err or "")[:300]}
+        for e in sorted(session.tool_executions.values(), key=lambda e: e.step) if e.step > start
+    ]
+
+
+@contextmanager
+def _observe_context(runtime, requests: list):
+    """Record memory blocks as sent, without changing turn boundaries or flushing extraction."""
     from wright.domain.model.llm.request import ModelRequest
-
-    manager = runtime.agent.memory
-    session = runtime.session_state
-    for message in data.get("history", []):
-        session.append_message(message)
-    record: dict = {"context": []}
-    finalize = manager.finalize_turn
-
-    def capture(*args, **kwargs):
-        record.setdefault("main", _facts(manager))
-        return finalize(*args, **kwargs)
 
     client = type(runtime.agent.llm)
     send = client.__call__
@@ -139,18 +138,31 @@ def _session_turn(runtime, data: dict, *, all_contexts: bool = False) -> dict:
                     or "wright-user-instructions" in text
                 ):
                     blocks.append(text)
-            record["context"].append(blocks)
+            requests.append(blocks)
         return send(self, request, **kwargs)
 
+    with patch.object(client, "__call__", observe):
+        yield
+
+
+def _session_turn(runtime, data: dict, *, all_contexts: bool = False) -> dict:
+    """Run one user turn, keeping the store as the main agent left it."""
+    manager = runtime.agent.memory
+    session = runtime.session_state
+    for message in data.get("history", []):
+        session.append_message(message)
+    record: dict = {"context": []}
+    finalize = manager.finalize_turn
+
+    def capture(*args, **kwargs):
+        record.setdefault("main", _facts(manager))
+        return finalize(*args, **kwargs)
+
     start = session.step_count
-    with patch.object(manager, "finalize_turn", capture), patch.object(client, "__call__", observe):
+    with patch.object(manager, "finalize_turn", capture), _observe_context(runtime, record["context"]):
         record["answer"] = runtime.agent.run(data["user"], max_steps=12) or ""
     record["error"] = runtime.agent.last_error or ""
-    record["calls"] = [
-        {"name": e.call.name, "arguments": e.call.arguments, "ok": None if e.result is None else e.result.ok,
-         "error": "" if e.result is None else (e.result.err or "")[:300]}
-        for e in sorted(session.tool_executions.values(), key=lambda e: e.step) if e.step > start
-    ]
+    record["calls"] = _calls(session, start)
     record.setdefault("main", _facts(manager))
     manager.flush_extraction(session)
     record["final"] = _facts(manager)

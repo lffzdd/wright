@@ -25,13 +25,15 @@ from ...domain.model.agent.control import (
     AgentControlError,
 )
 from ...domain.model.attachment import AttachmentError
+from ...domain.model.command import STOPPED_BY_USER
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
 from ...domain.model.llm.model_names import takes_reasoning_effort
 from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_prompt_usage
-from ...domain.model.session import HistoryRewriteError
+from ...domain.model.session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.session.user_command import USER_COMMAND_PREFIX
+from ...domain.model.session.user_text import request_title
 from ...domain.model.settings import REASONING_EFFORTS, SettingsError
 from ...domain.model.skills import SkillNotFoundError
 from ...domain.policy.permission.resolver import sandbox_network_granted
@@ -39,7 +41,7 @@ from ..execution.directory import wait_fields
 from ..session_runtime.errors import SessionClosedError, SessionServiceError
 from ..session_runtime.events import session_status
 from ..workspace.change_lock import ChangeBusyError, change_operation
-from ..workspace.context_usage import calibrate, empty_context
+from ..workspace.context_usage import calibrate, context_used, empty_context
 from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
 from ..workspace.modes import ceiling_for
@@ -51,6 +53,7 @@ from ..workspace.references import (
 from ..workspace.session_commands import close_path, open_path, opened_paths
 from ..workspace.timeline import project_subagent_timeline
 from .history_projection import project_history, seed_ids
+from .notices import EndedMeanwhile
 from .runner import RuntimeShutdown, SessionRunner
 from .title import first_user_request, generate_title, is_unlabeled
 
@@ -69,21 +72,19 @@ def _last_assistant_text(session_state: Any) -> str:
     return ""
 
 
-def plan_brief(session_state: Any) -> str:
-    manager = getattr(session_state, "plan_manager", None)
-    if manager is None or not getattr(manager, "has_plan", False):
-        return ""
-    steps = getattr(manager, "steps", ())
+def plan_steps(session_state: Any) -> list[dict[str, str]]:
+    steps = getattr(getattr(session_state, "plan_manager", None), "steps", ())
+    return [{"title": step.title, "status": step.status} for step in steps]
+
+
+def plan_brief(session_state: Any) -> dict[str, Any] | None:
+    """How far the plan is: steps done, steps in all, and the title of the current one."""
+    steps = getattr(getattr(session_state, "plan_manager", None), "steps", ())
     if not steps:
-        return ""
-    current = next((step for step in steps if step.status == "in_progress"), None)
+        return None
+    current = next((step.title for step in steps if step.status == "in_progress"), "")
     done = sum(1 for step in steps if step.status in {"completed", "skipped"})
-    if current is not None:
-        title = current.title
-        if len(title) > 32:
-            title = title[:29] + "…"
-        return f"plan {done}/{len(steps)} {title}"
-    return f"plan {getattr(manager, 'status', '')} {done}/{len(steps)}"
+    return {"done": done, "total": len(steps), "current": current}
 
 if TYPE_CHECKING:
     from ..composition.runtime import WrightRuntime
@@ -279,6 +280,7 @@ class SessionService:
         if agent is not None:
             agent.on_run_started = persist_run_id
             agent.interjection_inbox = self
+            agent.ended_meanwhile = EndedMeanwhile(runtime)
         self.runner = SessionRunner(runtime, self._consume, shutdown=shutdown)
 
     @property
@@ -695,7 +697,19 @@ class SessionService:
             plan = SessionChangeJournal(state).rewind_plan(dropped, kept)
         except (HistoryRewriteError, ChangeJournalError) as exc:
             raise SessionServiceError(str(exc)) from exc
-        return {"files": plan["files"], "revision": plan["revision"]}
+        files = [{key: value for key, value in row.items() if key != "shell_calls"} for row in plan["files"]]
+        for row, source in zip(files, plan["files"], strict=True):
+            commands = [self._command_of(call_id) for call_id in source["shell_calls"]]
+            if commands:
+                row["during"] = commands[-1]
+        return {"files": files, "revision": plan["revision"]}
+
+    def _command_of(self, call_id: str) -> str:
+        """The start of a shell call's command, or "shell" for one that a subagent made."""
+        execution = self.runtime.session_state.tool_executions.get(call_id)
+        arguments = execution.call.arguments if execution is not None else {}
+        text = " ".join(str(arguments.get("command") or "").split())
+        return (text if len(text) <= 60 else f"{text[:59]}…") or "shell"
 
     def rewind_points(self) -> list[dict[str, Any]]:
         """The messages that started a turn, oldest first: what :meth:`rewind` and :meth:`take_back` accept."""
@@ -785,6 +799,8 @@ class SessionService:
             memory = getattr(self.runtime.agent, "memory", None)
             if memory is not None:
                 memory.discard_turns(state, [root for run_id, root in runs_before.items() if run_id not in state.runs])
+            # What is left still fills part of the context, and the interfaces show how much.
+            state.request_context_breakdown = self._preview_context() or {}
             self.publisher.history_rewritten()
             self._checkpoint()
         return original, attachment_ids, restored
@@ -854,10 +870,12 @@ class SessionService:
         }
         if info.get("references"):
             payload["references"] = info["references"]
-        self.publisher.publish(
-            "turn.interjected", payload,
-            turn_id=f"{state.session_id}:{getattr(state, 'active_turn_start_message_index', 0)}",
+        # The turn it joins may be one that an event started, not the person's last message.
+        running = self.publisher.display.root
+        turn_id = running["turn_id"] if running is not None else (
+            f"{state.session_id}:{getattr(state, 'active_turn_start_message_index', 0)}"
         )
+        self.publisher.publish("turn.interjected", payload, turn_id=turn_id)
 
     def interjection_rejected(self, command_id: str, reason: str) -> None:
         """Report a message the running turn did not take, such as one a hook denied."""
@@ -1188,6 +1206,25 @@ class SessionService:
                 raise SessionServiceError(f"could not save the answer: {exc}") from exc
         return self.mcp_servers()
 
+    def project_hooks(self) -> dict[str, Any]:
+        """The hooks this repository brings along and whether they run here."""
+        hooks = getattr(self.runtime, "project_hooks", None)
+        return hooks.view() if hooks is not None else {"status": "none", "files": [], "hooks": [], "problems": []}
+
+    def trust_project_hooks(self, approved: bool) -> dict[str, Any]:
+        """Answer for the repository's hooks. The answer is kept, and holds for this session from now on."""
+        with self._lock:
+            self._require_accepting_input()
+            if self.project_hooks()["status"] == "none":
+                raise coded(SessionServiceError("this project brings no hooks along"), "error.no_project_hooks")
+            try:
+                self.runtime.project_hooks.decide(approved)
+            except OSError as exc:
+                raise SessionServiceError(f"could not save the answer: {exc}") from exc
+            view = self.project_hooks()
+        self.publisher.publish("session.hooks_updated", {"project_hooks": view})
+        return view
+
     def skills(self) -> list[dict[str, Any]]:
         """Every skill on disk and whether the model is offered it."""
         catalog = getattr(self.runtime, "skills", None)
@@ -1346,7 +1383,7 @@ class SessionService:
             "agent_status": agent_status,
             # Legacy API field holding the task title (label, else the first
             # request), projected from Runs rather than a writable field.
-            "user_goal": state.display_title() if hasattr(state, "display_title") else state.user_goal,
+            "user_goal": self._title(state),
             "model": state.model_name,
             "reasoning_effort": str(getattr(llm, "reasoning_effort", "") or "default"),
             "takes_effort": takes_reasoning_effort(state.model_name or "")
@@ -1362,10 +1399,18 @@ class SessionService:
             "branch_name": state.branch_name,
             "git_branch": head_branch(state.workspace_dir),
             "request_context_tokens": getattr(state, "request_context_tokens", 0),
-            "history_context_tokens": getattr(state, "context_tokens", 0),
             "pending_interactions": len(self._interaction_snapshot()),
             "active": lifecycle_state not in {"closing", "closed"},
         }
+
+    def _title(self, state: Any) -> str:
+        title = state.display_title() if hasattr(state, "display_title") else state.user_goal
+        if title != INTERACTIVE_SESSION_LABEL:
+            return title
+        # Its first message still waits, for example for another session in the same directory.
+        with self._lock:
+            waiting = self._starting or next(iter(self._queued.values()), None)
+        return request_title(str(waiting["prompt"])) if waiting and waiting.get("prompt") else title
 
     def touch(self) -> None:
         """Record that someone used or looked at this session."""
@@ -1401,6 +1446,13 @@ class SessionService:
         """Like ``is_evictable``, but a server the agent started is no work left to wait for."""
         return self._is_idle() and not self.unfinished_commands()
 
+    def may_be_woken(self) -> bool:
+        """Whether something besides messages can start a turn, just after the session looks finished."""
+        state = self.runtime.session_state
+        tree = getattr(getattr(state, "control_plane", None), "tree", None)
+        lifecycle = getattr(self.runtime, "lifecycle", None)
+        return bool(state.list_commands() or (callable(tree) and tree()) or getattr(lifecycle, "loaded_hooks", ()))
+
     def waits_only_for_commands(self) -> bool:
         """Nothing but commands in the background can still bring this session a turn."""
         return self._is_idle() and bool(self.unfinished_commands())
@@ -1409,6 +1461,33 @@ class SessionService:
         """Commands running in the background that may end by themselves."""
         commands = self._running_commands()
         return commands.unfinished() if commands is not None else []
+
+    def background_tasks(self) -> list[dict[str, Any]]:
+        """What runs besides the conversation, numbered for :meth:`stop_background`: commands, then subagents."""
+        commands = self._running_commands()
+        running = [{"kind": "command", **item} for item in commands.in_background()] if commands is not None else []
+        tree = getattr(getattr(self.runtime.session_state, "control_plane", None), "tree", None)
+        waiting = list(tree()) if callable(tree) else []
+        while waiting:
+            node = waiting.pop(0)
+            waiting.extend(node.get("children") or ())
+            if node["status"] not in TERMINAL_AGENT_TASK_STATUSES:
+                running.append({
+                    "kind": "agent", "id": node["id"], "name": node.get("title") or node["task"],
+                    "started_at": node.get("started_at"), "ports": [],
+                })
+        return [{"number": number, **item} for number, item in enumerate(running, 1)]
+
+    def stop_background(self, task_id: str) -> dict[str, Any]:
+        """Stop one of :meth:`background_tasks` on behalf of the person."""
+        task = next((item for item in self.background_tasks() if item["id"] == task_id), None)
+        if task is None:
+            return {"stopped": False}
+        if task["kind"] == "agent":
+            self.cancel_subagent(task_id)
+            return {"stopped": True}
+        view = self._running_commands().terminate(task_id, STOPPED_BY_USER)
+        return {"stopped": bool(view["terminal"])}
 
     def _running_commands(self) -> Any:
         """The command service, or None for a session that has ended."""
@@ -1506,10 +1585,12 @@ class SessionService:
             **summary,
             "resumed": bool(getattr(self.runtime, "resumed", False)),
             "run_status": state.current_run_status() if hasattr(state, "current_run_status") else "",
-            "context_tokens": getattr(state, "context_tokens", 0),
+            "context_tokens": context_used(state),
             "context_limit": limit,
+            "background_commands": len(commands.in_background()) if (commands := self._running_commands()) is not None else 0,
             "workspace_dir": str(getattr(state, "workspace_dir", "") or ""),
             "plan_brief": plan_brief(state),
+            "plan_steps": plan_steps(state),
             "staged_references": self.staged_references(),
             "draft_attachments": [
                 {

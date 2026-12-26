@@ -22,13 +22,10 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-export function formatDuration(duration: number): string {
-  return duration >= 1000 ? `${(duration / 1000).toFixed(1)}s` : `${duration}ms`;
-}
-
 export function formatSize(size: number): string {
   if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  // Just under a megabyte would round to 1024.0 KB.
+  if (size < 1023.95 * 1024) return `${(size / 1024).toFixed(1)} KB`;
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
@@ -36,4 +33,17 @@ export function formatSize(size: number): string {
 export function failureText(display: unknown, error: string): string {
   const failure = asRecord(asRecord(display)?.error);
   return present(textOf(failure?.code), asRecord(failure?.params) as Record<string, string> | undefined, error);
+}
+
+/** What the call was about, where only its result can say it: its arguments hold just an id. */
+export function resultSubject(name: string, data: unknown, display: unknown): string {
+  const text = name === "shell_output" || name === "shell_kill"
+    ? (data as { description?: unknown } | null | undefined)?.description
+    : (display as { subject?: unknown } | null | undefined)?.subject;
+  return typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
+}
+
+/** The agent's own words for a long command, such as an inline script; empty when it gave none. */
+export function commandNote(args?: Record<string, unknown>): string {
+  return arg(args, ["command", "cmd"]) ? arg(args, ["description"]).replace(/\s+/g, " ") : "";
 }

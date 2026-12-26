@@ -1,4 +1,4 @@
-import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, Shield, ShieldCheck, ShieldWarning, Square, Warning, X } from "@phosphor-icons/react";
+import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, PencilSimple, Shield, ShieldCheck, ShieldWarning, Square, Warning } from "@phosphor-icons/react";
 import { FormEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelOverview } from "../../types";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
@@ -7,6 +7,7 @@ import { api } from "../../api";
 import { useT } from "../../i18n";
 import { commandAfter } from "../../protocol";
 import type { Attachment, ExecutionMode, FileReference, McpServerView, ReasoningEffort, ViewState } from "../../types";
+import { AttachmentChips } from "./AttachmentChips";
 import { emptyDraft, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
 import { nextMode } from "./nextMode";
@@ -63,13 +64,13 @@ const MODE_ICONS = {
 } as const;
 const PERM_ICONS = {
   default: <Shield size={15} />,
-  acceptEdits: <Lightning size={15} />,
+  acceptEdits: <PencilSimple size={15} />,
   auto: <ShieldCheck size={15} />,
   bypass: <Warning size={15} />,
   plan: <Compass size={15} />,
 } as const;
 
-/** The keys worth knowing, shown under the composer. */
+/** The keys worth knowing, shown where a session starts; Settings lists them all. */
 export function ComposerHints() {
   const tr = useT();
   return <div className="composer-hints hint" aria-hidden="true">
@@ -173,6 +174,8 @@ export function Composer({
       || (current.documents ?? []).length || (current.references ?? []).length || (current.localFiles ?? []).length;
     if (!hasInput) return;
     sending.current = true;
+    // Typed in full and sent before the menu came: it would open over the empty box and take the next Enter.
+    close();
     try {
       const commandId = current.commandId && current.phase !== "rejected" ? current.commandId : crypto.randomUUID();
       const commandPrefix = current.command ? `/${current.command.replace(/^\/+/, "")}` : "";
@@ -256,20 +259,7 @@ export function Composer({
       <EnvironmentChoice sessionId={sessionId} draft={draft} updateDraft={updateDraft} git={git}
         workLabel={workLabel} />
     )}
-    {(draft.attachments.length > 0 || (draft.documents ?? []).length > 0 || (draft.references ?? []).length > 0 || (draft.localFiles ?? []).length > 0 || draft.command) && <div className="attachments chips">
-      {draft.attachments.map((attachment) => <span className="att chip" key={attachment.id}><span>{attachment.filename}</span><button type="button" aria-label={tr("web.remove", { name: attachment.filename })} onClick={() => {
-        const owner = sessionId;
-        api.deleteAttachment(owner, attachment.id).then(() => {
-          updateDraft(owner, (current) => ({
-            ...current, attachments: current.attachments.filter((item) => item.id !== attachment.id),
-          }));
-        }).catch((error) => updateDraft(owner, (current) => ({ ...current, reason: String(error) })));
-      }}><X size={10} /></button></span>)}
-      {(draft.documents ?? []).map((document) => <span className="chip" key={document.id}>{document.filename}<button type="button" aria-label={tr("web.remove", { name: document.filename })} onClick={() => updateDraft(sessionId, (current) => ({ ...current, documents: (current.documents ?? []).filter((item) => item.id !== document.id) }))}><X size={10} /></button></span>)}
-      {(draft.references ?? []).map((reference) => <span className="chip reference-chip" key={reference.path} title={tr("web.capture_hint")}><span className="chip-marker">@</span>{reference.path}<button type="button" aria-label={tr("web.remove", { name: reference.name })} onClick={() => updateDraft(sessionId, (current) => ({ ...current, references: (current.references ?? []).filter((item) => item.path !== reference.path) }))}><X size={10} /></button></span>)}
-      {(draft.localFiles ?? []).map((file, index) => <span className="chip" key={`${file.name}-${index}`}>{file.name}<button type="button" aria-label={tr("web.remove", { name: file.name })} onClick={() => updateDraft(sessionId, (current) => ({ ...current, localFiles: (current.localFiles ?? []).filter((_, item) => item !== index) }))}><X size={10} /></button></span>)}
-      {draft.command && <span className="chip command-chip"><span className="chip-marker">/</span>{draft.command.replace(/^\/+/, "")}<button type="button" aria-label={tr("web.remove", { name: draft.command })} onClick={() => updateDraft(sessionId, (current) => ({ ...current, command: null }))}><X size={10} /></button></span>}
-    </div>}
+    <AttachmentChips sessionId={sessionId} draft={draft} updateDraft={updateDraft} />
     <textarea ref={box} aria-label={tr("web.message")} rows={2} value={draft.prompt} placeholder={running ? tr("web.queue_placeholder") : tr("web.message_placeholder")} onChange={(event) => {
       const value = event.target.value;
       updateDraft(sessionId, (item) => ({ ...item, prompt: value }));
@@ -283,6 +273,13 @@ export function Composer({
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           step(event.key === "ArrowDown" ? 1 : -1);
+          return;
+        }
+        const typedOut = menu.kind === "command" && menu.index === 0
+          && results.some((item) => item.insert === draft.prompt.trim());
+        if (event.key === "Enter" && typedOut && !sendWithModifier) {
+          event.preventDefault();
+          event.currentTarget.form?.requestSubmit();
           return;
         }
         if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); applyMenu(results[menu.index]); return; }
@@ -317,7 +314,7 @@ export function Composer({
         ]} />}
       {executionMode === "host" && <span className="composer-host pill" title={tr("web.execution.host_help")}><ShieldWarning size={13} weight="fill" aria-hidden="true" /><span className="composer-host-label">{tr("web.execution.host")}</span></span>}
       {onModel && <Select className="select composer-pill pill select-model" ariaLabel={tr("web.model")} value={currentModel}
-        valueLabel={modelRow?.name ?? currentModel} title={modelTitle}
+        valueLabel={(modelRow?.name ?? currentModel) || tr("web.model_choose")} title={modelTitle}
         leading={modelTriggerLeading(modelOverview, currentModel)}
         placement="above" wide menuHeader={tr("web.model_menu_h")} menuItems={modelMenuItems} onChange={onModel} />}
       {!onModel && currentModel && <span className="composer-model-static pill">{currentModel}</span>}
@@ -328,6 +325,8 @@ export function Composer({
     </div>
     {(draft.reason || uploading || draft.phase === "awaiting" || offline || (running && cancelAll)) && <div className="row-actions composer-primary-actions">
       <span className="hint composer-status" role={draft.phase === "rejected" || draft.phase === "unknown" ? "alert" : "status"}>{draft.reason || (uploading ? tr("web.uploading") : "") || (draft.phase === "awaiting" ? tr("web.awaiting_accept") : "") || (offline ? tr("web.offline_hint") : "")}</span>
+      {draft.phase === "rejected" && onModel && !currentModel && onManageModels
+        && <button type="button" className="text-button" onClick={onManageModels}>{tr("web.open_model_settings")}</button>}
       {running && cancelAll && <button type="button" className="button stop ghost" onClick={() => { cancelAll().catch(() => undefined); }}>{tr("web.stop_all")}</button>}
     </div>}
   </form>;

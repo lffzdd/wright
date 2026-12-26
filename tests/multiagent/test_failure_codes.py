@@ -87,7 +87,7 @@ def test_every_interface_explains_it_in_its_language(failed):
     assert (card["error_code"], card["error_params"]) == ("error.key_refused", {"model": "local/child"})
     assert events[-1]["error_code"] == "error.key_refused"
 
-    assert SAID in _render(SubagentBlock(events[-1], "").content)
+    assert SAID in _render(SubagentBlock(events[-1])._body.content)
     tui = TUIRenderer()
     tui.on_agent_event(events[-1])
     tui.on_tool_result(call, result)
@@ -124,5 +124,5 @@ def test_other_ends_carry_no_code(tmp_path):
     assert events[-1]["error_code"] == "" and "error_code" not in project_subagents(session)[0]
     set_locale("en")
     odd = {"status": "failed", "error": "odd reason", "task_id": "a", "depth": 1}
-    assert "odd reason" in _render(SubagentBlock(odd, "").content)
-    assert "odd reason" not in _render(SubagentBlock({**odd, "status": "cancelled"}, "").content)
+    assert "odd reason" in _render(SubagentBlock(odd)._body.content)
+    assert "odd reason" not in _render(SubagentBlock({**odd, "status": "cancelled"})._body.content)

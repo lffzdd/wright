@@ -14,7 +14,7 @@
 
 审批卡推荐有实际复用价值的会话范围：项目内的文件修改推荐整个项目（选项带 `whole_project`，一次只放行一个目录会在下一个目录再问），简单直接命令可选程序及参数范围、HTTP 可选同源与当前方法。目录选项从目标所在目录（多个目标时取共同目录）开始，最多再往上三级，由用户在同一行里选择级别；候选不含 home 目录及其上级和文件系统根目录，往上时也不进入顶层目录或包含保护文件的目录，在已授权根目录内部则停在该根。目标在项目内时，不论多深都提供项目根目录，其中的保护文件仍然拒绝。所选目录随选项 ID 一起由服务端给出，授权的就是界面显示的那个目录。只有纯文件读写、且没有删除、Git 修改等风险特征的调用才提供目录选项。更多选项保留精确文件、精确命令和精确 HTTP 路径。TUI、CLI 和编辑器首屏只给“允许一次”、一条推荐规则（会话版和项目版）和“拒绝”，命令像要联网时再加“允许此次联网”；其余进“更多选项”，编辑器没有这一项。挑选规则在 `interfaces/rendering/permission.py` 的 `arrange_choices`，与网页的 `quickChoice` 一致，改一处要同时改另一处。保存到项目或所有项目必须显式选择，不从会话批准自动升级；界面始终提交服务端选项 ID，不自行构造授权。
 
-简单直接命令支持“程序，允许任意参数”，并显示实际绑定的程序路径、工作目录和期限。例如允许 Python 后，可以执行 `-c` 代码、任意脚本及其启动的子进程；这项授权不会逐条审批解释器内部启动的命令。部分有意义的命令还可选参数前缀，例如 Git 的只读子命令；后续参数仍不受该前缀规则限制，不将“只读子命令”的名称当作副作用证明。该前缀只在 sandbox 模式提供：host 模式下仓库配置和钩子决定这些子命令实际运行什么，前缀规则名不副实。精确命令批准仍然可用。程序路径标识不是可执行文件内容的哈希保证，替换二进制或脚本属于程序信任边界。沙箱联网是独立能力，可记住为本会话、此项目或所有项目；它不扩大文件范围，也不放行 HTTP 工具的任意主机。在 macOS 和 Linux 上它的含义是“经出口代理访问所有公网主机”（见下文“Shell 网络出口”），本机和内网地址、deny 主机规则仍然生效。bypass 本身不是联网授权；在 sandbox 模式下切换进入 bypass 时，会话服务会顺带写入一条本会话沙箱联网授权，它和手动添加的授权一样显示在权限页、可以撤销；撤销后再次保存 bypass 不会恢复，只有从其他模式切换进入时才会重新写入。host 模式和非 Agent 交互模式不写入；写入失败时模式照常切换，联网保持询问。单次运行（`wright --prompt --permission-mode`）不走这条路径：它给会话挂一个只在内存里的父级授权来提供模式，会话自己的模式和授权不变，检查点里也就没有临时权限，进程崩溃也不会残留；它不写入联网授权。
+简单直接命令支持“程序，允许任意参数”，并显示实际绑定的程序路径、工作目录和期限。例如允许 Python 后，可以执行 `-c` 代码、任意脚本及其启动的子进程；这项授权不会逐条审批解释器内部启动的命令。部分有意义的命令还可选参数前缀，例如 Git 的只读子命令；后续参数仍不受该前缀规则限制，不将“只读子命令”的名称当作副作用证明。该前缀只在 sandbox 模式提供：host 模式下仓库配置和钩子决定这些子命令实际运行什么，前缀规则名不副实。精确命令批准仍然可用。程序按“路径最终指向的文件 + 调用时的名字”识别，不看它在哪个目录里被找到：fnm 这类版本管理器会给每个终端建一个临时目录，换终端后授权仍然有效；指向别的文件的同名程序不算同一个。程序路径标识不是可执行文件内容的哈希保证，替换二进制或脚本属于程序信任边界。沙箱联网是独立能力，可记住为本会话、此项目或所有项目；它不扩大文件范围，也不放行 HTTP 工具的任意主机。在 macOS 和 Linux 上它的含义是“经出口代理访问所有公网主机”（见下文“Shell 网络出口”），本机和内网地址、deny 主机规则仍然生效。bypass 本身不是联网授权；在 sandbox 模式下切换进入 bypass 时，会话服务会顺带写入一条本会话沙箱联网授权，它和手动添加的授权一样显示在权限页、可以撤销；撤销后再次保存 bypass 不会恢复，只有从其他模式切换进入时才会重新写入。host 模式和非 Agent 交互模式不写入；写入失败时模式照常切换，联网保持询问。单次运行（`wright --prompt --permission-mode`）不走这条路径：它给会话挂一个只在内存里的父级授权来提供模式，会话自己的模式和授权不变，检查点里也就没有临时权限，进程崩溃也不会残留；它不写入联网授权。
 
 命令行的 `--allow`、`--deny` 和 `--add-dir` 放在外层授权里（`SessionAuthorization` 的 `overlay`），对这个进程打开的每个会话生效，不写入会话或设置文件，子 Agent 同样遵守。它们由 `StartPermissions` 携带，在组装时、创建 Agent 之前叠加，因为系统提示里的目录列表只取一次；这些规则的 `lifetime` 是 `run`，不能单独撤销，也不会从文件里读出来。`-p` 的 `--permission-mode` 也放在外层；交互会话的则写成会话自己的模式，之后可以更改，并且只作用于新会话和命令行指定的那个会话，从列表里打开的旧会话保留原来的模式。目标会话在别的进程里运行时，这些选项会被拒绝。`--add-dir` 只开放目录，不算确认了任何命令。`--allow` 点名的命令视为已确认，不再受内置 ask 规则约束；用户自己写的 ask 规则和所有 deny 规则仍然优先。
 
@@ -78,7 +78,7 @@ Shell 的 deny 和 ask 规则按 bash 语义解析后匹配：路径、引号、
 
 **文件**：工作区内的编辑和 `acceptEdits` 一样直接放行。会被工具执行或遵守的文件（`.github`、`.vscode`、`.husky`、`.npmrc`、shell 启动文件等，见 `is_sensitive_file`）例外，要经过审查。因此“先别改文件”这类口头限制不能阻止工作区内的普通编辑，需要时用 Plan 或 Ask 模式。
 
-**审查看到什么**（`application/permission/review_evidence.py`）：一份 JSON，包含用户在会话里的原话、对 `ask_user` 的回答、用户自己的 `AGENTS.md`、项目规则、会话的 Git 远程地址、Agent 执行过的调用及其参数，以及待执行的操作（参数、目录、目标、沙箱还是宿主、要发布的内容）。工具输出、网页内容和模型自己的文字不包含在内，因为提示注入从那里进来；用户消息里由 `@文件` 或编辑器附带的内容也会去掉。原话取自会话记录，不取自压缩摘要，压缩后限制仍在。JSON 编码使文字不能冒充别的字段，不可见字符保留转义写法。操作超过上限时不截断后送审，而是视为没有结论。Agent 写过的脚本在被执行时会带上较完整的内容。远程地址在第一次审查时读取一次，之后改动远程不会让新地址变成可信。
+**审查看到什么**（`application/permission/review_evidence.py`）：一份 JSON，包含用户在会话里的原话、对 `ask_user` 的回答、用户自己的 `AGENTS.md`、项目规则、会话的 Git 远程地址、Agent 执行过的调用及其参数，以及待执行的操作（参数、目录、目标、沙箱还是宿主、要发布的内容）。工具输出、网页内容和模型自己的文字不包含在内，因为提示注入从那里进来；`shell` 的 `description`（模型给用户看的命令说明）也去掉，它只以“Agent 的说明”显示在问用户的审批里；用户消息里由 `@文件` 或编辑器附带的内容也会去掉。原话取自会话记录，不取自压缩摘要，压缩后限制仍在。JSON 编码使文字不能冒充别的字段，不可见字符保留转义写法。操作超过上限时不截断后送审，而是视为没有结论。Agent 写过的脚本在被执行时会带上较完整的内容。远程地址在第一次审查时读取一次，之后改动远程不会让新地址变成可信。
 
 **结论**：`outcome`（allow、block、ask）、`category`、`reason`、`risk`、`authorization`。字段缺失、重复或取值不对都算没有结论。代码再做一次核对：allow 却自评 critical，或 high 而没有明确授权，改为 ask。
 
@@ -118,6 +118,7 @@ Web 设置页的 Permissions 分区不经过会话，直接修改新会话的默
 
 * 默认权限模式写入用户权限文件（`~/.wright/permission_settings.json` 或 `WRIGHT_PERMISSION_CONFIG` 指向的文件）的 `mode`，只接受 `default`、`acceptEdits`、`auto`、`plan`、`bypass`。写入复用权限事务：加锁、写前写后整份校验、更新 revision、原子替换；校验失败时文件不变。选择 `bypass` 前界面会确认。只影响新会话，已有会话保持自己的模式。
 * 新会话的 Shell 执行方式和沙箱出网方式是用户设置 `sandbox.default_execution`、`sandbox.egress`，见 [settings.md](settings.md)。改成 `host` 前界面会确认。
+* 仓库自带的钩子在沙箱外运行，用户按项目批准后才注册，内容变了重新问，答复存在 `~/.wright/hook_trust.json`；见 [lifecycle-hooks-and-traces.md](lifecycle-hooks-and-traces.md#仓库自带的-hook)。
 * 项目 `.mcp.json` 和 `.wright/mcp.json` 里的服务器由仓库指定命令，用户逐个批准后才启动。答复存在 `~/.wright/mcp_trust.json`
   （受写保护，Agent 不能自己批准），按项目、名称和条目内容的指纹记录：仓库改了条目就重新询问，`enabled` 不算改动。读不懂这个文件时
   一律视为未批准。未批准的条目以 `untrusted` 状态列在会话里，不会替代用户的同名服务器；批准后当场连接。用户在设置页或
@@ -173,7 +174,7 @@ sandbox 模式的 Shell 没有直接网络，只能经出口代理访问获准�
 
 * 每个根会话有一个只属于当前账户的临时文件夹，跨命令、跨恢复保留，子 Agent 共用。沙箱命令的 `TMPDIR` 指向它，文件工具写它不询问（`permission.session_temp`，排在 deny/ask 规则和 Plan/Ask 上限之后）；路径写在系统提示里。删除会话时删除，一周没用过的会被清理。
 * 用户设置 `sandbox.shared_tmp`（默认开）让会话也能写这台电脑共用的 `/tmp`，和工作区一样受模式约束。代价是 Agent 能改动其他程序放在那里的文件。项目、受保护文件或 Wright 自己的临时文件夹位于 `/tmp` 时不开放。Linux 上整条命令直接联网（`legacy`）时没有 socket 过滤，命令仍用私有的 `/tmp`。
-* 命令的启动脚本、日志、终端启动文件等由 Wright 执行或信任的文件，放在同一账户文件夹的 `run/` 下，任何沙箱都不能写。系统临时目录在 `/tmp` 时改用 `/var/tmp`。文件夹是链接、属于别人或权限过宽时不使用，另建一个。
+* 命令的启动脚本、日志、终端启动文件等由 Wright 执行或信任的文件，放在同一账户文件夹的 `run/` 下，任何沙箱都不能写。系统临时目录在 `/tmp` 时改用 `/var/tmp`；macOS 给每个账户的临时目录也改用它，因为那条路径太长，tsx 这类程序在 `TMPDIR` 里建的 socket 会超过 103 个字符的上限。用户自己设的 `TMPDIR` 不变。会话文件夹一周没用就清理，`run/` 下按进程号分文件夹；进程被强行结束留下的（含命令原文）满一天清理，Windows 上无法安全地判断进程是否还在，满一个月清理。文件夹是链接、属于别人或权限过宽时不使用，另建一个。
 * 临时文件夹不计入命令记忆的沙箱指纹，否则记住的命令换个会话就失效。
 
 沙箱命令不用用户的 home，同一项目的命令共用 `~/.wright/caches/<项目>/home`（`command_cache.py` 的 `command_home`、`sandbox_profile.py` 的 `make_home`）。路径必须固定，因为很多工具会把缓存的绝对路径写进产物：Clang 模块缓存、pnpm 的 `node_modules`、uv 虚拟环境里的 Python 链接。工具写在里面的设置和装在 `.local/bin`、`.cargo/bin`、`go/bin` 的程序对后面的命令有效，这几个目录排在 `PATH` 末尾。Wright 只把用户全局 Git 配置里的 `user.name` 和 `user.email` 写进去，让提交有作者；`.gitconfig` 有了其他设置后不再改它。里面的内容都可能是命令放的，Wright 只通过目录描述符写入，不跟随链接；`home` 本身被换成别的东西时，退回到这条命令自己的临时目录。没有下载缓存时（Windows）也用临时目录。其余配置可能含凭据或要运行的程序，不带入。`RUSTUP_HOME` 指向用户已安装的工具链，`GOPROXY` 先查本机已下载的模块，两者都只读。
@@ -184,6 +185,8 @@ sandbox 模式的 Shell 没有直接网络，只能经出口代理访问获准�
 
 * 按项目分开，同一项目的会话和 worktree 共用。命令可以改缓存，后面的命令又会执行其中的内容，所以不能跨项目共用。
 * 用户的 `~/.cargo` 不可写。已下载的 crate 以链接提供，索引复制一份，因为 Cargo 会原地更新它；uv 安装的 Python 每个版本是一个真目录，里面的内容是链接。版本目录本身不能是链接：uv 不把它当作已安装的版本，会重新下载，并顺着链接往用户的目录里写。Rust 工具链也以链接提供，`rustup` 的目录在缓存里，所以项目指定的版本没装时，命令可以自己装。给链接过来的工具链加组件会失败，因为用户的 `~/.rustup` 不可写。
+* 用户的 uv 缓存同样不可写。命令用到 `uv` 时，Wright 从命令、`pyproject.toml`、`requirements.txt` 和 `uv.lock` 里找出可能要装的包，连同依赖，把用户已下载的版本用 `clonefile` 复制到项目缓存（`uv_packages.py`），不占时间和空间；有锁文件时取锁定的版本。不能改用链接：uv 只在 `clone` 模式下能从链接安装，`copy` 和 `hardlink` 会直接报错。只在 macOS 上做，Linux 没有普遍可用的零成本复制，仍然重新下载。
+* npm 也一样：命令用到 `npm` 或 `npx` 时，把 `package-lock.json` 里列出、用户的 `~/.npm` 里已有的包复制到项目缓存（`npm_packages.py`）。npm 按校验和找包，解压时会再核对内容，所以不需要索引；没有锁文件时仍然要联网查版本。两者都会查看命令里提到的子目录，如 `cd web && npm ci`。
 * 缓存里的内容不可信：命令可能把其中的目录换成指向别处的链接。Wright 自己往里写时一律经过 `_folder`，它不跟随链接。缓存目录本身不能被移走或替换。
 * Windows 没有这项功能。
 
@@ -228,7 +231,7 @@ host 模式使用真正的宿主 Shell，以运行 Wright 的账户权限执行�
 
 macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的出口代理（`infrastructure/runtime/egress_proxy.py`），这是命令唯一能连到的地方：
 
-* macOS：Seatbelt 只允许 `network-outbound` 到代理监听的那个本机端口，没有 DNS 和其他 socket；`/private/etc/ssl` 只读开放，供 TLS 客户端读取系统证书配置。`/private/etc/hosts` 只读开放，用来解析 `localhost`（Linux 同样开放）；不放行系统的 DNS 服务，因为查询本身就能把数据带出去。有网络时放行 `com.apple.trustd.agent`：Go 写的程序靠它校验证书，没有它就完全连不上。代价是该服务可能绕过代理，去取证书里写明的地址。`/private/var/db/timezone` 只读开放，供程序读取时区。
+* macOS：Seatbelt 只允许 `network-outbound` 到代理监听的那个本机端口，没有 DNS 和其他网络 socket。Unix socket 只能建在、连到会话临时文件夹和项目缓存（含命令的 home）里，tsx、gpg-agent 靠它和自己的辅助进程通信；规则按真实路径判断，链接绕不出去，`/tmp` 不在其中，因为用户的 ssh-agent 在那里。无头 Chromium 可以用 `org.chromium.Chromium.MachPortRendezvousServer.<pid>` 注册 Mach 端口，否则一启动就退出，浏览器测试跑不了；带窗口的浏览器需要窗口服务，仍不能在沙箱里运行。另外放行日常开发离不开的几项系统功能：POSIX 信号量和按名字限定的共享内存（Python 的 `multiprocessing`、PyTorch、PostgreSQL）、命令自己新建的伪终端（别的程序的终端仍打不开，因为用户会在那里输密码）、查询用户名、降低优先级、查看自己启动的进程。其他程序启动时的参数和环境变量读不到，因为里面常有密钥；Seatbelt 的默认拒绝不包括它们，要同时写明禁止 `process-info*` 和 `kern.procargs` 才有效。`ps` 是 setuid 程序，macOS 不许在沙箱里运行；`pgrep` 要用的 `com.apple.sysmond` 会给出其他程序的完整参数，不放行。两者和 `pkill` 由 `macos_shims` 里的替代程序（`macos_processes.py`）代替：所有进程只有名字，命令自己启动的才有参数。同一会话的另一条命令也算别的程序：看不到它的端口，也不能给它发信号，所以 `kill $(lsof -ti tcp:端口)` 停不掉之前留在后台的服务，这时结果会提示改用 `shell_kill`。`/private/etc/ssl` 只读开放，供 TLS 客户端读取系统证书配置。`/private/etc/hosts` 只读开放，用来解析 `localhost`（Linux 同样开放）；不放行系统的 DNS 服务，因为查询本身就能把数据带出去。有网络时放行 `com.apple.trustd.agent`：Go 写的程序靠它校验证书，没有它就完全连不上。代价是该服务可能绕过代理，去取证书里写明的地址。`/private/var/db/timezone` 只读开放，供程序读取时区。
 * macOS：命令可以查找 `com.apple.FSEvents` 服务，用来监听文件改动。不放行时 Node 会误报 `EMFILE: too many open files`，开发服务器和测试的 watch 模式都不能用。它只给出文件名，文件名在沙箱里本来就看得到。
 * macOS 上命令默认可以监听 `localhost` 并连接这台电脑上的本地服务，否则会启动服务的测试都会失败。Seatbelt 分不清命令自己的服务和其他程序的服务，所以命令也能连到数据库、Docker 等；`localhost` 指这台电脑的所有地址，命令若监听 `0.0.0.0`，同一网络里的其他设备也可能连进来。关闭用户设置 `sandbox.local_servers` 后，只剩命令声明的端口和本会话已启动的服务。`sandbox.network_policy=deny` 只管连到其他机器，不影响这项设置：禁止联网时，会启动服务的测试也要能跑。Linux 的每条命令有自己的 `localhost`，不受这项设置影响。
 * Linux：命令始终在离线网络命名空间里。启动器（`sandbox_launcher.py`，复制到命令的临时目录，由可信解释器执行）在命名空间的 `127.0.0.1:3128` 监听，派生一个转发进程，把连接转到宿主侧代理的 Unix socket；随后给自己装上 seccomp 再执行 bash。命令的新 socket 只能是 AF_INET/AF_INET6（命名空间里只有 `lo`），Unix、netlink、packet socket、io_uring、ptrace 和 `process_vm_*` 都被拒绝；转发进程不可 dump，随 shell 退出。
@@ -244,7 +247,7 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 
 判断由 `domain/policy/permission/egress.py` 完成，顺序是：主机 deny 规则 → 主机 ask 规则 → 主机 allow 规则 → （仅公网目的地）本次命令的联网批准、沙箱联网授权或内置软件源 → 询问。本机和内网目的地只有带 `allow_private` 的主机规则或用户对该连接的明确批准才能放行，沙箱联网授权和 bypass 都不覆盖。每次连接都读取最新规则；打开的隧道每秒复核一次，撤销规则后断开。
 
-内置软件源（`domain/policy/permission/package_registries.py`）让装依赖不必询问，因为它是日常工作的一部分，Codex cloud 和 Claude Code 网页版的默认环境也这样做。清单只收提供下载的主机，限 443 端口；代码托管、对象存储和容器仓库任何人都能放自己的文件，不收。ask 和 deny 主机规则先于它。用户设置 `sandbox.package_registries` 可关闭，设置读不到时按关闭处理。它只对 Shell 出口生效。npm 等软件源的发布和下载是同一个主机，代理分不出来，这是已知的代价。
+内置软件源（`domain/policy/permission/package_registries.py`）让装依赖不必询问，因为它是日常工作的一部分，Codex cloud 和 Claude Code 网页版的默认环境也这样做。清单限 443 端口，收软件源、工具链下载站和 GitHub（不含 gist）；其他代码托管站、对象存储和容器仓库不收，例外是 `storage.googleapis.com`：Go 的官方模块代理把大模块和工具链的下载转到那里。收 GitHub 是因为 Composer、SwiftPM、Cargo 的 git 依赖和很多包的安装脚本都从那里下载，不收就装不完依赖。ask 和 deny 主机规则先于它。用户设置 `sandbox.package_registries` 可关闭，设置读不到时按关闭处理。它只对 Shell 出口生效。GitHub 和 npm 等软件源的上传和下载是同一个主机，代理分不出来：命令自带账号就能上传，这是已知的代价。用户自己的登录信息在沙箱里默认读不到，所以命令不能以用户的身份推送。
 
 官方文档网站（`domain/policy/permission/documentation.py`）用 `web_fetch` 读取时不询问（`permission.documentation`）：查资料是日常工作，而请求地址只有网站自己看得到。清单只收由官方发布内容的站点，限 HTTPS；代码托管、维基和按上传的包生成的文档（docs.rs、pkg.go.dev）任何人都能发布，不收。命令、浏览器和 `http_request` 不受影响。
 
@@ -272,6 +275,7 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 
 `shell` 的 `ports` 参数声明命令要在本机监听的端口（最多 8 个，1024–65535）。它对应操作 `local_server`，和普通命令一样批准：允许过这个程序或这条命令，就不再询问；需要询问时，问题里写明端口。
 
+* 后台命令没有声明 `ports` 却在监听时，Wright 按进程组查出端口（macOS 用 `lsof`，Linux 读 `/proc`），同样算作本会话的服务：浏览器可以直接打开，不当成其他程序的页面。Linux 沙箱里的服务在自己的网络里，宿主连不到，不声明就仍然打不开。
 * 许可携带端口（`InvocationGrant.listen_ports`）。macOS 在 Seatbelt 里放行监听和连接；Linux 由宿主侧监听回环地址，把连接转进命令的网络命名空间。Windows、`sandbox.egress=legacy` 和没有出口代理时拒绝执行。
 * 之后的命令能连到本会话正在运行的服务：启动时把这些端口放进 `InvocationGrant.reachable_ports`。Linux 上启动器在命令自己的 `localhost` 上监听同样的端口，经该命令的出口代理连到宿主；端口以命令启动时为准，后来才启动的服务连不到。
 * 端口已被占用时不启动，避免把别的程序当成新服务。带端口的命令总在后台运行，所以不会在运行中询问联网；子 Agent 没有后台，拿不到这个参数。
@@ -283,11 +287,11 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 
 * 浏览器在单独的进程里（`infrastructure/browser/worker.py`），带自己的出口代理，每个连接都由 `BrowserSession` 决定。
 * 浏览器里要么是本机页面，要么是网站，两者不共存。切换时先停止放行、清空浏览器，再换成另一套限制，所以网站碰不到本机服务，也拿不到本机页面留下的 Cookie。
-* **本机页面**：代理只放行本会话正在运行的命令所声明的端口、当前获准打开的那一个本机地址，以及用户规则允许的主机；命令结束，端口随即失效。本机名字固定解析到回环地址，不查 DNS。
+* **本机页面**：代理只放行本会话正在运行的命令所声明的端口、当前获准打开的那一个本机地址、用户规则允许的主机，以及网页常用的字体、脚本库和示例图片主机（`domain/policy/permission/page_assets.py`，只限 443 端口，用户的 deny 和 ask 规则优先）；命令结束，端口随即失效。本机名字固定解析到回环地址，不查 DNS。
 * **网站**：放行所有公网地址，拒绝回环和内网，公网域名解析到内网也拒绝。例外是带 `allow_private` 的主机规则，以及用户直接批准打开的内网 IP。主机 deny 规则始终有效。
 * 回环地址不绕过代理；WebRTC 会用 UDP 绕过代理，用启动参数关掉了直连。`tests/runtime/test_browser.py` 用真实浏览器检查 fetch、WebSocket、`sendBeacon`、Worker、WebRTC、新标签页，以及网站与本机的隔离。
 * 审批：
-  * 自己启动的服务的页面是操作 `operate_page`，直接放行。其他本机地址和内网 IP 在所有模式下都询问（用户自己给出的本机链接除外），`auto` 的审查模型不能代答；没有人回答时拒绝。
+  * 自己启动的服务的页面是操作 `operate_page`，直接放行。其他本机地址和内网 IP 在所有模式下都询问（用户自己给出的本机链接除外），`auto` 的审查模型不能代答；没有人回答时拒绝。本机地址上没有程序应答时不询问，直接告诉模型那里没有服务（`BrowserSession.reaches_freely`）。
   * 打开网站再加 `network_read`，按来源询问，可以记住（`permission.website`）；用户自己给出的链接不询问。批准在这个网站处于前台期间有效，`http` 转 `https` 和有无 `www` 算同一个网站。
   * 在网站里点击和填写标为 `network_write`，带 `approved_site` 标记时放行。标成发送，是为了让出口检查能看到填写的内容。
   * 在网站里运行 Agent 自己的脚本每次询问（`permission.website_script`），因为脚本可以绕开按主机的审批，把数据发到任何地方。
@@ -322,8 +326,8 @@ sandbox 模式的命令能写工作区，所以 Wright 在沙箱外读取工作�
 * 主机侧 `git` 统一走 `core/git.py`。仓库本地配置只保留白名单内的键，其余（`core.fsmonitor`、`filter.*`、`diff.*`、`include` 引入的键以及今后新增的键）都被覆盖为空；钩子一律不运行，包括界面发起的提交。用户级和系统级 Git 配置仍然生效。
 * 沙箱内不能写 `.git/config`、`.git/config.worktree` 和 `.git/hooks`，启动时已存在的子模块 gitdir 里的这三项同样只读（命令运行中新初始化的子模块不会再次匹配），所以沙箱内的 `git config` 和安装钩子会失败，`git add`、`git commit` 正常。沙箱内也不能重命名 `.git`。
 * Git 目录不在项目里时（worktree 的主仓库、子模块在父仓库里的目录、项目是大仓库的一个子文件夹），沙箱启动时由 `core/git.py` 的 `outside_git_folder` 找出来并允许写入，否则这些项目里无法提交。`.git` 是文件时，它指向的目录必须指回本项目才算数，因为能写项目的人都能写这个文件。主目录本身是仓库时不算。同样只有内容可写：上面三项、`.git` 文件和 worktree 的 `commondir`、`gitdir` 都只读。只对沙箱命令开放，文件工具照旧按项目外的路径处理。
-* 项目 `.env` 只提供 `OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_CONTEXT_LIMIT`、`OPENAI_MEMORY_MODEL` 和 `TAVILY_API_KEY`。其他设置（全部 `WRIGHT_*`）放在 `~/.wright/.env` 或真实环境变量。模型厂商（决定 Key 发往哪里）只能写在用户的 `~/.wright/providers.json`，项目无法添加，所以 `OPENAI_API_KEY` 只会发给 OpenAI。
-* `~/.wright` 下影响主机执行的文件属于保护范围：`.env`、`mcp.json`、`mcp_trust.json`、`skills`、`agents`、`memory`、`preferences.json`、`workspaces.json`、`backups`、`chatgpt`（登录信息）和 `run`（会话的 socket 和回合排队）。`worktrees` 不在其中，因为 worktree 会话以它为工作区。`skills` 只保护写入：技能自带的参考文件和脚本可以读取、在沙箱里运行（`AccessScope.extensions`），但任何授权都不能写。
+* 项目 `.env` 取自启动 Wright 时的项目（`--workspace` 或当前目录），之后在 Web 控制台打开的其他项目不会加载。它只提供 `OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_CONTEXT_LIMIT`、`OPENAI_MEMORY_MODEL` 和 `TAVILY_API_KEY`。其他设置（全部 `WRIGHT_*`）放在 `~/.wright/.env` 或真实环境变量。模型厂商（决定 Key 发往哪里）只能写在用户的 `~/.wright/providers.json`，项目无法添加，所以 `OPENAI_API_KEY` 只会发给 OpenAI。
+* `~/.wright` 下影响主机执行的文件属于保护范围：`.env`、`mcp.json`、`mcp_trust.json`、`hook_trust.json`、`skills`、`agents`、`memory`、`preferences.json`、`workspaces.json`、`backups`、`chatgpt`（登录信息）和 `run`（会话的 socket 和回合排队）。`worktrees` 不在其中，因为 worktree 会话以它为工作区。`skills` 只保护写入：技能自带的参考文件和脚本可以读取、在沙箱里运行（`AccessScope.extensions`），但任何授权都不能写。
 * `pre_tool_use` 钩子失败时拒绝工具调用，其余事件的钩子失败只记录。
 
 macOS Seatbelt 的已知限制：`file-read-metadata` 全局开放，沙箱内可以 `stat` 工作区外的路径，得知文件是否存在及其大小，但不能列目录或读内容。收紧后经符号链接启动的运行时（uv、venv）无法启动，所以保留。Seatbelt 规则按路径生效，因此受保护路径的所有上级目录（到可写根为止）禁止重命名，这些目录本身的权限和时间戳也不能修改，其中的其他文件不受影响。

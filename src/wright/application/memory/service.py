@@ -67,8 +67,12 @@ from ...domain.policy.memory.forget import forget_targets, source_id
 from ...domain.policy.memory.lifecycle import relative_due, reminder_due
 from ...domain.policy.memory.preferences import (
     can_replace_preference,
+    complete_preference_group,
+    is_global_reply_default,
+    is_verbatim_clarification,
     preference_matches_statement,
     preference_sources,
+    preference_suffix,
     uses_user_wording,
 )
 from ...domain.policy.memory.user_text import declines_storage
@@ -111,6 +115,10 @@ REMINDER_LEASE_SECONDS = 60
 
 class MemoryServiceError(ValueError):
     """A request the service refuses. The message is safe to show the model."""
+
+
+class _AbortPreferenceGroup(Exception):
+    """Roll back provisional facts, marker merges and their change log together."""
 
 
 def _now() -> datetime:
@@ -224,7 +232,8 @@ class MemoryService:
 
     # facts: write pipeline --------------------------------------------
 
-    def _check_override(self, target_id: str, fact: Fact) -> str:
+    @staticmethod
+    def _check_override(target_id: str, target: Fact | None, fact: Fact) -> str:
         """Only the user's own narrower preference may stand in for a global one of theirs."""
         if not fact.is_user_preference:
             return ("overrides is only for a preference the user stated (kind=preference, subject=user). "
@@ -232,20 +241,56 @@ class MemoryService:
         if fact.space_id == GLOBAL_SPACE_ID:
             return ("overrides is for a project or topic preference that replaces a global one there. "
                     "To change a global preference use supersedes. Nothing saved.")
-        target = self.store.get_fact(target_id)
-        if target is None or target.space_id != GLOBAL_SPACE_ID or not target.is_user_preference:
+        if target is None or not is_global_reply_default(target):
             return f"overrides: {target_id} is not an active global preference of the user. Nothing saved."
         return ""
 
-    def write_fact(self, request: WriteRequest) -> WriteOutcome:
-        result = self._write_fact(request)
+    def write_preferences(self, request: WriteRequest, additional: tuple[str, ...]) -> WriteOutcome:
+        parts = (request.content, *additional)
+        if (
+            request.actor != "agent" or request.kind != "preference" or request.subject != "user"
+            or request.create_only or request.supersedes or request.overrides or request.duplicate_of
+            or request.markers or request.sensitivity_hint or request.force_new
+            or not complete_preference_group(parts, request.user_texts)
+        ):
+            return WriteOutcome("rejected", message="Nothing saved. Group only independent new preferences "
+                                "in the user's exact complete sentences. Keep shared conditions together.")
+        saved: list[Fact] = []
+        try:
+            with self.store.transaction():
+                for part in parts:
+                    # Each write checks the reason for secrets and sensitivity.
+                    # A generated explanation is dropped by the normal wording
+                    # check. A real shared qualifier cannot be assigned safely.
+                    outcome = self._write_fact(replace(request, content=part), siblings=saved)
+                    fact = outcome.fact
+                    if (
+                        outcome.status != "created" or fact is None or not fact.is_user_preference
+                        or fact.why or fact.space_id != request.space_id or fact.sensitivity == "sensitive"
+                    ):
+                        raise _AbortPreferenceGroup
+                    saved.append(fact)
+        except _AbortPreferenceGroup:
+            return WriteOutcome("rejected", message="Nothing saved. Check each preference separately for "
+                                "existing records, scope and confirmation before retrying.")
+        self._bump()
+        return WriteOutcome("created", fact=saved[0], additional_facts=tuple(saved[1:]),
+                            message=f"Saved {len(saved)} independent preferences.")
+
+    def write_fact(
+        self, request: WriteRequest, *, review_override: Callable[[Fact, Fact], bool] | None = None,
+    ) -> WriteOutcome:
+        result = self._write_fact(request, review_override=review_override)
         if result.ok:
             self._bump(invalidate_resident=bool(result.superseded))
         elif result.status == "duplicate" and result.fact is not None and result.merged_markers:
             self._bump()
         return result
 
-    def _write_fact(self, request: WriteRequest) -> WriteOutcome:
+    def _write_fact(
+        self, request: WriteRequest, *, review_override: Callable[[Fact, Fact], bool] | None = None,
+        siblings: Sequence[Fact] = (),
+    ) -> WriteOutcome:
         content = " ".join(str(request.content or "").split()) if "\n" not in str(request.content or "") else str(request.content).strip()
         why = str(request.why or "").strip()
         if not content:
@@ -291,7 +336,21 @@ class MemoryService:
             request.actor == "agent" and replaced is not None and confirmation is not None
             and confirmation.selects(replaced, content, texts)
         )
-        if request.actor == "user" or confirmed:
+        clarification = False
+        if (
+            request.actor == "agent" and request.kind == "preference" and subject == "user"
+            and replaced is not None and (suffix := preference_suffix(replaced, content))
+            and not uses_user_wording(content, texts)
+        ):
+            if not is_verbatim_clarification(replaced, suffix, texts):
+                return WriteOutcome(
+                    "rejected",
+                    message="Preference unchanged. A bare yes or no adds nothing. Only for a lasting clarification, "
+                    "retry once with supersedes, the entire original preference, a sentence break and the user's "
+                    "complete reply verbatim, including any initial agreement. Never save the reply alone.",
+                )
+            clarification = True
+        if request.actor == "user" or confirmed or clarification:
             origin = "user_stated"
         elif request.actor == "extractor":
             origin = "agent_inferred"
@@ -353,7 +412,7 @@ class MemoryService:
             request.actor == "agent" and request.kind == "preference" and subject == "user"
             and origin == "user_stated"
         )
-        local_default = stated_preference and space_id != GLOBAL_SPACE_ID
+        local_default = stated_preference and space_id != GLOBAL_SPACE_ID and not clarification
         if (
             request.actor == "agent" and request.kind == "preference" and request.user_texts
             and (origin == "agent_inferred" or (local_default and not uses_user_wording(content, texts)))
@@ -361,7 +420,9 @@ class MemoryService:
             return WriteOutcome(
                 "rejected",
                 message=(
-                    "Preference not saved: no matching user statement. If the user expressed this preference, "
+                    "Preference not saved: no matching user statement. For independent preferences, "
+                    "put only the first complete sentence in content and the rest in additional_preferences. "
+                    "If the user expressed a single preference, "
                     "retry once with just that statement in the original language, preserving scope and conditions. "
                     "Use subject=user for how the user wants replies, even within one project. "
                     "Do not translate it or add details. Otherwise skip the write."
@@ -410,12 +471,30 @@ class MemoryService:
                 "including conditions and language. Never replace a broader default with an exception.",
             )
 
-        if request.overrides:
-            error = self._check_override(request.overrides, fact)
-            if error:
+        # Never hold the store lock across a model call. Only a validated,
+        # readable pair may be reviewed. Recheck its version before committing.
+        reviewed = None
+        if request.overrides and review_override:
+            reviewed = self.store.get_fact(request.overrides)
+            error = self._check_override(request.overrides, reviewed, fact)
+            if error or reviewed is None:
                 return WriteOutcome("rejected", message=error)
+            if (
+                GLOBAL_SPACE_ID not in request.readable_space_ids or request.create_only
+                or "sensitive" in (fact.sensitivity, reviewed.sensitivity)
+                or not review_override(reviewed, fact)
+            ):
+                fact = fact.evolve(overrides=())
 
         with self.store.transaction():
+            if request.overrides:
+                current = self.store.get_fact(request.overrides)
+                error = self._check_override(request.overrides, current, fact)
+                if error:
+                    return WriteOutcome("rejected", message=error)
+                if reviewed and (current is None or current.revision != reviewed.revision):
+                    return WriteOutcome("rejected", message="The global preference changed. Check it again.")
+
             superseded: Fact | None = None
             if request.supersedes:
                 superseded = self.store.get_fact(request.supersedes)
@@ -520,7 +599,7 @@ class MemoryService:
                 request.actor == "agent" and not request.supersedes and not request.separate
                 and not request.create_only and not request.force_new and status == "active"
             ):
-                related = _decision_candidates(fact, candidates)
+                related = _decision_candidates(fact, [item for item in candidates if item not in siblings])
                 if related:
                     return WriteOutcome(
                         "needs_decision", related=related,
@@ -529,6 +608,21 @@ class MemoryService:
                         "one no longer true (a change or a correction); duplicate_of=<id> if it already says the "
                         "same; separate=true if both hold, such as a narrower exception next to a default, which "
                         "stays in force.",
+                    )
+                # A missing relation must not silently mean "keep both". Refer to
+                # the standing instructions without exposing records through a write.
+                if (
+                    fact.is_user_preference and space_id != GLOBAL_SPACE_ID and not request.overrides
+                    and GLOBAL_SPACE_ID in request.readable_space_ids
+                    and any(is_global_reply_default(item) for item in self.store.list_facts(
+                        space_ids=[GLOBAL_SPACE_ID], statuses=["active"],
+                    ))
+                ):
+                    return WriteOutcome(
+                        "needs_decision",
+                        message="Nothing saved. Retry the same content. For a fully displaced global instruction "
+                        "use overrides=<its id>. This hides only that ID here, leaving other IDs alone. "
+                        "If no ID is fully displaced, including partial overlap, use separate=true.",
                     )
             if request.actor == "extractor" and any(
                 self.was_forgotten(item) for item in {source_id(source) for source in fact.sources} if item

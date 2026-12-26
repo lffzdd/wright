@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ....core.text_lines import with_line_ends_of
 from ....domain.gateway.execution import ExecutionPath
 from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import ToolResult
@@ -19,9 +20,9 @@ from .common import (
     _relative_file,
     _remembered_file_view,
     _safe_path,
+    _shown_path,
     _stamp_write_view,
     _unread_or_stale,
-    _with_line_ends_of,
     _write_text,
 )
 from .diff import edit_diff
@@ -42,10 +43,10 @@ def write_file(
             runtime.raise_if_cancelled()
             existing = _backend(runtime).metadata(safe_path)
             if existing.kind == "directory":
-                return ToolResult.fail("Path is a directory")
+                return ToolResult.fail("Path is a directory", code="error.path_is_folder", params={"path": _shown_path(safe_path, runtime)})
 
             if existing.kind != "missing" and not overwrite:
-                return ToolResult.fail("File already exists")
+                return ToolResult.fail("File already exists", code="error.file_exists", params={"path": _shown_path(safe_path, runtime)})
             if existing.kind == "file":
                 blocked = _unread_or_stale(
                     safe_path, runtime, require_complete=True
@@ -62,7 +63,7 @@ def write_file(
                 else None
             )
             before = viewed.content if viewed is not None else ""
-            content = _with_line_ends_of(before, content)
+            content = with_line_ends_of(before, content)
             _backend(runtime).ensure_directory(safe_path.parent)
             _write_text(safe_path, content, encoding, runtime)
             _stamp_write_view(safe_path, runtime, content)
@@ -85,9 +86,9 @@ def _proposed_change(
     args: dict[str, Any], path: ExecutionPath, now: FileMetadata, runtime: ToolRuntime
 ) -> dict[str, Any] | ToolResult:
     if now.kind == "directory":
-        return ToolResult.fail("Path is a directory")
+        return ToolResult.fail("Path is a directory", code="error.path_is_folder", params={"path": _shown_path(path, runtime)})
     if now.kind != "missing" and not args.get("overwrite", True):
-        return ToolResult.fail("File already exists")
+        return ToolResult.fail("File already exists", code="error.file_exists", params={"path": _shown_path(path, runtime)})
     before = ""
     if now.kind == "file":
         view = _remembered_file_view(runtime, path)
@@ -96,7 +97,7 @@ def _proposed_change(
             return blocked
         assert view is not None
         before = view.content
-    return edit_diff(before, _with_line_ends_of(before, str(args.get("content") or "")), path.name)
+    return edit_diff(before, with_line_ends_of(before, str(args.get("content") or "")), path.name)
 
 
 write_file_tool = Tool(

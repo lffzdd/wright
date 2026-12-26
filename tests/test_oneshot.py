@@ -29,7 +29,7 @@ from wright.domain.prompt import SINGLE_RUN_INSTRUCTION
 from wright.infrastructure.persistence.session.codec import _serialize_session
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.infrastructure.runtime.sandbox import sandbox_status
-from wright.interfaces import oneshot, run_report
+from wright.interfaces import oneshot
 from wright.interfaces.cli.args import parse_cli_args
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.oneshot import ProgressLines, run_once
@@ -111,17 +111,31 @@ def test_the_agent_knows_that_the_run_ends_with_its_answer(once):
     assert SINGLE_RUN_INSTRUCTION in systems[0]
 
 
-def test_a_renamed_file_is_reported_once(tmp_path, monkeypatch):
-    rows = [
-        {"path": "old.txt", "additions": 0, "deletions": 0, "new_path": "new.txt"},
-        {"path": "new.txt", "additions": 0, "deletions": 0, "old_path": "old.txt"},
-        {"path": "other.txt", "additions": 2, "deletions": 1},
+@posix_only
+def test_a_renamed_file_is_reported_once(once):
+    (once.workspace / "old.txt").write_text("one\ntwo\n")
+    move = {"name": "shell", "arguments": {"command": "mv old.txt new.txt; echo three > other.txt"}}
+    _code, out, _err, _model = once(
+        "-p", "rename it", "--output", "json", "--permission-mode", "bypass",
+        replies=[response(calls=[move]), response(content="renamed")],
+    )
+    assert json.loads(out)["changes"] == [
+        {"path": "new.txt", "additions": 0, "deletions": 0, "renamed_from": "old.txt"},
+        {"path": "other.txt", "additions": 1, "deletions": 0},
     ]
-    monkeypatch.setattr(run_report.SessionChangeJournal, "projection", lambda _self: {"changes": rows})
-    report = run_report.report_runs(Session.create("root", tmp_path), [], [], {})
-    assert report["changes"] == [
-        {"path": "new.txt", "additions": 0, "deletions": 0, "renamed_from": "old.txt"}, rows[2],
-    ]
+
+
+def test_a_continued_session_reports_only_what_this_run_changed(once):
+    def run(*options, replies):
+        _code, out, _err, _model = once("-p", "go", "--output", "json", "--permission-mode", "acceptEdits", *options, replies=replies)
+        return json.loads(out)
+
+    first = run(replies=[response(calls=[WRITE]), response(content="written")])
+    follow = ("--resume", first["session_id"])
+    assert run(*follow, replies=[response(content="only an answer")])["changes"] == []
+    more = {"name": "edit", "arguments": {"file": "a.txt", "old_text": "hi\n", "new_text": "hi\nyou\n"}}
+    third = run(*follow, replies=[response(calls=[more]), response(content="edited")])
+    assert third["changes"] == [{"path": "a.txt", "additions": 1, "deletions": 0}]
 
 
 def test_json_output_describes_the_run_and_permitted_edits_happen(once):
@@ -171,7 +185,7 @@ def test_what_needs_approval_is_refused_and_reported(once):
         "-p", "write it", replies=[response(calls=[WRITE]), response(content="could not write")],
     )
     assert (code, out) == (0, "could not write\n")
-    assert "write a.txt" in err
+    assert "write a.txt" in err and err.rstrip().endswith("--allow write")
     assert not (once.workspace / "a.txt").exists()
 
 
@@ -553,3 +567,66 @@ def test_a_run_that_is_told_to_stop_while_it_opens_reports_too(once, monkeypatch
     monkeypatch.setattr(oneshot.SessionDirectory, "open", lambda *_a, **_k: os.kill(os.getpid(), signal.SIGTERM) or time.sleep(5))
     status, out, _err, _model = once("-p", "hello", "--output", "json", replies=[])
     assert (status, json.loads(out)["status"]) == (143, "cancelled")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="PowerShell commands are not taken apart")
+@pytest.mark.parametrize(("command", "rule"), [
+    ("rm -rf .git", "shell(rm *)"),
+    ("git tag v1", "shell(git tag *)"),
+    ("rm -rf .git && touch b.txt", None),  # no single rule covers both programs
+])
+def test_a_refusal_names_the_rule_that_allows_it(once, command, rule):
+    told = []
+
+    def answer(messages):
+        told.extend(str(item.get("content")) for item in messages if item.get("role") == "tool")
+        return response(content="refused")
+
+    run = ("-p", "go", "--output", "json", "--permission-mode", "default")
+    _code, out, _err, _model = once(*run, replies=[response(calls=[_shell(command)]), answer])
+    [refused] = json.loads(out)["refused"]
+    assert refused.get("allow") == rule
+    assert any(f"--allow '{rule}'" in text for text in told) is (rule is not None)
+    if rule is not None:
+        _code, out, _err, _model = once(*run, "--allow", rule, replies=[response(calls=[_shell(command)]), response(content="done")])
+        assert json.loads(out)["refused"] == []
+
+
+def test_no_rule_is_named_when_a_rule_of_the_users_own_asks(once):
+    path = user_permission_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 2, "permissions": {"ask": ["write"]}}))
+    _code, out, _err, _model = once(
+        "-p", "go", "--output", "json", replies=[response(calls=[WRITE]), response(content="refused")],
+    )
+    [refused] = json.loads(out)["refused"]
+    assert "allow" not in refused
+
+
+def test_a_plan_comes_with_the_command_that_carries_it_out(once):
+    steps = {"name": "update_plan", "arguments": {"objective": "write it", "steps": [{"title": "Write a.txt", "status": "pending"}]}}
+    # Models write short plans down in the answer alone.
+    for replies in ([response(calls=[steps]), response(content="the plan")], [response(content="the plan")]):
+        code, out, err, _model = once("-p", "write it", "--permission-mode", "plan", replies=replies)
+        assert (code, out) == (0, "the plan\n")
+        assert re.search(r"wright --workspace \S+ --resume \w+ --permission-mode acceptEdits -p 'Go ahead'", err)
+    _code, _out, err, _model = once("-p", "hello", replies=[response(content="hi")])
+    assert "--resume" not in err
+
+
+def test_the_command_for_a_plan_names_the_workspace_it_was_made_in(once, tmp_path):
+    other = tmp_path / "other project"
+    other.mkdir()
+    _code, _out, err, _model = once(
+        "-p", "write it", "--permission-mode", "plan", "--workspace", str(other), replies=[response(content="the plan")],
+    )
+    assert f"wright --workspace '{other}' --resume " in err
+
+
+@pytest.mark.parametrize("woken", [False, True])
+def test_a_run_waits_for_a_follow_up_only_when_one_can_come(monkeypatch, woken):
+    now = [0.0]
+    monkeypatch.setattr(oneshot, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
+    service = SimpleNamespace(is_finished=lambda: now[0] >= 1, waits_only_for_commands=lambda: False, may_be_woken=lambda: woken)
+    assert oneshot._wait(service, 5) == []
+    assert now[0] >= 1 + oneshot._SETTLE_SECONDS if woken else now[0] < 1.1

@@ -39,7 +39,7 @@ function ActivityRow({ tone, status, title, code = false, expanded, children, on
 }
 
 /** Everything of one kind, in a card whose list scrolls under its heading; the cards share the panel's height. */
-function ActivityCard({ label, count, running, scroll, children }: {
+export function ActivityCard({ label, count, running, scroll, children }: {
   label: string; count: number; running: number; scroll?: RefObject<number>; children: ReactNode;
 }) {
   const tr = useT();
@@ -91,6 +91,8 @@ function commandStatus(call: ShellCall, tr: ReturnType<typeof useT>): string {
   if (callWaiting(call)) return tr("web.subagent.status.waiting");
   if (callRunning(call)) return tr("web.status.running");
   if (call.refused) return tr("web.tool_denied");
+  if (call.ended && !callFailed(call)) return tr("web.command.ended");
+  if (call.backgroundId && !call.ended && !callFailed(call)) return tr("web.command.background");
   if (!callFailed(call)) return callDuration(call) || tr("web.status.completed");
   return call.code === null ? tr("web.status.failed") : tr("web.exit_code", { code: call.code });
 }
@@ -117,9 +119,9 @@ export function CommandActivity({ calls, onFix, locate }: {
     {runningFirst(calls, (call) => callWaiting(call) || callRunning(call)).map((call) => {
       const open = opened === call.callId;
       return <div key={call.callId}>
-        <ActivityRow tone={commandTone(call)} status={commandStatus(call, tr)} code title={call.command}
+        <ActivityRow tone={commandTone(call)} status={commandStatus(call, tr)} code={!call.note} title={call.command}
           expanded={open} onClick={() => setOpened(open ? null : call.callId)} onLocate={locate(call)}>
-          {call.command || tr("web.terminal.no_command")}</ActivityRow>
+          {call.note || call.command}</ActivityRow>
         {open && <CommandDetail call={call} onFix={onFix} />}
       </div>;
     })}

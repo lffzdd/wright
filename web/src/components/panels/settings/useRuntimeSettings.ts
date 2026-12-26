@@ -32,6 +32,14 @@ export function asView(value: unknown): RuntimeSettingsView | null {
   };
 }
 
+/** Whether no provider was connected when Settings opened. Kept until they close, so no card moves meanwhile. */
+export function useProvidersFirst(view: RuntimeSettingsView | null, shown: boolean): boolean {
+  const [first, setFirst] = useState<boolean>();
+  if (!shown && first !== undefined) setFirst(undefined);
+  if (shown && first === undefined && view?.models) setFirst(!view.models.providers.some(({ status }) => status === "ready"));
+  return first ?? false;
+}
+
 /** Runs one save at a time and reports it in the page header. */
 export type Run = <T>(work: () => Promise<T>, options?: { success?: boolean }) => Promise<T | undefined>;
 
@@ -71,7 +79,8 @@ export type RuntimeSettingsState = {
   view: RuntimeSettingsView | null;
   error: string;
   save: (key: string, value: unknown, scope: SettingScope) => Promise<boolean>;
-  reload: () => Promise<void>;
+  /** The fresh view, or null when it could not be read or a later request took over. */
+  reload: () => Promise<RuntimeSettingsView | null>;
   item: (key: string) => RuntimeSetting | undefined;
 };
 
@@ -98,10 +107,12 @@ export function useRuntimeSettings(
         setView(fresh);
         setError("");
         if (fresh) saved.current?.(fresh);
+        return fresh;
       }
     } catch (reason) {
       if (request === generation.current) setError(reason instanceof Error ? reason.message : String(reason));
     }
+    return null;
   }, [projectId]);
 
   useEffect(() => {

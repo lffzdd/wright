@@ -1,0 +1,3 @@
+#!/bin/sh
+# macOS runs its own not in a sandbox; see macos_processes.py.
+exec "$WRIGHT_PYTHON" -I -S "${0%/*}/../macos_processes.py" pkill "$@"

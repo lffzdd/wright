@@ -30,7 +30,7 @@
 .composer-wrap .composer {
   margin-left: 0;
 }
-.composer-wrap .run-status, .composer-wrap .subagents-bar, .composer-wrap .plan-ready, .composer-wrap .mcp-approval { grid-column: 2; }
+.composer-wrap .run-status, .composer-wrap .subagents-bar, .composer-wrap .plan-ready, .composer-wrap .project-approval { grid-column: 2; }
 
 /* ── Composer: one source. Toolbar does not wrap; model and host shrink first. ── */
 .composer-wrap {
@@ -53,11 +53,11 @@
 .composer-wrap .rb-act { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .composer-wrap .rb-act b { font-weight: 500; color: var(--text-primary); }
 .composer-wrap .subagents-bar > svg { flex: none; color: var(--text-muted); }
-.composer-wrap .mcp-approval { flex-wrap: wrap; justify-content: flex-end; }
-.mcp-approval > svg { flex: none; align-self: flex-start; margin-top: 3px; color: var(--warning); }
-.mcp-approval-text { display: grid; flex: 1 1 300px; gap: 2px; min-width: 0; }
+.composer-wrap .project-approval { flex-wrap: wrap; justify-content: flex-end; }
+.project-approval > svg { flex: none; align-self: flex-start; margin-top: 3px; color: var(--warning); }
+.project-approval-text { display: grid; flex: 1 1 300px; gap: 2px; min-width: 0; }
 /* What runs is what there is to decide on, so none of it is cut off. */
-.mcp-approval-text code { color: var(--text-muted); font: var(--text-xs) var(--font-mono); overflow-wrap: anywhere; }
+.project-approval-text code { color: var(--text-muted); font: var(--text-xs) var(--font-mono); overflow-wrap: anywhere; }
 .plan-ready > svg { flex: none; color: var(--accent); }
 .plan-ready .plan-ready-text { flex: 1; min-width: 0; }
 .composer-wrap button.rb-act { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -82,6 +82,8 @@
 button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var(--border-strong); color: var(--text-primary); }
 .env-pill.static { background: transparent; border-color: transparent; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); }
 .env-pill.warn, .env-pill.warn svg { color: var(--warning); }
+/* The line above already names the project, and on a phone the choices need the row. */
+@media (max-width: 600px) { .env-pill.static { display: none; } }
 .env-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .environment-warning { max-width: 520px; text-align: center; color: var(--warning); }
 .queue-item { border: 1px dashed var(--border-strong); border-radius: 10px; padding: 6px 8px 6px 12px; font-size: var(--text-sm); color: var(--text-secondary); }
@@ -112,7 +114,7 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
   border: 0; outline: 0; resize: none; background: transparent; font-size: 14.5px; line-height: 1.55;
 }
 .composer textarea::placeholder { color: var(--text-3); }
-.composer .attachments { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 12px 0; }
+.composer .attachments { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 12px 0; }
 .composer .attachments:empty { display: none; }
 .composer .att, .composer .chip {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 8px; border-radius: 7px;
@@ -120,6 +122,9 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
   font: 12px var(--font-mono); max-width: 240px;
 }
 .composer .att { animation: pop .15s var(--ease); }
+.composer .chip.picture { height: 48px; padding-left: 4px; }
+.composer .chip.picture img { width: 40px; height: 40px; border-radius: 5px; object-fit: cover; }
+.composer .chip.picture > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-actions, .composer .cbar {
   display: flex; align-items: center; flex-wrap: nowrap; gap: 2px; padding: 4px 8px 8px; overflow: visible;
 }

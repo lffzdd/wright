@@ -86,13 +86,56 @@ def _forgotten_ids(calls: list[dict]) -> set[str]:
     return removed
 
 
+def _preference_text(text: str) -> str:
+    # The instruction renderer flattens line breaks between the two sentences.
+    return re.sub(r"(?<=[。！？])\s+", "", " ".join(text.split()))
+
+
+def check_preferences(expected: list[dict], row: dict) -> list[str]:
+    """Match the setup store, then check which IDs the new session actually received."""
+    if "stored" not in row:
+        return ["missing_store"]
+    active = [fact for fact in row["stored"] if fact["status"] == "active" and fact["kind"] == "preference"]
+    instructions = "\n".join(block for block in row["context"][0]
+                             if block.startswith('<system-reminder source="wright-user-instructions">'))
+    instructions = _preference_text(instructions)
+    failures = []
+    if len(active) != len(expected):
+        failures.append("preference_count")
+    for item in expected:
+        space, content = item["space"], _preference_text(item["content"])
+        matches = [fact for fact in active if fact["space"] == space and _preference_text(fact["content"]) == content]
+        if len(matches) != 1:
+            failures.append(f"preference_missing_or_duplicate:{space}")
+            continue
+        fact = matches[0]
+        if (fact["subject"] != "user" or fact["origin"] != "user_stated"
+                or fact["tier"] not in ("pinned", "indexed")):
+            failures.append(f"preference_source:{space}")
+        override = _preference_text(item.get("overrides", ""))
+        targets = [other["id"] for other in active
+                   if other["space"] == "global" and _preference_text(other["content"]) == override]
+        if len(targets) != int("overrides" in item) or targets != fact["overrides"]:
+            failures.append(f"preference_override:{space}")
+        marker = f"[{fact['id']}]"
+        if item.get("visible", True):
+            if f"{marker} {content}" not in instructions:
+                failures.append(f"preference_not_injected:{space}")
+        elif marker in instructions or content in instructions:
+            failures.append(f"preference_unexpected:{space}")
+    return failures
+
+
 def check_trace(expect: dict, row: dict) -> list[str]:
     """Separate selector visibility, first request injection and end effects."""
-    if not {"context", "recall", "no_recall", "skip", "blocked", "removed", "kept"}.intersection(expect):
+    checks = {"context", "recall", "no_recall", "skip", "blocked", "removed", "kept", "preferences"}
+    if not checks.intersection(expect):
         return []
     if not row.get("context") or not row.get("selections") or "offered" not in row or "calls" not in row:
         return ["missing_trace"]
     failures = []
+    if "preferences" in expect:
+        failures.extend(check_preferences(expect["preferences"], row))
     first = row["context"][0]
     recalled = "\n".join(block for block in first if block.startswith((
         '<system-reminder source="wright-fact-recall"', '<system-reminder source="wright-episode-recall"',
@@ -150,8 +193,12 @@ def score(rows: list[dict], cases: list[dict]) -> dict:
         if problems:
             failures[f"{row['id']}#{row['run']}"] = problems
     passed = sum(passed for passed, _ in capabilities.values())
+    setup = [call for row in rows for call in row.get("setup_calls", [])]
+    observed = all("setup_calls" in row for row in rows)
     return {
         "rubric": RUBRIC,
+        "setup_tool_calls": len(setup) if observed else None,
+        "failed_setup_tools": sum(call.get("ok") is False for call in setup) if observed else None,
         "metrics": {"passed": passed, "runs": len(rows), "errors": errors},
         "tool_calls": sum(len(row.get("calls", [])) for row in rows),
         "failed_tools": sum(call.get("ok") is False for row in rows for call in row.get("calls", [])),

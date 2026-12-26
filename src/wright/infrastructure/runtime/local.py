@@ -8,6 +8,7 @@ import errno
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import stat
@@ -35,7 +36,7 @@ from ...domain.gateway.runtime_types import (
     SearchMatch,
     SearchSkips,
 )
-from .listeners import listens
+from .listeners import listening_ports, listens
 from .orphan_guard import orphan_guard
 from .path_glob import find_paths
 from .process_group import OwnedProcessGroup
@@ -179,6 +180,9 @@ class LocalProcessHandle:
     def listens(self) -> bool:
         return not self._group.leader_reused() and listens(self._group.pgid)
 
+    def listening_ports(self) -> frozenset[int]:
+        return frozenset() if self._group.leader_reused() else listening_ports(self._group.pgid)
+
     def terminate(self, *, grace_seconds: float = 2.0) -> bool:
         stopped = self._group.terminate(grace_seconds)
         if self._egress is not None and not self.group_alive():
@@ -208,6 +212,11 @@ class LocalProcessHandle:
         finally:
             # The scratch holds the command text, which can contain secrets.
             shutil.rmtree(self._cwd_file.parent, ignore_errors=True)
+
+
+# Look-around and back-references, which rg's own engine refuses. Other patterns stay with it:
+# it says so when one can never match, such as one with a line break, and PCRE2 does not.
+_NEEDS_PCRE2 = re.compile(r"\(\?<?[=!]|\\[1-9]")
 
 
 class LocalExecutionBackend:
@@ -491,6 +500,8 @@ class LocalExecutionBackend:
                 if not local_paths:
                     continue
                 argv = ["rg", "--json", "--color", "never", "--no-heading"]
+                if not fixed_string and _NEEDS_PCRE2.search(pattern):
+                    argv.extend(("--engine", "auto"))
                 if not case_sensitive:
                     argv.append("--ignore-case")
                 if fixed_string:
@@ -557,7 +568,7 @@ class LocalExecutionBackend:
             # rg sums up after it has searched, also when some of the files could
             # not be read. It does not get there with a pattern it rejects.
             if returncode not in (0, 1) and not finished:
-                problem = os.fsdecode(bytes(stderr)).strip()
+                problem = _pattern_problem(os.fsdecode(bytes(stderr)).strip())
                 hint = (
                     "\nTo find this text as it is, set fixed_string=true; in a regex, put \\ before ( [ { and the like."
                     if "regex parse error" in problem else ""
@@ -648,13 +659,14 @@ class LocalExecutionBackend:
                 from .host import launch as host_launch
                 process = host_launch(command, grant, scratch, cwd_path)
             else:
-                from .command_cache import add_installed, project_cache
+                from .command_cache import add_installed, add_packages, project_cache
                 from .sandbox import launch as sandbox_launch
                 from .sandbox_profile import make_home
                 cache = project_cache(Path(grant.project or grant.origin or cwd.value), limit_gb=self._cache_limit_gb())
                 if cache is not None:
                     rust = "cargo" in command or any(Path(folder, "Cargo.toml").is_file() for folder in (cwd.value, grant.origin or cwd.value))
                     add_installed(cache, rust=rust)
+                    add_packages(cache, command, (Path(cwd.value), Path(grant.origin or cwd.value)))
                 home = make_home(scratch, cache, grant, Path(cwd.value))
                 local_servers = self._local_servers()
                 if self._network_policy() not in {"ask", "allow"}:
@@ -906,6 +918,12 @@ def _selector_wait(deadline: float | None) -> float:
     if deadline is None:
         return interval
     return min(interval, max(0.0, deadline - time.monotonic()))
+
+
+def _pattern_problem(message: str) -> str:
+    """What rg's own engine says of a pattern that both engines refuse: that names the place."""
+    first = re.search(r"default regex engine error:\s*~+\n(.*?)\n~+", message, re.DOTALL)
+    return first[1] if first else message
 
 
 def _rg_returncode(process: subprocess.Popen) -> int:

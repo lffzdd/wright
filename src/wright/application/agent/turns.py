@@ -20,7 +20,7 @@ from ...domain.policy.verifier import Verifier
 from ...domain.protocol import build_tool_results_messages
 from ..session_runtime.events import SessionEvents
 from ..tool_execution.dispatch import ToolDispatchService
-from .parse import TurnAbort, reply_was_cut
+from .parse import EmptyReply, TurnAbort, reply_was_cut
 
 
 @dataclass
@@ -273,6 +273,11 @@ def handle_invalid_turn(
         return "cancelled"
 
     code, feedback = _unusable_reply(response.finish_reason)
+    if isinstance(error, EmptyReply):
+        feedback = (
+            "Your reply was empty. If everything the user asked for is done, say so in one short sentence. "
+            "Otherwise go on with what is left. Do not repeat what you have already done."
+        )
     if code == "error.model_refused" or counters.invalid >= control.max_consecutive_invalid:
         control.terminate(
             "failed",

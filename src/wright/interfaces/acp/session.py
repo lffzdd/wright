@@ -27,6 +27,7 @@ from ...domain.model.session.user_text import user_words
 from ..cli.startup import joined_text
 from ..command_names import mcp_prompt_commands
 from ..i18n import error_text, failure_text, present, t
+from ..skill_text import localized_skills
 from .connection import INTERNAL_ERROR, INVALID_REQUEST, Connection, RpcError
 from .requests import chosen_option, form_answer, invalid, question_form
 from .updates import (
@@ -181,7 +182,7 @@ class AcpSession:
         })
         commands += [
             {"name": skill["id"], "description": str(skill.get("description") or skill["id"])}
-            for skill in self.service.skills() if skill.get("enabled")
+            for skill in localized_skills(self.service.skills()) if skill.get("enabled")
         ]
         commands += [
             {
@@ -194,6 +195,8 @@ class AcpSession:
         self._show_plan(self._state.plan_manager.snapshot())
         self._show_title()
         self._report_servers()
+        if self.service.project_hooks()["status"] == "unasked":
+            self._notice(t("acp.hooks_waiting"))
 
     def _report_servers(self) -> None:
         """Say once which of the editor's own MCP servers failed. They start in the background."""

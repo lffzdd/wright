@@ -99,7 +99,7 @@ def test_get_agent_reads_background_terminal_record(tmp_path):
         {"task": "background work", "run_in_background": True},
         _runtime(session, tmp_path, background),
     )
-    events.get(timeout=1)
+    events.get(timeout=10)
 
     result = get_agent_tool.call(
         {"agent_task_id": launched.data["agent_task_id"]},

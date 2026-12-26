@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "./i18n";
 import { AssistantMessage, UserMessage } from "./components/cards/Messages";
 import { InteractionCard } from "./components/cards/InteractionCard";
-import { ToolCard } from "./components/cards/ToolCard";
+import { ToolCard, toolCardFromTimeline } from "./components/cards/ToolCard";
 import { SessionRail } from "./components/session/SessionRail";
 import { Composer, visibleModels } from "./components/composer/Composer";
 import { sessionTitle } from "./components/session/session";
@@ -60,6 +60,17 @@ describe("message copy buttons", () => {
     expect(screen.getByText("a.pdf")).toBeDefined();
     expect(screen.getByText("b.md")).toBeDefined();
     expect(screen.queryByText(/secret/)).toBeNull();
+  });
+
+  it("shows the pictures sent with a message, each opening in full size", () => {
+    const image = { id: "att_1", filename: "shot.png", media_type: "image/png", size: 9, width: 300, height: 200 };
+    render(<UserMessage text="like this" images={[image]} sessionId="s1" />);
+    const picture = screen.getByRole("img", { name: "shot.png" });
+    expect(picture.getAttribute("src")).toBe("/api/v1/sessions/s1/attachments/att_1/thumbnail");
+    expect(picture.closest("a")?.getAttribute("href")).toBe("/api/v1/sessions/s1/attachments/att_1");
+    fireEvent.error(picture);
+    expect(screen.queryByRole("img", { name: "shot.png" })).toBeNull();
+    expect(screen.getByText(/shot\.png/)).toBeDefined();
   });
 
   it("keeps the copy label when the clipboard refuses the write", async () => {
@@ -204,6 +215,15 @@ describe("InteractionCard", () => {
     ],
   };
 
+  it("puts the agent's account of a script above it, named as the agent's", () => {
+    const { container } = render(<InteractionCard sessionId="s" interaction={{
+      ...interaction, tool_name: "shell", operation: "shell", preview: "", command: "python3 - <<'PY'\nprint(1)\nPY",
+      command_note: "Count the rows",
+    }} respond={() => true} />);
+    expect(container.querySelector(".approval-note")?.textContent).toBe("The agent says: Count the rows");
+    expect(container.querySelector(".perm-target")?.textContent).toContain("print(1)");
+  });
+
   it("shows the reason, grant and preview as text and ignores a second click", () => {
     const respond = vi.fn(() => new Promise<boolean>(() => undefined));
     const { container } = render(<InteractionCard sessionId="s" interaction={interaction} respond={respond} />);
@@ -250,14 +270,48 @@ describe("ToolCard", () => {
     expect(screen.queryByText("+0")).toBeNull();
   });
 
+  it("says why an edit failed in the words of the interface", () => {
+    render(toolCardFromTimeline({
+      id: "e1", kind: "edit", name: "edit", call_id: "e1", phase: "failed", order: 1, arguments: { file: "a.ts", old_text: "x" },
+      result: {
+        ok: false, err: "old_text not found", data: { reason: "not_found" },
+        display: { error: { code: "error.edit_not_found", params: {} } },
+      },
+    }, "s1"));
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }));
+    expect(screen.getByText(t("error.edit_not_found"))).toBeTruthy();
+    expect(screen.queryByText("old_text not found")).toBeNull();
+  });
+
+  it("says once that a command failed", () => {
+    const { container } = render(<ToolCard name="shell" phase="failed" args={{ command: "npm test" }}
+      output={"Command exited with code 2\nno tests found"} data={{ exit_code: 2 }} />);
+    expect(container.textContent).not.toContain("Command exited");
+    expect(container.textContent!.split(t("web.exit_code", { code: 2 }))).toHaveLength(2);
+    expect(screen.getByText("no tests found")).toBeDefined();
+  });
+
   it("does not add a failed label beside a shell exit code", () => {
     render(<ToolCard name="shell" phase="failed" args={{ command: "false" }} data={{ exit_code: 1 }} />);
-    expect(screen.getByText("exit 1")).toBeTruthy();
+    expect(screen.getByText(t("web.exit_code", { code: 1 }))).toBeTruthy();
     expect(screen.queryByText("failed")).toBeNull();
   });
 });
 
 describe("ToolCard states", () => {
+  it("says a command went to the background instead of how long starting it took", () => {
+    render(<ToolCard name="shell" phase="succeeded" args={{ command: "npm run dev" }} duration={449}
+      result={{ command_id: "cmd_1", output: "" }} />);
+    expect(screen.getByText("Moved to background")).toBeTruthy();
+    expect(screen.queryByText("449ms")).toBeNull();
+  });
+  it("gives the time of a command that ended, also when its output has more pages", () => {
+    render(<ToolCard name="shell" phase="succeeded" args={{ command: "npm test" }} duration={449}
+      result={{ command_id: "cmd_1", returncode: 0, output: "" }} />);
+    expect(screen.queryByText("Moved to background")).toBeNull();
+    expect(screen.getByText("449ms")).toBeTruthy();
+  });
+
   it("shows the errors an edit caused below its diff", () => {
     const data = { file: "a.py", new_errors: ["b.py:1:15 \"add\" is unknown (rule)"], more_new_errors: 2 };
     render(<ToolCard name="edit" phase="succeeded" args={{ file: "a.py" }} data={data} callId="edit1"

@@ -13,7 +13,12 @@ from typing import Any
 
 from ...domain.model.session.user_text import user_words
 from ..i18n import present, t, tool_error_text
-from ..rendering.permission import answer_text, arrange_choices, shell_note_code
+from ..rendering.permission import (
+    answer_text,
+    arrange_choices,
+    boundary_text,
+    private_memory_text,
+)
 from ..rendering.tool import shown_call
 
 MAX_TEXT = 20_000
@@ -62,7 +67,9 @@ def fenced(text: str) -> str:
 
 def tool_title(name: str, arguments: Json) -> str:
     if name == "shell":
-        title = " ".join(str(arguments.get("command") or name).split())
+        command, note = str(arguments.get("command") or name), str(arguments.get("description") or "")
+        # The first words of a script say nothing about it.
+        title = " ".join((note if note and "\n" in command.strip() else command).split())
     else:
         subject = next((str(arguments[key]) for key in _SUBJECT_ARGUMENTS if arguments.get(key)), "")
         title = " ".join(f"{name} {subject}".split())
@@ -265,14 +272,16 @@ def permission_options(prompt: Json) -> list[Json]:
 def permission_text(prompt: Json) -> str:
     """Everything the decision depends on, as Markdown. A title alone can hide part of a command."""
     reason = present(str(prompt.get("reason_code") or ""), prompt.get("reason_params") or {}, fallback=str(prompt.get("reason") or ""))
-    parts = [reason]
+    parts = [private_memory_text(prompt), reason]
     subject = str(prompt.get("command") or prompt.get("http_target") or prompt.get("subject") or "")
+    if prompt.get("command_note"):
+        parts.append(t("acp.command_note", note=prompt["command_note"]))
     if subject:
         parts.append(fenced(" ".join(filter(None, (str(prompt.get("http_method") or ""), subject)))))
-    if prompt.get("cwd"):
+    if prompt.get("cwd") and not prompt.get("in_project_root"):
         parts.append(t("acp.directory", cwd=prompt["cwd"]))
     if prompt.get("command"):
-        parts.append(present(shell_note_code(prompt), {"cwd": prompt.get("cwd", "")}, fallback=str(prompt.get("shell_note") or "")))
+        parts.append(boundary_text(prompt))
     if prompt.get("risk_flags"):
         parts.append(t("acp.risk", risk=", ".join(map(str, prompt["risk_flags"]))))
     for choice in prompt.get("choices") or ():

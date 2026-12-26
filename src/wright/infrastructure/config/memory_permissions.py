@@ -39,9 +39,9 @@ class MemoryPermissionRepository:
     def extension_paths(self):
         return tuple(str(path) for path in extension_directories())
 
-    def revision_token(self, identities):
+    def revision_token(self, identities, protected):
         return (self._revision, tuple((identity, self._session_revisions.get(identity, 0)) for identity in identities),
-            tuple(str(path) for path in protected_permission_paths(self.project)))
+            protected)
 
     def read(self):
         settings = deepcopy(self._settings)

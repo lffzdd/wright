@@ -78,6 +78,7 @@ export function useSessionStream({
           context_breakdown: snapshot.context_breakdown,
           accessed_files: snapshot.accessed_files,
           subagents: snapshot.subagents,
+          background_tasks: snapshot.background_tasks,
           queued_commands: snapshot.queued_commands ?? [],
           queue_depth: snapshot.queued_commands?.length ?? 0,
         } : current);
@@ -149,13 +150,13 @@ export function useSessionStream({
           api.commandStatus(sessionId, pending.commandId).then((record) => {
             if (!owned()) return;
             if (record.status === "unknown") {
-              updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: "The server does not know whether this command finished. It will not be sent with a new id." }));
+              updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: t("web.command_lost_hint") }));
             } else {
               updateDraft(sessionId, () => emptyDraft());
             }
           }).catch(() => {
             if (!owned()) return;
-            updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: "Not confirmed. Retry keeps this command id." }));
+            updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: t("web.command_unknown_hint") }));
           });
         }
       };

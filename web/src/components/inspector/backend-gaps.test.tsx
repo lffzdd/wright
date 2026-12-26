@@ -115,9 +115,13 @@ describe("backend data in workspace panels", () => {
     const state = view();
     state.plan = { steps: [
       { id: "done", title: "Done", status: "completed", started_at: 100, ended_at: 102, elapsed_ms: 2000 },
+      { id: "slow", title: "Slow", status: "completed", started_at: 100, ended_at: 225, elapsed_ms: 125_000 },
+      { id: "skipped", title: "Never started", status: "completed", started_at: null, ended_at: 225 },
       { id: "pending", title: "Next", status: "pending", started_at: null, ended_at: null },
     ] };
     const { container } = render(inspector(state));
+    const times = [...container.querySelectorAll(".step-time")].map((item) => item.textContent);
+    expect(times).toEqual(["2.0s", "2m 05s"]);
     // Duration on the row; the full wording and end time live in its label.
     expect(screen.getByLabelText(/^Elapsed 2\.0s \(including waits\) · Ended /).textContent).toBe("2.0s");
     expect(container.querySelector(".step-card.pending .step-time")).toBeNull();
@@ -167,7 +171,7 @@ describe("backend data in workspace panels", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Permissions/ }));
     await waitFor(() => expect(request).toHaveBeenCalled());
     fireEvent.click(await screen.findByText("How each decision is made"));
-    expect(await screen.findByText("File Write")).toBeTruthy();
+    expect(await screen.findByText("File write")).toBeTruthy();
     // Project-scoped conditional rules stay in the audit list; global denies are deduped to Always blocked.
     const conditional = screen.getAllByText(/Conditional rule/);
     expect(conditional.length).toBeGreaterThan(0);

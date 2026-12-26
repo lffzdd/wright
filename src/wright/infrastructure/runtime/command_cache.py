@@ -30,6 +30,9 @@ from uuid import uuid4
 from ...core.paths import project_id, wright_home
 from ...core.remove_tree import remove_tree
 from ...domain.policy.permission.credentials import SHELL_READS_OPENLY
+from .npm_packages import CONTENT, archives_for, uses_npm
+from .project_folders import folders_of
+from .uv_packages import clone, packages_for, user_cache, uses_uv
 
 _UNUSED_SECONDS = 30 * 24 * 3600
 _RECENT_SECONDS = 24 * 3600
@@ -150,6 +153,42 @@ def place_link(home: Path, cache: Path | None, name: str, target: Path) -> None:
     except OSError:
         # A command left something else where the folder should be.
         return
+
+
+def add_packages(cache: Path, command: str, folders: Iterable[Path]) -> None:
+    """Offer what the user's package managers have for what ``command`` may install in ``folders``."""
+    folders = folders_of(command, folders)
+    for uses, add in ((uses_uv, _add_wheels), (uses_npm, _add_npm_archives)):
+        if uses(command):
+            try:
+                add(cache, command, folders)
+            except (OSError, ValueError):
+                # Only a head start, as below.
+                continue
+
+
+def _add_wheels(cache: Path, command: str, folders: tuple[Path, ...]) -> None:
+    user = user_cache()
+    for package, wheels in packages_for(command, folders, user).items():
+        for name, unpacked in wheels.items():
+            with _folder(cache, ("cache", "uv", unpacked.parent.name)) as folder:
+                if unpacked.name not in os.listdir(folder):
+                    clone(unpacked, folder, unpacked.name)
+            with _folder(cache, ("cache", "uv", *package.relative_to(user).parts)) as folder:
+                for said in package.glob(f"{name}.*"):
+                    if said.suffix != ".lock":
+                        _copy_newer(said, folder, said.name)
+                _add_link(folder, name, Path(os.readlink(package / name)))
+        for index in user.glob(f"simple-v*/pypi/{package.name}.rkyv"):
+            with _folder(cache, ("cache", "uv", *index.parent.relative_to(user).parts)) as folder:
+                _copy_newer(index, folder, index.name)
+
+
+def _add_npm_archives(cache: Path, _command: str, folders: tuple[Path, ...]) -> None:
+    for parts, archive in archives_for(folders):
+        if not os.path.lexists(cache.joinpath("npm", *CONTENT, *parts)):
+            with _folder(cache, ("npm", *CONTENT, *parts[:-1])) as folder:
+                _copy_newer(archive, folder, parts[-1])
 
 
 def add_installed(cache: Path, *, rust: bool) -> None:
@@ -413,4 +452,4 @@ def _remove(path: Path) -> None:
     remove_tree(away)
 
 
-__all__ = ["add_installed", "caches_dir", "command_home", "place_link", "project_cache", "prune", "put_settings"]
+__all__ = ["add_installed", "add_packages", "caches_dir", "command_home", "place_link", "project_cache", "prune", "put_settings"]

@@ -131,6 +131,10 @@ class AccessScope:
         """Additional roots that no write grant covers, for display."""
         return tuple(root for root in self.additional if not self.can_write(root))
 
+    def is_project_folder(self, path: str) -> bool:
+        """Whether this is the folder the person opened, not a worktree or a folder inside it."""
+        return path == str(self.origin) and self.project_root in (None, self.origin)
+
     def shell_fingerprint(self, execution_mode: str) -> str:
         # Temporary folders are left out: they differ per session, and a
         # remembered command would never match again.

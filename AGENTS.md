@@ -30,6 +30,13 @@ WRIGHT_BROWSER_INTEGRATION=1 uv run --group e2e pytest -q -n 0 tests/runtime/tes
 uv run python scripts/live_models.py --runs 1
 ```
 
+会话行为评测（同样用真实模型，约 1 分钟）：改停止、插话、排队、后台任务、唤醒、循环、回退、恢复或压缩后跑。
+通过不等于没问题，也看一眼结果文件里的 `shown`（屏幕上的对话）。只为真出过的问题加场景：
+
+```bash
+uv run python scripts/session_eval.py
+```
+
 ## 设计文档
 
 改动以下部分前，先读对应文档：

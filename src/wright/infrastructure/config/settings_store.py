@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from ...core.file_lock import FileLock
+from ...core.json_file import replace_text
 from ...core.paths import project_settings_path, user_settings_path
 from ...domain.model.settings import SettingScope, SettingsError
-from .files import replace_text
 
 _LOCK = threading.RLock()
 

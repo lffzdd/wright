@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ...application.composition.memory_assembly import assemble_memory_service
@@ -21,7 +22,12 @@ from ...application.session_runtime.errors import SessionServiceError
 from ...application.workspace.catalog import WorkspaceCatalogError
 from ...application.workspace.changes import DiffError, list_changes
 from ...application.workspace.documents import DocumentError
-from ...application.workspace.files import PathRejected, list_directory, read_text
+from ...application.workspace.files import (
+    PathRejected,
+    list_directory,
+    picture,
+    read_text,
+)
 from ...application.workspace.folders import FolderBrowseError, browse_folders
 from ...application.workspace.git_status import summarize_git
 from ...application.workspace.journal import ChangeJournalError
@@ -60,7 +66,9 @@ from ...application.workspace.skill_files import (
 )
 from ...core.paths import project_id
 from ...domain.model.workspace.project import ProjectContext
+from ..command_names import session_commands
 from ..session_operations import run_on_session
+from ..skill_text import localized_skills
 from .auth import BootstrapAuth
 from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
@@ -194,8 +202,10 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     @router.get("/commands")
     def commands(request: Request) -> list[dict[str, str]]:
         require(request)
+        # In the interface language, as the terminals say it.
+        described = {command.name: command.description for command in session_commands()}
         return [
-            {"name": command.name, "description": command.description, "usage": command.usage}
+            {"name": command.name, "description": described.get(command.name, command.description), "usage": command.usage}
             for command in SLASH_COMMANDS.values()
             if command.handler is not None
         ]
@@ -424,6 +434,20 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         root, _owner = _read_root(manager, session_id, project_id)
         return _files(root, path, listing=False)
 
+    @router.get("/sessions/{session_id}/picture")
+    def session_picture(session_id: str, request: Request, path: str, project_id: str | None = None) -> FileResponse:
+        require(request)
+        root, _owner = _read_root(manager, session_id, project_id)
+        try:
+            found, media_type = picture(root, path)
+        except PathRejected as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        # The agent may draw it again. A drawing opened by its address must not run what it contains.
+        return FileResponse(found, media_type=media_type, headers={
+            "Cache-Control": "no-cache",
+            "Content-Security-Policy": "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox",
+        })
+
     @router.get("/sessions/{session_id}/search")
     def session_search(
         session_id: str, request: Request, q: str = "", kind: str = "file", project_id: str | None = None,
@@ -638,7 +662,8 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     def skills(registered_id: str, request: Request) -> dict[str, Any]:
         require(request)
         root = resolve_project_root(manager, registered_id)
-        return list_skills(root, skill_store(), skill_switches(root))
+        view = list_skills(root, skill_store(), skill_switches(root))
+        return {**view, "skills": localized_skills(view["skills"])}
 
     @router.get("/workspaces/{registered_id}/skills/{skill_id}")
     def skill(registered_id: str, skill_id: str, scope: str, request: Request) -> dict[str, Any]:

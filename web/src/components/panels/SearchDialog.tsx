@@ -1,13 +1,19 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../ui/Icon";
 import { Select } from "../ui/Select";
 import { api } from "../../api";
 import { useT } from "../../i18n";
-import { SECTIONS, type SectionId } from "./settings/entries";
+import type { SessionSummary } from "../../types";
+import { resultEntry, useOwnEntries } from "./paletteEntries";
+import type { SectionId } from "./settings/entries";
 import { PanelNotice, noteOf, type Notice } from "./shared";
 
+const NO_SESSIONS: SessionSummary[] = [];
+const intoView = (row: HTMLButtonElement | null) => row?.scrollIntoView?.({ block: "nearest" });
+
 export function SearchDialog({
-  sessionId, projectId, close, openFile, openSession, openSettings, previewFiles = false,
+  sessionId, projectId, close, openFile, openSession, openSettings, newSession,
+  sessions = NO_SESSIONS, previewFiles = false,
 }: {
   sessionId: string | null;
   projectId: string | null;
@@ -15,6 +21,9 @@ export function SearchDialog({
   openFile: (path: string) => void;
   openSession?: (sessionId: string) => void | Promise<void>;
   openSettings?: (section?: SectionId) => void;
+  newSession?: () => void;
+  /** The sessions of the list, offered before anything is typed. */
+  sessions?: SessionSummary[];
   previewFiles?: boolean;
 }) {
   const tr = useT();
@@ -24,6 +33,7 @@ export function SearchDialog({
   const [notice, setNotice] = useState<Notice>({ tone: "idle", text: "" });
   const [preview, setPreview] = useState<{ path: string; content: string } | null>(null);
   const [shown, setShown] = useState(false);
+  const [chosen, setChosen] = useState(0);
   const generation = useRef(0);
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setShown(true));
@@ -50,7 +60,7 @@ export function SearchDialog({
   const searchAfterTyping = useEffectEvent(() => run());
   useEffect(() => {
     ++generation.current;
-    setResults([]); setPreview(null); setNotice({ tone: "idle", text: "" });
+    setResults([]); setChosen(0); setPreview(null); setNotice({ tone: "idle", text: "" });
     if (!query.trim()) return;
     typing.current = window.setTimeout(() => { searchAfterTyping().catch(() => undefined); }, 250);
     return () => window.clearTimeout(typing.current);
@@ -75,36 +85,52 @@ export function SearchDialog({
       setNotice({ tone: "ok", text: "" });
     } catch (error) { if (request === generation.current) setNotice(noteOf(error)); }
   };
-  const matchingSections = query.trim()
-    ? SECTIONS.filter((section) => `${tr("web.settings")} ${tr(`web.settings.section.${section}`)}`.toLowerCase()
-      .includes(query.trim().toLowerCase()))
-    : [];
+  const open = (id: string) => { Promise.resolve(openSession?.(id)).catch((error) => setNotice(noteOf(error))); };
+  const own = useOwnEntries({
+    query, sessions, current: sessionId, openSession: openSession && open, openSettings, newSession,
+  });
+  const found = results.map((item, index) => resultEntry(item, index, () => {
+    activate(item).catch(() => undefined);
+  }));
+  const groups = found.length ? [...own, { title: tr(`web.panel.kind_${kind}`), entries: found }] : own;
+  const entries = groups.flatMap((group) => group.entries);
+  const picked = Math.min(chosen, entries.length - 1);
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      if (entries.length) setChosen((picked + step + entries.length) % entries.length);
+    }
+    if (event.key !== "Enter") return;
+    if (entries.length) entries[picked].run();
+    else run().catch(() => undefined);
+  };
   return <div className={`overlay palette-overlay${shown ? " show" : ""}`} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
     <div className="palette" role="dialog" aria-modal="true" aria-labelledby="search-title">
       <div className="pal-in">
         <Icon name="search" />
-        <input autoFocus id="search-title" aria-label={tr("web.search")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } if (event.key === "Enter" && !event.nativeEvent.isComposing) run(); }} placeholder={tr("web.search")} />
-        <Select className="field-select" ariaLabel="Search kind" value={kind} onChange={setKind}
+        <input autoFocus id="search-title" aria-label={tr("web.search")} value={query} onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={onKeyDown} placeholder={tr("web.search")} />
+        <Select className="pal-kind" ariaLabel={tr("web.panel.search_kind")} value={kind} onChange={setKind}
           options={["file", "content", "task", "symbol"].map((value) => ({ value, label: tr(`web.panel.kind_${value}`) }))} />
       </div>
       <PanelNotice notice={notice} />
       <div className="pal-list change-list">
-        {openSettings && !query.trim() && <button type="button" className="pal-i" onClick={() => openSettings()}>
-          <Icon name="sliders" size={15} /><span className="lbl">{tr("web.settings")}</span>
-        </button>}
-        {openSettings && matchingSections.map((section) => <button type="button" className="pal-i" key={section}
-          onClick={() => openSettings(section)}><Icon name="sliders" size={15} />
-          <span className="lbl">{tr(`web.settings.section.${section}`)}</span></button>)}
-        {results.length ? results.map((item, index) => {
-        const path = String(item.path ?? item.name ?? item.title ?? item.id ?? index);
-        const line = item.line ? `:${item.line}` : "";
-        return <button type="button" className={`pal-i${index === 0 ? " sel" : ""}`} key={`${path}-${index}`} onClick={() => activate(item)}>
-          <span className="lbl">{item.kind ? `${item.kind} ` : ""}{path}{line}</span>
-          {typeof item.text === "string" && <span className="d">{item.text.trim().slice(0, 80)}</span>}
-        </button>;
-      }) : <p className="pal-empty">{query.trim() ? tr("web.panel.no_matches") : tr("web.panel.search_empty")}</p>}</div>
+        {groups.map((group) => <section key={group.title} aria-label={group.title}>
+          <div className="pal-h">{group.title}</div>
+          {group.entries.map((entry) => <button type="button" key={entry.key} ref={entry === entries[picked] ? intoView : null}
+            className={`pal-i${entry === entries[picked] ? " sel" : ""}`} onClick={entry.run}>
+            {entry.icon}<span className="lbl">{entry.label}</span>
+            {entry.detail && <span className="d">{entry.detail}</span>}
+          </button>)}
+        </section>)}
+        {!entries.length && <p className="pal-empty">{tr(query.trim() ? "web.panel.no_matches" : "web.panel.search_empty")}</p>}
+      </div>
       <div className="pal-foot">
-        <span><kbd>↵</kbd>{tr("web.panel.search")}</span>
+        <span><kbd>↑↓</kbd>{tr("web.panel.choose")}</span>
+        <span><kbd>↵</kbd>{tr("web.panel.open")}</span>
         <span><kbd>Esc</kbd>{tr("web.close")}</span>
       </div>
       {preview && <section className="palette-preview" aria-label="File preview"><h3>{preview.path}</h3><pre className="term-body">{preview.content || tr("web.empty_file")}</pre></section>}

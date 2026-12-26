@@ -97,8 +97,8 @@ _MODE_ADVICE = {
         "Do not try them. For a task that needs changes, read what matters, record the steps of the work "
         "itself with update_plan and end the turn with the plan: what changes in which files, how it will be "
         "checked, and any decision that is the user's. Leave the steps still to be carried out pending; waiting "
-        "for the go-ahead is not blocked. The user is shown a way to start the plan next to your answer, so do "
-        "not tell them to change modes. If they ask for something else about the plan, revise it."
+        "for the go-ahead is not blocked. The user is told separately how to start the plan, so do "
+        "not write about modes, buttons or how to go on. If they ask for something else about the plan, revise it."
     ),
 }
 

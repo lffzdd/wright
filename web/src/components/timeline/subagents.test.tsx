@@ -121,7 +121,7 @@ describe("subagents started together", () => {
     const state = view(true, [agent({ status: "running", result: "", steps_used: 4, total_tokens: 12_000,
       started_at: 1000, ended_at: null, tool_call_id: "a" })], turn([calls[0]]));
     const { container } = render(<Timeline state={state} />);
-    expect(container.querySelector(".subagent-note")?.textContent).toBe("4 steps · 12k tokens");
+    expect(container.querySelector(".subagent-note")?.textContent).toBe("4 steps · 12K tokens");
     expect(container.querySelector(".subagent-card .tool-meta-part")?.textContent).toBe("1m 05s");
   });
 

@@ -4,6 +4,8 @@ import type { ExecutionMode } from "../types";
 
 /** Choices made on the new-session screen; `model` stays unset until someone picks one. */
 export type DraftPolicy = { interaction_mode: string; permission_mode: string; model?: string };
+/** Where the composer keeps its text until the project is known. */
+export const LOCAL_DRAFT = "draft:local";
 export type UpdateDraft = (owner: string, patch: (current: Draft) => Draft) => void;
 
 /**
@@ -39,6 +41,13 @@ export function useDrafts() {
     [updateDraft],
   );
 
+  /** What was typed before the project was known goes on as that project's draft. */
+  const adoptLocalDraft = useCallback((owner: string) => setDrafts((current) => {
+    const { [LOCAL_DRAFT]: typed, ...rest } = current;
+    if (!typed || typed.phase !== "idle" || owner === LOCAL_DRAFT || rest[owner]) return current;
+    return { ...rest, [owner]: typed };
+  }), []);
+
   /** A new default applies to unsent drafts whose execution mode nobody picked. */
   const setDefaultExecution = useCallback((mode: ExecutionMode) => {
     defaultExecution.current = mode;
@@ -57,7 +66,7 @@ export function useDrafts() {
   }, []);
 
   return {
-    draftsRef, draftPolicy, updateDraft, draftFor, currentDraft, resetDraft,
+    draftsRef, draftPolicy, updateDraft, draftFor, currentDraft, resetDraft, adoptLocalDraft,
     setDefaultExecution, setDefaultPermission, chooseDraftPolicy,
   };
 }

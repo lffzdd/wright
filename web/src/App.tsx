@@ -4,15 +4,16 @@ import { CodeWrapContext } from "./components/code/codeWrap";
 import { useT } from "./i18n";
 import { composerConnection, tabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
-import { consoleSettings } from "./app/consoleSettings";
+import { consoleSettings, useDocumentStyle } from "./app/consoleSettings";
 import {
   Inspector, MemoryPage, SchedulesPage, SearchDialog, SettingsPage, SkillsPage, usePartsAhead,
 } from "./app/parts";
 import { useAppearance } from "./app/useAppearance";
+import { useDefaultModel } from "./app/useDefaultModel";
 import { useConsoleBoot } from "./app/useConsoleBoot";
 import { useConsolePreferences } from "./app/useConsolePreferences";
 import { useCapabilityCounts } from "./app/useCapabilityCounts";
-import { useDrafts } from "./app/useDrafts";
+import { LOCAL_DRAFT, useDrafts } from "./app/useDrafts";
 import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
 import { useGitStatus } from "./app/useGitStatus";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
@@ -26,7 +27,7 @@ import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
 import { withFileReference } from "./components/composer/draft";
 import { ComposerBars } from "./components/composer/ComposerBars";
-import { Composer, ComposerHints } from "./components/composer/Composer";
+import { Composer } from "./components/composer/Composer";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { ResizeHandle } from "./components/ui/ResizeHandle";
 import type { SectionId } from "./components/panels/settings/entries";
@@ -40,7 +41,7 @@ import { useTerminalPanel } from "./app/useTerminalPanel";
 import { ContextRing } from "./components/session/ContextRing";
 import { ArchivedSessions } from "./components/session/ArchivedSessions";
 import { SessionRail } from "./components/session/SessionRail";
-import { sessionTitle } from "./components/session/session";
+import { sessionTitle, titleOf } from "./components/session/session";
 import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
 import { confirmDialog, DialogHost } from "./components/ui/dialogs";
 import { Icon } from "./components/ui/Icon";
@@ -94,12 +95,9 @@ export default function App() {
   const { sessions, selected, browsing, refreshSessions } = list;
   usePartsAhead(booted, selected !== null);
   const ui = consoleSettings(settingsView);
+  const defaultModel = useDefaultModel(project, settingsView);
   const terminal = useTerminalPanel(ui.terminalDock, compactViewport, { open: openInspector, close: closeInspector });
-  useEffect(() => {
-    document.documentElement.dataset.accent = ui.accent;
-    document.documentElement.dataset.mono = ui.monoFont;
-    document.documentElement.toggleAttribute("data-calm", ui.reducedMotion);
-  }, [ui.accent, ui.monoFont, ui.reducedMotion]);
+  useDocumentStyle(ui);
   useConsoleNotifications(sessions, ui.notifications, ui.approvalSound);
   const serverLatency = useServerLatency(booted);
   const selectedProjectId = String(workspaceId.current || project?.project_id || "");
@@ -151,7 +149,7 @@ export default function App() {
   };
   const openSession = async (sessionId: string) => {
     const session = await actions.findSession(sessionId);
-    if (!session) { setFatal("This task is no longer available."); return; }
+    if (!session) { setFatal(tr("web.session_gone")); return; }
     selectSession(session); setPanel(null);
   };
   const renameSession = (session: { session_id: string; user_goal?: string }, title: string) => {
@@ -163,7 +161,8 @@ export default function App() {
   const execution = state?.session.execution ?? state?.session.status;
   const running = execution === "running" || execution === "waiting_for_input";
   const directoryQueued = execution === "queued";
-  const draftKey = projectKey() ? `draft:${projectKey()}` : "draft:local";
+  const cardWaits = browsing === "live" && Boolean(state?.pending_interactions.length);
+  const draftKey = projectKey() ? `draft:${projectKey()}` : LOCAL_DRAFT;
   const composerOwner = selected && browsing !== "draft" ? selected : draftKey;
   const draft = drafts.draftFor(composerOwner);
   const selectedWorkspace = workspaces.workspaces.find((item) => item.project_id === workspaceId.current);
@@ -219,7 +218,7 @@ export default function App() {
     workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
     composer={{
       sendWithModifier: ui.sendWithModifier, projectId: projectKey() || null, models,
-      currentModel: drafts.draftPolicy.model || String(project?.default_model ?? ""),
+      currentModel: drafts.draftPolicy.model || defaultModel,
       modelOverview: settingsView?.models, onManageModels: () => openSettings("models"),
       onModel: (model) => drafts.chooseDraftPolicy({ model }),
       interactionMode: drafts.draftPolicy.interaction_mode, permissionMode: drafts.draftPolicy.permission_mode,
@@ -251,7 +250,7 @@ export default function App() {
         onCreate={() => { startDraft(); list.remember(null); }}
         open={railOpen}
         collapsed={!sidebarOpen && !compactViewport}
-        connectionLatency={serverLatency}
+        connectionLatency={state?.connection === "reconnecting" ? null : serverLatency}
         workspaces={workspaces.workspaces}
         onSelectWorkspace={(projectId) => {
           workspaces.selectWorkspace(projectId);
@@ -310,25 +309,24 @@ export default function App() {
           <Timeline
             key={state.session.session_id}
             state={state}
-            restoreScroll={ui.restoreSession}
+            restoreScroll={ui.restoreSession} queuedBehind={titleOf(sessions, state.session.queue_name, tr)}
             revealCall={focus.callFocus?.sessionId === state.session.session_id ? focus.callFocus : null}
-            messageActions={actions.messageActions}
+            messageActions={actions.messageActions && { ...actions.messageActions, modelSettings: () => openSettings("models") }}
             onViewChanges={() => showInspectorTab("changes")}
             onSuggest={(text) => toComposer((current) => ({ ...current, prompt: text }))}
           >
           {(jump) => <>
           {browsing === "preview" && state.session.recoverable === false && <p className="hint conversation-footnote">{tr("web.history_unavailable")}</p>}
-          {browsing === "live" && state.pending_interactions.length > 0 && (
+          {/* The way back stands above a waiting card, which it would cover. */}
+          {cardWaits && <>{jump}
             <InteractionDock
-              sessionId={state.session.session_id}
+              sessionId={state.session.session_id} root={state.session.execution_root}
               pending={state.pending_interactions}
-              root={state.session.execution_root}
               respond={(requestId, answer) => respondToInteraction(requestId, answer)}
-            />
-          )}
+            /></>}
           <div className="composer-wrap">
             <div className="composer-inner">
-            {jump}
+            {!cardWaits && jump}
             <ComposerBars state={state} live={browsing === "live"} busy={Boolean(running || directoryQueued)}
               onOpenSubagents={() => showInspectorTab("task")} onStop={() => { cancelTurn().catch(() => undefined); }}
               onCancelQueued={(target) => {
@@ -360,11 +358,10 @@ export default function App() {
                   composerOwner, commandId, prompt, attachmentIds, documentIds ?? [], references ?? [],
                 )}
               cancel={async () => { await cancelTurn(); }}
-              cancelAll={state.queued_commands?.length
+              cancelAll={state.queued_commands?.length > (state.active_turn ? 0 : 1)
                 ? async () => { await sendCommand({ type: "turn.cancel_all", command_id: crypto.randomUUID() }); }
                 : undefined}
             />
-            <ComposerHints />
             </div>
           </div>
           </>}
@@ -393,9 +390,9 @@ export default function App() {
     {fatal && project && <div className="toast" role="alert"><Warning size={16} /><span>{fatal}</span><button className="icon-button" onClick={() => setFatal("")} aria-label={tr("web.dismiss")}><X size={14} /></button></div>}
     {panel === "search" && <SearchDialog sessionId={selected} projectId={state?.session.project_id || workspaceId.current || launchProject || null} previewFiles={!selected} close={() => setPanel(null)} openFile={(path) => {
       if (!selected) return;
-      focus.focusFile(selected, path);
-      setPanel(null); openInspector();
-    }} openSession={openSession} openSettings={openSettings} />}
+      focus.focusFile(selected, path); setPanel(null); openInspector();
+    }} openSession={openSession} openSettings={openSettings}
+      sessions={sessions} newSession={() => { setPanel(null); startDraft(); list.remember(null); }} />}
     {settings.mounted && <SettingsPage key={settings.generation} theme={appearance.themeChoice}
       onRuntimeSaved={runtimeSaved}
       onConfigurationApplied={() => preferences.refreshConfiguration(selectedProjectId || null)}

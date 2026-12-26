@@ -1,3 +1,3 @@
-from .engine import INSTALL_HINT, PlaywrightEngine, browser_available
+from .engine import INSTALL_HINT, PlaywrightEngine, browser_available, why_unavailable
 
-__all__ = ["INSTALL_HINT", "PlaywrightEngine", "browser_available"]
+__all__ = ["INSTALL_HINT", "PlaywrightEngine", "browser_available", "why_unavailable"]

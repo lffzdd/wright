@@ -1,9 +1,9 @@
+import { formatDuration, formatTokens } from "../../numbers";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { RecordedRequest } from "../../types";
-import { formatTokens } from "../composer/RunStatus";
 import { CacheRate } from "../ui/CacheRate";
 import { ContextRequestDialog } from "./ContextRequest";
 
@@ -26,11 +26,16 @@ function RequestUsage({ usage }: { usage: Usage }) {
 }
 
 /** What the model sent back for one request: thinking, text and tool calls. */
-function Reply({ response }: { response: NonNullable<RecordedRequest["response"]> }) {
+function Reply({ response, model }: { response: NonNullable<RecordedRequest["response"]>; model?: string }) {
   const tr = useT();
   const calls = response.tool_calls ?? [];
+  const seconds = response.duration_ms != null ? formatDuration(response.duration_ms) : "";
   return <section className="req-reply" aria-label={tr("web.requests.reply")}>
-    <h3>{tr("web.requests.reply")}</h3>
+    <header className="req-reply-head">
+      <h3>{tr("web.requests.reply")}</h3>
+      <span className="ctx-request-source">{[model, seconds].filter(Boolean).join(" · ")}</span>
+      {response.usage ? <RequestUsage usage={response.usage} /> : null}
+    </header>
     {response.reasoning ? <>
       <h4>{tr("web.requests.reasoning")}</h4>
       <pre className="req-reply-text">{response.reasoning}</pre>
@@ -87,8 +92,7 @@ export function RequestHistoryDialog({ sessionId, turn = 0, requestIds, onClose 
     const translated = tr(key);
     return translated === key ? id.replace(/[_-]+/g, " ") : translated;
   };
-  const meta = reply?.meta;
-  const seconds = reply?.response?.duration_ms != null ? `${(reply.response.duration_ms / 1000).toFixed(1)}s` : "";
+  const model = reply?.meta?.model;
   const extra = total > 0 ? <span className="req-nav">
     <button type="button" className="icon-button ctx-request-tool" disabled={index === 0}
       aria-label={tr("web.requests.previous")} title={tr("web.requests.previous")} onClick={() => setIndex(index - 1)}>
@@ -99,11 +103,10 @@ export function RequestHistoryDialog({ sessionId, turn = 0, requestIds, onClose 
       aria-label={tr("web.requests.next")} title={tr("web.requests.next")} onClick={() => setIndex(index + 1)}>
       <CaretRight size={14} aria-hidden="true" />
     </button>
-    {meta?.model ? <span className="ctx-request-source">{[meta.model, seconds].filter(Boolean).join(" · ")}</span> : null}
-    {reply?.response?.usage ? <RequestUsage usage={reply.response.usage} /> : null}
+    {model && !reply?.response ? <span className="ctx-request-source">{model}</span> : null}
   </span> : null;
   return <ContextRequestDialog load={load} label={label} onClose={onClose} title={tr("web.requests.title")} extra={extra}
     failedText={tr("web.requests.none")}
     sourceText={tr(reply?.calibrated_used != null ? "web.requests.counted" : "web.context.request_estimated")}
-    after={reply?.response ? <Reply response={reply.response} /> : null} />;
+    after={reply?.response ? <Reply response={reply.response} model={model} /> : null} />;
 }

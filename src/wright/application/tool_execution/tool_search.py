@@ -401,7 +401,8 @@ def unwrap_call_tool(
     if direct or reachable_by_call_tool(name, registry):
         return unwrapped, None
     return unwrapped, ToolResult.fail(
-        f"Unknown tool: {name}. Use tool_search to find specialized tools."
+        f"Unknown tool: {name}. Use tool_search to find specialized tools.",
+        code="error.tool_unknown", params={"tool": name},
     )
 
 
@@ -427,5 +428,6 @@ def unavailable_tool_result(name: str) -> ToolResult:
     """Failure for a call to a name the model was not offered in any way."""
     return ToolResult.fail(
         f"Tool is not available this turn: {name}. Use tool_search to find "
-        "specialized tools."
+        "specialized tools.",
+        code="error.tool_unknown", params={"tool": name},
     )

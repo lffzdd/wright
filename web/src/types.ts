@@ -211,12 +211,16 @@ export type Interaction = {
   http_method?: string;
   http_target?: string;
   shell_note?: string;
+  /** What the agent says the command does. */
+  command_note?: string;
   execution_mode?: ExecutionMode;
   sandbox_readable?: string[];
   sandbox_writable?: string[];
   /** Everything but credentials can be read, not only `sandbox_readable`. */
   sandbox_reads_openly?: boolean;
   publication?: Publication;
+  /** Private memory this call would send out. */
+  private_memory?: { code: string; params?: Record<string, string> };
   choices?: Array<{
     id: string;
     label: string;
@@ -249,7 +253,7 @@ export type TimelineItem = {
   interjection?: boolean;
   attachments?: Attachment[];
   output?: string;
-  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command";
+  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command" | "wake";
   status?: string;
   /** A shell command the person ran with `!`; `note` says what else there is to know about its end. */
   command?: string;
@@ -265,6 +269,7 @@ export type TimelineItem = {
   /** On a failed turn: which common failure `text` is, to explain it in the interface language. */
   code?: string;
   params?: Record<string, string>;
+  /** The tool, or on a `wake` what made Wright go on by itself; `text` then says which one. */
   name?: string;
   phase?: string;
   call_id?: string;
@@ -282,8 +287,20 @@ export type TimelineItem = {
     cache_write_tokens?: number | null; reasoning_tokens?: number | null; cost_usd?: number | null;
   } | null;
   model_turns?: number | null;
+  /** What the turn left changed in the project, its commands and subagents included; absent without a record. */
+  turn_changes?: TurnChanges | null;
   /** Follow-up prompts the agent suggests after a turn; not sent by the server yet. */
   suggestions?: string[];
+};
+
+export type TurnChanges = {
+  count: number;
+  additions: number;
+  deletions: number;
+  /** The first hundred of `count`. */
+  files: Array<{
+    path: string; kind: string; additions: number; deletions: number; binary?: boolean; renamed_from?: string;
+  }>;
 };
 
 /** One thing inside a context category, e.g. a single tool result or one MCP server's tools. */
@@ -416,6 +433,8 @@ export type ReviewChange = {
   can_revert?: boolean;
   reason?: string;
   committed?: boolean;
+  /** The tool calls that changed it, oldest first. */
+  calls?: { tool_name?: string }[];
 };
 
 export type GitChangeScope = "working" | "unstaged" | "staged";
@@ -518,6 +537,12 @@ export type Grants = {
 /** A snapshot without the conversation, for a page that already follows the event stream. */
 export type SessionPanels = Omit<Snapshot, "history" | "timeline" | "active_turn">;
 
+export type BackgroundTask = {
+  number: number; kind: "command" | "agent"; id: string; name: string; started_at: number | null; ports: number[];
+  /** What a command runs; ``name`` may be the agent's own words for it. */
+  command?: string;
+};
+
 export type Snapshot = {
   stream_id: string;
   last_seq: number;
@@ -540,6 +565,8 @@ export type Snapshot = {
     error?: string; error_code?: string; error_params?: Record<string, string>;
     result?: string; cost_usd?: number | null;
   }>;
+  /** What runs besides the conversation; subagents are listed here too. */
+  background_tasks?: BackgroundTask[];
   accessed_files?: Array<{
     path: string; access?: string; tool?: string; call_id?: string; count?: number; tools?: Record<string, number>;
     last_calls?: Record<string, string>;
@@ -562,6 +589,7 @@ export type Snapshot = {
   };
   /** Configured MCP servers; not sent by the server yet. */
   mcp_servers?: McpServerView[];
+  project_hooks?: ProjectHooksView;
 };
 
 /**
@@ -875,6 +903,15 @@ export type HookRun = {
   /** Why it was denied, or the error; empty otherwise. */
   detail: string;
 };
+/** The hooks a repository brings along. They run once the person approved them. */
+export type ProjectHooksView = {
+  status: "none" | "unasked" | "approved" | "rejected";
+  files: string[];
+  hooks: { event: string; matcher: string; command: string }[];
+  /** Files and hooks that Wright cannot use. */
+  problems: { file: string; text: string; code?: string; params?: Record<string, string> }[];
+};
+
 export type HooksView = {
   /** The file sessions opened from now on will read; empty for none. */
   path: string;
@@ -981,6 +1018,7 @@ export type ConfigFileView = {
 
 /** Files changed since a message, and what a rewind to it can do with each. */
 export type RewindFiles = {
-  files: { path: string; action: "restore" | "delete" | "unchanged" | "blocked"; reason: string }[];
+  /** `during` names the command a file changed under, when it was not an edit of the agent. */
+  files: { path: string; action: "restore" | "delete" | "unchanged" | "blocked"; reason: string; during?: string }[];
   revision: string;
 };

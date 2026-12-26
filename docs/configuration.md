@@ -68,4 +68,18 @@ Where two disagree, the more specific one wins. Wright cuts each file at 20,000 
 
 ## Run a hook
 
-The [hook example](../examples/lifecycle-hooks.example.json) shows how to run checks before a tool call or when the agent stops. The script names are placeholders. Supply your own reviewed scripts and remove unused entries. Run `wright --hooks-config /absolute/path/to/hooks.json` to enable the file. Hooks run locally without a separate tool approval. Inspect the commands before enabling them.
+The [hook example](../examples/lifecycle-hooks.example.json) shows how to run checks before a tool call or when the agent stops. The script names are placeholders. Supply your own reviewed scripts and remove unused entries. Run `wright --hooks-config /absolute/path/to/hooks.json` to enable the file once, or set `hooks.config` to its path in `~/.wright/settings.json` to use it in every session. In `matcher`, separate several tools with `|`, for example `edit|write`; `*` stands for any text.
+
+A file in the format of Claude Code works too, so you can name `~/.claude/settings.json` itself. Its hooks see their own tool names, such as `Bash`. Events that Wright does not have, such as `Notification`, are skipped.
+
+### Hooks that a repository brings along
+
+A repository can carry hooks in `.claude/settings.json`, `.claude/settings.local.json` or `.wright/hooks.json`. They do not run until you approve them. Wright shows the commands when you open the project, and you answer once for all of them:
+
+- **Web console:** choose **Run them** or **Don't run** above the message box. Settings shows them later, where you can change the answer.
+- **Terminal:** enter `/hooks` to look at them, then `/hooks trust` or `/hooks distrust`. The open session follows at once.
+- **Outside a session, for example before `wright -p` or in an editor:** run `wright hooks`, then `wright hooks trust` or `wright hooks distrust` in the project folder.
+
+Wright remembers the answer for the project, including the worktrees that Wright makes for it, and asks again when the repository changes the hooks. In CI, set `WRIGHT_TRUST_PROJECT_HOOKS=1` (`hooks.trust_project`) to run them without asking; use it only for repositories you trust.
+
+Hooks run locally, outside the sandbox and without a separate tool approval. Inspect the commands before enabling them.

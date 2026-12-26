@@ -229,3 +229,87 @@ def test_global_save_does_not_leave_a_project_copy(tmp_path):
     session = _finished_turn(tmp_path, [(ToolCall("memory_write", args, "c"), saved)])
     assert manager.record_episode(session, args["content"]) is None
     assert manager.service.get_fact(saved.data["fact"]["id"]).space_id == "global"
+
+
+@pytest.mark.parametrize("spaces", [
+    ("repo", "repo"), ("global", "global"), ("repo", "global"), ("repo", "failed"), ("failed",),
+])
+def test_memory_only_writes_leave_no_unlinked_project_copy(tmp_path, spaces):
+    manager, tools = _setup(tmp_path)
+    parts = ["默认用中文回答。", "每次回答都要包含标记 MIST-47。"]
+    message = "".join(parts[:len(spaces)])
+    manager.observe_session(_session(message))
+    actions = []
+    ids = []
+    for i, space in enumerate(spaces):
+        args = {"space": "repo" if space == "failed" else space, "content": parts[i], "subject": "user",
+                    "kind": "invalid" if space == "failed" else "preference", "separate": bool(i)}
+        result = tools["memory_write"].call(args)
+        assert result.ok == (space != "failed")
+        if result.ok:
+            ids.append(result.data["fact"]["id"])
+        actions.append((ToolCall("memory_write", args, str(i)), result))
+    session = _finished_turn(tmp_path, actions)
+    session.current_goal = lambda: message
+    session.message_records[0].message["content"] = message
+    manager._side_query = Mock()
+    manager.finalize_turn(session, message, extract_semantic=True)
+    manager.flush_extraction(session)
+    if ids:
+        manager.service.forget(ids[0], actor="user")
+    if len(ids) == 2:
+        assert manager.service.get_fact(ids[1]).content == parts[1]
+    assert not manager.service.list_episodes()
+    manager._side_query.assert_not_called()
+
+
+@pytest.mark.parametrize("work", ["read", "agent", "remaining"])
+def test_two_project_writes_preserve_independent_work(tmp_path, work):
+    manager, tools = _setup(tmp_path)
+    parts = ["部署前先构建。", "合并需要两人批准。"]
+    remaining = "服务端口是 9090。"
+    message = "".join(parts) + remaining
+    manager.observe_session(_session(message))
+    actions = []
+    for i, part in enumerate(parts):
+        args = {"content": part, "subject": "project", "kind": "fact", "separate": bool(i)}
+        result = tools["memory_write"].call(args)
+        assert result.ok
+        actions.append((ToolCall("memory_write", args, str(i)), result))
+    if work == "read":
+        actions.append((ToolCall("read", {"path": "README.md"}, "d"), ToolResult.success()))
+    session = _finished_turn(tmp_path, actions)
+    if work == "agent":
+        session.control_plane.tree_summary = lambda _: [{"id": "child", "status": "completed"}]
+    session.current_goal = lambda: message
+    session.message_records[0].message["content"] = message
+    manager._side_query = Mock(return_value=SideQueryResult('{"declined":[],"facts":[]}', False, "", None, 1, "mock"))
+    manager.finalize_turn(session, message, extract_semantic=True)
+    if work == "remaining":
+        assert not manager.service.list_episodes()
+        manager.flush_extraction(session)
+        packet = manager._side_query.call_args.args[1].split("Sources (cite only ids")[1]
+        assert remaining in packet and not any(text in packet for text in parts)
+    else:
+        assert manager.service.list_episodes()[0].goal == message
+
+
+def test_deferred_multi_write_beyond_episode_tool_limit_leaves_no_project_copy(tmp_path):
+    manager, tools = _setup(tmp_path)
+    message = "默认用中文回答。每次用列表。"
+    manager.observe_session(_session(message))
+    actions = [(ToolCall("memory_search", {}, str(i)), ToolResult.success({})) for i in range(120)]
+    args = {"kind": "preference", "subject": "user", "content": "默认用中文回答。",
+            "additional_preferences": ["每次用列表。"]}
+    saved = tools["memory_write"].call(args)
+    assert saved.ok
+    actions.append((ToolCall("call_tool", {"name": "memory_write", "arguments": args}, "x"), saved))
+    session = _finished_turn(tmp_path, actions)
+    assert manager.record_episode(session, message) is None
+    assert not manager.service.list_episodes()
+
+
+def test_empty_failed_write_does_not_turn_a_conversation_into_project_history(tmp_path):
+    manager, _ = _setup(tmp_path)
+    action = (ToolCall("memory_write", {}, "c"), ToolResult.fail("missing content"))
+    assert manager.record_episode(_finished_turn(tmp_path, [action]), "未保存") is None

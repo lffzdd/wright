@@ -112,6 +112,8 @@ function ResultView({ view }: { view: ToolView }) {
   }
   if (!body) return null;
   if (isBrowserTool(view.name) && view.metricSource) return <BrowserOutput data={view.metricSource} />;
+  // The picture is right above, and the header has its size.
+  if (view.metricSource?.type === "image" && view.images.length > 0) return null;
   const agent = AGENT_TOOLS.has(view.name) ? agentRecord(parseJsonOutput(body)) : null;
   if (agent) return <AgentOutput name={view.name} record={agent} display={view.display} />;
   if (view.family === "edit") {
@@ -121,15 +123,14 @@ function ResultView({ view }: { view: ToolView }) {
 }
 
 function ShellBody({ view }: { view: ToolView }) {
-  const tr = useT();
-  const { command, body, code } = view;
+  const { command, body } = view;
   return <div className="term">
-    {command && <div className="term-cmd"><span className="term-prompt">$ </span>{command}</div>}
+    {command && <div className="term-cmd">
+      <Expandable><span className="term-prompt">$ </span>{command}</Expandable>
+    </div>}
     {view.rejected && body && <p className="plan-rejection">{body}</p>}
     {body && <TextOutput view={view} structured={false} />}
     <ServedPorts data={view.metricSource} />
-    {code !== null && view.phase !== "running"
-      && <div className={`term-exit${code !== 0 ? " failed" : ""}`}>{tr("web.exit_code", { code })}</div>}
     <DenialHint view={view} />
   </div>;
 }

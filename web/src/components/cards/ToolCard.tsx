@@ -13,8 +13,10 @@ import { FoldedCardsContext } from "./foldedCards";
 import { ToolCardBody, type ToolView } from "./ToolCardBody";
 import {
   exitCode, isDirectoryTool, referenceToolCompact, referenceToolKind, toolCategory, toolFamily, toolIcon, toolLabel,
+  withoutExitLine,
 } from "./toolKinds";
-import { arg, asRecord, failureText, formatDuration, textOf } from "./values";
+import { arg, asRecord, commandNote, failureText, resultSubject, textOf } from "./values";
+import { formatDuration } from "../../numbers";
 
 /** Prefer ToolResult.display.diff, then data.diff for older sessions. */
 function editDiffSource(
@@ -66,11 +68,22 @@ function lineRange(source: Record<string, unknown> | null | undefined) {
   return { start, end };
 }
 
+/** How large the picture is that `read` looked at. */
+function pictureSize(source: Record<string, unknown> | null | undefined): string {
+  if (source?.type !== "image" || !source.width || !source.height) return "";
+  return `${source.width}×${source.height}`;
+}
+
 /** The call's argument in the header: the command, or the pattern and path it worked on. */
-function ToolArg({ family, command, pattern, path }: {
-  family: string; command: string; pattern: string; path: string;
+function ToolArg({ family, command, note, pattern, path }: {
+  family: string; command: string; note: string; pattern: string; path: string;
 }) {
-  if (family === "shell") return command ? <span className="tool-arg mono" title={command}>{command}</span> : null;
+  if (family === "shell") {
+    return command ? <span className="tool-arg mono" title={command}>
+      {note && <span className="tool-arg-note">{note}</span>}
+      {note ? <span className="tool-arg-dim">{command}</span> : command}
+    </span> : null;
+  }
   if (!pattern && !path) return null;
   return <span className="tool-arg mono" title={[pattern, path].filter(Boolean).join(" ")}>
     {pattern}{pattern && path ? <span className="tool-arg-dim"> {path}</span> : path}
@@ -123,7 +136,7 @@ export const ToolCard = memo(function ToolCard({
   const images = (artifacts ?? []).filter((artifact) => artifact.media_type.startsWith("image/"));
   const command = arg(args, ["command", "cmd"]);
   const path = arg(args, ["path", "file", "file_path", "target", "directory"])
-    || (isBrowserTool(name) ? browserSubject(name, args) : "");
+    || resultSubject(name, data ?? result, display) || (isBrowserTool(name) ? browserSubject(name, args) : "");
   const pattern = family === "shell" || family === "edit" ? "" : arg(args, ["pattern", "query", "regex", "symbol"]);
   const code = family === "shell" ? exitCode(result, data) : null;
   const metricSource = data && typeof data === "object" ? data as Record<string, unknown> : result;
@@ -134,7 +147,8 @@ export const ToolCard = memo(function ToolCard({
   const diffSource = editDiffSource(family, metricSource, display);
   const hasDiff = family === "edit" && typeof diffSource?.diff === "string";
   const fallback = result ?? (data && typeof data === "object" ? data as Record<string, unknown> : null);
-  const body = hasDiff ? diffSource.diff as string : compactToolBody(name, rawOutput(output, result), fallback);
+  const text = hasDiff ? diffSource.diff as string : compactToolBody(name, rawOutput(output, result), fallback);
+  const body = code === null ? text : withoutExitLine(text, code);
   const category = toolCategory(name, kind);
   const isDirectory = category === "directories";
   const isSearch = category === "searches";
@@ -159,7 +173,7 @@ export const ToolCard = memo(function ToolCard({
   const testFailed = family === "shell" && code !== null && code !== 0 && looksLikeTestFailure(body);
   const readRange = category === "reads" && phase !== "failed" && metricSource?.unchanged !== true
     ? lineRange(metricSource) : null;
-  const compact = referenceToolCompact(refKind) || (refKind === "tool" && (category === "web" || category === "directories"));
+  const compact = referenceToolCompact(refKind) || (refKind === "tool" && ["web", "browser", "directories"].includes(category));
   let status = stopped ? "cancelled" : cardStatus(phase, failed);
   if (unrun) status = approval === "abort" ? "cancelled" : "denied";
   const metaParts: ReactNode[] = [];
@@ -178,11 +192,15 @@ export const ToolCard = memo(function ToolCard({
     }
     if (hits) metaParts.push(tr("web.steps.result_count", { count: hits.length }));
   }
+  const pixels = phase === "succeeded" ? pictureSize(metricSource) : "";
+  if (pixels) metaParts.push(pixels);
   if (readRange) metaParts.push(tr("web.n_lines", { count: readRange.end - readRange.start + 1 }));
   if (code !== null && code !== 0) {
-    metaParts.push(<span className="edit-del">exit {code}</span>);
+    metaParts.push(<span className="edit-del">{tr("web.exit_code", { code })}</span>);
   }
-  if (typeof duration === "number") metaParts.push(formatDuration(duration));
+  const background = name === "shell" && Boolean(backgroundId(metricSource));
+  // Its time is how long starting it took, which reads as if it had ended.
+  if (typeof duration === "number" && !background) metaParts.push(formatDuration(duration));
   const view: ToolView = {
     name, family, refKind, phase, path, pattern, command, body, code, testFailed, rejected: Boolean(rejection), args,
     metricSource, directory, matches, hits, content, readRange, hasDiff,
@@ -195,11 +213,12 @@ export const ToolCard = memo(function ToolCard({
         onClick={() => setToggled(!(toggled ?? open))}>
         <span className="tool-ic" aria-hidden="true"><Icon size={14} /></span>
         <span className="tool-name">{toolLabel(name)}</span>
-        <ToolArg family={family} command={command} pattern={pattern} path={path} />
+        <ToolArg family={family} command={command} note={commandNote(args)} pattern={pattern} path={path} />
         <span className="tool-meta">
           {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
           <ApprovalTag approval={approval} audit={audit} />
           {stopped && <span className="denied-pill">{tr("web.subagent.status.cancelled")}</span>}
+          {background && <span className="denied-pill">{tr("web.command.background")}</span>}
           {phase === "failed" && code === null && !rejection && !stopped && !unrun
             && <span className="fail-pill">{tr("web.status.failed")}</span>}
           {metaParts.map((part, index) => <span key={index} className="tool-meta-part">{part}</span>)}
@@ -248,19 +267,37 @@ function timelineTool(item: TimelineItem): ToolState {
 }
 
 /** What the terminal's Agent tab and the overview show for one shell call in the transcript. */
+export type ShellCall = {
+  callId: string; command: string; phase: string; code: number | null; output: string; durationMs: number | null;
+  refused: boolean;
+  /** What the agent said it does, for a long one. */
+  note?: string;
+  /** Set when the call left the command running. */
+  backgroundId: string | null;
+  /** The command it left running is over. */
+  ended?: boolean;
+};
+
 export const isShellItem = (item: TimelineItem) => item.kind === "shell" || item.name === "shell";
 
-export function shellCallFromTimeline(item: TimelineItem) {
+/** The id of a command the call left running, or null when the command ended with the call. */
+function backgroundId(data: Record<string, unknown> | null | undefined): string | null {
+  const id = data?.command_id;
+  if (typeof id !== "string" || data?.terminal === true) return null;
+  // `server &` ends with a code of its own while the server runs on.
+  return data?.left_running === true || exitCode(data, null) === null ? id : null;
+}
+
+export function shellCallFromTimeline(item: TimelineItem): ShellCall {
   const tool = timelineTool(item);
   const data = tool.data && typeof tool.data === "object" ? tool.data as Record<string, unknown> : null;
   const command = item.arguments?.command ?? item.arguments?.cmd;
   return {
-    callId: tool.call_id, command: typeof command === "string" ? command : "", phase: item.phase ?? "",
+    callId: tool.call_id, command: typeof command === "string" ? command : "", note: commandNote(item.arguments), phase: item.phase ?? "",
     code: exitCode(data, null), output: toolOutput(tool), durationMs: item.duration_ms ?? null,
-    refused: Boolean(refusalOf(item.phase, tool.data)),
+    refused: Boolean(refusalOf(item.phase, tool.data)), backgroundId: backgroundId(data),
   };
 }
-export type ShellCall = ReturnType<typeof shellCallFromTimeline>;
 
 export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, enter?: boolean, live?: boolean) {
   const tool = timelineTool(item);

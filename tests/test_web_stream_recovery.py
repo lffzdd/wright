@@ -4,7 +4,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from wright.application.session.history_projection import project_history
-from wright.application.session_runtime.events import UiEventEnvelope, notice_text
+from wright.application.session_runtime.events import (
+    SessionEvents,
+    UiEventEnvelope,
+    notice_text,
+)
 from wright.application.session_runtime.publisher import DisplayFold, EventPublisher
 from wright.interfaces.web.websocket import opening_frames
 
@@ -216,3 +220,13 @@ def test_a_reload_mid_turn_shows_what_the_open_page_shows():
         for item, fields in zip(actual, wanted, strict=True):
             _includes(item, fields)
     assert [notice["text"] for notice in view["notices"]] == expected["notices"]
+
+
+def test_a_new_context_size_alone_keeps_the_usage_of_the_last_request():
+    publisher = EventPublisher(project_id="project", session_id="session")
+    events = SessionEvents(publisher)
+    events.on_usage(900, 40, 940, 128_000, context_tokens=1_000)
+    events.on_usage(None, None, None, 128_000, context_tokens=300)  # after a summary
+    view = publisher.display.view()
+    assert view["request_usage"] == {"prompt_tokens": 900, "completion_tokens": 40, "total_tokens": 940}
+    assert view["context_tokens"] == 300

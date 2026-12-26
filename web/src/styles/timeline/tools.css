@@ -59,6 +59,8 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .tool-card-body:hover > .tool-toolbar, .tool-card-body > .tool-toolbar:focus-within { opacity: 1; }
 .tool-card-body > .tool-toolbar .text-button { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 2px 8px; }
 .tool-card-body .diff-body > div { display: grid; grid-template-columns: 40px 40px 18px auto; padding: 0 16px 0 0; border: 0; }
+.tool-card-body .diff-body:is(.no-old, .no-new) > div { grid-template-columns: 40px 18px auto; }
+.tool-card-body .no-old .diff-line-old, .tool-card-body .no-new .diff-line-new { display: none; }
 .tool-card-body .diff-body > .diff-more { display: flex; }
 .tool-card-body .diff-line { width: auto; padding-right: 10px; text-align: right; color: var(--text-muted); opacity: .75; }
 .tool-card-body .diff-mark { width: auto; text-align: center; color: var(--text-muted); }
@@ -111,11 +113,6 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
   color: var(--accent);
   user-select: none;
 }
-:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body > .term .term-exit {
-  margin-top: 6px;
-  font: 11px / 1.4 var(--font-sans);
-  color: var(--text-muted);
-}
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .diff-body,
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .cv,
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .search-results,
@@ -160,9 +157,15 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .expandable-body {
   max-height: min(280px, 46vh);
 }
+/* A long script leaves room for its output, which is what the card was opened for. */
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .term-cmd .expandable-body { max-height: 140px; }
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .expandable.open .expandable-body {
   max-height: none;
 }
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .term-cmd .expandable.open .expandable-body {
+  max-height: none;
+}
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body > .term .expandable-toggle { margin: 2px 0 0 -6px; }
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .expandable-toggle {
   margin: 4px 14px 8px;
   font-size: 11.5px;
@@ -186,7 +189,6 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 /* Code: one component for read results, search hits and the Files preview. */
 .cv { position: relative; overflow: auto; background: var(--cv-bg); font: 12px/1.6 var(--font-mono); tab-size: 4; color: var(--text-primary); outline: none; }
 .cv:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
-.term-body.failed::first-line { color: var(--term-danger-strong); font-weight: 700; }
 .term-body.test-failure-output { color: var(--term-fg); }
 
 /* ── .term-line ── */
@@ -227,9 +229,10 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 /* Turn outcome, shown inline where the turn ended. */
 .turn-outcome { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 12px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); background: color-mix(in srgb, var(--danger) 8%, transparent); border-radius: 10px; font-size: var(--text-sm); }
 .turn-outcome strong { color: var(--danger); font-weight: 600; }
+.turn-outcome-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .turn-outcome.cancelled { border-color: var(--line-strong); background: transparent; }
 .turn-outcome.cancelled strong { color: var(--muted); }
-.turn-outcome-detail { color: var(--muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-sm); white-space: pre-wrap; word-break: break-word; }
+.turn-outcome-detail { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 .cv-body { width: max-content; min-width: 100%; }
 .cv-row { display: flex; min-width: 100%; }
 .cv-row:hover, .cv-row:hover .cv-num { background: color-mix(in srgb, var(--text-primary) 4%, var(--cv-bg)); }
@@ -274,6 +277,7 @@ a.web-hit-title:hover { color: var(--accent); }
 .expandable .term-body, .expandable .cv-card { overflow: visible; }
 .expandable .cv-card { overflow-x: auto; }
 .expandable.clipped .expandable-body { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
+.expandable.from-end.clipped .expandable-body { -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to top, #000 calc(100% - 40px), transparent); }
 .expandable-body { overflow: hidden; }
 
 /* ── .expandable-toggle ── */
@@ -292,7 +296,7 @@ a.web-hit-title:hover { color: var(--accent); }
 .so-prose .markdown-body > :last-child { margin-bottom: 0; }
 
 /* ── .tool-card-body ── */
-.tool-card-body .diff-body > .diff-meta { display: block; padding: 3px 12px; margin: -6px 0 4px; font-size: 11.5px; color: var(--text-muted); background: var(--bg-card-secondary); border-bottom: 1px solid var(--border-subtle); }
+.tool-card-body .diff-body > .diff-meta { display: block; padding: 3px 12px; margin: 4px 0; font-size: 11.5px; color: var(--text-muted); background: var(--bg-card-secondary); border-bottom: 1px solid var(--border-subtle); }
 
 /* ── .so-prose ── */
 .so-prose .expandable-toggle { margin-left: 0; }
@@ -313,11 +317,11 @@ a.web-hit-title:hover { color: var(--accent); }
 /* Tool rows: icon, arguments, meta and status. */
 .tool-ic { background: var(--bg-card-secondary); }
 .tool-arg-dim { color: var(--text-muted); }
+.tool-arg-note { margin-right: 8px; font: 13px var(--font-sans); }
 .tool-meta-part + .tool-meta-part::before { content: " · "; white-space: pre; }
 .search-hit-path { color: var(--accent); }
 .search-hit-line { color: var(--text-muted); }
 .search-hit-text { overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); }
-.term-exit { display: block; padding: 0; }
 
 /* ── .tool-error ── */
 /* Why a call failed or was turned down: inset like the rest of the card body, tinted by tone. */
@@ -353,6 +357,10 @@ a.web-hit-title:hover { color: var(--accent); }
 /* Folded rows keep their place in the turn's grid; hidden ones take no space. */
 .timeline .process-fold-item { display: contents; }
 .timeline .process-fold-item[hidden] { display: none; }
+/* The work ends in a row or a card of its own: the answer needs room to start. */
+.timeline .process-fold-item:not([hidden]) + .msg-row.assistant-msg:not(.narration) > *,
+.timeline .process-flat-item + .msg-row.assistant-msg:not(.narration) > *,
+.timeline .process-keep-item ~ .msg-row.assistant-msg:not(.narration) > * { margin-top: 14px; }
 .timeline .process-fold-item > * { grid-column: 2; }
 /*
  * Inside the process: a rail under the fold's chevron holds the steps together, every step is a
@@ -470,9 +478,19 @@ a.web-hit-title:hover { color: var(--accent); }
   border: 0; background: none; color: inherit; text-align: inherit;
   font-family: var(--font-mono); font-size: 12.5px; transition: background .12s;
 }
-.timeline .sum-row:hover { background: var(--bg-hover); }
+.timeline .sum-row:hover:not(:disabled) { background: var(--bg-hover); }
+.timeline .sum-row.deleted > span:first-of-type { text-decoration: line-through; color: var(--text-3); }
+.timeline .sum-note { color: var(--text-3); font-family: var(--font-sans); }
+.timeline .sum-more { color: var(--text-2); font-family: var(--font-sans); }
 .timeline .sum-row .ic { color: var(--text-3); }
 .timeline .sum-row .fs { margin-left: auto; font-size: 12px; }
+.timeline .sum-pictures { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px 14px; border-top: 1px solid var(--border); }
+.timeline .sum-pictures button {
+  display: block; max-width: 100%; padding: 0; border: 1px solid var(--border); border-radius: 8px;
+  background: none; overflow: hidden; cursor: zoom-in;
+}
+.timeline .sum-pictures img { display: block; max-width: 100%; max-height: 140px; }
+.timeline .sum-pictures.single img { max-height: 320px; }
 
 /* ── .turn-foot ── original Loom endTurn. */
 .timeline .turn-foot {
@@ -646,6 +664,7 @@ a.web-hit-title:hover { color: var(--accent); }
   overflow: auto;
   background: transparent;
 }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-body:has(> .term) { max-height: 540px; }
 
 .command, .path { font-size: var(--text-xs); }
 

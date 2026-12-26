@@ -71,13 +71,15 @@ def test_runtime_leaves_memory_out_when_disabled_but_keeps_the_egress_check(tmp_
         shutdown_runtime(runtime)
 
 
-def test_shutdown_flushes_before_checkpoint_once(tmp_path, monkeypatch):
+def test_shutdown_saves_before_and_after_the_flush_once(tmp_path, monkeypatch):
     use_local_provider(monkeypatch, models=("m",))
     _write(user_settings_path(), {"llm": {"model": "m"}, "memory": {"enabled": True}})
     runtime = assemble_runtime(RuntimeConfig(workspace=tmp_path), start_automation=False)
     calls = []
+    monkeypatch.setattr(runtime.agent.memory, "extraction_delay", lambda: 60.0)
     monkeypatch.setattr(runtime.agent.memory, "flush_extraction", lambda session: calls.append("flush"))
     monkeypatch.setattr(runtime.agent.checkpoint_store, "save", lambda session: calls.append("save"))
     shutdown_runtime(runtime)
     shutdown_runtime(runtime)
-    assert calls == ["flush", "save"]
+    # The flush waits for a model, and the process may be gone before it answers.
+    assert calls == ["save", "flush", "save"]

@@ -37,6 +37,8 @@ async function loadCommands(projectId: string | null, prompts: { name: string; d
 
 /** Loom-style @ / mention list: fetch when the active token changes, render only when results are ready. */
 export function useMentionMenu(sessionId: string, projectId?: string | null, servers?: McpServerView[]) {
+  // Read once each time the menu opens, not for every letter: Enter must not meet a list that is still loading.
+  const commandsRef = useRef<ReturnType<typeof loadCommands> | null>(null);
   const promptsRef = useRef<{ name: string; description: string }[]>([]);
   promptsRef.current = (servers ?? []).flatMap((server) => (server.prompts ?? []).map((prompt) => ({
     name: prompt.command,
@@ -71,6 +73,8 @@ export function useMentionMenu(sessionId: string, projectId?: string | null, ser
     });
   };
 
+  useEffect(() => { if (menuKind !== "command") commandsRef.current = null; }, [menuKind, projectId]);
+
   useEffect(() => {
     if (menuKind === undefined || menuQuery === undefined) return;
     let cancelled = false;
@@ -78,7 +82,7 @@ export function useMentionMenu(sessionId: string, projectId?: string | null, ser
     setMenuError("");
     setMenuLoading(true);
     const load = menuKind === "command"
-      ? loadCommands(projectId ?? null, promptsRef.current).then((commands) => commands
+      ? (commandsRef.current ??= loadCommands(projectId ?? null, promptsRef.current)).then((commands) => commands
         .filter((command) => command.name.toLowerCase().includes(menuQuery.toLowerCase()))
         .map((command) => ({
           id: command.name, label: command.name, hint: command.description, insert: command.name,
@@ -105,6 +109,7 @@ export function useMentionMenu(sessionId: string, projectId?: string | null, ser
       setResults(items);
       setMenuLoading(false);
     }).catch((error) => {
+      commandsRef.current = null;
       if (!cancelled) { setMenuError(String(error)); setMenuLoading(false); }
     });
     return () => { cancelled = true; };

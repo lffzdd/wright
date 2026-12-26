@@ -1,10 +1,10 @@
+import { formatTokens } from "../../numbers";
 import { ArrowsSplit } from "@phosphor-icons/react";
 import { useT } from "../../i18n";
 import type { ViewState } from "../../types";
 import { StopSubagents } from "../timeline/StopSubagent";
 import { SubagentContext, useSubagentView, type SubagentInfo } from "../timeline/subagentIndex";
 import { subagentCounts } from "../timeline/subagentText";
-import { formatTokens } from "./RunStatus";
 
 const sum = (agents: SubagentInfo[], key: "steps" | "total_tokens") => (
   agents.reduce((total, agent) => total + (agent[key] ?? 0), 0)

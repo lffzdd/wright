@@ -11,7 +11,7 @@ uv tool install git+https://github.com/lffzdd/wright
 ## 完成第一个任务
 
 1. 在你要处理的项目目录打开终端，运行 `wright --interface-language zh-CN`。使用本地 Web 控制台期间保持终端运行。语言偏好会保存，以后直接运行 `wright` 即可。
-2. 进入 **设置 → 模型**，填写厂商的 API Key，选择模型。使用 ChatGPT 或自定义服务时，参阅[模型配置](models.md)。
+2. 点击 **连接模型**，或进入 **设置 → 模型**，填写厂商的 API Key。连接第一家厂商时会自动设好主模型，可以在 **模型分配** 里更换。使用 ChatGPT 或自定义服务时，参阅[模型配置](models.md)。
 
    ![在设置的模型页展开 DeepSeek，输入 API Key 后选择保存并验证](../assets/guides/getting-started.zh.png)
 
@@ -24,11 +24,13 @@ uv tool install git+https://github.com/lffzdd/wright
 
 ## 只用终端
 
-1. 连接厂商。把 Key 写入 `~/.wright/.env`，例如 `DEEPSEEK_API_KEY=...`；使用 [ChatGPT 套餐](models.md)则运行 `wright --chatgpt-login`。
-2. 在项目目录运行 `wright --ui tui`。还没有默认模型时，它会列出现在能用的模型。选一个启动，例如 `wright --ui tui --model deepseek/deepseek-v4-pro`。
-3. 输入 `/settings set llm.model 厂商/模型`，把它设为默认。以后直接运行 `wright --ui tui` 即可。
+1. 在项目目录运行 `wright --ui tui`。
+2. 第一次启动时会让你选厂商：粘贴它的 API Key，或登录使用 [ChatGPT 套餐](models.md)。然后选一个模型，它会成为默认模型。使用 Ollama 或自定义服务时选最后一项，按打印的步骤操作。
+3. 直接说你想做什么。以后用 `/model` 换模型。Key 失效时用 `/connect` 更换，不用退出会话。
 
-输入 `/` 查看命令，输入 `@` 引用文件，用 `/help` 查看按键。`Esc` 或 `Ctrl+X` 停止当前回合。`Ctrl+C` 清空输入或停止回合，连按两次退出。回合进行中发送的消息会排队，`/cancel` 列出它们和编号，`/cancel 2` 移除 2 号。
+界面语言跟随系统，用 `/language en` 或 `/language zh-CN` 更改。
+
+输入 `/` 查看命令，输入 `@` 引用文件，用 `/help` 查看按键。`Esc` 或 `Ctrl+X` 停止当前回合。`Ctrl+C` 清空输入或停止回合，连按两次退出。回合进行中发送的消息会排队，`/cancel` 列出它们和编号，`/cancel 2` 移除 2 号。`/tasks` 列出在后台运行的命令和子 Agent，`/tasks stop 1` 停止 1 号。
 
 要给 Wright 看截图，复制后按 `Ctrl+V`（Windows 上用 `Alt+V`），或者把图片文件拖进终端。消息里会出现 `[Image #1]`，删掉它就不发送这张图。通过 SSH 使用时读不到你的剪贴板，请把图片存到那台电脑上，再用 `/attach 路径`。
 
@@ -37,6 +39,8 @@ uv tool install git+https://github.com/lffzdd/wright
 粘贴的长文本在输入框里显示为 `[Pasted text #1 +45 lines]`，Wright 收到的是全文。按一次退格就能整段删掉，按 `Ctrl+G` 可以看到全文。
 
 `Shift+Tab` 依次切换模式：改动前先问、自动编辑、只做计划。前两种在 Wright 工作时也能切换；其他权限模式用 `/permission` 切换，除了计划模式都不用等它完成。`--ui cli` 里停止回合用 `Ctrl+C`，不用 `Esc`。
+
+在全屏终端里，按 `Tab` 进入对话区：`↑` `↓` 选择一条，`←` `→` 收起和展开，`Shift+←` `Shift+→` 在你发过的消息之间跳转，`Ctrl+Y` 复制选中的那条。再按 `Tab` 或直接打字就回到输入框。`PgUp` `PgDn` 随时可以翻页。Wright 连续读取或搜索时，这些操作只占一行，点开可以看每一项。Wright 工作时，计划显示在输入框上方，`Ctrl+T` 可以显示或隐藏。你的消息滚出画面后，会在顶部留一行，点一下就回到那里。
 
 `/rename 名称` 给会话改名，方便以后在 `/resume` 和 Web 控制台里找到它。`/clear` 新开一个会话，当前会话仍会保存。
 

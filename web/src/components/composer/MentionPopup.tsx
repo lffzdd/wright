@@ -25,7 +25,7 @@ export function MentionPopup({ menu, results, menuError, listRef, anchor, title,
     <div ref={listRef} className="mention-menu popup" style={style} role="listbox">
       <div className="pop-h">
         <span>{title}</span>
-        <span>{hints}</span>
+        <span className="hint-k">{hints}</span>
       </div>
       {menuError ? <p className="form-error" role="alert">{menuError}</p> : null}
       {results.map((item, index) => (
@@ -38,9 +38,7 @@ export function MentionPopup({ menu, results, menuError, listRef, anchor, title,
           key={item.id}
           onMouseDown={(event) => { event.preventDefault(); onPick(item); }}
         >
-          {menu.kind === "file"
-            ? <File className="ic" size={14} aria-hidden="true" />
-            : <span className="ic" aria-hidden="true">/</span>}
+          {menu.kind === "file" && <File className="ic" size={14} aria-hidden="true" />}
           <span className="m">
             {menu.kind === "file" ? highlightMentionPath(item.label, menu.query) : item.label}
           </span>

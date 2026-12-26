@@ -93,6 +93,7 @@ def validate_tool_arguments(tool: Tool, arguments: dict[str, Any]) -> ToolResult
                 "issues": details,
             }
         },
+        code="error.tool_arguments", params={"tool": tool.name, "detail": f"{location} {first['message']}"},
     )
 
 
@@ -115,6 +116,7 @@ def validate_model_call(tool: Tool, arguments: dict[str, Any]) -> ToolResult | N
     return ToolResult.fail(
         f"InputValidationError: {tool.name} has no argument {', '.join(unknown)}. It takes: {', '.join(known)}",
         data={"error": {"type": "tool_input_validation", "tool": tool.name, "unknown": unknown}},
+        code="error.tool_arguments", params={"tool": tool.name, "detail": f"unknown argument {', '.join(unknown)}"},
     )
 
 

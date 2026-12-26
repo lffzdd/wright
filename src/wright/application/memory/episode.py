@@ -17,13 +17,14 @@ from ...domain.model.memory import (
     EpisodeStoreError,
     EvidenceRef,
 )
+from ...domain.policy.memory.user_text import user_statements
 from .turn_snapshot import (
     bounded_outcome,
     current_goal,
     flatten_agents,
+    memory_only_writes,
     real_user_texts,
     root_run_identity,
-    sole_memory_fact,
     terminal_status,
     turn_evidence,
     turn_handled_facts,
@@ -98,6 +99,28 @@ def episode_from_session(
     )
 
 
+def _remaining_evidence(
+    episode: EpisodeRecord, texts: list[str], targets: tuple[dict, ...],
+) -> tuple[EvidenceRef, ...]:
+    """No single parent for deletion. Pass only complete unsaved statements to extraction."""
+    evidence = tuple(item for item in episode.evidence if item.kind == "user_statement")
+    if not targets:
+        return evidence
+    if [item.summary for item in evidence] != texts:
+        return ()
+    # Only subtract exact statements, never guess a match to a paraphrase.
+    # user_statements consumes the period before a space in English.
+    saved = {str(item.get("content") or "").removesuffix(".") for item in targets}
+    statements = [tuple(part.strip() for part in user_statements(text)) for text in texts]
+    if not all(saved) or not saved.issubset(part.removesuffix(".") for parts in statements for part in parts):
+        return ()
+    return tuple(
+        replace(item, summary=summary)
+        for item, parts in zip(evidence, statements, strict=True)
+        if (summary := "\n".join(part for part in parts if part.removesuffix(".") not in saved))
+    )
+
+
 def snapshot_from_session(
     session_state: Any,
     final_answer: str | None,
@@ -119,16 +142,24 @@ def snapshot_from_session(
         termination_reason=termination_reason,
         prior_outcome=prior_outcome,
     )
-    if activity == "fact_already_handled" and not episode.agents:
-        target = sole_memory_fact(session_state)
-        if target:
-            space_id, fact_id = target
-            if space_id != episode.space_id:
+    texts = real_user_texts(session_state)
+    writes = None if episode.agents else memory_only_writes(session_state)
+    if writes is not None:
+        if writes.rejected or any(item["space_id"] != episode.space_id for item in writes.targets):
+            return None
+        ids = {item["id"] for item in writes.targets}
+        if len(ids) == 1:
+            episode = replace(episode, memory_fact_id=ids.pop())
+        else:
+            remaining = _remaining_evidence(episode, texts, writes.targets)
+            if not remaining:
                 return None
-            episode = replace(episode, memory_fact_id=fact_id)
+            texts = [item.summary for item in remaining]
+            episode = replace(episode, goal="", outcome="", tools=(), plan={}, links={},
+                              verification=(), evidence=remaining)
     return {
         "root_turn_id": str(getattr(session_state, "agent_root_turn_id", "") or ""),
-        "user_texts": real_user_texts(session_state),
+        "user_texts": texts,
         "memory_activity": activity,
         "handled_facts": list(turn_handled_facts(session_state)) if activity == "fact_already_handled" else [],
         "episode": episode.to_dict(),

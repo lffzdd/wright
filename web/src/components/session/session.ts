@@ -78,6 +78,12 @@ export function sessionTitle(session: { session_id: string; user_goal?: string }
   return givenGoal(session) || tr("web.session_label", { id: session.session_id.slice(0, 6) });
 }
 
+/** The title of the session with this id, or nothing when the list does not have it. */
+export function titleOf(sessions: { session_id: string; user_goal?: string }[], id: string | undefined, tr: typeof t) {
+  const found = sessions.find((session) => session.session_id === id);
+  return found && sessionTitle(found, tr);
+}
+
 /** Keep the last few segments of a long path: `/a/b/c/d/e` -> `…/c/d/e`. */
 export function shortPath(path: string, keep = 3): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
@@ -134,10 +140,12 @@ export function rewindNotes(impact: RewindImpact, plan: RewindFiles): { message:
     ...impact.files.filter((path) => !known(path)).map((path) => `${path} (${t("web.rewind_unknown")})`),
   ];
   const created = (path: string) => t("web.rewind_deleted", { path });
-  const restored = back.map((file) => file.action === "delete" ? created(file.path) : file.path);
+  const restored = back.map((file) => (file.action === "delete" ? created(file.path) : file.path)
+    + (file.during ? t("web.rewind_during", { command: file.during }) : ""));
   const message = [
     t("web.rewind_help"),
     restored.length ? [t("web.rewind_restored"), ...restored].join("\n") : "",
+    back.some((file) => file.during) ? t("web.rewind_yours") : "",
     left.length ? [t("web.rewind_left"), ...left].join("\n") : "",
     impact.shell ? t("web.rewind_shell") : "",
   ].filter(Boolean).join("\n\n");

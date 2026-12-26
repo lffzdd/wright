@@ -187,14 +187,20 @@ def test_child_events_share_the_bus_without_entering_the_root_transcript(monkeyp
         publisher, scope=EventScope(depth=1, task_id="task-1"),
     )
 
+    child.on_tool_call(ToolCall("read", {"file": "unreported"}, "call-0"))
+    publisher.publish("task.updated", {"task_id": "task-1", "task": "look at a", "status": "running", "depth": 1})
     root.on_content_delta("root")
     child.on_content_delta("child draft")
     child.on_tool_call(ToolCall("read", {"file": "a"}, "call-1"))
     child.on_final("done")
 
     assert sink.deltas == ["root"]
-    assert any("Sub-agent (d1)" in notice and "read" in notice for notice in sink.notices)
-    assert any("finished: done" in notice for notice in sink.notices)
+    assert sink.notices == []
+    assert [event["doing"] for event in sink.agent_events] == ["", "read a"]
+    publisher.publish("task.updated", {"task_id": "task-1", "task": "look at a", "status": "completed", "depth": 1})
+    child.on_tool_call(ToolCall("read", {"file": "late"}, "call-2"))
+    assert [event["status"] for event in sink.agent_events] == ["running", "running", "completed"]
+    assert sink.agent_events[-1]["doing"] == ""
     child_events = [
         event for event in publisher.retained_events()
         if event.payload.get("agent_task_id") == "task-1"

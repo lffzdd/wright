@@ -24,6 +24,7 @@ from ...domain.model.workspace.worktree import ArchiveResult
 from ..interaction import InteractionBroker
 from ..session_handle import RuntimeManagerError, SessionHandle, session_handle
 from ..session_operations import AttachedHandle, run_on_session, session_operations
+from ..skill_text import localized_skills
 
 logger = get_logger(__name__)
 
@@ -95,10 +96,10 @@ class RuntimeManager:
         return self.get(session_id).trust_mcp_server(name, approved)
 
     def skills(self, session_id: str) -> list[dict[str, Any]]:
-        return self.get(session_id).skills()
+        return localized_skills(self.get(session_id).skills())
 
     def set_skill(self, session_id: str, skill_id: str, enabled: bool) -> list[dict[str, Any]]:
-        return self.get(session_id).set_skill(skill_id, enabled)
+        return localized_skills(self.get(session_id).set_skill(skill_id, enabled))
 
     def create(
         self,

@@ -11,7 +11,7 @@ from ....common.constants import MAX_TOOL_WAIT_SECONDS
 from ....domain.model.command import CommandOutcome
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
-from ....domain.model.tool_runtime import ToolCancelledError, ToolRuntime
+from ....domain.model.tool_runtime import ToolRuntime
 from .permissions import (
     describe_execute_command_access,
     is_execute_command_concurrency_safe,
@@ -33,12 +33,14 @@ def execute_command(
     network: bool = False,
     ports: list[int] | None = None,
     outside_sandbox: bool = False,
+    description: str = "",
     runtime: ToolRuntime | None = None,
 ) -> ToolResult:
     """执行 shell 命令。启动、输出、后台转换和清理由命令运行时负责。"""
     if not command.strip():
         return ToolResult.fail("command is empty; nothing was run")
-    del network, ports, outside_sandbox  # The immutable grant alone controls isolation and networking.
+    # The immutable grant alone controls isolation and networking.
+    del network, ports, outside_sandbox
     capabilities = runtime.capabilities if runtime is not None else None
     commands = capabilities.commands if capabilities is not None else None
     if runtime is None or commands is None or capabilities is None:
@@ -55,6 +57,7 @@ def execute_command(
     before = _journaled(lambda: journal.capture()) if journal is not None else None
     outcome = commands.execute(
         command=command,
+        description=description,
         timeout=timeout,
         run_in_background=run_in_background,
         execution=runtime.execution,
@@ -70,7 +73,7 @@ def execute_command(
     created: list[str] = []
     if journal is not None and before is not None:
         data = outcome.data or {}
-        if "returncode" in data:
+        if "returncode" in data and not data.get("left_running"):
             created = _journaled(lambda: journal.commit_capture(
                 before, call_id=getattr(runtime, "tool_call_id", ""), tool_name="shell",
             )) or []
@@ -91,9 +94,9 @@ def _journaled(record: Callable[[], _T]) -> _T | None:
 
 
 def _project(outcome: CommandOutcome, created: Sequence[str] = ()) -> ToolResult:
-    if outcome.cancelled:
-        raise ToolCancelledError("shell cancelled")
-    result = ToolResult.success(outcome.data or {}) if outcome.ok else ToolResult.fail(outcome.error, data=outcome.data)
+    result = ToolResult.success(outcome.data or {}) if outcome.ok else ToolResult.fail(
+        outcome.error, data=outcome.data, code="error.command_stopped" if outcome.cancelled else "",
+    )
     return replace(result, model_data=_for_model(outcome.data, created)) if outcome.data else result
 
 
@@ -115,7 +118,9 @@ def _for_model(data: dict[str, Any], created: Sequence[str] = ()) -> dict[str, A
 execute_command_tool = Tool(
     name="shell",
     roles=ALL_ROLES,
-    approval_details=lambda args, cwd: {"command": str(args.get("command", ""))},
+    approval_details=lambda args, cwd: {
+        "command": str(args.get("command", "")), "command_note": str(args.get("description") or ""),
+    },
     description=(
         "Execute a shell command in the workspace, isolated by default. "
         "On macOS and Linux the sandbox reaches the network only through Wright's egress proxy "
@@ -135,8 +140,11 @@ execute_command_tool = Tool(
         "To start a server that others should reach, such as a development server, name the ports it listens on in "
         "ports. The command then runs in the background, the call returns once the server answers, and its page can be "
         "opened with browser_open and its port reached by later commands. Tests that start their own servers need no ports. "
+        "What a command starts with & and leaves running goes on in the background too. "
         "Set run_in_background=true to background immediately and return a command_id. "
-        "Follow up with shell_output (set timeout to wait for it) or shell_kill. "
+        "You are told when a background command ends, with its output, both while you work and after your reply, "
+        "so do not poll it: go on with other work, or end your turn. "
+        "Use shell_output to look at it before that, or with timeout when you can do nothing else until it ends, and shell_kill to stop it. "
         "Of a large output you get the beginning and the end; find lines in the rest with "
         "shell_output(pattern=...) instead of running the command again."
     ),
@@ -147,6 +155,13 @@ execute_command_tool = Tool(
                 "type": "string",
                 "minLength": 1,
                 "description": "The shell command to execute",
+            },
+            "description": {
+                "type": "string",
+                "description": (
+                    "What it does, in a few words of the user's language, for the list of steps they follow. "
+                    "For inline scripts and other long commands; leave it out when the command says it itself"
+                ),
             },
             "network": {"type": "boolean", "default": False, "description": "Ask up front to let this command reach any public host (no per-host questions); requires separate approval and keeps file isolation. Not needed to install packages from the usual registries. On Windows it is the only way to get network access."},
             "outside_sandbox": {

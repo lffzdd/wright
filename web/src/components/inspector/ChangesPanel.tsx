@@ -7,6 +7,7 @@ import { useT } from "../../i18n";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import type { ChangeAction, ChangePatch, ChangesSummary, GitChangeScope, ViewState } from "../../types";
 import { ChangeFold } from "./ChangeFold";
+import { undoQuestion } from "./undoQuestion";
 import { ChangeFeedbackForm } from "./ChangeFeedbackForm";
 import { CommitBar } from "./CommitBar";
 import { RowStats } from "./RowStats";
@@ -235,10 +236,10 @@ export function ChangesPanel({
     // Taken before any confirmation: the user may switch sessions while a dialog is open.
     const owner = generation.current;
     if (action === "discard" || action === "undo") {
-      let key = "web.changes.discard_confirm.unstaged";
-      if (action === "undo") key = "web.changes.undo_confirm";
-      else if (hunk !== undefined) key = "web.changes.discard_hunk_confirm";
-      if (!await confirmDialog({ title: tr(key, { paths: paths.join(", ") }), danger: true })) return;
+      const key = hunk === undefined ? "web.changes.discard_confirm.unstaged" : "web.changes.discard_hunk_confirm";
+      const question = action === "undo" ? undoQuestion(targets, paths, tr)
+        : { title: tr(key, { paths: paths.join(", ") }) };
+      if (!await confirmDialog({ ...question, danger: true })) return;
     }
     if (action === "commit" && (!commitMessage.trim() || !await confirmDialog({ title: tr("web.changes.commit_confirm", { message: commitMessage.trim() }) }))) return;
     if (generation.current !== owner) return;

@@ -14,7 +14,8 @@ from typing import Any
 from rich.text import Text
 
 from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
-from ..i18n import t
+from ..i18n import t, tool_error_text
+from .agents import agent_facts
 from .diff import caused_errors_text, diff_text, without_file_names
 
 _PATH_ARGUMENTS = ("path", "file_path", "file", "directory")
@@ -34,28 +35,52 @@ def shown_call(name: str, arguments: Any) -> tuple[str, dict[str, Any]]:
     return canonical_tool_name(name), arguments
 
 
+def call_name(name: str) -> str:
+    """The tool in the words of a reader."""
+    known = {"spawn_agent": "agent.name", "update_plan": "tool.plan_name"}
+    return t(known[name]) if name in known else name
+
+
+def call_line(name: str, arguments: Any, width: int = 36) -> str:
+    """A call in one short phrase, such as ``read src/app.py``."""
+    name, arguments = shown_call(name, arguments)
+    return " ".join(part for part in (call_name(name), call_subject(name, arguments, width)) if part)
+
+
 def call_subject(name: str, arguments: dict[str, Any], width: int = 36) -> str:
     """What the call is about, on one line."""
 
     def text(*keys: str) -> str:
         return next((" ".join(arguments[key].split()) for key in keys if isinstance(arguments.get(key), str) and arguments[key].strip()), "")
 
+    if name == "spawn_agent":
+        return shortened(text("title", "task"), width)
+    if name == "shell" and text("command") and (said := text("description")):
+        return shortened(said, width)
     if command := text("command"):
-        return f"$ {_cut(command, width)}"
+        return f"$ {shortened(command, width)}"
     if name == "code_lookup" and text("symbol"):
-        return _cut(f"{text('action')} {text('symbol')}", width)
+        return shortened(f"{text('action')} {text('symbol')}", width)
     if path := text(*_PATH_ARGUMENTS) if not text("pattern") else "":
         parts = re.split(r"[\\/]", path)
         absolute = path[:1] in {"/", "~"} or path[1:2] == ":"
         return path if not absolute or len(parts) <= 3 else "/".join(["…", *parts[-2:]])
     if query := text(*_QUERY_ARGUMENTS):
-        return f'"{_cut(query, width)}"'
+        return f'"{shortened(query, width)}"'
     if task := text(*_TASK_ARGUMENTS):
-        return _cut(task, width)
-    return next((_cut(" ".join(value.split()), width) for value in arguments.values() if isinstance(value, str) and value.strip()), "")
+        return shortened(task, width)
+    return next((shortened(" ".join(value.split()), width) for value in arguments.values() if isinstance(value, str) and value.strip()), "")
 
 
-def _cut(text: str, width: int) -> str:
+def result_subject(name: str, data: Any, display: Any = None, width: int = 36) -> str:
+    """What the call was about, where only its result can say it: its arguments hold just an id."""
+    subject = display.get("subject") if isinstance(display, dict) else ""
+    if name in {"shell_output", "shell_kill"} and isinstance(data, dict) and data.get("description"):
+        subject = f"$ {data['description']}"
+    return shortened(" ".join(str(subject or "").split()), width)
+
+
+def shortened(text: str, width: int) -> str:
     return text if len(text) <= width else f"{text[:max(1, width - 1)]}…"
 
 
@@ -88,7 +113,11 @@ def outcome(name: str, data: Any, display: Any = None) -> Outcome:
             return _plan(display["steps"])
     if not isinstance(data, dict):
         return Outcome(detail=Text(plain(data)))
-    known = _command(data) if name in {"shell", "shell_output"} and "output" in data else _listing(data) or _read(data)
+    if data.get("agent_task_id") and data.get("status"):
+        return _agent(data)
+    if name == "ask_user" and isinstance(data.get("answer"), str):
+        return Outcome(shortened(" ".join(data["answer"].split()), 60), Text(data["answer"]), quiet=True)
+    known = _command(data) if name in {"shell", "shell_output"} and ("output" in data or _left_running(data)) else _listing(data) or _read(data)
     if known is not None:
         return known
     if isinstance(data.get("content"), str) and data["content"].strip():
@@ -110,21 +139,79 @@ def _change(data: Any, display: dict[str, Any]) -> Outcome:
     return Outcome(f"+{added} −{removed}" if isinstance(added, int) and isinstance(removed, int) else "", detail)
 
 
+def _agent(data: dict[str, Any]) -> Outcome:
+    """What a delegated agent answered; its ids and counters are for the model."""
+    usage = data.get("usage")
+    facts = agent_facts({
+        "status": data["status"], "steps": data.get("steps_used"),
+        "usage": usage.get("total_tokens") if isinstance(usage, dict) else None,
+    })
+    return Outcome(facts, Text(str(data.get("result") or "")), quiet=True)
+
+
 def _plan(steps: list[Any]) -> Outcome:
     steps = [step for step in steps if isinstance(step, dict)]
     done = sum(step.get("status") == "completed" for step in steps)
-    lines = [
-        f"{_PLAN_MARKS.get(str(step.get('status')), '○')} {step.get('title') or ''}" + (f" ({step['note']})" if step.get("note") else "")
-        for step in steps
-    ]
-    return Outcome(t("tool.plan_done", done=done, count=len(steps)), Text("\n".join(lines)))
+    return Outcome(t("tool.plan_done", done=done, count=len(steps)), Text("\n".join(map(_step_line, steps))))
+
+
+def _step_line(step: dict[str, Any]) -> str:
+    note = f" ({step['note']})" if step.get("note") else ""
+    return f"{_PLAN_MARKS.get(str(step.get('status')), '○')} {step.get('title') or ''}{note}"
+
+
+def _steps(result: Any) -> list[dict[str, Any]]:
+    display = result.get("display") if isinstance(result, dict) else None
+    steps = display.get("steps") if isinstance(display, dict) else None
+    return [step for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
+
+
+def plan_titles(result: Any) -> list[str]:
+    """The steps of the plan that this call wrote. Empty for any other call."""
+    return [str(step.get("title") or "") for step in _steps(result)]
+
+
+def running_steps(result: Any) -> list[str]:
+    """The lines of the steps being worked on, for a reader who has seen the whole plan."""
+    return [_step_line(step) for step in _steps(result) if step.get("status") == "in_progress"]
+
+
+def _left_running(data: dict[str, Any]) -> bool:
+    """Whether the call returned while its command runs on. Its message then tells the agent what to do next."""
+    return bool(data.get("command_id")) and "timed_out" in data and "returncode" not in data and not data.get("terminal")
+
+
+def printed_text(output: str) -> Text:
+    """What a command printed. Changes, such as those of ``git diff``, get their colors."""
+    return diff_text(output) if re.search(r"^@@ ", output, re.MULTILINE) else Text(output)
 
 
 def _command(data: dict[str, Any]) -> Outcome:
+    if _left_running(data):
+        printed = str(data.get("output") or data.get("output_so_far") or "").rstrip("\n")
+        return Outcome(detail=Text("\n".join(filter(None, (printed, t("tool.in_background"))))), from_end=True)
     parts = [str(data[key]).rstrip("\n") for key in ("output", "message") if data.get(key)]
     output = "\n".join(parts)
-    looks_like_diff = re.search(r"^@@ ", output, re.MULTILINE)
-    return Outcome(detail=diff_text(output) if looks_like_diff else Text(output), from_end=True)
+    return Outcome(detail=printed_text(output), from_end=True)
+
+
+def call_failure(failure: dict[str, Any], fallback: str) -> str:
+    """Why a call failed, in the interface language where Wright knows the reason."""
+    data = failure.get("data")
+    code = data.get("returncode") if isinstance(data, dict) else None
+    if fallback.strip() == f"Command exited with code {code}":
+        return t("tool.exit_code", code=code)
+    return tool_error_text(failure, fallback=fallback)
+
+
+def output_size(name: str, data: Any) -> str:
+    """How much a command printed, for a place that does not show the output itself."""
+    if name != "shell" or not isinstance(data, dict) or "returncode" not in data:
+        return ""
+    lines = len(str(data.get("output") or "").splitlines())
+    if not lines:
+        return t("tool.no_output")
+    return t("tool.output_cut") if data.get("truncated") else _count("line", lines)
 
 
 def _listing(data: dict[str, Any]) -> Outcome | None:
@@ -221,4 +308,4 @@ def shorten(text: Text, limit: int, *, from_end: bool = False) -> Text:
     return Text("\n").join(kept)
 
 
-__all__ = ["ICONS", "Outcome", "call_subject", "fields", "outcome", "plain", "result_outcome", "shorten", "shown_call"]
+__all__ = ["ICONS", "Outcome", "call_subject", "fields", "outcome", "plain", "plan_titles", "printed_text", "result_outcome", "result_subject", "running_steps", "shorten", "shown_call"]

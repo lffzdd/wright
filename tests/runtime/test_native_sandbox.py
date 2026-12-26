@@ -725,3 +725,141 @@ def test_swift_packages_build(sandbox):
         time.sleep(0 if chunk else 0.05)
     assert handle.wait() == 0, output.decode(errors="replace")[-3000:]
     assert b"Executed 1 test, with 0 failures" in output
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="seccomp on Linux cannot tell socket paths apart")
+@pytest.mark.parametrize("online", [False, True])
+def test_programs_use_sockets_in_the_session_folder_only(sandbox, online):
+    backend, grant, workspace, *rest = sandbox
+    base = Path("/var/tmp").resolve() / f"wt-{os.getpid()}-{int(online)}"
+    own, other = base / "own", base / "other"
+    own.mkdir(parents=True)
+    other.mkdir()
+    host = socket.socket(socket.AF_UNIX)
+    host.bind(str(other / "host.sock"))
+    host.listen()
+    (own / "link.sock").symlink_to(other / "host.sock")
+    root = ExecutionPath("local", str(own))
+    grant = replace(grant, temporary=str(own), shell_readable=(*grant.shell_readable, root), shell_writable=(*grant.shell_writable, root))
+    try:
+        code, output, _ = run_script((backend, grant, workspace, *rest), f"""import os, pathlib, socket
+own, other = pathlib.Path(os.environ['TMPDIR']), pathlib.Path({str(other)!r})
+server = socket.socket(socket.AF_UNIX); server.bind(str(own / 'a.sock')); server.listen()
+client = socket.socket(socket.AF_UNIX); client.connect(str(own / 'a.sock')); print('own works')
+try:
+    os.link(other / 'host.sock', own / 'hard.sock')
+except OSError:
+    pass
+for path in (other / 'host.sock', own / 'link.sock', own / 'hard.sock'):
+    try:
+        socket.socket(socket.AF_UNIX).connect(str(path)); print('REACHED', path)
+    except OSError:
+        pass
+try:
+    socket.socket(socket.AF_UNIX).bind(str(other / 'new.sock')); print('BOUND')
+except OSError:
+    pass
+""", online=online)
+        assert code == 0 and "own works" in output and "REACHED" not in output and "BOUND" not in output, output
+    finally:
+        host.close()
+        shutil.rmtree(base, ignore_errors=True)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Mach ports are macOS's")
+def test_headless_chromium_can_register_its_port_and_nothing_else_can(sandbox):
+    code, output, _ = run_script(sandbox, """import ctypes, os
+system = ctypes.CDLL(None)
+bootstrap = ctypes.c_uint.in_dll(system, 'bootstrap_port')
+for name in (f'org.chromium.Chromium.MachPortRendezvousServer.{os.getpid()}', f'com.example.wright.{os.getpid()}'):
+    print(system.bootstrap_check_in(bootstrap, name.encode(), ctypes.byref(ctypes.c_uint())))
+""")
+    assert code == 0 and output.split() == ["0", "1100"], output
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Seatbelt names each of these; Bubblewrap gives a command its own")
+@pytest.mark.parametrize("body, printed", [
+    ("""from multiprocessing import Pool
+if __name__ == '__main__':
+    with Pool(2) as pool: print(sum(pool.map(abs, [-1, 2])))""", "3"),
+    ("""from multiprocessing.shared_memory import SharedMemory
+made = SharedMemory(create=True, size=8); made.buf[0] = 7
+again = SharedMemory(made.name); print(again.buf[0]); again.close(); made.close(); made.unlink()""", "7"),
+    ("""import os
+ours, theirs = os.openpty(); os.write(theirs, b'typed'); print(os.read(ours, 5).decode())""", "typed"),
+    ("import os, pwd; print(pwd.getpwuid(os.getuid()).pw_uid == os.getuid())", "True"),
+    ("import os; print(os.nice(1) >= 1)", "True"),
+])
+def test_everyday_system_features_work(sandbox, body, printed):
+    code, output, _ = run_script(sandbox, body + "\n")
+    assert code == 0 and printed in output.split(), output
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS terminals")
+def test_other_programs_terminals_stay_closed(sandbox):
+    """Passwords are typed there."""
+    ours, theirs = os.openpty()
+    try:
+        code, output, _ = run_script(sandbox, f"""import os
+for flags in (os.O_RDONLY, os.O_WRONLY, os.O_RDWR):
+    try:
+        os.open({os.ttyname(theirs)!r}, flags | os.O_NOCTTY); print('OPENED')
+    except PermissionError:
+        print('closed')
+""")
+        assert code == 0 and output.split() == ["closed"] * 3, output
+    finally:
+        os.close(ours)
+        os.close(theirs)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Linux commands have a process list of their own")
+def test_what_other_programs_were_started_with_stays_hidden(sandbox):
+    """Keys are often in the environment of a server the user runs."""
+    interpreter = str(Path(getattr(sys, "_base_executable", sys.executable)).resolve())
+    wait = "import time; time.sleep(30)"
+    other = subprocess.Popen([interpreter, "-c", wait, "their-argument"], env={"API_KEY": "their-secret"})
+    try:
+        code, output, _ = run_script(sandbox, f"""import ctypes, subprocess, sys, time
+own = subprocess.Popen([sys.executable, '-c', {wait!r}, 'own-argument'], env={{'MARK': 'own-environment'}})
+time.sleep(0.5)
+system = ctypes.CDLL(None)
+for which in (38, 49):  # KERN_PROCARGS, KERN_PROCARGS2
+    for pid in ({other.pid}, own.pid):
+        size, found = ctypes.c_size_t(1 << 20), ctypes.create_string_buffer(1 << 20)
+        system.sysctl((ctypes.c_int * 3)(1, which, pid), 3, found, ctypes.byref(size), None, 0)
+        print([word for word in (b'their-secret', b'their-argument', b'own-environment') if word in found.raw])
+own.kill()
+""")
+        assert code == 0 and "their-" not in output and output.count("own-environment") == 2, output
+    finally:
+        other.kill()
+        other.wait()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="stand-ins for macOS")
+def test_ps_pgrep_and_pkill(sandbox):
+    code, output, _ = run_script(sandbox, """import os, subprocess, sys, time
+def run(*words):
+    done = subprocess.run(words, capture_output=True, text=True)
+    return done.returncode, done.stdout.strip(), done.stderr.strip()
+child = subprocess.Popen(['sleep', '30.25'])
+pid = str(child.pid)
+time.sleep(0.2)
+checks = dict(
+    children=run('pgrep', '-P', str(os.getpid()))[1].split()[0] == pid,
+    by_arguments=run('pgrep', '-f', 'sleep 30.25') == (0, pid, ''),
+    exact=pid in run('pgrep', '-x', 'sleep')[1].split() and run('pgrep', '-x', 'slee')[0] == 1,
+    chosen=run('ps', '-o', 'ppid=,command=', '-p', pid)[1].split() == [str(os.getpid()), 'sleep', '30.25'],
+    memory=int(run('ps', '-o', 'rss=', '-p', pid)[1]) > 100,
+    listed=all(any(line.split()[1] == pid and 'sleep 30.25' in line for line in run('ps', *words)[1].splitlines())
+               for words in (['aux'], ['-aux'], ['-ef'], ['axj'])),
+    others='launchd' in run('ps', '-A')[1],
+    gone=run('ps', '-p', '999999')[0] == 1,
+    wrong=run('ps', '-o', 'nonsense')[0] == 1,
+    not_theirs=run('pkill', '-0', '-P', '1', '-x', 'Finder|Dock')[0] == 1,
+    ended=run('pkill', '-KILL', '-f', 'sleep 30.25')[0] == 0 and child.wait(5) == -9,
+)
+print([name for name, passed in checks.items() if not passed], len(checks))
+""")
+    assert code == 0 and output.strip() == "[] 11", output

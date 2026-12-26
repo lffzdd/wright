@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -175,3 +176,60 @@ def test_wright_keeps_its_own_files_out_of_shared_tmp(tmp_path, monkeypatch):
     if not os.access("/var/tmp", os.W_OK):
         pytest.skip("needs /var/tmp")
     assert not temp_files._parent().is_relative_to(temp_files.shared_temp())
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the long folder is what macOS gives each account")
+def test_programs_can_put_a_socket_in_the_session_folder(monkeypatch):
+    """tsx listens at TMPDIR/tsx-501/12345.pipe; macOS allows 103 characters."""
+    monkeypatch.undo()
+    monkeypatch.setattr(temp_files.tempfile, "gettempdir", lambda: os.confstr(65537))
+    assert len(str(temp_files.temp_base() / "sessions" / ("a" * 12) / "some-program" / "12345.sock")) < 80
+    assert not temp_files.temp_base().is_relative_to(temp_files.shared_temp())
+    monkeypatch.setattr(temp_files.tempfile, "gettempdir", lambda: str(Path.home()))
+    assert temp_files._parent() == Path.home().resolve()  # a place the user chose stays
+
+
+@posix
+def test_what_a_killed_wright_left_behind_goes_after_a_day(monkeypatch):
+    ended = subprocess.Popen(["true"])
+    ended.wait()
+    mine = temp_files.private_directory("wright-command-")
+    monkeypatch.setattr(temp_files.os, "getpid", lambda: ended.pid)
+    left = temp_files.private_directory("wright-command-")
+    (left / "command.sh").write_text("curl -H 'Authorization: secret'")
+    temp_files.prune_session_temps()
+    assert left.exists() and mine.exists()
+    for path in (left, mine):
+        os.utime(path.parent, (time.time() - 2 * 86400,) * 2)
+    temp_files.prune_session_temps()
+    assert not left.exists() and mine.exists()
+
+
+@posix
+@pytest.mark.parametrize("how", ["deleted", "unused"])
+def test_a_folder_with_read_only_files_goes_too(how):
+    """Go makes the folders of the modules it downloads read-only."""
+    own = temp_files.session_temp("s1")
+    module = own / "go" / "mod" / "example.org"
+    module.mkdir(parents=True)
+    (module / "go.mod").write_text("module example.org")
+    module.chmod(0o500)
+    module.parent.chmod(0o500)
+    if how == "deleted":
+        temp_files.delete_session_temp("s1")
+    else:
+        os.utime(own, (0, 0))
+        temp_files.prune_session_temps()
+    assert not own.exists()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only there do files take the group of their folder")
+def test_files_of_a_session_get_the_persons_own_group():
+    own = temp_files.session_temp("s1")
+    others = next((group for group in os.getgroups() if group != os.getgid()), None)
+    if others is None:
+        pytest.skip("this account is in one group only")
+    os.chown(own, -1, others)
+    made = temp_files.session_temp("s1") / "a"
+    made.write_text("")
+    assert made.stat().st_gid == os.getgid()

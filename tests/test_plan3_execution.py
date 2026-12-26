@@ -256,6 +256,7 @@ def _spawn_python(script: str) -> subprocess.Popen:
         [sys.executable, "-c", script],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        bufsize=0,
         start_new_session=True,
     )
 
@@ -651,5 +652,6 @@ def test_protected_and_external_symlink_candidates_never_reach_search_backend(
 def test_a_pattern_ripgrep_rejects_is_explained(tmp_path):
     (tmp_path / "a.txt").write_text("needle\n", encoding="utf-8")
     backend = LocalExecutionBackend(tmp_path, lambda: tmp_path)
-    with pytest.raises(RuntimeError, match=r"ripgrep search failed: .*regex parse error[\s\S]*fixed_string=true"):
+    with pytest.raises(RuntimeError, match=r"ripgrep search failed: .*regex parse error[\s\S]*fixed_string=true") as caught:
         list(backend.search_files([_local_path(tmp_path / "a.txt")], "("))
+    assert "PCRE2" not in str(caught.value)

@@ -59,7 +59,7 @@ from ...domain.policy import (
 )
 from ...domain.policy.verifier import ResultVerifier, Verifier
 from ...domain.prompt import SINGLE_RUN_INSTRUCTION, get_role_instruction
-from ...infrastructure.browser import PlaywrightEngine, browser_available
+from ...infrastructure.browser import PlaywrightEngine, why_unavailable
 from ...infrastructure.config.plugin_list import plugin_list_path
 from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
@@ -117,16 +117,18 @@ from .auto_review import auto_reviewer
 from .capabilities import local_permission_service, optional_code_lookup
 from .host import ApplicationHost
 from .knowledge import optional_knowledge_tools
-from .lifecycle_loader import load_lifecycle_manager
+from .lifecycle_loader import hooks_path, load_lifecycle_manager
 from .mcp_tools import SessionMcpTools
 from .memory_assembly import (
     assemble_memory_manager,
     egress_guard,
     memory_tools,
 )
+from .project_hooks import ProjectHooks
 from .project_mcp import ProjectMcp
 from .runtime_config import RuntimeConfig
 from .settings import (
+    command_limits,
     disabled_skills,
     load_settings,
     model_directory,
@@ -156,6 +158,7 @@ class WrightRuntime:
     lifecycle: Any
     mcp_manager: McpManager
     project_mcp: ProjectMcp
+    project_hooks: ProjectHooks
     checkpoint_store: FileSessionRepository
     autonomy_store: AutonomyStore
     permissions: PermissionService
@@ -318,19 +321,30 @@ def _open_session(
     ), False
 
 
-def load_env() -> None:
-    """Load trusted configuration, then only credentials from the current project.
+_env_project: Path | None = None
+_reported_env: set[tuple[Path, tuple[str, ...]]] = set()
+
+
+def load_env(project: Path | None = None) -> None:
+    """Load trusted configuration, then only credentials from the project Wright was started for.
+
+    An entry point names that project once; without one it is the current folder. Projects
+    opened later in the web console do not add theirs, because the environment is shared.
 
     A project's .env can come from a cloned repository or a sandboxed command,
     so it must not reach permission, trust, path or endpoint settings.
     """
+    global _env_project
+    _env_project = project or _env_project
     load_dotenv(wright_home() / ".env")
-    project_env = Path.cwd() / ".env"
+    project_env = (_env_project or Path.cwd()) / ".env"
     if not project_env.is_file():
         return
     values = dotenv_values(project_env)
-    ignored = sorted(key for key in values if key not in _PROJECT_ENV_KEYS)
-    if ignored:
+    # Everything else in the file belongs to the project's own program.
+    ignored = tuple(sorted(key for key in values if key.startswith("WRIGHT_") and key not in _PROJECT_ENV_KEYS))
+    if ignored and (project_env, ignored) not in _reported_env:
+        _reported_env.add((project_env, ignored))
         logger.warning(
             "Ignored settings in %s; move them to %s: %s",
             project_env, wright_home() / ".env", ", ".join(ignored),
@@ -684,7 +698,9 @@ def assemble_runtime(
     # in that session, falling back to llm.model for new/legacy sessions.
     model = requested_model or session_state.model_name or configured_model
     if not model:
-        raise ModelNotChosenError("No model is set: choose one in Settings > Models, or pass --model")
+        raise coded(
+            ModelNotChosenError("No model is set: choose one in Settings > Models, or pass --model"), "error.no_model",
+        )
     session_state.model_name = model
     attachment_store = AttachmentStore(attachment_dir(project_root), session_state.session_id)
     artifact_store = ArtifactStore(artifact_dir(project_root))
@@ -697,7 +713,9 @@ def assemble_runtime(
     except ModelRouteError as exc:
         raise RuntimeAssemblyError(str(exc)) from exc
     llm_client.session_attachments = session_state.attachments
-    draft_attachments = DraftAttachments(attachment_store, session_state.attachments)
+    draft_attachments = DraftAttachments(
+        attachment_store, session_state.attachments, project=lambda: Path(session_state.workspace_dir),
+    )
     runtime_resources = None  # created after the event queue exists
 
     opened = _OpenedRuntime(application_host)
@@ -719,7 +737,6 @@ def assemble_runtime(
     opened.background_runtime = background_runtime
     opened.autonomy_store = autonomy_store
     from ..command.execution import CommandExecution
-    from ..command.output_log import DEFAULT_MAX_BYTES
     from ..execution.identity import bind_identity
 
     identity = bind_identity(session_state, autonomy_store)
@@ -727,8 +744,7 @@ def assemble_runtime(
         session_state,
         identity,
         notify=lambda command_id: event_queue.put(("TASK_DONE", command_id)),
-        hard_timeout=settings.tools.shell_timeout,
-        max_output_bytes=int(settings.tools.shell_output) if settings.tools.shell_output != "default" else DEFAULT_MAX_BYTES,
+        limits=command_limits(settings.tools),
     )
     runtime_resources = RuntimeResources(
         session_state.session_id,
@@ -765,15 +781,24 @@ def assemble_runtime(
         opened.publisher = publisher
         opened.abort()
     plugins = PluginLibrary()
+    chosen_hooks = hooks_path(settings.hooks.config, config.hooks_config)
+    # hooks.trust_project is user-only, like mcp.trust_project below.
+    project_hooks = ProjectHooks(
+        workspace_dir, project_root, trust_all=settings.hooks.trust_project, chosen=chosen_hooks,
+    )
+    if single_run and project_hooks.status == "unasked":
+        # Nobody can answer here.
+        logger.warning(
+            "This project's hooks (%s) were not approved and do not run. Look at them with wright hooks, "
+            "then approve them with wright hooks trust, or set WRIGHT_TRUST_PROJECT_HOOKS=1",
+            ", ".join(project_hooks.files),
+        )
     try:
         lifecycle = load_lifecycle_manager(
             workspace_dir,
             session_state.session_id,
-            config_path=(
-                config.hooks_config
-                if config.hooks_config is not None
-                else Path(settings.hooks.config).expanduser() if settings.hooks.config else None
-            ),
+            config_path=chosen_hooks,
+            project=project_hooks,
             trace_dir=trace_dir(project_root),
             plugins=plugins,
             session=session_state,
@@ -915,7 +940,7 @@ def assemble_runtime(
         *(tool for tool in publish_tools if config.mode != "general" and tool.name not in settings.tools.disabled),
         *(
             tool for tool in (
-                browser_tools(runtime_resources.browser, installed=browser_available())
+                browser_tools(runtime_resources.browser, unavailable=why_unavailable())
                 if runtime_resources.browser is not None else ()
             )
             # Without the one that opens a page the others have nothing to work on.
@@ -1041,6 +1066,7 @@ def assemble_runtime(
         lifecycle=lifecycle,
         mcp_manager=mcp_manager,
         project_mcp=project_mcp,
+        project_hooks=project_hooks,
         checkpoint_store=checkpoint_store,
         autonomy_store=autonomy_store,
         permissions=agent.executor.permissions,
@@ -1068,6 +1094,18 @@ def assemble_runtime(
     return runtime
 
 
+def _extract_what_is_left(rt: WrightRuntime) -> None:
+    memory = getattr(rt.agent, "memory", None)
+    if memory is None or memory.extraction_delay() is None:
+        return
+    try:
+        memory.flush_extraction(rt.session_state)
+    except Exception as exc:
+        logger.info("memory_shutdown_flush failure_type=%s", type(exc).__name__)
+    if rt.agent.checkpoint_store is not None:
+        rt.agent.checkpoint()  # with the receipts of what was extracted
+
+
 def shutdown_runtime(rt: WrightRuntime) -> None:
     # SessionRunner invokes us when its worker actually exits; direct legacy
     # callers are harmless too.  Do not double-close MCP/database resources.
@@ -1075,12 +1113,6 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         if rt.shutdown_complete.is_set():
             return
         rt.shutdown_complete.set()
-    memory = getattr(rt.agent, "memory", None)
-    if memory is not None:
-        try:
-            memory.flush_extraction(rt.session_state)
-        except Exception as exc:
-            logger.info("memory_shutdown_flush failure_type=%s", type(exc).__name__)
     if rt.unsubscribe_reminders is not None:
         rt.unsubscribe_reminders()
         rt.unsubscribe_reminders = None
@@ -1111,10 +1143,15 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         rt.agent.checkpoint()
     if rt.services.loop_registry is not None:
         rt.services.loop_registry.close()
-    if rt.owns_application_host and rt.application_host is not None:
-        rt.application_host.close()
     if rt.services.agent_background is not None:
         rt.services.agent_background.shutdown(rt.session_state.control_plane)
+    # 关闭 MCP session / stdio 子进程,避免残留进程。
+    rt.mcp_manager.shutdown()
+    # Last, because it asks the model: interfaces exit after a few seconds, and by
+    # then no command may be left running and nothing of the session unsaved.
+    _extract_what_is_left(rt)
+    if rt.owns_application_host and rt.application_host is not None:
+        rt.application_host.close()
     if rt.agent.checkpoint_store is None and not rt.resumed:
         # The session is not kept, so nobody can ask for these again.
         discard_saved_results(session_temp(rt.session_state.session_id))
@@ -1122,6 +1159,4 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
     # deliberately retain that owner after this individual Session closes.
     if rt.application_host is None and rt.services.durable_store is not None:
         rt.services.durable_store.close()
-    # 关闭 MCP session / stdio 子进程,避免残留进程。
-    rt.mcp_manager.shutdown()
     rt.publisher.close()

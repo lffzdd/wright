@@ -6,7 +6,8 @@ program of the user's or what a local page left behind.
 
 - Pages on ports that this conversation's own commands serve are open to the
   agent. A page of another program on this computer needs the user's approval.
-  They reach nothing outside this computer but hosts the user allowed by a rule.
+  Outside this computer they reach the usual hosts of fonts, libraries and
+  sample pictures (``page_assets``), and hosts the user allowed by a rule.
 - A website needs approval as well. Its pages load what they want from public
   addresses, and nothing from this computer or its network.
 
@@ -22,19 +23,21 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
+from ...core.local_ports import port_in_use
 from ...domain.gateway.browser import BrowserEngineFactory, BrowserError
 from ...domain.policy.permission.hosts import (
     format_authority,
     is_private_literal,
     normalize_host,
 )
+from ...domain.policy.permission.page_assets import is_page_asset_host
 
 _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 _OPEN_SECONDS, _SECONDS = 90.0, 45.0
 _MAX_BLOCKED = 20
 
 Origin = tuple[str, int]
-# What the user's rules say about a host: "allow", "deny" or, without a rule, "ask".
+# What the user's rules say about a host: "allow", "deny", "ask" or, without a rule, nothing.
 HostRules = Callable[[str, int, bool], str]
 
 
@@ -66,8 +69,10 @@ class BrowserSession:
 
     def __init__(
         self, engine_factory: BrowserEngineFactory, served_ports: Callable[[], frozenset[int]],
-        rules: HostRules = lambda _host, _port, _private: "ask",
+        rules: HostRules = lambda _host, _port, _private: "",
+        answers: Callable[[int], bool] = port_in_use,
     ) -> None:
+        self._answers = answers
         self._served_ports = served_ports
         self._rules = rules
         self._engine = engine_factory(self)
@@ -82,10 +87,19 @@ class BrowserSession:
     # Decisions -------------------------------------------------------------
 
     def reaches_freely(self, url: str) -> bool:
-        """Whether opening ``url`` needs no question; raises ``ValueError`` when it is never opened."""
+        """Whether opening ``url`` needs no question; raises ``ValueError`` when it cannot be opened."""
         origin = page_origin(url)
         if _on_this_computer(origin[0]):
-            return origin[1] in self._served_ports() or origin == self._approved
+            if origin[1] in self._served_ports() or origin == self._approved:
+                return True
+            # Without a program there, nobody can say whether to trust it. The usual reason
+            # is a server of the agent's own that has ended.
+            if not self._answers(origin[1]):
+                raise ValueError(
+                    f"Nothing answers at {format_authority(*origin)}: no server is running there. "
+                    "Start it with the shell tool in the background, naming its port in ports, then open the page"
+                )
+            return False
         return self._is_approved_site(origin)
 
     def website(self) -> str:
@@ -109,6 +123,8 @@ class BrowserSession:
             return False
         if _on_this_computer(name):
             return not self._web and (port in self._served_ports() or (name, port) == self._approved)
+        if not self._web and not private and not rule and is_page_asset_host(name, port):
+            return True
         if not self._web or (private and not is_private_literal(name)):
             # A public name that leads into the user's network needs a rule that says so.
             return rule == "allow"
