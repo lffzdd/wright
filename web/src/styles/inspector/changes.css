@@ -58,7 +58,7 @@ html.light .diff-header {
 }
 .changes-panel .diff-file-head .changes-file-dir:empty { display: none; }
 .changes-panel .diff-file-head .changes-file-meta { flex: none; display: inline-flex; gap: 6px; font-size: 11.5px; color: var(--text-3); }
-.changes-panel .badge, .files-preview .badge, .files-panel .badge { font: 600 10px var(--font-mono); width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; flex: none; }
+.changes-panel .badge, .panel-card .badge, .files-preview .badge, .files-panel .badge { font: 600 10px var(--font-mono); width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; flex: none; }
 .changes-panel .diff-actions { display: flex; gap: 6px; flex: none; }
 .changes-panel .changes-detail, .changes-panel .changes-file-item > .changes-detail { margin: 0; padding: 0; border: 0; animation: none; }
 .changes-panel .diff-table-wrap { max-height: none; overflow-x: auto; }
@@ -213,9 +213,9 @@ html.light .diff-header {
 }
 .changes-fold > summary { padding-top: 5px; padding-bottom: 5px; }
 
-.changes-panel .badge.M, .files-preview .badge.M, .files-panel .badge.M { background: var(--amber-soft); color: var(--amber); }
+.changes-panel .badge.M, .panel-card .badge.M, .files-preview .badge.M, .files-panel .badge.M { background: var(--amber-soft); color: var(--amber); }
 
-.changes-panel .badge.A, .files-preview .badge.A { background: var(--green-soft); color: var(--green); }
+.changes-panel .badge.A, .panel-card .badge.A, .files-preview .badge.A { background: var(--green-soft); color: var(--green); }
 
 .changes-panel .changes-feedback { margin: 0; padding: 10px 12px 12px; border-top: 1px solid var(--border); }
 
@@ -270,9 +270,9 @@ html.light .diff-header {
 
 .changes-feedback > small { font-size: var(--text-sm); color: var(--text-muted); }
 
-.changes-panel .badge.D, .files-preview .badge.D { background: var(--red-soft); color: var(--red); }
+.changes-panel .badge.D, .panel-card .badge.D, .files-preview .badge.D { background: var(--red-soft); color: var(--red); }
 
-.changes-panel .badge.R, .files-preview .badge.R { background: var(--accent-soft); color: var(--accent); }
+.changes-panel .badge.R, .panel-card .badge.R, .files-preview .badge.R { background: var(--accent-soft); color: var(--accent); }
 
 .changes-panel .diff-stat .add { color: var(--green); }
 

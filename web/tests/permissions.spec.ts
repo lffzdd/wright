@@ -90,7 +90,7 @@ test("Shell setup is required before approval; network can be once or a sandbox 
 test("policy shows localized permission modes on a narrow screen", async ({ page }) => {
   await permissionPage(page, "policy", "zh-CN", 390);
   await page.getByRole("button", { name: /打开检查器/ }).click();
-  await page.getByRole("tab", { name: "权限", exact: true }).click();
+  await page.locator('[data-panel="permissions"]').click();
   await expect(page.getByRole("radiogroup", { name: "Shell 执行方式" })).toBeVisible();
   await expect(page.locator(".inspector-body").getByText("default", { exact: true })).toHaveCount(0);
   await expect(page.locator(".inspector-body").getByText("agent", { exact: true })).toHaveCount(0);

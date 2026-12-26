@@ -117,8 +117,8 @@ export function SubagentDetail({ state, agent, index, onOpen, onShow }: {
   const answer = subagentAnswer(agent);
   const now = useNow(agent.status === "running");
   const reason = stopReason(agent, tr);
-  return <div className="inspector-body in-body subagent-detail" role="tabpanel" id="inspector-panel-task"
-    aria-labelledby="inspector-tab-task">
+  return <div className="inspector-body in-body subagent-detail" role="region" id="inspector-panel-task"
+    aria-label={subagentTitle(agent)}>
     <header className="subagent-detail-head">
       <div className="subagent-detail-nav">
         <button type="button" className="text-button" onClick={() => onOpen(parent?.task_id ?? null)}>

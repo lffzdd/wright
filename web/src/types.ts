@@ -587,7 +587,7 @@ export type Snapshot = {
     request_total_tokens: number | null;
     context_tokens: number | null;
     context_limit: number | null;
-    /** Session totals not sent by the server yet; the context tab shows "—" until they arrive. */
+    /** Session totals not sent by the server yet; the context panel shows "—" until they arrive. */
     cache_read_tokens?: number | null;
     cost_usd?: number | null;
   };

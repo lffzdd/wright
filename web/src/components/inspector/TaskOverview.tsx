@@ -1,17 +1,14 @@
-import { CaretRight, Check } from "@phosphor-icons/react";
+import { Check } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { getLocale, useT } from "../../i18n";
 import type { PlanStep, ViewState, WaitReason } from "../../types";
 import { formatElapsed } from "../../numbers";
 import { givenGoal } from "../session/session";
-import type { InspectorTab } from "./InspectorTabs";
+import type { InspectorTab } from "./InspectorHead";
 
 const ACTIVE_STEP = ["in_progress", "running", "active"];
 /** Notes longer than this clamp to two lines and expand on click. */
 const LONG_STEP_NOTE = 80;
-
-/** One row of the session summary; it opens the tab it describes. */
-export type OverviewRow = { tab: InspectorTab; label: string; value: string; alert?: boolean };
 
 /** Time of day for today, otherwise a short date and time; the full stamp stays in the tooltip. */
 export function shortTime(seconds: number, now = new Date()): string {
@@ -127,12 +124,13 @@ function PlanSteps({ state, live }: { state: ViewState; live: boolean }) {
   </section>;
 }
 
-/** The Overview tab: the goal, the plan, where each detail tab stands, and what ran: subagents and commands. */
-export function TaskOverview({ state, live, rows, onTab, activity }: {
+/** The cards: the goal with its plan, the changes, what ran, and the files. */
+export function TaskOverview({ state, live, changes, files, onTab, activity }: {
   state: ViewState;
   /** The session is running now, so a running step's time counts up. */
   live: boolean;
-  rows: OverviewRow[];
+  changes: ReactNode;
+  files: ReactNode;
   onTab: (tab: InspectorTab) => void;
   /** The subagents and commands that ran, if any. */
   activity: ReactNode;
@@ -142,8 +140,9 @@ export function TaskOverview({ state, live, rows, onTab, activity }: {
   const steps = state.plan.steps ?? [];
   const done = steps.filter((step) => step.status === "completed").length;
   const goal = state.plan.objective || givenGoal(state.session);
-  return <div className="inspector-body in-body" role="tabpanel" id="inspector-panel-task"
-    aria-labelledby="inspector-tab-task">
+  return <div className="inspector-body in-body" role="region" id="inspector-panel-task"
+    aria-label={tr("web.tab.task")}>
+    <div className="overview-task">
     <section className="goal-card">
       <div className="card-kicker"><span>{tr("web.goal")}</span>
         {steps.length > 0 && <span className="goal-progress-copy">
@@ -154,19 +153,14 @@ export function TaskOverview({ state, live, rows, onTab, activity }: {
     </section>
     {state.plan.wait_reason && <p className="hint plan-wait" role="status">{waitText(state.plan.wait_reason)}</p>}
     {steps.length > 0 && <PlanSteps state={state} live={live} />}
-    {/* Where things stand, one row per detail tab; each row opens its tab. */}
-    <section className="goal-card overview-glance" aria-label={tr("web.overview.session")}>
-      <div className="card-kicker"><span>{tr("web.overview.session")}</span></div>
-      <div className="overview-rows">
-        {rows.map((row) => <button key={row.tab} type="button" className={`overview-row${row.alert ? " alert" : ""}`}
-          onClick={() => onTab(row.tab)}>
-          <span className="overview-label">{row.label}</span>
-          <span className="overview-value">{row.value}</span>
-          <CaretRight size={11} weight="bold" aria-hidden="true" />
-        </button>)}
-      </div>
-    </section>
+    </div>
+    {changes}
     {activity}
+    {files}
+    <p className="overview-more">
+      {(["context", "permissions"] as const).map((tab) => <button key={tab} type="button" className="text-button"
+        data-panel={tab} onClick={() => onTab(tab)}>{tr(`web.tab.${tab}`)}</button>)}
+    </p>
     {!steps.length && !activity
       && <p className="in-empty inspector-task-empty">{tr("web.inspector_task_empty")}</p>}
   </div>;

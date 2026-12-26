@@ -49,7 +49,7 @@ function collectPolicyRules(grants: Grants | null): PolicyRuleRow[] {
 }
 
 /**
- * The Permissions tab puts live controls first, followed by the decision log,
+ * The Permissions panel puts live controls first, followed by the decision log,
  * session/project rules (linking global rules to Settings), and a collapsed
  * effective-policy drawer for workspace boundaries and audit detail.
  */

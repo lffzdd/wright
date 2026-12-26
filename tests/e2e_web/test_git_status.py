@@ -1,7 +1,8 @@
-"""The header's uncommitted count follows the files, and agrees with the Changes tab."""
+"""The header's uncommitted count follows the files, and agrees with the Changes card and panel."""
 
 from __future__ import annotations
 
+import re
 import subprocess
 
 import pytest
@@ -12,9 +13,9 @@ pytestmark = pytest.mark.skipif(not ENABLED, reason="set WRIGHT_E2E_WEB=1 to run
 
 
 def _shown(page) -> tuple[str, str]:
-    header, tab = page.locator(".branch-pill .dirty"), page.get_by_role("tab", name="Changes")
+    header, tab = page.locator(".branch-pill .dirty"), page.locator('[data-count="changes"]')
     # Read at once: the count goes away between two questions about it.
-    return "".join(header.all_inner_texts()), tab.inner_text().replace("Changes", "").strip()
+    return "".join(header.all_inner_texts()), re.sub(r"\D", "", "".join(tab.all_inner_texts()))
 
 
 def _wait_for(page, header: str, tab: str) -> None:
@@ -52,7 +53,7 @@ def test_the_uncommitted_count_follows_tools_commits_and_focus(stack, console):
     # One read on opening, and at most one per second of work: never one per event.
     assert len([url for url in asked if "/sessions/" in url]) <= 8, asked
 
-    page.get_by_role("tab", name="Changes").click()
+    page.locator('[data-panel="changes"]').click()
     page.get_by_role("button", name="Stage all").click()
     page.get_by_role("textbox", name="Commit message").fill("Add files")
     page.get_by_role("button", name="Commit", exact=False).last.click()

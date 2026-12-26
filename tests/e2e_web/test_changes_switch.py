@@ -20,7 +20,7 @@ def test_the_changes_switch_fits_the_panel_of_a_small_window(stack, console):
         console.new_task()
         stack.script([{"content": "Done here"}])
         console.send("say done")
-        page.get_by_role("tab", name="Changes").click()
+        page.locator('[data-panel="changes"]').click()
         page.locator(".changes-toolbar-actions button").nth(1).wait_for()
         room = page.evaluate("""() => {
           const track = document.querySelector(".changes-view-switch");

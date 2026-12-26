@@ -175,7 +175,7 @@ Pricing follows the same precedence: `llm.prices`, then prices reported by the
 serving provider (such as OpenRouter), then cached `models.dev` metadata, then
 the built-in fallback price table.
 A sign-in (the ChatGPT plan) is not billed per request: its requests cost
-$0, so they never count against `llm.monthly_budget`, and the Context tab
+$0, so they never count against `llm.monthly_budget`, and the Context panel
 shows their cost as "No charge".
 
 Each request's usage keeps its cache reads, cache writes and reasoning tokens

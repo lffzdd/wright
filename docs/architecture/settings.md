@@ -73,7 +73,7 @@ sessions.
 The schema lives in `domain/model/settings.py` (`SETTING_SPECS`); this table
 follows it. `skills.disabled` drops those skills from the catalog the model
 sees and makes `load_skill` refuse them; it is read on every request, so the
-Context tab's switches take effect on the next one. A body loaded before the
+Context panel's switches take effect on the next one. A body loaded before the
 switch stays in the conversation. The `memory.*` switches are described in [memory.md](memory.md#配置); a
 project file cannot set them, so a cloned repository cannot turn memory back
 on. `mcp.trust_project`, `sandbox.*` and `hooks.*` are about trust and

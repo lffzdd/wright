@@ -1,18 +1,22 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import type { MessageTarget, ViewState } from "../../types";
 import { useAgentCalls } from "../terminal/agentCalls";
 import { subagentCard, subagentIndex } from "../timeline/subagentIndex";
-import type { InspectorTab } from "./InspectorTabs";
+import type { InspectorTab } from "./InspectorHead";
 import { BackgroundCommands } from "./BackgroundCommands";
 import { CommandActivity, SubagentActivity } from "./OverviewActivity";
 import { SubagentPanel } from "./SubagentDetail";
-import { TaskOverview, type OverviewRow } from "./TaskOverview";
+import { TaskOverview } from "./TaskOverview";
 
-/** The Overview tab: the overview, or one subagent's details in its place. */
-export function OverviewPanel({ state, live, rows, subagentId, onOpenSubagent, onTab, onShow, onAsk }: {
+/** The home of the panel: its cards, or one subagent's details in its place. */
+export function OverviewPanel({
+  state, live, changes, files, subagentId, onOpenSubagent, onTab, onShow, onAsk,
+}: {
   state: ViewState;
   live: boolean;
-  rows: OverviewRow[];
+  /** The cards that open the Changes and Files panels. */
+  changes: ReactNode;
+  files: ReactNode;
   subagentId: string | null;
   /** Null goes back to the overview. */
   onOpenSubagent: (taskId: string | null) => void;
@@ -36,7 +40,7 @@ export function OverviewPanel({ state, live, rows, subagentId, onOpenSubagent, o
   const agentScroll = useRef(0);
   return <SubagentPanel state={state} taskId={subagentId} onOpen={onOpenSubagent}
     onShow={onShow && ((callId, agentTaskId) => onShow({ callId, agentTaskId }))}>
-    <TaskOverview state={state} live={live} rows={rows} onTab={onTab}
+    <TaskOverview state={state} live={live} changes={changes} files={files} onTab={onTab}
       activity={agents.length + calls.length + background.length > 0 && <>
         {background.length > 0 && <BackgroundCommands sessionId={state.session.session_id} tasks={background}
           locate={(task) => { const call = startedBy(task.id); return show(call && { callId: call.callId }); }} />}

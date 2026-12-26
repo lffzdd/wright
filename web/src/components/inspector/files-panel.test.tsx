@@ -6,6 +6,7 @@ import { setLocale } from "../../i18n";
 import type { ViewState } from "../../types";
 import { Inspector } from "./Inspector";
 import { documentText, fromDocument } from "./MarkdownFile";
+import { openPanel } from "../../testing/inspectorPanel";
 
 // Each test gets its own session id: expanded folders are remembered per session.
 let sid = "a";
@@ -38,7 +39,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); setLoca
 
 const openFiles = async (state = view()) => {
   render(inspector(state));
-  fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+  openPanel("files");
   await screen.findByRole("treeitem", { name: /README.md/ });
 };
 
@@ -59,7 +60,7 @@ describe("A document of the project", () => {
     }));
     const openFile = vi.fn();
     render(<OpenFileContext.Provider value={openFile}>{inspector(view())}</OpenFileContext.Provider>);
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    openPanel("files");
     fireEvent.click(await screen.findByRole("treeitem", { name: /README.md/ }));
     await waitFor(() => expect(screen.getByRole("img", { name: "Chart" }).getAttribute("src")).toContain("docs%2Fchart.png"));
     const logo = screen.getByRole("img", { name: "Logo" });
@@ -101,15 +102,15 @@ describe("Files used in this session", () => {
     expect(screen.getByRole("tree")).toBeTruthy();
   });
 
-  it("counts only real work on the Files tab", async () => {
+  it("counts only real work on the Files card", async () => {
     render(inspector(used()));
-    expect(screen.getByRole("tab", { name: /Files\s*3$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Files\s*3 used/ })).toBeTruthy();
   });
 
   it("jumps to the call that changed the file, not a later read", async () => {
     const showCall = vi.fn();
     render(<Inspector state={used()} sessionId={sid} open close={() => undefined} showCall={showCall} />);
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    openPanel("files");
     await screen.findByRole("treeitem", { name: /README.md/ });
     sessionView();
     // Each tool that used the file jumps to its own latest call.
@@ -123,7 +124,7 @@ describe("Files used in this session", () => {
     const showCall = vi.fn();
     vi.spyOn(api, "file").mockResolvedValue({ path: "README.md", content: "hello", binary: false });
     render(<Inspector state={used()} sessionId={sid} open close={() => undefined} showCall={showCall} />);
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    openPanel("files");
     await screen.findByRole("treeitem", { name: /README.md/ });
     sessionView();
     fireEvent.click(pathButton("README.md"));
@@ -239,7 +240,7 @@ describe("Files panel", () => {
     const onReference = vi.fn();
     vi.spyOn(api, "file").mockResolvedValue({ path: "src/a.ts", content: "one", binary: false });
     render(<Inspector state={view()} sessionId={sid} open close={() => undefined} onReference={onReference} />);
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    openPanel("files");
     fireEvent.click(await screen.findByRole("treeitem", { name: /src/ }));
     fireEvent.click(await screen.findByRole("treeitem", { name: /a.ts/ }));
     await screen.findByText("one");
@@ -299,7 +300,7 @@ describe("Files panel readability", () => {
     });
     expect(summary.textContent).toBe("2 changed");
     fireEvent.click(summary);
-    expect(await screen.findByRole("tab", { name: /Changes/, selected: true })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 2, name: "Changes" })).toBeTruthy();
   });
 
   it("leaves the header without a summary when nothing changed", async () => {

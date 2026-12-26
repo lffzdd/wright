@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import App from "./App";
+import { openPanel } from "./testing/inspectorPanel";
 
 beforeAll(() => { Element.prototype.scrollTo = vi.fn(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
@@ -128,7 +129,7 @@ it("appends diff feedback to the selected session draft without sending a turn",
   const calls = boot(false, true, true);
   await screen.findByRole("heading", { name: "Review task" });
   fireEvent.change(screen.getByRole("textbox", { name: "Message Wright" }), { target: { value: "Existing draft" } });
-  fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+  openPanel("changes");
   fireEvent.click(await screen.findByRole("button", { name: /M\s*a.txt/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Comment on New line 1" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Give feedback" }), { target: { value: "Keep the original name" } });

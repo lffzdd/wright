@@ -7,6 +7,7 @@ import { SkillsPage } from "./SkillsPage";
 import { SchedulesPage } from "./SchedulesPage";
 import { SearchDialog } from "./SearchDialog";
 import { SettingsPage } from "./SettingsPage";
+import { openPanel } from "../../testing/inspectorPanel";
 
 afterEach(() => {
   cleanup();
@@ -376,7 +377,7 @@ describe("workspace panels", () => {
     }));
     vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<Inspector state={view("session-a")} sessionId="session-a" open close={() => undefined} />);
-    fireEvent.click(screen.getByRole("tab", { name: /changes/i }));
+    openPanel("changes");
     fireEvent.click(screen.getByRole("radio", { name: "This session" }));
     fireEvent.click(await screen.findByRole("button", { name: /Undo \d+ available changes/ }));
     expect(await screen.findByText(/bytes changed outside this task/)).toBeDefined();

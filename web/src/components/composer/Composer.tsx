@@ -81,7 +81,7 @@ export function ComposerHints({ sendWithModifier = false }: { sendWithModifier?:
 }
 
 export function Composer({
-  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running, models = [], currentModel = "", modelOverview, interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onModel, effort, onEffort, onManageModels, onPolicy,
+  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running, models = [], currentModel = "", modelOverview, interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onPermissionPanel, onModel, effort, onEffort, onManageModels, onPolicy,
   projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment, git = false, workLabel = "", context, mcpServers,
 }: {
   sessionId: string;
@@ -105,6 +105,8 @@ export function Composer({
   effort?: ReasoningEffort;
   onEffort?: (effort: ReasoningEffort) => void;
   onPolicy?: (body: { interaction_mode?: string; permission_mode?: string }) => Promise<void>;
+  /** Opens the rules and grants behind the permission mode. */
+  onPermissionPanel?: () => void;
   projectId?: string | null;
   chooseEnvironment?: boolean;
   deferUploads?: boolean;
@@ -338,7 +340,8 @@ export function Composer({
         options={[
           ...(["default", "acceptEdits", "auto", "bypass"] as const).map((mode) => ({ value: mode, label: tr(`web.perm_short.${mode}`), hint: tr(`web.perm_menu.${mode}`), icon: permIcon(mode) })),
           ...(permissionMode === "plan" ? [{ value: "plan", label: tr("web.perm.plan"), hint: tr("web.perm_menu.plan"), icon: permIcon("plan") }] : []),
-        ]} />}
+        ]}
+        actions={onPermissionPanel && ["separator", { label: tr("web.permissions.open_panel"), onSelect: onPermissionPanel }]} />}
       {executionMode === "host" && <span className="composer-host pill" title={tr("web.execution.host_help")}><ShieldWarning size={13} weight="fill" aria-hidden="true" /><span className="composer-host-label">{tr("web.execution_short.host")}</span></span>}
       {onModel && <Select className="select composer-pill pill select-model" ariaLabel={tr("web.model")} value={currentModel}
         valueLabel={(modelRow?.name ?? currentModel) || tr("web.model_choose")} title={modelTitle}

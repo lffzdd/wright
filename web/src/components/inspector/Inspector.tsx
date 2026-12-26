@@ -11,13 +11,13 @@ import { InspectorPermissionActivity } from "../permissions/InspectorPermissionA
 import { PermissionsPanel } from "../permissions/permissions";
 import { trapTabKey } from "../ui/keyboard";
 import { followPointer } from "../ui/pointerDrag";
-import { InspectorTabs, type InspectorTab } from "./InspectorTabs";
+import { InspectorHead, type InspectorTab } from "./InspectorHead";
 import { clampSplit, SPLIT_DEFAULT, SPLIT_PARTNER, SplitBar } from "./SplitBar";
 import { ChangesPanel } from "./ChangesPanel";
 import { ContextPanel } from "./ContextPanel";
 import { FilesPanel, isWorkUse } from "./FilesPanel";
 import { OverviewPanel } from "./OverviewPanel";
-import type { OverviewRow } from "./TaskOverview";
+import { ChangesCard, FilesCard } from "./PanelCards";
 import { mergeAccessed, normalizeRoot, projectRelative } from "./filesModel";
 import { useWorkspaceFiles } from "./useWorkspaceFiles";
 
@@ -50,7 +50,7 @@ export function Inspector({
   focusLine?: number;
   focusRequest?: number;
   tabRequest?: { tab: InspectorTab; request: number };
-  /** A subagent to show in the Overview tab; a new `request` repeats it. */
+  /** A subagent to show in place of the cards; a new `request` repeats it. */
   subagentRequest?: { taskId: string; request: number } | null;
   close: () => void;
   onResume?: () => Promise<unknown>;
@@ -80,7 +80,7 @@ export function Inspector({
   useEffect(() => {
     if (!open || !narrow) return;
     const previous = document.activeElement as HTMLElement | null;
-    panelRef.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
+    panelRef.current?.querySelector<HTMLButtonElement>(".inspector-head button")?.focus();
     return () => {
       if (previous?.isConnected) previous.focus();
       else document.querySelector<HTMLButtonElement>('button[aria-controls="workspace-inspector"]')?.focus();
@@ -92,6 +92,8 @@ export function Inspector({
     setTabState(next);
     onTab?.(next);
   }, [onTab]);
+  // The panel opens on its cards. Declared before the requests below, which can ask for more than that.
+  useEffect(() => { if (!open) setTab("task"); }, [open, setTab]);
   // Files and Changes stay mounted once opened, so their trees, previews and scroll survive tab switches.
   // Other parts of the window (the header's context meter) can ask for a tab.
   const requestedTab = tabRequest?.tab;
@@ -107,10 +109,9 @@ export function Inspector({
     setSubagentId(subagentRequest.taskId);
     setTab("task");
   }, [subagentRequest, setTab]);
-  // Choosing Overview while a subagent's details fill it goes back to the overview.
-  const chooseTab = (next: InspectorTab) => {
-    if (next === "task" && tab === "task") setSubagentId(null);
-    setTab(next);
+  const goHome = () => {
+    setSubagentId(null);
+    setTab("task");
   };
   const [filesVisited, setFilesVisited] = useState(false);
   const [changesVisited, setChangesVisited] = useState(false);
@@ -201,11 +202,11 @@ export function Inspector({
       setChanges(result.changes);
     }).catch(() => { if (changesGeneration.current === request) setChanges(null); });
   }, [historyOnly, historyProjectId, readChanges]);
-  // The listing only marks files in the tree, so it is read while the tree is on screen; the Changes tab lists its own.
+  // The listing only marks files in the tree, and names them in their card; the Changes panel lists its own.
   useEffect(() => {
     if (tab === "changes") ++changesGeneration.current;
-    else if (tab === "files") refresh();
-  }, [refresh, tab, execution, state.connection, uncommitted]);
+    else if (open && (tab === "files" || tab === "task")) refresh();
+  }, [refresh, open, tab, execution, state.connection, uncommitted]);
   useEffect(() => {
     let current = true;
     if (tab === "permissions" && !historyOnly) {
@@ -266,36 +267,9 @@ export function Inspector({
     return item === "changes" ? changeCount : 0;
   };
   const fileMeta = (path: string) => recentFileMeta[projectRelative(path, state.session.execution_root) ?? path] ?? {};
-  const contextLimit = breakdown?.limit ?? state.usage.context_limit ?? null;
-  // The same figure as the Context tab: anchored on the provider's count when there is one.
-  // The reply reserve is room kept free, not context in use.
-  const contextTotal = breakdown?.calibrated_used ?? breakdown?.used ?? breakdown?.total
-    ?? state.usage.context_tokens ?? null;
-  const contextShare = contextLimit && typeof contextTotal === "number"
-    ? Math.min(100, Math.round((contextTotal / contextLimit) * 100))
-    : null;
-  const contextPercent = contextShare === 0 && contextTotal ? "<1" : contextShare;
-  const permissionMode = state.session.permission_mode ?? "default";
-  // A question to the person waits too, but it is not a permission.
-  const pendingCount = state.pending_interactions.filter((item) => item.kind === "permission").length;
-  const modeKey = `web.perm_short.${permissionMode}`;
-  const modeLabel = tr(modeKey) === modeKey ? permissionMode : tr(modeKey);
-  const fileCount = (count: number) => {
-    if (!count) return tr("web.overview.none");
-    return tr(count === 1 ? "web.files_count_one" : "web.files_count", { count });
-  };
-  const overviewRows: OverviewRow[] = [
-    { tab: "files", label: tr("web.accessed_files"), value: fileCount(workFiles) },
-    { tab: "changes", label: tr("web.overview.changes"), value: uncommitted === null ? "—" : fileCount(uncommitted) },
-    { tab: "context", label: tr("web.tab.context"),
-      value: contextShare === null ? "—" : tr("web.overview.context_used", { percent: contextPercent ?? "" }) },
-    { tab: "permissions", label: tr("web.tab.permissions"), alert: pendingCount > 0,
-      value: pendingCount ? tr("web.overview.waiting", { count: pendingCount })
-        : `${modeLabel} · ${tr(state.session.execution_mode === "host" ? "web.overview.host" : "web.overview.sandbox")}` },
-  ];
   const tabPanel = (item: InspectorTab) => ({
-    className: "inspector-body in-body", role: "tabpanel", id: `inspector-panel-${item}`,
-    "aria-labelledby": `inspector-tab-${item}`,
+    className: "inspector-body in-body", role: "region", id: `inspector-panel-${item}`,
+    "aria-label": tr(`web.tab.${item}`),
   });
   // In a split the selected pane sits on top and the other below the bar.
   const paneProps = (item: "files" | "changes") => {
@@ -323,11 +297,13 @@ export function Inspector({
     role={narrow ? "dialog" : undefined} aria-modal={narrow || undefined} aria-label={tr("web.inspector")}
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
-    <InspectorTabs tab={tab} onTab={chooseTab} counts={{ changes: changeCount, files: tabCount("files") }}
-      onClose={close} pending={pendingCount} splitWith={splitWith} split={split}
+    <InspectorHead tab={tab} count={tabCount(tab)} onBack={goHome} onClose={close} splitWith={splitWith} split={split}
       onSplit={() => setSplit(!split)} terminalToggle={terminalToggle} />
-    {tab === "task" && <OverviewPanel state={state} live={livePlan} rows={overviewRows} subagentId={subagentId}
-      onOpenSubagent={setSubagentId} onTab={setTab} onShow={showMessage} onAsk={onFeedback} />}
+    {tab === "task" && <OverviewPanel state={state} live={livePlan} subagentId={subagentId}
+      onOpenSubagent={setSubagentId} onTab={setTab} onShow={showMessage} onAsk={onFeedback}
+      changes={<ChangesCard changes={changes} uncommitted={uncommitted} onOpen={() => setTab("changes")}
+        onFile={openChanges} />}
+      files={<FilesCard used={workFiles} onOpen={() => setTab("files")} />} />}
     {/* Kept mounted once opened, so the tree and preview survive tab switches. In a split
         both stay in place and only their order and size change, so neither remounts. */}
     {(shows("files") || shows("changes") || filesVisited || changesVisited) && <div ref={panesRef}

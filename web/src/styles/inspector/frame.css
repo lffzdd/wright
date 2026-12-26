@@ -19,7 +19,7 @@ html.light .diff-viewer {
 
 }
 @media (min-width: 1025px) {
-  .inspector .in-tabs .terminal-toggle { display: none; }
+  .inspector .inspector-head .terminal-toggle { display: none; }
 }
 /* The content keeps its full width while the panel narrows, so it slides
    instead of reflowing on every frame. */
@@ -82,22 +82,15 @@ body.inspector-resizing * {
 
 }
 
-/* ── .inspector-tablist ── */
-/* Tabs as an underline: words carry the state, and the selected tab's 2px line
-   sits on the bar's bottom rule, tying the tab to the panel below. */
-.inspector-tablist { position: relative; display: flex; align-items: center; gap: 2px; scrollbar-width: none; align-self: stretch; }
-.inspector-tablist::-webkit-scrollbar { display: none; }
-
-/* ── .inspector-tabs ── */
-.inspector-tabs .icon-button { flex: 0 0 auto; border-color: transparent; background: transparent; color: var(--text-muted); }
-.inspector-tabs .icon-button:hover { border-color: transparent; background: var(--bg-card-hover); color: var(--text-primary); }
-.inspector-tab-actions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
-.inspector-split-slot { flex: none; }
+/* ── .inspector-head ── */
+.inspector-head .icon-button { flex: 0 0 auto; border-color: transparent; background: transparent; color: var(--text-muted); }
+.inspector-head .icon-button:hover { border-color: transparent; background: var(--bg-card-hover); color: var(--text-primary); }
+.inspector-head-actions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
 
 /* ── .inspector-body ── */
 
 /* ── Inspector system ───────────────────────────────────────────────────────
-   Every tab is built from the same few parts, so switching tabs never changes
+   Every panel is built from the same few parts, so switching panels never changes
    the visual language:
    - Section: a small muted caps header, then content; sections are separated
      by space and a hairline, never by boxes (the panel is already a surface).
@@ -116,7 +109,7 @@ body.inspector-resizing * {
   flex: 1; overflow: auto; min-height: 0; position: relative; display: block; padding: 0;
 }
 
-/* ══ Inspector panes: one tab at a time, or Files + Changes split ═══════════
+/* ══ Inspector panes: one at a time, or Files + Changes split ═══════════
    Panel rules above set display by id, which beats the UA [hidden] rule; a hidden
    panel must never show under the active one. */
 .inspector .inspector-body[hidden], .inspector-panes[hidden] { display: none !important; }
@@ -148,50 +141,19 @@ body.inspector-resizing * {
   .inspector.narrow-open { transition: transform .28s var(--ease), visibility 0s; }
 }
 /* Inspector: one quiet line instead of a stack of empty cards. */
-.inspector-task-empty { margin: 4px 2px 0; }
+.inspector .inspector-task-empty { margin: 0; padding: 20px; }
 /* Destructive actions look like their neighbours until pointed at. */
 .inspector-body .button.changes-danger { color: var(--text-secondary); }
 .inspector-body .button.changes-danger:not(:disabled):hover { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border-subtle)); background: color-mix(in srgb, var(--danger) 6%, transparent); }
 .inspector-body .text-button { font-family: var(--font-sans); font-weight: 500; }
 
-/* ── .overview-row ── */
-.overview-row + .overview-row { border-top: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent); }
-.overview-row > svg { flex: 0 0 auto; color: var(--text-muted); opacity: 0.6; transition: transform 120ms var(--ease-out), opacity 120ms var(--ease-out); }
-.overview-row:hover .overview-label { color: var(--text-primary); }
-.overview-row:hover .overview-value { color: var(--text-secondary); }
-.overview-row:hover > svg { opacity: 1; transform: translateX(2px); }
-.overview-row.alert .overview-value { color: var(--warning); }
-.overview-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-radius: var(--radius-sm); }
-@media (prefers-reduced-motion: reduce) {
-  .overview-row > svg { transition: none; } }
+/* ── .inspector-head ── */
+.inspector .inspector-head { height: 52px; flex: 0 0 52px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 10px; border-bottom: 1px solid var(--border-subtle); overflow: hidden; }
+.inspector-head h2 { margin: 0 0 0 6px; overflow: hidden; color: var(--text); font: 600 var(--text-sm)/1.4 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+.inspector-head .icon-button + h2 { margin-left: 2px; }
+.inspector-head .cnt { display: grid; place-items: center; min-width: 17px; height: 17px; margin-left: 4px; padding: 0 5px; border-radius: 99px; background: var(--bg-card-secondary); color: var(--text-secondary); font: 500 10.5px var(--font-sans); font-variant-numeric: tabular-nums; }
+.inspector .inspector-head .icon-button { width: 30px; height: 30px; }
 
-/* ── .overview-rows ── */
-.overview-rows .overview-row { min-height: 36px; padding: 0; }
-.overview-rows .overview-row + .overview-row { border-top-color: color-mix(in srgb, var(--border-subtle) 60%, transparent); }
-
-/* ── .in-tabs ── */
-.inspector .in-tabs { height: 52px; flex: 0 0 52px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 10px; border-bottom: 1px solid var(--border-subtle); overflow: hidden; }
-.inspector .in-tabs .inspector-tablist { flex: 1; min-width: 0; overflow-x: auto; }
-.inspector .in-tabs .icon-button, .inspector-split-slot { width: 30px; height: 30px; }
-
-/* ── .in-tab: the inspector tab buttons ── */
-.inspector .in-tab {
-  position: relative; z-index: 1; border: 1px solid transparent;
-  display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; white-space: nowrap; user-select: none;
-  height: 30px; padding: 0 7px; border-radius: var(--radius-sm);
-  font-size: 12.5px; font-weight: 500; color: var(--text-muted); background: transparent;
-  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
-}
-.inspector .in-tab:hover { color: var(--text); background: var(--bg-hover); }
-.inspector .in-tab.on, .inspector .in-tab[aria-selected="true"] { color: var(--text); background: var(--bg-active); font-weight: 500; }
-.inspector .in-tab.pending-tab:not([aria-selected="true"]) { color: var(--warning); }
-.inspector .in-tab .tab-ico { width: 15px; height: 15px; flex: none; }
-.inspector .in-tab:not(.is-compact) .tab-ico { display: none; }
-.inspector .in-tab .tab-alert { width: 6px; height: 6px; border-radius: 50%; background: var(--warning); flex: none; }
-.inspector .in-tab small { margin-left: 1px; transition: opacity var(--dur-fast) var(--ease-out); }
-.inspector .in-tab small, .inspector .in-tab .cnt { font: 500 10.5px var(--font-sans); font-variant-numeric: tabular-nums; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 99px; background: var(--bg-card-secondary); color: var(--text-secondary); display: grid; place-items: center; }
-.inspector .in-tab[aria-selected="true"] small, .inspector .in-tab[aria-selected="true"] .cnt { background: var(--bg-card); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-subtle); }
 .inspector .in-body, .inspector .inspector-body.in-body { flex: 1; overflow: auto; padding: 16px; }
 .inspector-panes.split > .inspector-body { flex-basis: 0; flex-shrink: 1; min-height: 72px; animation: none; }
 .inspector-split-bar:hover .inspector-split-grip::after { opacity: .6; }
@@ -222,11 +184,11 @@ body.inspector-split-resizing { cursor: row-resize; user-select: none; }
 /* Body copy and empty states */
 .inspector-body .hint, .inspector-body .empty-small { font-size: var(--text-xs); line-height: 1.45; color: var(--text-muted); }
 
-.inspector .in-tabs :is(.inspector-split-toggle, .terminal-toggle).on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.inspector .inspector-head :is(.inspector-split-toggle, .terminal-toggle).on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 
 .inspector .in-empty, .inspector-body .empty-small { color: var(--text-3); font-size: 13px; text-align: center; padding: 56px 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; line-height: 1.5; }
 
-.inspector .in-tabs .inspector-split-close.icon-button, .inspector-split-close.icon-button { flex: none; width: 24px; height: 24px; border-radius: 6px; }
+.inspector .inspector-head .inspector-split-close.icon-button, .inspector-split-close.icon-button { flex: none; width: 24px; height: 24px; border-radius: 6px; }
 
 .inspector-panes { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 

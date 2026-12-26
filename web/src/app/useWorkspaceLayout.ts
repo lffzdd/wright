@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { clampInspectorWidth, defaultInspectorWidth, fitInspectorWidth, parseInspectorWidth } from "../components/inspector/inspectorWidth";
-import type { InspectorTab } from "../components/inspector/InspectorTabs";
+import type { InspectorTab } from "../components/inspector/InspectorHead";
 import { clampSidebarWidth, parseSidebarWidth, SIDEBAR_WIDTH_DEFAULT } from "../components/session/sidebarWidth";
 
 const COMPACT_QUERY = "(max-width: 1024px)";

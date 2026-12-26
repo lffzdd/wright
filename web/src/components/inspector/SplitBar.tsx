@@ -1,7 +1,7 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useT } from "../../i18n";
 import { Icon } from "../ui/Icon";
-import { TAB_ICONS, type InspectorTab } from "./InspectorTabs";
+import { TAB_ICONS, type InspectorTab } from "./InspectorHead";
 
 export const SPLIT_PARTNER: Partial<Record<InspectorTab, InspectorTab>> = { files: "changes", changes: "files" };
 export const SPLIT_MIN = 0.2;

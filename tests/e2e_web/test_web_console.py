@@ -115,7 +115,7 @@ def test_one_session_rule_covers_repeated_edits(stack, console):
     assert "Both edits done." in console.timeline()
     assert console.page.query_selector(".approval-card") is None
     assert (stack.workspace / "src" / "calc.py").read_text().strip().endswith("b + a")
-    console.page.get_by_text("Permissions", exact=True).first.click()
+    console.page.locator('#workspace-inspector [data-panel="permissions"]').click()
     console.page.wait_for_timeout(1500)
     # The one click left exactly one saved rule: the project, reads and edits, this session only.
     rules = console.page.locator(".rule-row.allow")
@@ -124,6 +124,7 @@ def test_one_session_rule_covers_repeated_edits(stack, console):
     assert row.locator(".rule-row-pattern").inner_text().endswith("/ws/**")
     assert "This session" in row.inner_text() and "Write" in row.inner_text()
     assert "Edit anything in" in row.get_attribute("title")
+    console.page.get_by_role("button", name="Back to overview").click()
 
 
 def test_reading_outside_the_project_makes_no_failing_requests(stack, console):
@@ -142,11 +143,10 @@ def test_reading_outside_the_project_makes_no_failing_requests(stack, console):
         ])
         console.send("read a system file", wait_ms=3500)
         assert console.page.locator(".approval-card").count() == 0
-        # The overview tab reads the session's files and changes.
+        # The cards read the session's files and changes.
         inspector = console.page.locator("#workspace-inspector")
-        inspector.get_by_role("tab", name="Overview", exact=True).click()
         console.page.wait_for_timeout(2500)
-        assert "Files accessed" in inspector.inner_text()
+        assert "Browse the project" in inspector.inner_text()
         assert "read it" in console.timeline()
     finally:
         console.page.remove_listener("response", record)

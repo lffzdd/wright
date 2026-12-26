@@ -60,11 +60,11 @@ def test_host_network_and_http_approval_stay_independent(stack, console):
     stack.script([{"content": "Settings migration fixture ready.", "finish_reason": "stop"}])
     console.send("prepare the session")
     expect(page.get_by_text("Settings migration fixture ready.", exact=True)).to_be_visible()
-    tabs = page.locator("#workspace-inspector")
-    if not tabs.is_visible():
+    inspector = page.locator("#workspace-inspector")
+    if not inspector.is_visible():
         page.get_by_role("button", name="Open inspector").click()
-    tabs.get_by_role("tab", name="Permissions", exact=True).click()
-    permission = tabs.get_by_role("tabpanel", name="Permissions", exact=True)
+    inspector.get_by_role("button", name="Permissions", exact=True).click()
+    permission = inspector.locator("#inspector-panel-permissions")
     host = permission.get_by_role("radio", name="Host (no sandbox)")
     expect(host).to_be_enabled()
     host.click()

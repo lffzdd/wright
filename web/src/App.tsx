@@ -352,7 +352,7 @@ export default function App() {
               interactionMode={state.session.interaction_mode ?? "agent"}
               permissionMode={state.session.permission_mode ?? "default"}
               executionMode={state.session.execution_mode ?? "sandbox"}
-              onPolicy={actions.updatePolicy}
+              onPolicy={actions.updatePolicy} onPermissionPanel={() => showInspectorTab("permissions")}
               submit={(commandId, prompt, attachmentIds, documentIds, references) => browsing === "live"
                 ? sendCommand({ type: "turn.submit", command_id: commandId, prompt, attachment_ids: attachmentIds, document_ids: documentIds ?? [], references: references ?? [] })
                 : actions.beginTurn(

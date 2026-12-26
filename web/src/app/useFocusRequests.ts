@@ -69,7 +69,7 @@ export function useInspectorLinks(
     focusSubagent(selected, taskId);
     openInspector();
   }, [selected, focusSubagent, openInspector]);
-  const showInspectorTab = useCallback((tab: "task" | "changes" | "context") => {
+  const showInspectorTab = useCallback((tab: Exclude<InspectorTab, "files">) => {
     showTab(tab);
     openInspector();
   }, [showTab, openInspector]);
