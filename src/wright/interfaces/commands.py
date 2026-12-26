@@ -54,7 +54,7 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return _diff_text(result)
     if action.name in {"permission", "mode"}:
         mode = str(result.get(f"{'permission' if action.name == 'permission' else 'interaction'}_mode") or "")
-        text = t(f"control.{action.name}", mode=mode, meaning=t(f"control.{action.name}.{mode}"))
+        text = t(f"control.{action.name}", mode=mode, name=mode_name(mode), meaning=t(f"control.{action.name}.{mode}"))
         # Plan and Ask hold back whatever the permission mode would allow.
         blocking = str(result.get("interaction_mode") or "agent")
         if action.name == "permission" and blocking != "agent":

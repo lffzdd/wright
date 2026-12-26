@@ -560,7 +560,7 @@ async def test_shift_tab_steps_through_the_modes(tui):
             seen.append((service.policy["interaction_mode"], service.policy["permission_mode"]))
             assert not app._notifications  # it would cover the message box
         assert seen == [("agent", "acceptEdits"), ("plan", "acceptEdits"), ("agent", "default")]
-        assert "Permission mode: default" in str(app.query_one("#composer-hint").render())
+        assert "Permission mode: Ask (default)" in str(app.query_one("#composer-hint").render())
         app._show_keys_hint()
         assert "/help" in str(app.query_one("#composer-hint").render())
 

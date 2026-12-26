@@ -259,7 +259,7 @@ class CliInputController:
             text = t("control.model.changed", model=action.argument)
         elif action.name == "model":
             choices = "\n".join(f"  {name}" for name in self._service.model_choices())
-            text = t("control.model", model=result.get("model"), choices=choices)
+            text = t("control.model" if choices else "control.model.only", model=result.get("model"), choices=choices)
         else:
             text = control_text(action, result, self._service.summary())
         if text:
