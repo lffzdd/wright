@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { setLocale } from "../../i18n";
 import type { TimelineItem } from "../../types";
 import { toolCardFromTimeline } from "./ToolCard";
+import { browserSubject } from "./BrowserOutput";
 
 beforeEach(() => setLocale("en"));
 afterEach(cleanup);
@@ -64,4 +65,10 @@ it("links what a command serves and warns when the network can reach it", () => 
   });
   expect(view.querySelector(".served-ports a")?.getAttribute("href")).toBe("http://localhost:5173");
   expect(view.querySelector(".served-exposed")?.textContent).toContain("5173");
+});
+
+it("tells a look at the phone layout from one at the desktop", () => {
+  const url = "http://localhost:4173";
+  expect(browserSubject("browser_open", { url, width: 390, height: 844 })).toBe(`${url} · 390×844`);
+  expect(browserSubject("browser_open", { url })).toBe(url);
 });

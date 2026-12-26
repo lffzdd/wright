@@ -12,11 +12,12 @@ export const isBrowserTool = (name: string): boolean => name.startsWith("browser
 
 /** What a browser call was about, for the card's head: the address, or the action and its target. */
 export function browserSubject(name: string, args?: Record<string, unknown>): string {
-  if (name === "browser_open") return String(args?.url ?? "");
-  if (name === "browser_eval") return String(args?.script ?? "");
-  if (name === "browser_read") return String(args?.what ?? "page");
   const { action, ref, text, width, height } = args ?? {};
   const size = width || height ? `${String(width ?? "")}×${String(height ?? "")}` : "";
+  // The size tells a look at the phone layout from one at the desktop.
+  if (name === "browser_open") return [args?.url, size].filter(Boolean).map(String).join(" · ");
+  if (name === "browser_eval") return String(args?.script ?? "");
+  if (name === "browser_read") return String(args?.what ?? "page");
   return [action, ref, text, size].filter(Boolean).map(String).join(" ");
 }
 
