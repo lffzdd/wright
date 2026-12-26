@@ -4,7 +4,7 @@ import { useT } from "../../i18n";
 import { Icon, type IconName } from "../ui/Icon";
 
 /** "task" is the home of the panel, a stack of cards; the others are what a card opens. */
-export type InspectorTab = "task" | "files" | "changes" | "permissions" | "context";
+export type InspectorTab = "task" | "files" | "changes" | "permissions" | "context" | "aside";
 
 export const TAB_ICONS: Record<InspectorTab, IconName> = {
   task: "list",
@@ -12,6 +12,7 @@ export const TAB_ICONS: Record<InspectorTab, IconName> = {
   files: "folder",
   context: "book",
   permissions: "shield",
+  aside: "chat",
 };
 
 /** The panel's top bar: what is shown, the way back to the cards, and the panel's own buttons. */

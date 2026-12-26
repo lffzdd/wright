@@ -547,6 +547,12 @@ export type BackgroundTask = {
   command?: string;
 };
 
+/** A question asked beside the conversation; it is not part of it. */
+export type Aside = {
+  id: string; question: string; answer: string; status: "running" | "done" | "stopped" | "failed";
+  error?: string; error_code?: string; error_params?: Record<string, string>;
+};
+
 export type Snapshot = {
   stream_id: string;
   last_seq: number;
@@ -557,6 +563,7 @@ export type Snapshot = {
   plan: PlanView;
   pending_interactions: Interaction[];
   notices: Notice[];
+  asides?: Aside[];
   queued_commands: QueuedCommand[];
   queue_depth: number;
   timeline?: TimelineItem[];

@@ -28,6 +28,7 @@ const ICONS = {
   shield: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" /></>,
   shieldCheck: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" /><path d="m9 12 2 2 4-4" /></>,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  chat: <><path d="M4 5h11v8H8l-4 3z" /><path d="M18 9h2v11l-3.5-3H10" /></>,
   list: <><path d="M10 6h10M10 12h10M10 18h10" /><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2" /></>,
   gauge: <><path d="M12 14l4-4" /><path d="M3.5 18a10 10 0 1 1 17 0" /></>,
   sun: <><circle cx="12" cy="12" r="4" />

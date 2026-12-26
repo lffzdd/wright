@@ -1,7 +1,7 @@
 import { CaretRight } from "@phosphor-icons/react";
 import type { CSSProperties, ReactNode } from "react";
 import { useT } from "../../i18n";
-import type { GitChange } from "../../types";
+import type { Aside, GitChange } from "../../types";
 import { Icon } from "../ui/Icon";
 import { kindLetter, splitPath, sumStats } from "./changeRows";
 import { TAB_ICONS, type InspectorTab } from "./InspectorHead";
@@ -71,4 +71,13 @@ export function FilesCard({ used, onOpen }: { used: number; onOpen: () => void }
   const tr = useT();
   const value = tr(used === 1 ? "web.overview.files_used_one" : "web.overview.files_used", { count: used });
   return <PanelCard tab="files" count={used} onOpen={onOpen} value={used ? value : tr("web.overview.browse")} />;
+}
+
+/** The side conversation, once there is one: its latest question. */
+export function AsideCard({ asides, onOpen }: { asides: Aside[]; onOpen: () => void }) {
+  const tr = useT();
+  const latest = asides.at(-1);
+  if (!latest) return null;
+  return <PanelCard tab="aside" count={asides.length} onOpen={onOpen}
+    value={latest.status === "running" ? tr("web.aside.thinking") : latest.question} />;
 }

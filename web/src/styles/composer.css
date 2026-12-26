@@ -151,6 +151,10 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 }
 .composer .cbar > .ctx-btn, .composer .cbar > .send, .composer .cbar > .send-button { flex: 0 0 auto; }
 .composer .cbar > .icon-button { width: 30px; height: 30px; border: 0; background: transparent; color: var(--text-2); }
+/* Typing @ does the same, so on the narrowest page its button makes room. */
+@container conversation (max-width: 360px) {
+  .composer .cbar > .composer-reference { display: none; }
+}
 .composer .cbar > .icon-button:hover { background: var(--bg-hover); color: var(--text); }
 .composer .ctx-btn:hover { background: var(--bg-hover); }
 

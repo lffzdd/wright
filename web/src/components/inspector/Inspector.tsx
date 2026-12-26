@@ -17,7 +17,8 @@ import { ChangesPanel } from "./ChangesPanel";
 import { ContextPanel } from "./ContextPanel";
 import { FilesPanel, isWorkUse } from "./FilesPanel";
 import { OverviewPanel } from "./OverviewPanel";
-import { ChangesCard, FilesCard } from "./PanelCards";
+import { AsidePanel } from "./AsidePanel";
+import { AsideCard, ChangesCard, FilesCard } from "./PanelCards";
 import { mergeAccessed, normalizeRoot, projectRelative } from "./filesModel";
 import { useWorkspaceFiles } from "./useWorkspaceFiles";
 
@@ -162,7 +163,7 @@ export function Inspector({
   const historyOnly = !state.session.active;
   const [resumeError, setResumeError] = useState("");
   const [resumeAttempt, setResumeAttempt] = useState(0);
-  const needsRuntime = historyOnly && (tab === "changes" || tab === "permissions") && state.session.recoverable !== false;
+  const needsRuntime = historyOnly && ["changes", "permissions", "aside"].includes(tab) && state.session.recoverable !== false;
   // The parent rebuilds `onResume` on every render; only a new need or a retry resumes again.
   const resumeRuntime = useEffectEvent(() => {
     if (!onResume) return;
@@ -259,6 +260,7 @@ export function Inspector({
   });
   useEffect(() => { if (focusPath) openFocusedFile(focusPath); }, [focusPath, sessionId, focusRequest]);
   const breakdown = state.context_breakdown;
+  const asides = state.asides ?? [];
   const { files: accessedFiles, counts: accessCounts } = mergeAccessed(state.accessed_files ?? [], executionRoot);
   const projectName = normalizeRoot(executionRoot ?? "").split("/").pop() ?? "";
   const workFiles = accessedFiles.filter(isWorkUse).length;
@@ -303,7 +305,8 @@ export function Inspector({
       onOpenSubagent={setSubagentId} onTab={setTab} onShow={showMessage} onAsk={onFeedback}
       changes={<ChangesCard changes={changes} uncommitted={uncommitted} onOpen={() => setTab("changes")}
         onFile={openChanges} />}
-      files={<FilesCard used={workFiles} onOpen={() => setTab("files")} />} />}
+      files={<><AsideCard asides={asides} onOpen={() => setTab("aside")} />
+        <FilesCard used={workFiles} onOpen={() => setTab("files")} /></>} />}
     {/* Kept mounted once opened, so the tree and preview survive tab switches. In a split
         both stay in place and only their order and size change, so neither remounts. */}
     {(shows("files") || shows("changes") || filesVisited || changesVisited) && <div ref={panesRef}
@@ -340,6 +343,10 @@ export function Inspector({
         executionBusy={executionBusy}
       />
       </>}
+    </div>}
+    {tab === "aside" && <div {...tabPanel("aside")} className="inspector-body in-body aside-body">
+      {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.history_unavailable")}</p>
+        : <AsidePanel sessionId={sessionId} asides={asides} />}
     </div>}
     {tab === "context" && <div {...tabPanel("context")}>
       <ContextPanel breakdown={breakdown} usage={state.usage} historyOnly={historyOnly} model={state.session.model}

@@ -12,6 +12,7 @@ export type ShortcutActions = {
   toggleSidebar: () => void;
   toggleInspector: () => void;
   toggleTerminal: () => void;
+  openAside: () => void;
   /** Escape closes the topmost thing; each step returns true when it handled the key. */
   escapeSteps: Array<() => boolean>;
   /** Escape when nothing else claimed it. */
@@ -37,6 +38,7 @@ export function useGlobalShortcuts(actions: ShortcutActions) {
     if (binding === shortcut.sidebar) return handled(actions.toggleSidebar);
     if (binding === shortcut.inspector) return handled(actions.toggleInspector);
     if (binding === shortcut.terminal) return handled(actions.toggleTerminal);
+    if (binding === shortcut.aside) return handled(actions.openAside);
     const inEditable = isEditableTarget(event.target);
     if (event.key === "Escape") {
       if (actions.escapeSteps.some((step) => step())) {

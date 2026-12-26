@@ -111,6 +111,7 @@ function ShortcutEditor({ stored, disabled, apply, sendKey }: ControlProps & { s
       {editableRow("sidebar")}
       {editableRow("inspector")}
       {editableRow("terminal")}
+      {editableRow("aside")}
     </ShortcutGroup>
     <ShortcutGroup name="composer">
       {fixedRow("web.setting.ui.send_key", sendKey)}

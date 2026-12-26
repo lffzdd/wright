@@ -27,4 +27,5 @@ it("shows a running turn the way a reload does", () => {
   expect(view.agents).toMatchObject([expected.agent]);
   expect(view.agents?.[0].tools).toMatchObject(expected.agent_tools);
   expect(view.notices.map((notice) => notice.text)).toEqual(expected.notices);
+  expect(view.asides).toEqual(expected.asides);
 });

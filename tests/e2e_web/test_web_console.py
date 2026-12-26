@@ -198,7 +198,8 @@ def test_the_composer_fits_a_narrow_page(stack, console, width):
         console.page.wait_for_timeout(500)
         inside, outside = console.page.evaluate("""() => {
             const box = document.querySelector('.composer').getBoundingClientRect();
-            const edges = [...document.querySelectorAll('.composer .cbar > *')].map((item) => item.getBoundingClientRect());
+            const shown = [...document.querySelectorAll('.composer .cbar > *')].filter((item) => item.checkVisibility());
+            const edges = shown.map((item) => item.getBoundingClientRect());
             return [edges.every((edge) => edge.left >= box.left && edge.right <= box.right), box.right > innerWidth];
         }""")
         assert inside and not outside
@@ -206,3 +207,35 @@ def test_the_composer_fits_a_narrow_page(stack, console, width):
         assert console.page.get_by_role("button", name="Permission mode").is_visible()
     finally:
         console.page.set_viewport_size(size)
+
+
+def test_a_side_question_is_answered_while_the_task_runs(stack, console):
+    page = console.page
+    console.new_task()
+    stack.script([
+        {"content": "Working on it, slowly.", "hold": "release-task", "finish_reason": "stop"},
+        {"content": "I am still **working**.", "finish_reason": "stop"},
+    ])
+    console.send("a long task")
+    stop = page.get_by_role("button", name="Stop", exact=False).first
+    stop.wait_for()
+    try:
+        page.locator(".composer").get_by_role("button", name="Ask a side question").click()
+        page.get_by_role("textbox", name="Ask on the side").fill("What are you doing?")
+        page.keyboard.press("Enter")
+        page.locator(".aside-answer").get_by_text("I am still working.").wait_for()
+        assert stop.is_visible()
+    finally:
+        stack.release("release-task")
+    page.locator(".timeline").get_by_text("Working on it, slowly.").wait_for()
+    # It stays beside the conversation, also after a reload, and never becomes part of it.
+    page.reload()
+    page.locator(".timeline").get_by_text("Working on it, slowly.").wait_for()
+    assert "What are you doing?" not in console.timeline()
+    if not page.locator("#workspace-inspector").is_visible():
+        page.get_by_role("button", name="Open inspector").click()
+    page.locator('#workspace-inspector [data-panel="aside"]').click()
+    page.locator(".aside-question").get_by_text("What are you doing?").wait_for()
+    page.get_by_role("button", name="Clear", exact=True).click()
+    page.locator(".aside-intro").wait_for()
+    page.get_by_role("button", name="Back to overview").click()

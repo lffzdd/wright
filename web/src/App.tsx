@@ -134,6 +134,7 @@ export default function App() {
     toggleSidebar: toggleRail,
     toggleInspector,
     toggleTerminal: terminal.toggle,
+    openAside: () => { if (state && !page) showInspectorTab("aside"); },
     escapeSteps: [
       () => closeIf(panel !== null, () => setPanel(null)),
       () => closeIf(page !== null, () => setPage(null)),
@@ -301,8 +302,7 @@ export default function App() {
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}
-            onRename={(title) => renameSession(state.session, title)}
-            terminalToggle={terminalToggle}
+            onRename={(title) => renameSession(state.session, title)} terminalToggle={terminalToggle}
             inspector={selected ? { shown: inspectorShown, toggle: toggleInspector } : undefined} />
           <OpenFileContext.Provider value={openFileAt}><OpenSubagentContext.Provider value={openSubagent}>
           <Timeline
@@ -352,7 +352,8 @@ export default function App() {
               interactionMode={state.session.interaction_mode ?? "agent"}
               permissionMode={state.session.permission_mode ?? "default"}
               executionMode={state.session.execution_mode ?? "sandbox"}
-              onPolicy={actions.updatePolicy} onPermissionPanel={() => showInspectorTab("permissions")}
+              onPolicy={actions.updatePolicy}
+              onPermissionPanel={() => showInspectorTab("permissions")} onAside={() => showInspectorTab("aside")}
               submit={(commandId, prompt, attachmentIds, documentIds, references) => browsing === "live"
                 ? sendCommand({ type: "turn.submit", command_id: commandId, prompt, attachment_ids: attachmentIds, document_ids: documentIds ?? [], references: references ?? [] })
                 : actions.beginTurn(
