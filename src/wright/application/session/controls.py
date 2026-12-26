@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -166,7 +168,7 @@ def apply_control(
             return {"references": service.staged_references()}
         return service.stage_reference(action.argument)
     if action.name == "document":
-        path_text, data = _read_user_file(action.argument)
+        path_text, data = _read_user_file(action.argument, Path(service.runtime.session_state.workspace_dir))
         return service.add_document(service.session_id, path_text, data)
     if action.name == "rename":
         if not action.argument:
@@ -291,15 +293,28 @@ def _tasks(service: Any, argument: str) -> dict[str, Any]:
     return {"tasks": service.background_tasks(), "wanted": wanted, "stopped": stopped, "stopping": len(chosen) > len(stopped)}
 
 
-def _read_user_file(argument: str) -> tuple[str, bytes]:
-    from pathlib import Path
-
+def _read_user_file(argument: str, project: Path) -> tuple[str, bytes]:
+    """A relative path starts in the project, wherever Wright itself was started."""
     if not argument:
-        raise ValueError("document requires a file path")
-    path = Path(argument).expanduser()
+        raise coded(ValueError("document requires a file path"), "notice.doc_usage")
+    path = project / Path(argument).expanduser()
+    if not path.exists():
+        path = project / Path(_unquoted(argument)).expanduser()
+    if not path.exists():
+        raise coded(ValueError("document path does not exist"), "error.path_missing", path=path)
     if not path.is_file():
-        raise ValueError("document path is not a file")
+        code = "error.path_is_folder" if path.is_dir() else "error.path_is_special"
+        raise coded(ValueError("document path is not a file"), code, path=path)
     return path.name, path.read_bytes()
+
+
+def _unquoted(typed: str) -> str:
+    """A path the way a terminal pastes a dropped file: in quotes, or with ``\\`` before each space."""
+    try:
+        words = shlex.split(typed, posix=os.name != "nt")
+    except ValueError:
+        return typed
+    return words[0].strip("\"'") if len(words) == 1 else typed
 
 
 __all__ = ["ControlAction", "apply_control", "interpret_control", "restorable_files", "rewind_to", "unknown_command"]

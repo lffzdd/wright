@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from rich.text import Text
 
 from tests.test_session_switching import directory as directory_fixture
 from tests.test_session_switching import model as model_fixture
 from wright.application.session.controls import apply_control, interpret_control
+from wright.application.session_runtime.errors import SessionServiceError
 from wright.application.workspace.journal import SessionChangeJournal
 from wright.domain.model.llm.usage import UsageRecord
 from wright.interfaces.commands import control_text
+from wright.interfaces.i18n import error_text, set_locale
 from wright.interfaces.interaction import InteractionHub
 
 model, directory = model_fixture, directory_fixture
@@ -24,6 +28,42 @@ def service(directory):
 def _run(service, line):
     action = interpret_control(line)
     return control_text(action, apply_control(service, action), {})
+
+
+def test_a_document_is_looked_for_in_the_project(service, tmp_path, monkeypatch):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    project = service.runtime.session_state.workspace_dir
+    (project / "my notes.txt").write_text("notes")
+
+    def attach(typed):
+        return apply_control(service, interpret_control(f"/doc {typed}"))["filename"]
+
+    assert attach("my notes.txt") == attach('"my notes.txt"') == attach(str(project / "my notes.txt")) == "my notes.txt"
+    if os.name != "nt":
+        assert attach("my\\ notes.txt") == "my notes.txt"
+
+
+def test_a_file_that_cannot_be_attached_says_why(service, tmp_path):
+    set_locale("zh-CN")
+    project = service.runtime.session_state.workspace_dir
+    (project / "empty.txt").touch()
+    (project / "folder").mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("x")
+
+    def refused(line):
+        with pytest.raises((ValueError, SessionServiceError)) as caught:
+            apply_control(service, interpret_control(line))
+        return error_text(caught.value)
+
+    assert refused("/doc") == "用法：/doc 路径"
+    for command in ("/doc", "/ref"):
+        assert refused(f"{command} gone.txt") == f"{project / 'gone.txt'} 不存在。"
+        assert refused(f"{command} folder") == f"{project / 'folder'} 是文件夹，不是文件。"
+    assert refused("/doc empty.txt") == "empty.txt 是空文件。"
+    assert "/doc" in refused(f"/ref {outside}")
 
 
 def _write(service, name, after, before=None):

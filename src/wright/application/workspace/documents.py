@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import session_dir
 
@@ -33,9 +34,10 @@ class DocumentError(ValueError):
 
 def store_document(session: Any, filename: str, data: bytes) -> dict[str, Any]:
     if not data:
-        raise DocumentError("document is empty")
+        raise coded(DocumentError("document is empty"), "error.document_empty", name=filename)
     if len(data) > MAX_DOCUMENT_BYTES:
-        raise DocumentError(f"document exceeds {MAX_DOCUMENT_BYTES // 1_000_000} MB")
+        limit = MAX_DOCUMENT_BYTES // 1_000_000
+        raise coded(DocumentError(f"document exceeds {limit} MB"), "error.document_too_large", name=filename, limit=limit)
     name = Path(filename).name
     if not name or name in {".", ".."}:
         raise DocumentError("document filename is invalid")
