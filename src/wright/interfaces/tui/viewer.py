@@ -14,6 +14,7 @@ from rich.style import Style
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
+from textual.message import Message
 from textual.screen import ModalScreen
 from textual.strip import Strip
 from textual.widgets import Input, Static
@@ -29,10 +30,16 @@ _FOUND_HERE = Style(color="#141414", bgcolor="#ffd75f", bold=True)
 class SearchedText(Static):
     """Text that marks what is searched for. It looks at the rows as they are drawn, so it takes any content."""
 
+    class RowsMoved(Message):
+        """The text has another height or width, so what was found is elsewhere."""
+
     def __init__(self) -> None:
         super().__init__("", id="viewer-text", markup=False)
         self._wanted = ""
         self._here = -1
+
+    def on_resize(self) -> None:
+        self.post_message(self.RowsMoved())
 
     def find(self, wanted: str) -> list[int]:
         """Mark the text and tell the rows that have it. Small letters stand for capitals too."""
@@ -141,11 +148,11 @@ class EntryViewer(ModalScreen[None]):
             self._stop_search()
         self.query_one("#viewer-body").focus()
 
-    def on_resize(self) -> None:
-        self.call_after_refresh(self._find_again)
+    def on_searched_text_rows_moved(self) -> None:
+        self._find_again()
 
     def _find_again(self) -> None:
-        """The rows moved: there is more text, or the window has another width."""
+        """There is other text, or its rows moved."""
         if wanted := self.query_one("#viewer-search", Input).value:
             self._found = self.query_one(SearchedText).find(wanted)
             self._at = min(self._at, max(0, len(self._found) - 1))

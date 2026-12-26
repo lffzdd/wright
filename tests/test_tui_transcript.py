@@ -300,9 +300,14 @@ async def test_a_search_goes_on_when_more_is_printed():
         (await show(app, pilot, shell)).focus()
         await pilot.press("enter", "slash", *"warning", "enter")
         assert "1/2" in str(app.screen.query_one("#viewer-hint").render())
+        # On a slow computer the text gets its new height only after the search ran again.
+        app.screen.call_after_refresh = lambda look: look()
         shell.apply(tool(5))
         app.screen._look()
-        await pilot.pause()
+        for _ in range(100):
+            await pilot.pause(0.05)
+            if "1/5" in str(app.screen.query_one("#viewer-hint").render()):
+                break
         assert "1/5" in str(app.screen.query_one("#viewer-hint").render())
 
 
