@@ -254,9 +254,14 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 @container conversation (max-width: 480px) {
   .composer .cbar > .select-mode { flex: 0 0 30px; min-width: 30px; padding: 0; justify-content: center; }
   .composer .cbar > .select-mode :is(.select-value, .select-caret) { display: none; }
-  .composer .cbar > .select-permissions { flex: 0 0 auto; padding: 0 6px; gap: 4px; font-size: 12px; min-width: 0; }
+  .composer .cbar > .select-permissions { flex: 0 1 auto; padding: 0 6px; gap: 4px; font-size: 12px; min-width: 30px; }
   .composer .cbar > .select-permissions .select-caret { display: none; }
   .composer .cbar > .select-model { min-width: 44px; padding: 0 6px; }
+}
+/* The smallest phones have no room for that label either; the button still carries its name. */
+@container conversation (max-width: 360px) {
+  .composer .cbar > .select-permissions { flex: 0 0 30px; padding: 0; justify-content: center; }
+  .composer .cbar > .select-permissions .select-value { display: none; }
 }
 
 /* ── .popup ── */
