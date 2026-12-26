@@ -331,3 +331,27 @@ def test_an_engine_error_reaches_the_model_as_text(browser, monkeypatch):
         raise BrowserError("The browser stopped.")
     monkeypatch.setattr(browser._engine, "request", broken)
     assert run(browser, "browser_read", {}).err == "The browser stopped."
+
+
+def test_an_action_names_its_element_for_the_reader(browser):
+    run(browser, "browser_open", OWN)
+    browser._engine.answer = {"page": "x", "target": 'button "Add"'}
+    result = run(browser, "browser_act", {"action": "click", "ref": "e7"})
+    assert result.display == {"subject": 'click button "Add"'} and "target" not in result.data
+    browser._engine.answer = {"page": "x", "target": ""}
+    assert run(browser, "browser_act", {"action": "press", "text": "Enter"}).display is None
+
+
+@pytest.mark.parametrize("line, ref, expected", [
+    ('- button "Add" [ref=e7] [cursor=pointer]', "e7", 'button "Add"'),
+    ('- textbox "What" [active] [ref=e6]: milk', "e6", 'textbox "What"'),
+    ("- generic [ref=e5]: Buy milk", "e5", 'generic "Buy milk"'),
+    ("- checkbox [ref=e13]", "e13", "checkbox"),
+    ("""- 'link "a: \\"b\\"" [ref=e3]':""", "e3", 'link "a: \\"b\\""'),
+    ('- button "Add" [ref=e71]', "e7", ""),
+])
+def test_an_element_is_named_as_in_the_page_text(line, ref, expected):
+    pytest.importorskip("playwright")
+    from wright.infrastructure.browser import worker
+
+    assert worker._described(f"- main [ref=e1]:\n  {line}\n  - link [ref=e99]: more", ref) == expected

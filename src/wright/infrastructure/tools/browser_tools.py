@@ -125,7 +125,10 @@ def browser_tools(browser: BrowserPort, *, unavailable: str = "") -> tuple[Tool,
         arguments = {key: args[key] for key in ("action", "ref", "text") if args.get(key) is not None}
         if size:
             arguments.update(width=size[0], height=size[1])
-        return ToolResult.success(_page_result(browser.request("act", arguments, cancelled=runtime.is_cancelled)))
+        answer = browser.request("act", arguments, cancelled=runtime.is_cancelled)
+        target = answer.pop("target", "")
+        subject = " ".join(str(part) for part in (args["action"], target, args.get("text")) if part)
+        return ToolResult.success(_page_result(answer), display={"subject": subject} if target else None)
 
     def read(args: dict, runtime) -> ToolResult:
         what = args.get("what", "page")

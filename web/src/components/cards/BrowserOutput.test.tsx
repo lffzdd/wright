@@ -67,6 +67,15 @@ it("names the action in the head of a click", () => {
   expect(card("browser_act", { action: "click", ref: "e5" }, { page: "x" }).querySelector(".tool-arg")?.textContent).toContain("click e5");
 });
 
+it("names the element that was clicked, not its number on the page", () => {
+  const item = {
+    id: "1", kind: "tool", name: "browser_act", call_id: "1", phase: "succeeded", arguments: { action: "click", ref: "e5" },
+    result: { ok: true, err: "", data: { page: "x" }, display: { subject: 'click button "Add"' } },
+  } as unknown as TimelineItem;
+  const { container } = render(<>{toolCardFromTimeline(item, "s1", false, true)}</>);
+  expect(container.querySelector(".tool-arg")?.textContent).toBe('click button "Add"');
+});
+
 it("links what a command serves and warns when the network can reach it", () => {
   const view = card("shell", { command: "npm run dev", ports: [5173] }, {
     command_id: "cmd_1", status: "running", serving: ["http://localhost:5173"], open_to_network: [5173],

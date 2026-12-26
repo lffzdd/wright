@@ -56,6 +56,7 @@ from ..rendering.tool import (
     call_subject,
     plan_titles,
     result_outcome,
+    result_subject,
     running_steps,
     shorten,
     shown_call,
@@ -221,7 +222,9 @@ class ConsoleRenderer(Renderer):
         title = Text.assemble((f"{ICONS.get(phase, '○')} ", color), (call_name(name), "bold"))
         # The whole command: nothing here can be opened to read the rest of it.
         room = self._console.width * (3 if name == "shell" else 1) - len(name) - 20
-        if subject := call_subject(name, arguments, max(20, room)):
+        settled = block.result or {}
+        known = result_subject(name, settled.get("data"), settled.get("display"), max(20, room))
+        if subject := known or call_subject(name, arguments, max(20, room)):
             title.append(f" · {subject}")
 
         result = result_outcome(name, block.result)

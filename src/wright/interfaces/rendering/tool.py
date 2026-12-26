@@ -70,6 +70,12 @@ def call_subject(name: str, arguments: dict[str, Any], width: int = 36) -> str:
     return next((shortened(" ".join(value.split()), width) for value in arguments.values() if isinstance(value, str) and value.strip()), "")
 
 
+def result_subject(name: str, data: Any, display: Any = None, width: int = 36) -> str:
+    """What the call was about, where only its result can say it: its arguments hold just an id."""
+    subject = display.get("subject") if isinstance(display, dict) else ""
+    return shortened(" ".join(str(subject or "").split()), width)
+
+
 def shortened(text: str, width: int) -> str:
     return text if len(text) <= width else f"{text[:max(1, width - 1)]}…"
 
@@ -286,4 +292,4 @@ def shorten(text: Text, limit: int, *, from_end: bool = False) -> Text:
     return Text("\n").join(kept)
 
 
-__all__ = ["ICONS", "Outcome", "call_subject", "fields", "outcome", "plain", "plan_titles", "result_outcome", "running_steps", "shorten", "shown_call"]
+__all__ = ["ICONS", "Outcome", "call_subject", "fields", "outcome", "plain", "plan_titles", "result_outcome", "result_subject", "running_steps", "shorten", "shown_call"]

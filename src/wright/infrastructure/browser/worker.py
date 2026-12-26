@@ -13,6 +13,7 @@ exempt, and WebRTC, which would send UDP past any proxy, may only use it too.
 
 import base64
 import json
+import re
 import sys
 from collections import deque
 
@@ -45,6 +46,7 @@ class Browser:
         self._browser = None
         self._context = None
         self._page = None
+        self._text = ""
         self.console = deque(maxlen=KEPT)
         self.network = deque(maxlen=KEPT)
         self.news = []
@@ -205,21 +207,23 @@ class Browser:
             raise Failure(f"{action} needs the ref of an element")
         if action in {"fill", "select", "press"} and text is None:
             raise Failure(f"{action} needs text")
+        element = self._element(ref) if ref else None
+        target = _described(self._text, ref) if element else ""
         if action == "click":
-            self._element(ref).click()
+            element.click()
         elif action == "double_click":
-            self._element(ref).dblclick()
+            element.dblclick()
         elif action == "fill":
-            self._element(ref).fill(text)
+            element.fill(text)
         elif action == "select":
-            self._element(ref).select_option(text)
+            element.select_option(text)
         elif action == "hover":
-            self._element(ref).hover()
+            element.hover()
         elif action == "press":
-            self._element(ref).press(text) if ref else page.keyboard.press(text)
+            element.press(text) if element else page.keyboard.press(text)
         elif action == "scroll":
-            if ref:
-                self._element(ref).scroll_into_view_if_needed()
+            if element:
+                element.scroll_into_view_if_needed()
             else:
                 page.mouse.wheel(0, -600 if text == "up" else 600)
         elif action == "wait":
@@ -239,11 +243,12 @@ class Browser:
         else:
             raise Failure(f"Unknown action {action}")
         self._settle()
-        return self.view()
+        return {**self.view(), "target": target}
 
     def view(self, ref=None):
         page = self.page()
         text = self._element(ref).aria_snapshot(mode="ai") if ref else page.aria_snapshot(mode="ai")
+        self._text = text
         return {"url": page.url, "title": page.title(), "page": text[:PAGE_CHARACTERS],
                 "truncated": len(text) > PAGE_CHARACTERS, "size": page.viewport_size}
 
@@ -273,6 +278,17 @@ class Browser:
         else:
             data = page.screenshot()
         return {"image": base64.b64encode(data).decode(), "url": page.url, "cut": cut}
+
+
+def _described(text, ref):
+    """The element as the page's text names it, such as ``button "Add"``, for a reader who does not know its ref."""
+    found = re.search(rf'- \'?(\w+)((?: "(?:[^"\\]|\\.)*")?)[^"\n]*\[ref={re.escape(ref)}\][^:\n]*(?::[ ]+(.+))?', text)
+    if not found:
+        return ""
+    role, name, content = found.groups()
+    if not name and content:
+        name = f' "{content.strip()}"'
+    return f"{role}{name}"[:80]
 
 
 def main():

@@ -211,3 +211,14 @@ def test_an_exit_code_is_told_in_the_interface_language():
 def test_an_answered_question_shows_its_answer_once():
     result = ToolResult.success({"question": "Add a footer?", "answer": "Yes"})
     assert _console("ask_user", {"question": "Add a footer?"}, result) == "✓ ask_user · Add a footer? · Yes"
+
+
+@pytest.mark.parametrize("name, arguments, data, display, subject", [
+    ("browser_act", {"action": "click", "ref": "e7"}, {"page": "x"}, {"subject": 'click button "Add"'}, 'click button "Add"'),
+    ("browser_act", {"action": "click", "ref": "e7"}, {"page": "x"}, None, "click"),
+])
+def test_a_row_says_what_an_id_stands_for(name, arguments, data, display, subject):
+    tool = ToolView("1", name, arguments, status="done", result=data, display=display)
+    assert f" · {subject}" in _tool_title(tool)
+    said = _console(name, arguments, ToolResult.success(data, display=display))
+    assert f" · {subject}" in said

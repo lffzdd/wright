@@ -34,3 +34,9 @@ export function failureText(display: unknown, error: string): string {
   const failure = asRecord(asRecord(display)?.error);
   return present(textOf(failure?.code), asRecord(failure?.params) as Record<string, string> | undefined, error);
 }
+
+/** What the call was about, where only its result can say it: its arguments hold just an id. */
+export function resultSubject(_name: string, _data: unknown, display: unknown): string {
+  const text = (display as { subject?: unknown } | null | undefined)?.subject;
+  return typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
+}

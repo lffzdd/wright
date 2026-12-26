@@ -26,6 +26,7 @@ from ..rendering.tool import (
     outcome,
     output_size,
     result_outcome,
+    result_subject,
     shorten,
     shown_call,
 )
@@ -89,7 +90,8 @@ def _tool_class(tool: ToolView) -> str:
 
 def tool_call_line(tool: ToolView) -> str:
     name, arguments = shown_call(tool.name, tool.arguments)
-    return " · ".join(part for part in (call_name(name), call_subject(name, arguments, _SUBJECT_WIDTH)) if part)
+    subject = result_subject(name, tool.result, tool.display, _SUBJECT_WIDTH) or call_subject(name, arguments, _SUBJECT_WIDTH)
+    return " · ".join(part for part in (call_name(name), subject) if part)
 
 def _tool_title(tool: ToolView) -> str:
     name, _arguments = shown_call(tool.name, tool.arguments)
