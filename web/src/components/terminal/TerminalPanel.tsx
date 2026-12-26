@@ -6,6 +6,7 @@ import {
 import type { ShellCall } from "../cards/ToolCard";
 import { Icon } from "../ui/Icon";
 import { InlineRename } from "../ui/InlineRename";
+import { followPointer } from "../ui/pointerDrag";
 import { AgentCommands } from "./AgentCommands";
 import { ShellView, type ShellInput } from "./ShellView";
 import type { UserShells } from "./useUserShells";
@@ -20,19 +21,11 @@ function useResizeDrag(panel: TerminalPanelState) {
     if (!parent || event.button !== 0) return;
     event.preventDefault();
     const rect = parent.getBoundingClientRect();
-    const move = (moveEvent: PointerEvent) => {
+    followPointer("terminal-resizing", (moveEvent) => {
       const size = rect.bottom - moveEvent.clientY;
       if (panel.placement === "inspector") panel.setRatio(clamp(size / rect.height, 0.2, 0.85));
       else panel.setHeight(Math.round(clamp(size, 120, rect.height * 0.85)));
-    };
-    const stop = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-      document.body.classList.remove("terminal-resizing");
-    };
-    document.body.classList.add("terminal-resizing");
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
+    });
   };
 }
 

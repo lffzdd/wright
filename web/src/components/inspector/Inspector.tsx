@@ -9,6 +9,7 @@ import { FileContext } from "../code/openFile";
 import { useSessionFiles } from "../code/useFileResolver";
 import { InspectorPermissionActivity } from "../permissions/InspectorPermissionActivity";
 import { PermissionsPanel } from "../permissions/permissions";
+import { followPointer } from "../ui/pointerDrag";
 import { Icon } from "../ui/Icon";
 import { InspectorTabs, TAB_ICONS, type InspectorTab } from "./InspectorTabs";
 import { ChangesPanel } from "./ChangesPanel";
@@ -153,13 +154,9 @@ export function Inspector({
     if (!panes || event.button !== 0) return;
     event.preventDefault();
     const rect = panes.getBoundingClientRect();
-    const move = (moveEvent: PointerEvent) => {
+    followPointer("inspector-split-resizing", (moveEvent) => {
       if (rect.height > 0) setSplitRatio(clampSplit((moveEvent.clientY - rect.top) / rect.height));
-    };
-    const stop = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", stop); document.body.classList.remove("inspector-split-resizing"); };
-    document.body.classList.add("inspector-split-resizing");
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
+    });
   };
   const [changes, setChanges] = useState<GitChange[] | null>(null);
   const changeCount = uncommitted ?? 0;

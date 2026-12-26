@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useT } from "../../i18n";
+import { followPointer } from "../ui/pointerDrag";
 
 /** At this panel width or more the tree sits beside the file; narrower, it sits above it. */
 export const FILES_SIDE_MIN_WIDTH = 620;
@@ -60,16 +61,8 @@ export function FilesSplit({ browser, file }: { browser: ReactNode; file?: React
     const at = (move: { clientX: number; clientY: number }) => (orientation === "side"
       ? move.clientX - box.left : (move.clientY - box.top) / Math.max(1, box.height));
     let last = size;
-    const onMove = (move: globalThis.PointerEvent) => { last = at(move); resize(last, false); };
-    const onUp = () => {
-      resize(last, true);
-      document.body.classList.remove(`files-split-resizing-${orientation}`);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    document.body.classList.add(`files-split-resizing-${orientation}`);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    const follow = (move: globalThis.PointerEvent) => { last = at(move); resize(last, false); };
+    followPointer(`files-split-resizing-${orientation}`, follow, () => resize(last, true));
   };
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const direction = KEY_STEP[orientation][event.key];
