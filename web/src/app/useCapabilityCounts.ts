@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 
 export type CapabilityCounts = { memory: number | null; skills: number | null; schedules: number | null };
@@ -6,12 +6,19 @@ export type CapabilityCounts = { memory: number | null; skills: number | null; s
 /**
  * Counts shown next to Memory, Skills and Schedules in the sidebar. They belong
  * to the workspace, so they show even with no task open; they reload when a
- * capability page closes, since it may have changed them.
+ * capability page closes or mutates data, so sidebar badges stay live.
  */
-export function useCapabilityCounts(projectId: string, pageOpen: boolean): CapabilityCounts {
+export function useCapabilityCounts(
+  projectId: string, pageOpen: boolean,
+): { counts: CapabilityCounts; refresh: () => void } {
   const [counts, setCounts] = useState<CapabilityCounts>({ memory: null, skills: null, schedules: null });
+  const [version, setVersion] = useState(0);
+  const synced = useRef(0);
+  const refresh = useCallback(() => setVersion((n) => n + 1), []);
   useEffect(() => {
-    if (pageOpen) return;
+    const manual = version !== synced.current;
+    synced.current = version;
+    if (pageOpen && !manual) return;
     if (!projectId) {
       setCounts({ memory: null, skills: null, schedules: null });
       return;
@@ -31,7 +38,8 @@ export function useCapabilityCounts(projectId: string, pageOpen: boolean): Capab
         : [];
       setCounts({
         memory: memoryResult.status === "fulfilled"
-          ? facts.filter((fact) => fact.status === "active" || fact.status === "quarantined").length + commitments.filter((item) => item.status === "open").length
+          ? facts.filter((fact) => fact.status === "active" || fact.status === "quarantined").length
+            + commitments.filter((item) => item.status === "open").length
           : null,
         skills: skillsResult.status === "fulfilled"
           ? (skillsResult.value.skills ?? []).filter((skill) => skill.enabled && !skill.shadowed && !skill.error).length
@@ -41,6 +49,6 @@ export function useCapabilityCounts(projectId: string, pageOpen: boolean): Capab
     };
     void loadCounts();
     return () => { current = false; };
-  }, [projectId, pageOpen]);
-  return counts;
+  }, [projectId, pageOpen, version]);
+  return { counts, refresh };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../ui/Icon";
+import { isImeComposing, trapTabKey, useRestoreFocus } from "../ui/keyboard";
 import { Select } from "../ui/Select";
 import { api } from "../../api";
 import { useT } from "../../i18n";
@@ -35,6 +36,9 @@ export function SearchDialog({
   const [shown, setShown] = useState(false);
   const [chosen, setChosen] = useState(0);
   const generation = useRef(0);
+  const paletteRef = useRef<HTMLDivElement>(null);
+  const ownCountRef = useRef(0);
+  useRestoreFocus();
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setShown(true));
     return () => window.cancelAnimationFrame(frame);
@@ -54,7 +58,12 @@ export function SearchDialog({
       if (request !== generation.current) return;
       if (!found) { setNotice({ tone: "error", text: tr("web.panel.search_no_workspace") }); return; }
       setResults(found.results);
-      setNotice({ tone: "ok", text: found.results.length ? tr(found.results.length === 1 ? "web.panel.results_one" : "web.panel.results_many", { count: found.results.length }) : tr("web.panel.no_matches") });
+      const total = ownCountRef.current + found.results.length;
+      setNotice({
+        tone: "ok",
+        text: total ? tr(total === 1 ? "web.panel.results_one" : "web.panel.results_many", { count: total })
+          : tr("web.panel.no_matches"),
+      });
     } catch (error) { if (request === generation.current) setNotice(noteOf(error)); }
   };
   const searchAfterTyping = useEffectEvent(() => run());
@@ -89,30 +98,35 @@ export function SearchDialog({
   const own = useOwnEntries({
     query, sessions, current: sessionId, openSession: openSession && open, openSettings, newSession,
   });
+  ownCountRef.current = own.reduce((sum, group) => sum + group.entries.length, 0);
   const found = results.map((item, index) => resultEntry(item, index, () => {
     activate(item).catch(() => undefined);
   }));
   const groups = found.length ? [...own, { title: tr(`web.panel.kind_${kind}`), entries: found }] : own;
   const entries = groups.flatMap((group) => group.entries);
   const picked = Math.min(chosen, entries.length - 1);
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || isImeComposing(event)) return;
+    trapTabKey(paletteRef.current, event);
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       if (entries.length) setChosen((picked + step + entries.length) % entries.length);
+      return;
     }
-    if (event.key !== "Enter") return;
-    if (entries.length) entries[picked].run();
-    else run().catch(() => undefined);
+    if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+      if (entries.length) entries[picked].run();
+      else run().catch(() => undefined);
+    }
   };
   return <div className={`overlay palette-overlay${shown ? " show" : ""}`} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
-    <div className="palette" role="dialog" aria-modal="true" aria-labelledby="search-title">
+    <div ref={paletteRef} className="palette" role="dialog" aria-modal="true" aria-labelledby="search-title"
+      onKeyDown={onKeyDown}>
       <div className="pal-in">
         <Icon name="search" />
         <input autoFocus id="search-title" aria-label={tr("web.search")} value={query} onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={onKeyDown} placeholder={tr("web.search")} />
+          placeholder={tr("web.search")} />
         <Select className="pal-kind" ariaLabel={tr("web.panel.search_kind")} value={kind} onChange={setKind}
           options={["file", "content", "task", "symbol"].map((value) => ({ value, label: tr(`web.panel.kind_${value}`) }))} />
       </div>
@@ -133,7 +147,7 @@ export function SearchDialog({
         <span><kbd>↵</kbd>{tr("web.panel.open")}</span>
         <span><kbd>Esc</kbd>{tr("web.close")}</span>
       </div>
-      {preview && <section className="palette-preview" aria-label="File preview"><h3>{preview.path}</h3><pre className="term-body">{preview.content || tr("web.empty_file")}</pre></section>}
+      {preview && <section className="palette-preview" aria-label={tr("web.panel.file_preview")}><h3>{preview.path}</h3><pre className="term-body">{preview.content || tr("web.empty_file")}</pre></section>}
     </div>
   </div>;
 }

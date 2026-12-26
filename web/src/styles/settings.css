@@ -409,18 +409,18 @@
 .rule-ed { display: flex; flex-direction: column; gap: 10px; }
 .rule-ed .rules { gap: 6px; }
 .rules { display: flex; flex-direction: column; gap: 6px; }
-.rule {
+.rules > .rule {
   display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 6px 6px 6px 10px;
   border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev);
 }
-.rule code { font-family: var(--font-mono); flex: 1; }
-.rule .icon-button { width: 22px; height: 22px; }
-.rule .settings-lock { display: inline-grid; place-items: center; width: 22px; height: 22px; color: var(--text-3); flex: none; }
-.rule.deny > .ic:first-child { color: var(--red); }
-.rule.ask > .ic:first-child { color: var(--amber); }
-.rule.allow > .ic:first-child { color: var(--green); }
+.rules > .rule code { font-family: var(--font-mono); flex: 1; }
+.rules > .rule .icon-button { width: 22px; height: 22px; }
+.rules > .rule .settings-lock { display: inline-grid; place-items: center; width: 22px; height: 22px; color: var(--text-3); flex: none; }
+.rules > .rule.deny > .ic:first-child { color: var(--red); }
+.rules > .rule.ask > .ic:first-child { color: var(--amber); }
+.rules > .rule.allow > .ic:first-child { color: var(--green); }
 .rule-empty { font-size: 12.5px; color: var(--text-3); padding: 12px 14px; text-align: center; border: 1px dashed var(--border-strong); border-radius: 8px; margin: 0; }
-.rule.new { animation: pop .25s var(--ease); }
+.rules > .rule.new { animation: pop .25s var(--ease); }
 
 .perm-mode-row { padding-top: 4px; }
 .permission-rules { display: flex; flex-direction: column; gap: 10px; padding-top: 2px; }

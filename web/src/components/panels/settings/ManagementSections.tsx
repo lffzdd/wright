@@ -4,7 +4,7 @@ import { Icon } from "../../ui/Icon";
 import { useEffect, useState, type CSSProperties } from "react";
 import { api } from "../../../api";
 import { getLocale, useT } from "../../../i18n";
-import type { ModelUsageView } from "../../../types";
+import type { ModelUsageView, ProviderStatus } from "../../../types";
 import { PanelNotice, noteOf, type Notice } from "../shared";
 import { ConfigurationBundle } from "./ConfigurationBundle";
 import { present, type Entry, type SectionContext } from "./entries";
@@ -17,8 +17,10 @@ export function usageEntries(ctx: SectionContext): Entry[] {
   const budgetItem = ctx.runtime.item("llm.monthly_budget");
   const budget = Number(budgetItem?.value ?? 0);
   const alert = ctx.runtime.item("llm.budget_alert")?.value !== false;
+  const providers = ctx.runtime.view?.models?.providers;
   return present([
-    { id: "usage", terms: ctx.tr("web.settings.section.usage"), node: <ModelUsage budget={budget} alert={alert} /> },
+    { id: "usage", terms: ctx.tr("web.settings.section.usage"),
+      node: <ModelUsage budget={budget} alert={alert} providers={providers} /> },
     budgetItem && ctx.row("llm.monthly_budget", {
       control: (props) => <TextSetting item={budgetItem} {...props} prefix="$" />,
     }, "budget"),
@@ -142,7 +144,9 @@ function BudgetMeter({ cost, budget, projected, alert, currency }: {
   </div>;
 }
 
-function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
+function ModelUsage({ budget, alert, providers }: {
+  budget: number; alert: boolean; providers?: ProviderStatus[];
+}) {
   const tr = useT();
   const [usage, setUsage] = useState<ModelUsageView | null>(null);
   const [error, setError] = useState("");
@@ -206,7 +210,7 @@ function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
       </div>
     </dl>
     <UsageChart usage={usage} currency={currency} integer={integer} />
-    <UsageByModel rows={usage.models ?? []} currency={currency} />
+    <UsageByModel rows={usage.models ?? []} currency={currency} providers={providers} />
     <BudgetMeter cost={totals.cost_usd} budget={budget} projected={projected} alert={alert} currency={currency} />
     <p className="hint">{tr("web.settings.usage_coverage")} {coverage}</p>
     {totals.pending > 0 && <p className="hint">{tr("web.settings.usage_pending", { count: totals.pending })}</p>}

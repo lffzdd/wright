@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent } from "react";
+import { isEditableTarget, isImeComposing } from "../components/ui/keyboard";
 import { DEFAULT_SHORTCUTS, keyCombination, type Shortcut } from "./shortcuts";
 
 export type ShortcutActions = {
@@ -22,7 +23,7 @@ export type ShortcutActions = {
 /** Window-level keyboard shortcuts. Handlers always see the latest actions. */
 export function useGlobalShortcuts(actions: ShortcutActions) {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing) return;
+    if (event.defaultPrevented || isImeComposing(event)) return;
     const binding = keyCombination(event);
     const shortcut = { ...DEFAULT_SHORTCUTS, ...actions.overrides };
     const handled = (run: () => void) => { event.preventDefault(); run(); };
@@ -36,20 +37,21 @@ export function useGlobalShortcuts(actions: ShortcutActions) {
     if (binding === shortcut.sidebar) return handled(actions.toggleSidebar);
     if (binding === shortcut.inspector) return handled(actions.toggleInspector);
     if (binding === shortcut.terminal) return handled(actions.toggleTerminal);
+    const inEditable = isEditableTarget(event.target);
     if (event.key === "Escape") {
       if (actions.escapeSteps.some((step) => step())) {
         event.preventDefault();
         return;
       }
-      if (actions.answerApproval("deny")) {
+      if (!inEditable && actions.answerApproval("deny")) {
         event.preventDefault();
         event.stopPropagation();
         return;
       }
-      actions.dismissAll();
+      if (!inEditable) actions.dismissAll();
       return;
     }
-    if (event.altKey && event.key === "Enter" && actions.answerApproval("allow_once")) {
+    if (!inEditable && event.altKey && event.key === "Enter" && actions.answerApproval("allow_once")) {
       event.preventDefault();
       event.stopPropagation();
     }

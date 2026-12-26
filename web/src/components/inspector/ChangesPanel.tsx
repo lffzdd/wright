@@ -396,10 +396,10 @@ export function ChangesPanel({
 
   const allOpen = allRows.length > 0
     && allRows.every((row) => groupsShown.some((group) => isOpen({ group, path: row.path })));
-  const toggleAll = () => {
-    if (allOpen) { setExpanded([]); return; }
-    setExpanded(groupsShown.flatMap((group) => rowsOf(group).map((row) => ({ group, path: row.path }))));
-  };
+  const collapseOnly = allOpen || allRows.length > EXPAND_ALL_LIMIT;
+  const expandLabel = tr(collapseOnly ? "web.changes.collapse_all" : "web.changes.expand_all");
+  const toggleAll = () => setExpanded(collapseOnly ? []
+    : groupsShown.flatMap((group) => rowsOf(group).map((row) => ({ group, path: row.path }))));
   const showSummary = !!owned && !error && owned.git !== false && allRows.length > 0;
 
   return <div className="changes-panel" ref={panelRef}>
@@ -411,10 +411,10 @@ export function ChangesPanel({
           onChange={setView} />
         <div className="changes-toolbar-actions">
           <span className="changes-scope-info" title={tr(`web.changes.help.${view}`)} aria-hidden="true"><Info size={14} /></span>
-          {allRows.length > 0 && allRows.length <= EXPAND_ALL_LIMIT && <button type="button" className="icon-button sm" onClick={toggleAll}
-            aria-label={tr(allOpen ? "web.changes.collapse_all" : "web.changes.expand_all")} title={tr(allOpen ? "web.changes.collapse_all" : "web.changes.expand_all")}>
-            {allOpen ? <ArrowsInLineVertical size={14} /> : <ArrowsOutLineVertical size={14} />}</button>}
-          <button type="button" className="icon-button sm" aria-label={tr("web.changes.refresh")} title={tr("web.changes.refresh")} disabled={loading || actionPending} aria-busy={loading} onClick={() => setRefresh((value) => value + 1)}><ArrowClockwise size={14} className={loading ? "spin" : undefined} /></button>
+          {allRows.length > 0 && (allRows.length <= EXPAND_ALL_LIMIT || expanded.length > 0) && <button type="button"
+            className="icon-button sm" onClick={toggleAll} aria-label={expandLabel} title={expandLabel}>
+            {collapseOnly ? <ArrowsInLineVertical size={14} /> : <ArrowsOutLineVertical size={14} />}</button>}
+          <button type="button" className="icon-button sm" aria-label={tr("web.changes.refresh")} title={tr("web.changes.refresh")} disabled={loading || actionPending} aria-busy={loading} onClick={() => setRefresh((value) => value + 1)}><ArrowClockwise size={14} className={loading ? "is-spinning" : undefined} /></button>
         </div>
       </div>
       {showSummary && <div className="changes-summary pane-head">

@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { SkillFileView } from "../../types";
 import { confirmDialog } from "../ui/dialogs";
+import { isImeComposing } from "../ui/keyboard";
 import { Segmented, Tag } from "./capability";
 import { Field, noteOf, PageNotice, type Notice } from "./shared";
 
@@ -30,7 +31,13 @@ export function NewSkill({ projectId, onSaved, onCancel }: {
       onSaved();
     } catch (error) { setNotice(noteOf(error)); }
   };
-  return <div className="cap-form">
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (isImeComposing(event) || event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    onCancel();
+  };
+  return <div className="cap-form" onKeyDown={onKeyDown}>
     <h3>{tr("web.panel.add_skill")}</h3>
     <PageNotice notice={notice} />
     <Field label={tr("web.panel.skill_id")}>
@@ -80,7 +87,13 @@ export function SkillEditor({ projectId, skill, onSaved, onClose }: {
     onClose();
   };
   const more = skill.file_count - skill.files.length;
-  return <div className="cap-form">
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (isImeComposing(event) || event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    close().catch(() => undefined);
+  };
+  return <div className="cap-form" onKeyDown={onKeyDown}>
     <div className="skill-editor-head"><h3>{skill.id}</h3>
       <Tag tone="accent">{tr(`web.panel.scope_tag_${skill.scope}`)}</Tag></div>
     <span className="skill-path">{skill.path}</span>

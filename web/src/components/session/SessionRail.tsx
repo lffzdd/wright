@@ -1,6 +1,7 @@
 import { Archive, Copy, PencilSimple, Plus, Trash, XCircle } from "@phosphor-icons/react";
 import { BranchIcon, ChevronsIcon, DotsIcon } from "../ui/chromeIcons";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { copyText } from "../../app/browser";
 import { useT } from "../../i18n";
 import type { SessionSummary } from "../../types";
 import { InlineRename } from "../ui/InlineRename";
@@ -55,6 +56,7 @@ type WorkspaceRow = { project_id: string; name: string; root?: string; selected?
 
 type RowActions = {
   onRenameStart?: (session: SessionSummary) => void;
+  onCopyId?: (session: SessionSummary) => void;
   onArchive?: (session: SessionSummary) => void;
   onDelete?: (session: SessionSummary) => void;
   onClose?: (session: SessionSummary) => void;
@@ -63,7 +65,13 @@ type RowActions = {
 function sessionMenu(session: SessionSummary, actions: RowActions, tr: ReturnType<typeof useT>): MenuEntry[] {
   const items: MenuEntry[] = [];
   if (actions.onRenameStart) items.push({ label: tr("web.rename"), icon: <PencilSimple size={13} />, onSelect: () => actions.onRenameStart?.(session) });
-  items.push({ label: tr("web.copy_session_id"), icon: <Copy size={13} />, onSelect: () => { navigator.clipboard?.writeText(session.session_id).catch(() => undefined); } });
+  items.push({
+    label: tr("web.copy_session_id"),
+    icon: <Copy size={13} />,
+    onSelect: () => {
+      copyText(session.session_id).then(() => actions.onCopyId?.(session)).catch(() => undefined);
+    },
+  });
   if (actions.onArchive || actions.onClose || actions.onDelete) items.push("separator");
   if (actions.onClose) {
     items.push({ label: tr("web.close_session"), icon: <XCircle size={13} />, onSelect: () => actions.onClose?.(session) });
@@ -85,6 +93,12 @@ function SessionRow({ session, selected, renaming, actions, onSelect, onRenameSu
   onRenameCancel?: () => void;
 }) {
   const tr = useT();
+  const rowBtn = useRef<HTMLButtonElement>(null);
+  const wasRenaming = useRef(false);
+  useEffect(() => {
+    if (wasRenaming.current && !renaming) rowBtn.current?.focus();
+    wasRenaming.current = renaming;
+  }, [renaming]);
   const title = sessionTitle(session, tr);
   const menuItems = () => sessionMenu(session, actions, tr);
   const context = useContextMenu(menuItems, tr("web.session_actions"));
@@ -102,7 +116,7 @@ function SessionRow({ session, selected, renaming, actions, onSelect, onRenameSu
         <StateMark state={state} pending={pending} />
         <InlineRename value={title} label={tr("web.rename_prompt")} onSubmit={(next) => onRenameSubmit?.(next)} onCancel={() => onRenameCancel?.()} />
       </div>
-      : <button type="button" className={`session-row sess${selected ? " selected active" : ""}`} aria-current={selected ? "page" : undefined} onClick={onSelect} onDoubleClick={() => actions.onRenameStart?.(session)} title={hint}>
+      : <button ref={rowBtn} type="button" className={`session-row sess${selected ? " selected active" : ""}`} aria-current={selected ? "page" : undefined} onClick={onSelect} onDoubleClick={() => actions.onRenameStart?.(session)} title={hint}>
         <StateMark state={state} pending={pending} />
         <span className="s-main">
           <span className="session-title s-title">{title}</span>
@@ -198,14 +212,14 @@ function ProjectSwitcher({
       {elsewhere && <span className="ws-elsewhere" title={tr("web.other_projects_working")} aria-label={tr("web.other_projects_working")} />}
       {interactive && <span className="ws-caret"><ChevronsIcon size={16} /></span>}
     </button>
-    {anchor && <MenuPopover anchor={anchor} items={items()} onClose={close} label={tr("web.projects")} align="start" matchWidth className="ws-menu" />}
+    {anchor && <MenuPopover anchor={anchor} anchorRef={trigger} items={items()} onClose={close} label={tr("web.projects")} align="start" matchWidth className="ws-menu" />}
   </>;
 }
 
 export function SessionRail({
   sessions, selected, onSelect, onCreate, open, collapsed = false, children, nav, projectName, projectRoot, search,
   footer, connectionLatency = null, workspaces = [], onSelectWorkspace, onRegisterWorkspace, onUnregisterWorkspace,
-  renaming = null, onRenameStart, onRenameSubmit, onRenameCancel, onArchive, onDelete, onClose, archived,
+  renaming = null, onRenameStart, onRenameSubmit, onRenameCancel, onCopyId, onArchive, onDelete, onClose, archived,
 }: {
   sessions: SessionSummary[];
   selected: string | null;
@@ -235,6 +249,7 @@ export function SessionRail({
   onRenameStart?: (session: SessionSummary) => void;
   onRenameSubmit?: (session: SessionSummary, title: string) => void;
   onRenameCancel?: () => void;
+  onCopyId?: (session: SessionSummary) => void;
   onArchive?: (session: SessionSummary) => void;
   onDelete?: (session: SessionSummary) => void;
   onClose?: (session: SessionSummary) => void;
@@ -242,7 +257,7 @@ export function SessionRail({
   archived?: ReactNode;
 }) {
   const tr = useT();
-  const actions: RowActions = { onRenameStart, onArchive, onDelete, onClose };
+  const actions: RowActions = { onRenameStart, onCopyId, onArchive, onDelete, onClose };
   const current = workspaces.find((item) => item.selected);
   const ownerOf = (session: SessionSummary) => session.project_id ?? current?.project_id;
   const registered = (id?: string) => workspaces.some((item) => item.project_id === id);

@@ -22,6 +22,7 @@ import { useSessionActions } from "./app/useSessionActions";
 import { useSessionList } from "./app/useSessionList";
 import { useSessionStream } from "./app/useSessionStream";
 import { useSettingsDialog } from "./app/useSettingsDialog";
+import { useToast } from "./app/useToast";
 import { useTurnCancel } from "./app/useTurnCancel";
 import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
@@ -29,9 +30,8 @@ import { withFileReference } from "./components/composer/draft";
 import { ComposerBars } from "./components/composer/ComposerBars";
 import { Composer } from "./components/composer/Composer";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
-import { ResizeHandle } from "./components/ui/ResizeHandle";
+import { SidebarResizeHandle } from "./components/session/SidebarResizeHandle";
 import type { SectionId } from "./components/panels/settings/entries";
-import { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "./components/session/sidebarWidth";
 import { BranchChip, ConversationHeader } from "./components/session/ConversationHeader";
 import { WelcomePane } from "./components/session/WelcomePane";
 import { SessionTerminal } from "./components/terminal/SessionTerminal";
@@ -67,7 +67,7 @@ export default function App() {
   const layout = useWorkspaceLayout();
   const {
     railOpen, setRailOpen, sidebarOpen, sidebarWidth, setSidebarWidth, commitSidebarWidth, toggleRail,
-    inspectorOpen, inspectorWidth, setInspectorWidth, commitInspectorWidth,
+    inspectorOpen, inspectorWidth, setInspectorWidth, commitInspectorWidth, inspectorView,
     narrowInspector, setNarrowInspector, compactViewport, openInspector, closeInspector, toggleInspector,
   } = layout;
   const appearance = useAppearance();
@@ -81,6 +81,7 @@ export default function App() {
   };
   const [renaming, setRenaming] = useState<string | null>(null);
   const [addingWorkspace, setAddingWorkspace] = useState(false);
+  const [toast, setToast] = useToast();
   const drafts = useDrafts();
   const { updateDraft } = drafts;
   const workspaces = useWorkspaces(setFatal);
@@ -101,7 +102,7 @@ export default function App() {
   useConsoleNotifications(sessions, ui.notifications, ui.approvalSound);
   const serverLatency = useServerLatency(booted);
   const selectedProjectId = String(workspaceId.current || project?.project_id || "");
-  const capabilityCounts = useCapabilityCounts(selectedProjectId, page !== null);
+  const { counts: capabilityCounts, refresh: refreshCounts } = useCapabilityCounts(selectedProjectId, page !== null);
   const focus = useFocusRequests(selected);
 
   const { state, setState, epoch, sendCommand, respondToInteraction } = useSessionStream({
@@ -201,6 +202,7 @@ export default function App() {
   const appendPrompt = (text: string) => toComposer((current) => ({
     ...current, prompt: `${current.prompt.trimEnd()}${current.prompt.trim() ? "\n\n" : ""}${text}`,
   }));
+  const setDraftCommand = (command: string) => toComposer((current) => ({ ...current, command }));
   const showMessage = (target: Parameters<typeof focus.revealCall>[1]) => {
     if (!selected) return;
     focus.revealCall(selected, target);
@@ -270,6 +272,7 @@ export default function App() {
         onRenameStart={(session) => setRenaming(session.session_id)}
         onRenameCancel={() => setRenaming(null)}
         onRenameSubmit={renameSession}
+        onCopyId={() => setToast(tr("web.copied_session_id"))}
         onArchive={(session) => actions.archiveSession(session.session_id).catch(fail)}
         onDelete={(session) => { actions.deleteSession(session).catch(fail); }}
         archived={<ArchivedSessions
@@ -279,25 +282,14 @@ export default function App() {
       >
         {!workspaces.workspaces.length && <p className="empty-small">{tr("web.launch_project")}</p>}
       </SessionRail>
-      {sidebarOpen && !compactViewport ? <ResizeHandle
-        width={sidebarWidth}
-        min={SIDEBAR_WIDTH_MIN}
-        max={SIDEBAR_WIDTH_MAX}
-        edge="end"
-        className="sidebar-resize-handle"
-        resizingClass="sidebar-resizing"
-        label={tr("web.resize_sessions")}
-        hint={tr("web.resize_inspector_hint")}
-        clamp={(next) => clampSidebarWidth(next)}
-        reset={() => SIDEBAR_WIDTH_DEFAULT}
-        onWidthChange={setSidebarWidth}
-        onCommit={commitSidebarWidth}
-      /> : null}
+      {sidebarOpen && !compactViewport ? (
+        <SidebarResizeHandle width={sidebarWidth} onWidthChange={setSidebarWidth} onCommit={commitSidebarWidth} />
+      ) : null}
       {page ? <main className="conversation capability-main">
         <div className="capability-rail">{railToggle}</div>
-        {page === "memory" && <MemoryPage projectId={selectedProjectId || null} />}
-        {page === "skills" && <SkillsPage projectId={selectedProjectId || null} />}
-        {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} openSession={openSession} />}
+        {page === "memory" && <MemoryPage projectId={selectedProjectId || null} onChanged={refreshCounts} />}
+        {page === "skills" && <SkillsPage projectId={selectedProjectId || null} onChanged={refreshCounts} />}
+        {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} openSession={openSession} onChanged={refreshCounts} />}
       </main> : <main className="conversation">
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
@@ -321,7 +313,7 @@ export default function App() {
           {cardWaits && <>{jump}
             <InteractionDock
               sessionId={state.session.session_id} root={state.session.execution_root}
-              pending={state.pending_interactions}
+              pending={state.pending_interactions} sendWithModifier={ui.sendWithModifier}
               respond={(requestId, answer) => respondToInteraction(requestId, answer)}
             /></>}
           <div className="composer-wrap">
@@ -376,18 +368,19 @@ export default function App() {
       ) : null}
       {!page && state && selected ? <OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
         respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected}
-        open={inspectorShown} narrow={compactViewport && narrowInspector} close={closeInspector}
+        open={inspectorShown} narrow={compactViewport && narrowInspector} close={closeInspector} view={inspectorView}
         focusPath={focus.fileFocus?.path} focusLine={focus.fileFocus?.line} focusRequest={focus.fileFocus?.request}
         uncommitted={git.uncommitted} onFilesChanged={git.refreshNow} tabRequest={focus.tabRequest}
         subagentRequest={focus.subagentFocus} showCall={(callId) => showMessage({ callId })}
         showMessage={showMessage} terminal={terminal.placement === "inspector" ? terminalNode : null} terminalToggle={terminalToggle}
-        onResume={actions.resumeSelected} onFeedback={appendPrompt}
+        onResume={actions.resumeSelected} onFeedback={appendPrompt} onCommand={setDraftCommand}
         onReference={(path) => toComposer((current) => withFileReference(current, path, selectedProjectId))}
       /></OpenFileContext.Provider> : null}
     </div>
     {railOpen && <button className="sidebar-backdrop" aria-label={tr("web.close_sessions")} onClick={() => setRailOpen(false)} />}
     {state && selected && inspectorOpen && narrowInspector && compactViewport && <button className="inspector-backdrop" aria-label={tr("web.close_inspector")} onClick={closeInspector} tabIndex={-1} />}
     {fatal && project && <div className="toast" role="alert"><Warning size={16} /><span>{fatal}</span><button className="icon-button" onClick={() => setFatal("")} aria-label={tr("web.dismiss")}><X size={14} /></button></div>}
+    {toast && !fatal && <div className="toast" role="status"><span>{toast}</span></div>}
     {panel === "search" && <SearchDialog sessionId={selected} projectId={state?.session.project_id || workspaceId.current || launchProject || null} previewFiles={!selected} close={() => setPanel(null)} openFile={(path) => {
       if (!selected) return;
       focus.focusFile(selected, path); setPanel(null); openInspector();

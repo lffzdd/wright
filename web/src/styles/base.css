@@ -52,10 +52,10 @@
   --term-danger-rule: #f43f5e;
   --timeline-avatar-size: 0px;
   --timeline-avatar-gap: 0px;
-  --timeline-gutter: calc(var(--timeline-avatar-size) + var(--timeline-avatar-gap));
+  --timeline-gutter: 28px;
   --conversation-pad-x: 28px;
-  --conversation-read-max: 720px;
-  --conversation-read-max-wide: 760px;
+  --conversation-read-max: 744px;
+  --conversation-read-max-wide: 744px;
   --text-2xs: 11px;
   --text-xs: 12px;
   --text-sm: 13px;
@@ -124,6 +124,7 @@
   --in-full: 440px;
   --bg-elev-2: var(--bg-card-hover);
   --red-soft: var(--del-bg);
+  --danger-soft: var(--del-bg);
   --accent-ink: var(--on-accent);
   --radius-xs: 4px;
   --font: var(--font-sans);
@@ -152,13 +153,10 @@ code, pre, .mono { font-family: var(--font-mono); }
 /* Visual tokens for controls. Session chrome (sidebar, inspector, timeline)
    has its own sections further down; do not restate those selectors here. */
 body { font-size: var(--text-sm); line-height: 1.55; background: var(--bg-app); font-feature-settings: "cv11", "ss01"; }
-code, pre, .mono, kbd { font-variant-ligatures: none; }
+code, pre, .mono, kbd, .diff-table, .diff-code, .diff-body { font-variant-ligatures: none; }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--text-muted); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* ── Timeline layout: an 800px transcript with 28px gutters; compact look-ups
-   and framed Shell/Write cards share one width. ───────────────────────── */
-:root { --timeline-gutter: 28px; --conversation-read-max: 744px; --conversation-read-max-wide: 744px; }
 html.light {
   --step-read: #2563eb;
   --step-search: #b26a00;
@@ -406,6 +404,7 @@ kbd, .kbd {
 .pmark.lg { width: 34px; height: 34px; border-radius: 9px; font-size: 12.5px; }
 @keyframes pulse { 50% { opacity: 0.55; transform: scale(0.96); } }
 @keyframes spin { to { transform: rotate(360deg); } }
+.is-spinning { animation: spin 700ms linear infinite; }
 /* Entrances: new timeline items settle in; popovers and dialogs open from their anchor. */
 @keyframes tl-enter { from { opacity: 0; transform: translateY(4px); } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-2px) scale(0.98); } }

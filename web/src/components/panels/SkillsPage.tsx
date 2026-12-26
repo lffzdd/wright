@@ -12,7 +12,7 @@ import { NewSkill, SkillEditor } from "./SkillEditor";
 const QUIET: Notice = { tone: "idle", text: "" };
 
 /** Every skill the project can use: read, edit, switch, add and delete them. */
-export function SkillsPage({ projectId }: { projectId: string | null }) {
+export function SkillsPage({ projectId, onChanged }: { projectId: string | null; onChanged?: () => void }) {
   const tr = useT();
   const [skills, setSkills] = useState<SkillFileRow[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
@@ -50,6 +50,7 @@ export function SkillsPage({ projectId }: { projectId: string | null }) {
     const on = new Map(view.skills.map((item) => [item.id, item.enabled]));
     setSkills((rows) => rows.map((row) => ({ ...row, enabled: on.get(row.id) ?? row.enabled })));
     setNotice(view.locked ? { tone: "error", text: tr("web.skills.locked") } : QUIET);
+    onChanged?.();
   });
   const remove = (skill: SkillFileRow) => attempt(async () => {
     if (!projectId) return;
@@ -61,6 +62,7 @@ export function SkillsPage({ projectId }: { projectId: string | null }) {
     if (!ok) return;
     await api.deleteSkillFile(projectId, skill.id, skill.scope);
     await load();
+    onChanged?.();
   });
 
   const row = (skill: SkillFileRow) => {
@@ -87,11 +89,15 @@ export function SkillsPage({ projectId }: { projectId: string | null }) {
       {tr("web.panel.needs_workspace")}</EmptyState>;
   } else if (opened) {
     content = <SkillEditor key={`${opened.scope}-${opened.id}-${opened.revision}`} projectId={projectId} skill={opened}
-      onSaved={(skill) => { setOpened(skill); load().catch(() => undefined); }} onClose={() => setOpened(null)} />;
+      onSaved={(skill) => {
+        setOpened(skill);
+        load().catch(() => undefined);
+        onChanged?.();
+      }} onClose={() => setOpened(null)} />;
   } else {
     content = <div className="cap-stack">
       {creating && <NewSkill projectId={projectId} onCancel={() => setCreating(false)}
-        onSaved={() => { setCreating(false); load().catch(() => undefined); }} />}
+        onSaved={() => { setCreating(false); load().catch(() => undefined); onChanged?.(); }} />}
       {skills.length > 0 && <ul className="cap-list">{skills.map(row)}</ul>}
       {errors.map((error) => <p key={error} className="hint">{error}</p>)}
       {!skills.length && !creating && notice.tone !== "busy"

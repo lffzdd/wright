@@ -1,5 +1,6 @@
 import { BookOpen, Bug, Compass, Lightning } from "@phosphor-icons/react";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import { focusComposer } from "../../app/useWorkspaceLayout";
 import { useT } from "../../i18n";
 import { Composer, ComposerHints, EnvironmentChoice } from "../composer/Composer";
 import { ProjectHooksApproval } from "../composer/HooksApproval";
@@ -51,8 +52,10 @@ export function WelcomePane({
     }
     before.current = chosen;
   }, [chosen, draftKey, updateDraft]);
-  const applyStarter = (key: (typeof STARTERS)[number][0]) =>
+  const applyStarter = (key: (typeof STARTERS)[number][0]) => {
     updateDraft(draftKey, (current) => ({ ...current, prompt: tr(`web.starter.${key}.prompt`) }));
+    focusComposer();
+  };
   return <>
     <div className="conversation-head topbar">
       {railToggle}<div className="task-heading crumbs"><h1>{tr("web.no_session")}</h1>{branchChip}</div>
@@ -92,7 +95,7 @@ export function WelcomePane({
                 executionMode={draft.execution_mode ?? "sandbox"}
                 cancel={async () => undefined}
               />
-              <ComposerHints />
+              <ComposerHints sendWithModifier={composer.sendWithModifier} />
             </div>
           </div>
         </div>

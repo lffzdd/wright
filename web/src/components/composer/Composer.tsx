@@ -71,11 +71,13 @@ const PERM_ICONS = {
 } as const;
 
 /** The keys worth knowing, shown where a session starts; Settings lists them all. */
-export function ComposerHints() {
+export function ComposerHints({ sendWithModifier = false }: { sendWithModifier?: boolean }) {
   const tr = useT();
+  const sendKey = sendWithModifier ? tr("web.shortcut_key", { key: "↵" }) : "↵";
+  const newlineKey = sendWithModifier ? "↵" : "⇧↵";
   return <div className="composer-hints hint" aria-hidden="true">
-    <span><kbd>↵</kbd>{tr("web.hint.send")}</span>
-    <span><kbd>⇧↵</kbd>{tr("web.hint.newline")}</span>
+    <span><kbd>{sendKey}</kbd>{tr("web.hint.send")}</span>
+    <span><kbd>{newlineKey}</kbd>{tr("web.hint.newline")}</span>
     <span><kbd>/</kbd>{tr("web.hint.commands")}</span>
     <span><kbd>@</kbd>{tr("web.hint.files")}</span>
     <span><kbd>!</kbd>{tr("web.hint.own_command")}</span>
@@ -165,13 +167,15 @@ export function Composer({
     if (errors.length) updateDraft(owner, (current) => ({ ...current, reason: errors.join("; ") }));
     setUploading(false);
   };
+  const hasInput = Boolean(
+    draft.prompt.trim() || draft.command || draft.attachments.length
+    || (draft.documents ?? []).length || (draft.references ?? []).length || (draft.localFiles ?? []).length,
+  );
   const sending = useRef(false);
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
     if (sending.current || uploading || draft.phase === "awaiting") return;
     const current = draft;
-    const hasInput = current.prompt.trim() || current.command || current.attachments.length
-      || (current.documents ?? []).length || (current.references ?? []).length || (current.localFiles ?? []).length;
     if (!hasInput) return;
     sending.current = true;
     // Typed in full and sent before the menu came: it would open over the empty box and take the next Enter.
@@ -234,6 +238,18 @@ export function Composer({
     close();
     node?.focus();
   };
+  const insertAtMention = () => {
+    const node = box.current;
+    const caret = node?.selectionStart ?? draft.prompt.length;
+    const end = node?.selectionEnd ?? caret;
+    const before = draft.prompt.slice(0, caret);
+    const prefix = before.length > 0 && !/\s$/.test(before) ? " " : "";
+    const nextBefore = `${before}${prefix}@`;
+    caretAfterPick.current = nextBefore.length;
+    updateDraft(sessionId, (item) => ({ ...item, prompt: nextBefore + item.prompt.slice(end) }));
+    openFile();
+    node?.focus();
+  };
   const offline = connection === "disconnected" || connection === "reconnecting" || connection === "closed";
   const composerMode = interactionMode === "agent" ? "auto" : interactionMode;
   const modelMenuItems = useMemo(
@@ -264,10 +280,30 @@ export function Composer({
       const value = event.target.value;
       updateDraft(sessionId, (item) => ({ ...item, prompt: value }));
       refresh(value, event.target.selectionStart);
+    }} onSelect={(event) => {
+      if (menu) refresh(event.currentTarget.value, event.currentTarget.selectionStart);
+    }} onBlur={(event) => {
+      if (!event.relatedTarget || !composerRef.current?.contains(event.relatedTarget as Node)) close();
+    }} onPaste={(event) => {
+      const data = event.clipboardData;
+      if (!data) return;
+      const direct = Array.from(data.files ?? []);
+      const fromItems = direct.length ? direct : Array.from(data.items ?? [])
+        .filter((item) => item.kind === "file")
+        .map((item) => item.getAsFile())
+        .filter((file): file is File => Boolean(file));
+      if (!fromItems.length) return;
+      event.preventDefault();
+      upload(fromItems).catch(() => undefined);
     }} onCompositionStart={() => { composing.current = true; }}
     onCompositionEnd={() => { composing.current = false; }} onKeyDown={(event) => {
       // Enter confirms an IME candidate before it can submit a message or choose a mention.
       if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+      if (event.key === "Backspace" && !draft.prompt && draft.command) {
+        event.preventDefault();
+        updateDraft(sessionId, (item) => ({ ...item, command: undefined }));
+        return;
+      }
       if (menu && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
       if (menu && results.length) {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -299,7 +335,7 @@ export function Composer({
     }} />
     <div className="composer-actions cbar">
       <button type="button" className="icon-button" title={tr("web.attach_file")} aria-label={tr("web.attach_file")} onClick={() => fileInput.current?.click()}><Paperclip size={15} /></button>
-      <button type="button" className="icon-button" title={tr("web.reference_file")} aria-label={tr("web.reference_file")} onClick={() => { updateDraft(sessionId, (item) => ({ ...item, prompt: `${item.prompt}@` })); openFile(); box.current?.focus(); }}><At size={15} /></button>
+      <button type="button" className="icon-button" title={tr("web.reference_file")} aria-label={tr("web.reference_file")} onClick={insertAtMention}><At size={15} /></button>
       {onPolicy && <Select className={`select composer-pill pill select-mode mode mode-${interactionMode}`} ariaLabel={tr("web.interaction_mode")} title={`${tr(`web.mode_help.${interactionMode}`)} (⇧Tab)`} value={interactionMode} wide placement="above" menuHeader={tr("web.interaction_mode_menu_h")}
         onChange={(next) => onPolicy({ interaction_mode: next }).catch(
           (error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })),
@@ -320,8 +356,8 @@ export function Composer({
       {!onModel && currentModel && <span className="composer-model-static pill">{currentModel}</span>}
       <span className="spacer" />
       {context && <span className="ctx-btn">{context}</span>}
-      {running && !draft.prompt.trim() && <button type="button" className="send-button send stop" title={`${tr("web.stop")} (${tr("web.shortcut_key", { key: "." })})`} aria-label={tr("web.stop")} onClick={() => { cancel().catch(() => undefined); }}><Square size={12} weight="fill" /></button>}
-      {(!running || draft.prompt.trim()) && <button className="send-button send" title={draft.phase === "unknown" ? tr("web.retry") : tr("web.send")} aria-label={draft.phase === "unknown" ? tr("web.retry") : tr("web.send")} disabled={uploading || draft.phase === "awaiting" || (!draft.prompt.trim() && !draft.command && !draft.attachments.length && !(draft.documents ?? []).length && !(draft.references ?? []).length && !(draft.localFiles ?? []).length)}><ArrowUp size={15} weight="bold" /></button>}
+      {running && !hasInput && <button type="button" className="send-button send stop" title={`${tr("web.stop")} (${tr("web.shortcut_key", { key: "." })})`} aria-label={tr("web.stop")} onClick={() => { cancel().catch(() => undefined); }}><Square size={12} weight="fill" /></button>}
+      {(!running || hasInput) && <button className="send-button send" title={draft.phase === "unknown" ? tr("web.retry") : tr("web.send")} aria-label={draft.phase === "unknown" ? tr("web.retry") : tr("web.send")} disabled={uploading || draft.phase === "awaiting" || !hasInput}><ArrowUp size={15} weight="bold" /></button>}
     </div>
     {(draft.reason || uploading || draft.phase === "awaiting" || offline || (running && cancelAll)) && <div className="row-actions composer-primary-actions">
       <span className="hint composer-status" role={draft.phase === "rejected" || draft.phase === "unknown" ? "alert" : "status"}>{draft.reason || (uploading ? tr("web.uploading") : "") || (draft.phase === "awaiting" ? tr("web.awaiting_accept") : "") || (offline ? tr("web.offline_hint") : "")}</span>

@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "../../ui/Icon";
 import { useT } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
+import { isImeComposing } from "../../ui/keyboard";
 import { Tag } from "../capability";
 import type { SecretsState } from "./resources";
 
@@ -59,7 +60,10 @@ export function SecretControl({ name, secrets, onChanged, inline = false, busy =
         <input type={revealed ? "text" : "password"} autoComplete="off" data-lpignore="true" spellCheck={false}
           aria-label={tr("web.secret.value_for", { name })} placeholder={tr("web.secret.paste")} value={value}
           autoFocus={editing} onChange={(event) => setValue(event.target.value)}
-          onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); close(); } }} />
+          onKeyDown={(event) => {
+            if (isImeComposing(event)) return;
+            if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+          }} />
         <button type="button" className="secret-reveal" aria-label={tr(revealed ? "web.secret.hide" : "web.secret.show")}
           onClick={() => setRevealed(!revealed)}>
           <Icon name={revealed ? "eyeOff" : "eye"} size={14} />

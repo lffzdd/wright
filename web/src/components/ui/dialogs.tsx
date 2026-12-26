@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useT } from "../../i18n";
+import { isImeComposing, trapTabKey } from "./keyboard";
 
 /** An extra choice under the message; it reports every change. */
 export type CheckOption = { label: string; initial: boolean; onChange: (checked: boolean) => void };
@@ -84,15 +85,19 @@ function SmallDialog({ request }: { request: Request }) {
   const { options } = request;
   const prompt = request.kind === "prompt" ? request.options : null;
   const [value, setValue] = useState(prompt?.initial ?? "");
+  const formRef = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const cancelBtn = useRef<HTMLButtonElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   const restore = useRef<Element | null>(document.activeElement);
+  const danger = request.kind === "confirm" && Boolean(request.options.danger);
   useEffect(() => {
     if (field.current) { field.current.focus(); field.current.select(); }
+    else if (danger) cancelBtn.current?.focus();
     else confirm.current?.focus();
     const previous = restore.current;
     return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
-  }, []);
+  }, [danger]);
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     if (request.kind === "prompt") {
@@ -100,9 +105,9 @@ function SmallDialog({ request }: { request: Request }) {
       settle(value);
     } else settle(true);
   };
-  const danger = request.kind === "confirm" && request.options.danger;
   return <div className="small-dialog-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) settle(request.kind === "prompt" ? null : false); }}>
     <form
+      ref={formRef}
       className="small-dialog"
       role="alertdialog"
       aria-modal="true"
@@ -110,6 +115,8 @@ function SmallDialog({ request }: { request: Request }) {
       aria-describedby={options.message ? "small-dialog-message" : undefined}
       onSubmit={submit}
       onKeyDown={(event) => {
+        if (isImeComposing(event)) return;
+        trapTabKey(formRef.current, event);
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); settle(request.kind === "prompt" ? null : false); }
       }}
     >
@@ -119,7 +126,7 @@ function SmallDialog({ request }: { request: Request }) {
         onChange={(event) => setValue(event.target.value)} />}
       {request.kind === "confirm" && request.options.check && <DialogCheck option={request.options.check} />}
       <div className="small-dialog-actions">
-        <button type="button" className="button" onClick={() => settle(request.kind === "prompt" ? null : false)}>{tr("web.cancel")}</button>
+        <button ref={cancelBtn} type="button" className="button" onClick={() => settle(request.kind === "prompt" ? null : false)}>{tr("web.cancel")}</button>
         <button ref={confirm} type="submit" className={`button ${danger ? "danger-solid" : "primary"}`} disabled={Boolean(prompt) && !value.trim()}>{options.confirmLabel ?? tr("web.confirm")}</button>
       </div>
     </form>

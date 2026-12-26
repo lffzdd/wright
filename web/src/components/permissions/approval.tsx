@@ -13,7 +13,8 @@
  * the card never invents an authority the server did not offer.
  */
 import { Icon } from "../ui/Icon";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { canAutoFocusCard, isEditableTarget, isImeComposing } from "../ui/keyboard";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { present, useT } from "../../i18n";
 import type { Interaction } from "../../types";
 import { useShellReadiness } from "./useShellReadiness";
@@ -123,7 +124,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
 
   useEffect(() => {
     armedAt.current = Date.now() + DIGIT_ARM_MS;
-    if (!compact) card.current?.focus({ preventScroll: true });
+    if (!compact && canAutoFocusCard()) card.current?.focus({ preventScroll: true });
   }, [interaction.request_id, compact]);
 
   const choose = (choiceId: string) => {
@@ -161,6 +162,23 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const digitChoices: Record<string, string | undefined> = {
     1: onceId, 2: quickShown ? quick?.id : batch?.id, 3: deny?.id,
   };
+  const onGlobalApprovalKey = useEffectEvent((event: KeyboardEvent) => {
+    if (compact || event.defaultPrevented || isImeComposing(event)) return;
+    if (!event.altKey || event.key !== "Enter" || !onceId) return;
+    const inCardCheckbox = event.target instanceof HTMLInputElement
+      && event.target.type === "checkbox"
+      && Boolean(card.current?.contains(event.target));
+    if (isEditableTarget(event.target) && !inCardCheckbox) return;
+    event.preventDefault();
+    event.stopPropagation();
+    choose(onceId);
+  });
+  useEffect(() => {
+    if (compact) return undefined;
+    const listen = (event: KeyboardEvent) => onGlobalApprovalKey(event);
+    window.addEventListener("keydown", listen, true);
+    return () => window.removeEventListener("keydown", listen, true);
+  }, [compact]);
   const copyTarget = () => {
     navigator.clipboard?.writeText(target).then(() => {
       setCopied(true);
@@ -189,9 +207,20 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
       aria-labelledby={headingId}
       tabIndex={-1}
       onKeyDown={(event) => {
+        if (isImeComposing(event)) return;
+        const inCheckbox = event.target instanceof HTMLInputElement && event.target.type === "checkbox";
+        if (event.altKey && event.key === "Enter" && onceId && (!isEditableTarget(event.target) || inCheckbox)) {
+          event.preventDefault();
+          event.stopPropagation();
+          choose(onceId);
+          return;
+        }
         if (event.target instanceof HTMLElement && event.target.closest("input,select,textarea")) return;
-        if (event.key === "Escape" && deny) { event.preventDefault(); choose(deny.id); }
-        if (event.altKey && event.key === "Enter" && onceId) { event.preventDefault(); choose(onceId); }
+        if (event.key === "Escape" && deny && Date.now() >= armedAt.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          choose(deny.id);
+        }
         const plain = !event.altKey && !event.metaKey && !event.ctrlKey && !event.repeat;
         if (plain && /^[123]$/.test(event.key) && Date.now() >= armedAt.current) {
           const id = digitChoices[event.key];

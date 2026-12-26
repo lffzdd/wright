@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { Clock, Plus } from "@phosphor-icons/react";
 import { confirmDialog } from "../ui/dialogs";
+import { isImeComposing } from "../ui/keyboard";
 import { shortTime } from "../inspector/Inspector";
 import { CapabilityPage, EmptyState, Row, Switch, Tag } from "./capability";
 import { describeTrigger, type Trigger } from "./trigger";
@@ -19,9 +20,10 @@ function runTone(status: string): "ok" | "danger" | "accent" | "neutral" {
 
 const REFRESH_MS = 5_000;
 
-export function SchedulesPage({ projectId, openSession }: {
+export function SchedulesPage({ projectId, openSession, onChanged }: {
   projectId: string | null;
   openSession: (sessionId: string) => Promise<void>;
+  onChanged?: () => void;
 }) {
   const tr = useT();
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
@@ -63,7 +65,7 @@ export function SchedulesPage({ projectId, openSession }: {
     if (!projectId) return;
     if (action === "delete" && !await confirmDialog({ title: tr("web.panel.delete_schedule_confirm", { name: title }), danger: true })) return;
     setNotice({ tone: "busy", text: tr("web.saving") });
-    try { await api.scheduleAction(projectId, id, action, action === "delete" ? { confirm: true } : {}); await load(); }
+    try { await api.scheduleAction(projectId, id, action, action === "delete" ? { confirm: true } : {}); await load(); onChanged?.(); }
     catch (error) { setNotice(noteOf(error)); }
   };
   const openForm = (row?: Record<string, unknown>) => {
@@ -106,7 +108,7 @@ export function SchedulesPage({ projectId, openSession }: {
       } else {
         await api.createSchedule(projectId, { name, prompt, trigger, recovery_policy: "manual" });
       }
-      setEditing(null); setFormOpen(false); setName(""); setPrompt(""); await load();
+      setEditing(null); setFormOpen(false); setName(""); setPrompt(""); await load(); onChanged?.();
     } catch (error) { setNotice(noteOf(error)); }
   };
   return <CapabilityPage id="schedule-title" title={tr("web.panel.schedules")}
@@ -114,7 +116,13 @@ export function SchedulesPage({ projectId, openSession }: {
     actions={projectId && !formOpen ? <button type="button" className="button primary" onClick={() => openForm()}><Plus size={12} weight="bold" />{tr("web.panel.new_schedule")}</button> : undefined}
     notice={<PageNotice notice={notice} />}>
     {!projectId ? <EmptyState icon={<Clock size={22} />} title={tr("web.panel.no_project")} /> : <div className="cap-stack">
-      {formOpen && <div className="cap-form">
+      {formOpen && <div className="cap-form" onKeyDown={(event) => {
+        if (isImeComposing(event) || event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        setFormOpen(false);
+        setEditing(null);
+      }}>
         <h3>{tr(editing ? "web.panel.edit_schedule" : "web.panel.add_schedule")}</h3>
         <Field label={tr("web.panel.name")}><input value={name} onChange={(event) => setName(event.target.value)} autoFocus
           placeholder={tr("web.panel.schedule_name_example")} /></Field>
