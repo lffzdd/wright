@@ -124,7 +124,6 @@
 .inspector-body .overview-task .goal-card + .goal-card { margin-top: 14px; }
 
 /* A card that leads to a full panel: the whole heading is the button. */
-.inspector-body > .panel-card { min-height: 0; max-height: none; flex: none; }
 .panel-card-head, .card-file {
   display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent;
   color: var(--text-primary); font: var(--text-sm)/1.4 var(--font-sans); text-align: left; cursor: pointer;
@@ -151,6 +150,8 @@
   display: flex; flex: 0 1 auto; flex-direction: column; max-height: 300px;
   min-height: calc(44px + min(var(--rows), 4) * 32px); overflow: hidden;
 }
+/* A card that opens a panel is as tall as its rows, so the heading's hover fills it. */
+.inspector-body > .panel-card { min-height: 0; max-height: none; flex: none; }
 /* Room for an opened command's output. */
 .inspector-body > .activity-card:has(.activity-open) { max-height: 440px; }
 .activity-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
