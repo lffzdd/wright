@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import re
 import time
 
@@ -48,7 +49,8 @@ def _assert_same(kept, other, timeout: float = 8) -> None:
     deadline = time.monotonic() + timeout
     while _view(kept) != _view(other) and time.monotonic() < deadline:
         kept.wait_for_timeout(200)
-    assert _view(other) == _view(kept)
+    mine, theirs = _view(kept), _view(other)
+    assert mine == theirs, "\n".join(difflib.unified_diff(mine, theirs, "undisturbed page", "other page", lineterm=""))
 
 
 @pytest.fixture
