@@ -117,6 +117,10 @@ class LocalProcessHandle:
         self._cwd_file = cwd_file
         self._cwd_result: ExecutionPath | None = None
         self._cwd_consumed = False
+        # On Linux the sandbox stays for what the shell leaves running, and tells its exit code here.
+        self._shell_ended: int | None = getattr(process, "shell_ended", None)
+        self._shell_code: int | None = None
+        self._ending = threading.Lock()
         self._group = OwnedProcessGroup(process.pid, reap=process.poll)
         if process.poll() is None:
             orphan_guard.add(self._group.pgid)
@@ -157,14 +161,39 @@ class LocalProcessHandle:
         result, self._pending = self._pending[:max_bytes], self._pending[max_bytes:]
         return result
 
+    def _exit_code(self) -> int | None:
+        value = self._process.poll()
+        with self._ending:
+            if self._shell_ended is not None:
+                try:
+                    told = os.read(self._shell_ended, 16)
+                except BlockingIOError:
+                    return value
+                os.close(self._shell_ended)
+                self._shell_ended = None
+                if told:
+                    self._shell_code = int(told)
+                    try:  # with nothing left running the sandbox ends right behind the shell
+                        self._process.wait(timeout=0.05)
+                    except subprocess.TimeoutExpired:
+                        pass
+            return self._process.poll() if self._shell_code is None else self._shell_code
+
     def wait(self, timeout: float | None = None) -> int:
-        result = self._process.wait(timeout=timeout)
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while (result := self._exit_code()) is None:
+            if self._shell_ended is None:
+                result = self._process.wait(timeout=None if deadline is None else max(0, deadline - time.monotonic()))
+                break
+            if deadline is not None and time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(self._process.args, timeout or 0)
+            time.sleep(0.01)
         orphan_guard.remove(self._group.pgid)
         self._consume_cwd_result()
         return result
 
     def poll(self) -> int | None:
-        value = self._process.poll()
+        value = self._exit_code()
         if value is not None:
             orphan_guard.remove(self._group.pgid)
             self._consume_cwd_result()
@@ -172,7 +201,7 @@ class LocalProcessHandle:
 
     @property
     def returncode(self) -> int | None:
-        return self._process.returncode
+        return self._process.returncode if self._shell_code is None else self._shell_code
 
     def group_alive(self) -> bool:
         return self._group.alive()
@@ -211,7 +240,16 @@ class LocalProcessHandle:
             self._cwd_result = None
         finally:
             # The scratch holds the command text, which can contain secrets.
-            shutil.rmtree(self._cwd_file.parent, ignore_errors=True)
+            if self._process.poll() is None:
+                # What the shell left running reaches the network through a socket in there.
+                threading.Thread(target=self._remove_scratch_at_end, name="wright-scratch-removal", daemon=True).start()
+            else:
+                shutil.rmtree(self._cwd_file.parent, ignore_errors=True)
+
+    def _remove_scratch_at_end(self) -> None:
+        while self._process.poll() is None:
+            time.sleep(0.25)
+        shutil.rmtree(self._cwd_file.parent, ignore_errors=True)
 
 
 # Look-around and back-references, which rg's own engine refuses. Other patterns stay with it:

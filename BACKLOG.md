@@ -151,12 +151,6 @@
 - 什么时候做：有人在 Linux 上用 tsx 等工具受阻时，或下次改 Linux 沙箱时
 - 相关：`infrastructure/runtime/sandbox.py` 的 `egress_socket_filter`、`offline_socket_filter`
 
-### `server &` 留下的进程在 Linux 沙箱里可能活不下来
-
-- 现状：命令自己结束后，留下的进程在 macOS 上会转为后台命令。Linux 沙箱用了 bubblewrap 的 `--unshare-pid`，主进程退出时这些进程可能跟着被结束，命令却显示成功。这是读代码的推断，没有实测
-- 为什么没做：开发机没有 Linux 环境，也没有容器工具
-- 什么时候做：下次能跑 Linux（CI 或虚拟机）时，先在 `tests/runtime/test_native_sandbox.py` 加一条复现测试，再决定由启动器等待剩下的子进程，还是提示改用 `run_in_background`
-
 ### 新项目第一次装 Python 依赖，在 Linux 上仍要重新下载
 - 现状：下载缓存按项目分开。macOS 上 uv 已经能复用用户下载过的包（82 个包的 `uv sync` 从 8.7 秒降到 0.6 秒），Linux 上没有。npm 在各平台都能复用锁文件里列出的包
 - 为什么没做：Linux 的 ext4 不支持写时复制，完整复制大包（如 torch）反而更慢；硬链接会让命令改到用户的缓存

@@ -131,6 +131,57 @@ time.sleep(60)
     assert not handle.listens()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ends what a command leaves running with it")
+@pytest.mark.parametrize("egress", [None, AllowHosts()])
+def test_what_a_command_leaves_running_goes_on_after_it(sandbox, egress):
+    backend, grant, workspace, *_ = sandbox
+    text = "(sleep 2; echo late; touch late) & echo early; (exit 3)"
+    handle = backend.start_shell(text, cwd=grant.cwd, grant=replace(grant, command=text, subject=text), egress=egress)
+    try:
+        started = time.monotonic()
+        assert handle.wait(timeout=20) == handle.poll() == handle.returncode == 3
+        assert time.monotonic() - started < 2 and handle.group_alive() and not (workspace / "late").exists()
+        assert handle.cwd_result() == grant.cwd
+        output = b""
+        while (chunk := handle.read_output(65536)) is not None:
+            output += chunk
+            assert time.monotonic() - started < 20
+            time.sleep(0.01)
+        assert output.split() == [b"early", b"late"] and (workspace / "late").exists()
+        while handle.group_alive():
+            assert time.monotonic() - started < 20
+            time.sleep(0.01)
+        assert handle.returncode == 3
+    finally:
+        assert handle.terminate(grace_seconds=0)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ends what a command leaves running with it")
+def test_what_a_command_leaves_running_can_be_stopped(sandbox):
+    backend, grant, workspace, *_ = sandbox
+    text = "(sleep 1; touch late) & true"
+    handle = backend.start_shell(text, cwd=grant.cwd, grant=replace(grant, command=text, subject=text))
+    assert handle.wait(timeout=20) == 0 and handle.group_alive()
+    assert handle.terminate() and not handle.group_alive()
+    time.sleep(1.2)
+    assert not (workspace / "late").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix signals")
+@pytest.mark.parametrize(("text", "code"), [("kill -KILL $$", (-9, 137)), ("yes | head -1", (0,)), ("exit 7", (7,))])
+def test_the_exit_code_is_that_of_the_shell(sandbox, text, code):
+    backend, grant, *_ = sandbox
+    handle = backend.start_shell(text, cwd=grant.cwd, grant=replace(grant, command=text, subject=text))
+    output = b""
+    try:
+        while (chunk := handle.read_output(65536)) is not None:
+            output += chunk
+            time.sleep(0.01)
+        assert handle.wait(timeout=20) in code and b"roken pipe" not in output
+    finally:
+        handle.terminate(grace_seconds=0)
+
+
 @pytest.mark.parametrize("resource", ["outside", "protected", "readonly"])
 def test_reads_and_writes_obey_native_boundaries(sandbox, resource):
     _, _, workspace, outside, protected, readonly = sandbox
@@ -788,7 +839,7 @@ again = SharedMemory(made.name); print(again.buf[0]); again.close(); made.close(
     ("""import os
 ours, theirs = os.openpty(); os.write(theirs, b'typed'); print(os.read(ours, 5).decode())""", "typed"),
     ("import os, pwd; print(pwd.getpwuid(os.getuid()).pw_uid == os.getuid())", "True"),
-    ("import os; print(os.nice(1) >= 1)", "True"),
+    ("import os; before = os.nice(0); print(os.nice(1) > before or before == 20)", "True"),
 ])
 def test_everyday_system_features_work(sandbox, body, printed):
     code, output, _ = run_script(sandbox, body + "\n")

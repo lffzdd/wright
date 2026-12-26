@@ -2,9 +2,12 @@
 
 import ast
 import json
+import os
 import socket
 import struct
+import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,6 +18,10 @@ from tests.runtime_helpers import posix_only
 from wright.domain.gateway.runtime_types import ExecutionPath
 from wright.domain.policy.permission.types import InvocationGrant, InvocationIdentity
 from wright.infrastructure.runtime import sandbox
+from wright.infrastructure.runtime.local import (
+    LocalExecutionBackend,
+    LocalProcessHandle,
+)
 
 
 @pytest.fixture
@@ -66,6 +73,42 @@ def test_linux_proxy_mode_keeps_the_network_namespace_and_runs_the_launcher(monk
     assert tail[1:4] == ["-I", "-S", str(egress[2])]
     assert tail[4:7] == [str(sandbox.NAMESPACE_EGRESS_PORT), str(egress[0]), str(egress[1])]
     assert tail[7] == "--" and tail[8] == "/bin/bash"
+
+
+def test_linux_launcher_stays_for_what_the_shell_leaves_running(monkeypatch, grant, tmp_path):
+    monkeypatch.setattr(sandbox, "_provider", lambda: "/usr/bin/bwrap")
+    watched = (tmp_path / "launcher.py", 11)
+    argv = sandbox.linux_argv("true", grant, tmp_path, tmp_path / "cwd", watched=watched)
+    assert argv[argv.index(str(watched[0])) + 1:][:3] == ["ended=11", "--", "/bin/bash"]
+    egress = (tmp_path / "proxy.sock", tmp_path / "filter.bpf", watched[0])
+    argv = sandbox.linux_argv("true", grant, tmp_path, tmp_path / "cwd", egress=egress, watched=watched)
+    assert argv[argv.index(str(watched[0])) + 1:][:2] == ["ended=11", str(sandbox.NAMESPACE_EGRESS_PORT)]
+
+
+@posix_only
+@pytest.mark.parametrize("told", [True, False])
+def test_the_shell_has_ended_when_the_sandbox_says_so(tmp_path, told):
+    """The sandbox itself ends later, with what the shell left running. One that fails to start says nothing."""
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    reading, writing = os.pipe()
+    os.set_blocking(reading, False)
+    script = f"printf 3 >&{writing}; exec {writing}>&-; sleep 1; exit 5" if told else "exit 126"
+    process = subprocess.Popen(["/bin/bash", "-c", script], stdout=subprocess.PIPE, start_new_session=True, pass_fds=(writing,))
+    os.close(writing)
+    process.shell_ended = reading
+    handle = LocalProcessHandle(process, LocalExecutionBackend(tmp_path, lambda: tmp_path), scratch / "cwd")
+    try:
+        assert handle.wait(timeout=10) == handle.poll() == handle.returncode == (3 if told else 126)
+        assert handle.group_alive() is told and scratch.exists() is told
+        deadline = time.monotonic() + 10
+        while handle.group_alive() or scratch.exists():
+            assert time.monotonic() < deadline
+            handle.poll()
+            time.sleep(0.02)
+        assert handle.returncode == (3 if told else 126)
+    finally:
+        handle.terminate(grace_seconds=0)
 
 
 def test_proxy_mode_never_opens_the_network_without_a_decider(monkeypatch, grant, tmp_path):
