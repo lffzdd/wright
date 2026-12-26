@@ -7,13 +7,14 @@ import socket
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
 from wright.application.browser import session as browser_session
 from wright.application.browser.session import BrowserSession
 from wright.domain.gateway.browser import BrowserError
-from wright.infrastructure.browser import PlaywrightEngine
+from wright.infrastructure.browser import FolderPages, PlaywrightEngine
 from wright.infrastructure.runtime.egress_proxy import open_tcp_lease
 
 pytestmark = pytest.mark.skipif(
@@ -201,5 +202,22 @@ def test_a_website_is_apart_from_this_computer(site):
 
         open_url(f"http://localhost:{local.port}/")
         assert request("evaluate", script="document.cookie")["value"] == ""
+    finally:
+        browser.close()
+
+
+def test_files_open_without_a_server_and_an_svg_can_be_looked_at(tmp_path):
+    (tmp_path / "chart.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="red"/><text x="9" y="50">Sales</text></svg>')
+    (tmp_path / "app.js").write_text("document.body.append('ran ' + location.pathname)")
+    (tmp_path / "page.html").write_text("<h1>Report</h1><img src='chart.svg' alt='chart'><script type='module' src='app.js'></script>")
+    files = FolderPages(Path.read_bytes, lambda: tmp_path, lambda: str(tmp_path))
+    browser = BrowserSession(PlaywrightEngine, frozenset, files=files)
+    try:
+        page = browser.open("page.html", width=1280, height=800, cancelled=lambda: False)
+        assert "ran /page.html" in page["page"] and 'img "chart"' in page["page"] and page["news"] == []
+        page = browser.open("chart.svg", width=1280, height=800, cancelled=lambda: False)
+        assert page["status"] == 200 and 'img "chart.svg"' in page["page"] and page["title"] == "chart.svg"
+        assert len(browser.request("screenshot", {}, cancelled=lambda: False)["image"]) > 500
     finally:
         browser.close()

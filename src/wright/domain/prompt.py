@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from .model.tool import ModelVisibleTool, split_tool_catalog
+from .model.tool_names import BROWSER_OPEN
 
 DEFAULT_CODING_ROLE = "You are a coding assistant. Use the tools provided this turn."
 DEFAULT_GENERAL_ROLE = (
@@ -145,9 +146,10 @@ def build_system_prompt(
                 "you have not checked, and say what you could not check."
             )
             if "read" in names:
+                look = "with read, or an SVG file with browser_open and browser_screenshot," if BROWSER_OPEN in names else "with read"
                 paragraphs.append(
-                    "After making a picture, such as a chart, a diagram or a screenshot, look at it "
-                    "with read before you call it done: text that is cut off, overlaps or shows as "
+                    f"After making a picture, such as a chart, a diagram or a screenshot, look at it {look} "
+                    "before you call it done: text that is cut off, overlaps or shows as "
                     "empty boxes because the font lacks the characters gives no error."
                 )
     careful = (

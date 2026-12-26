@@ -30,6 +30,7 @@ Screenshots appear in the conversation. Select one to see it in full size.
 |---|---|
 | Starting a server on a port | Like any command. The question names the port |
 | Opening, clicking and typing in pages of a server that this conversation started | No |
+| Opening a file of the project, such as `report.html` or `chart.svg` | No, unless your rules close the file |
 | Opening a page of any other program on this computer | Yes, every time, unless you allowed that address |
 | Opening a [link you gave](permissions.md#links-you-give) in your message, also one on this computer | No |
 | Opening a website | Yes, once for each website. You can allow it for this conversation, this project or always |
@@ -45,6 +46,7 @@ In the `bypass` setting, sandboxed commands start servers without asking. If the
 The browser is not yours: it has none of your sign-ins, cookies or history, and you do not see its window. It downloads no files.
 
 - **Pages on this computer** can only connect to the servers this conversation started and to a page you approved. From the internet they load fonts, libraries and sample pictures from well-known public hosts such as Google Fonts, jsDelivr and Unsplash. Nothing else loads, unless you allow its host under **Settings → Permissions**, for example `network(api.example.com)`; a deny rule keeps a well-known host out too. The conversation lists what was blocked, because the page may look different for you.
+- **Files of the project** open without a server. Wright serves them on this computer to its own browser only. Hidden files such as `.env` stay out.
 - **Websites** load what they need from the internet and cannot reach this computer or your network. Rules that deny a host apply here too.
 
 The two never mix: when the agent goes from one to the other, the browser starts empty. Moving on from a website you signed in to loses that sign-in.

@@ -177,7 +177,8 @@ def browser_tools(browser: BrowserPort, *, unavailable: str = "") -> tuple[Tool,
             defer_to_model=bool(unavailable),
             description=(
                 "Open a page in Wright's own browser and get its text with a ref for every element, plus errors the page "
-                "caused. Use it to check a change to a web page: start the server first with the shell tool's ports, then "
+                "caused. Use it to check a change to a web page. A page that needs no server, a picture such as an SVG chart, "
+                "or a report: give the path of the file. Otherwise start the server first with the shell tool's ports, then "
                 "open its localhost address. It also opens websites, after asking the user: use that for pages that need "
                 "scripts or clicks, and web_fetch to just read one. "
                 "The browser is separate from the user's: it has none of their sign-ins and they do not see it. "
@@ -187,7 +188,7 @@ def browser_tools(browser: BrowserPort, *, unavailable: str = "") -> tuple[Tool,
             parameters={
                 "type": "object",
                 "properties": {
-                    "url": {"type": "string", "description": "For example http://localhost:5173/settings or https://example.com/docs"},
+                    "url": {"type": "string", "description": "For example http://localhost:5173/settings, dist/index.html, chart.svg or https://example.com/docs"},
                     "width": {**side, "description": "Width of the window (default 1280; a phone is 390)"},
                     "height": {**side, "description": "Height of the window (default 800; a phone is 844)"},
                 },

@@ -55,6 +55,12 @@ def test_facts_that_change_are_looked_up_only_where_a_tool_can():
     assert "look them up" in build_system_prompt([_tool("shell")])
 
 
+def test_a_picture_is_looked_at_with_what_can_show_it():
+    tools = [_tool("read"), _tool("edit"), _tool("shell")]
+    assert "look at it with read before" in build_system_prompt(tools)
+    assert "an SVG file with browser_open" in build_system_prompt([*tools, _tool("browser_open")])
+
+
 def test_code_lookup_comes_before_grep_only_where_it_exists():
     assert "code_lookup" not in build_system_prompt([_tool("grep")])
     assert "call code_lookup first" in build_system_prompt([_tool("grep"), _tool("code_lookup")])

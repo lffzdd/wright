@@ -8,6 +8,7 @@ program of the user's or what a local page left behind.
   agent. A page of another program on this computer needs the user's approval.
   Outside this computer they reach the usual hosts of fonts, libraries and
   sample pictures (``page_assets``), and hosts the user allowed by a rule.
+- A file of the project is a page too, served to this browser only (``PageFiles``).
 - A website needs approval as well. Its pages load what they want from public
   addresses, and nothing from this computer or its network.
 
@@ -24,7 +25,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ...core.local_ports import port_in_use
-from ...domain.gateway.browser import BrowserEngineFactory, BrowserError
+from ...domain.gateway.browser import BrowserEngineFactory, BrowserError, PageFiles
 from ...domain.policy.permission.hosts import (
     format_authority,
     is_private_literal,
@@ -45,7 +46,7 @@ def page_origin(url: str) -> Origin:
     """Host and port of a page; raises ``ValueError`` for what the browser never opens."""
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"} or not parts.hostname:
-        raise ValueError("url must start with http:// or https://")
+        raise ValueError("url must start with http:// or https://, or be the path of a file that exists")
     if parts.username or parts.password:
         raise ValueError("url must not contain a user name or password")
     host = normalize_host(parts.hostname)
@@ -71,7 +72,9 @@ class BrowserSession:
         self, engine_factory: BrowserEngineFactory, served_ports: Callable[[], frozenset[int]],
         rules: HostRules = lambda _host, _port, _private: "",
         answers: Callable[[int], bool] = port_in_use,
+        files: PageFiles | None = None,
     ) -> None:
+        self._files = files
         self._answers = answers
         self._served_ports = served_ports
         self._rules = rules
@@ -88,9 +91,11 @@ class BrowserSession:
 
     def reaches_freely(self, url: str) -> bool:
         """Whether opening ``url`` needs no question; raises ``ValueError`` when it cannot be opened."""
+        if self._files is not None and self._files.find(url) is not None:
+            return True
         origin = page_origin(url)
         if _on_this_computer(origin[0]):
-            if origin[1] in self._served_ports() or origin == self._approved:
+            if self._is_own(origin[1]) or origin == self._approved:
                 return True
             # Without a program there, nobody can say whether to trust it. The usual reason
             # is a server of the agent's own that has ended.
@@ -122,7 +127,7 @@ class BrowserSession:
         if rule == "deny":
             return False
         if _on_this_computer(name):
-            return not self._web and (port in self._served_ports() or (name, port) == self._approved)
+            return not self._web and (self._is_own(port) or (name, port) == self._approved)
         if not self._web and not private and not rule and is_page_asset_host(name, port):
             return True
         if not self._web or (private and not is_private_literal(name)):
@@ -130,12 +135,22 @@ class BrowserSession:
             return rule == "allow"
         return not private or rule == "allow" or (name, port) == self._approved
 
+    def _is_own(self, port: int) -> bool:
+        """Whether this conversation serves the port: one of its commands, or its files."""
+        return port in self._served_ports() or (self._files is not None and port == self._files.port)
+
     def _is_approved_site(self, origin: Origin) -> bool:
         return self._web is True and self._approved is not None and _site(origin) == _site(self._approved)
 
     # Operations ------------------------------------------------------------
 
     def open(self, url: str, *, width: int, height: int, cancelled: Callable[[], bool]) -> dict[str, Any]:
+        file = self._files.find(url) if self._files is not None else None
+        if self._files is not None and file is not None:
+            try:
+                url = self._files.address(file)
+            except OSError as exc:
+                raise BrowserError(f"{file} cannot be shown: {exc}") from exc
         origin = page_origin(url)
         web = not _on_this_computer(origin[0])
         if web is not self._web:
@@ -147,13 +162,19 @@ class BrowserSession:
         waiting = web and url == self._front and not self._is_approved_site(origin)
         # The call was authorized before it came here, so this origin is allowed now.
         # A port of our own is not kept: when its command ends, so does the permission.
-        self._approved = None if not web and origin[1] in self._served_ports() else origin
+        self._approved = None if not web and self._is_own(origin[1]) else origin
         self._web = web
         if waiting:
             return self._request("view", {}, cancelled, _SECONDS)
         # Servers on this computer often use a certificate they made themselves.
         arguments = {"url": url, "width": width, "height": height, "any_certificate": not web}
-        return self._request("open", arguments, cancelled, _OPEN_SECONDS)
+        answer = self._request("open", arguments, cancelled, _OPEN_SECONDS)
+        if file is not None:
+            answer["note"] = (
+                f"Only this browser can use the address. For the user, name the file: {file}. "
+                "To see how it looks, take a browser_screenshot."
+            )
+        return answer
 
     def request(self, operation: str, arguments: dict[str, Any], *, cancelled: Callable[[], bool]) -> dict[str, Any]:
         return self._request(operation, arguments, cancelled, _SECONDS)
@@ -161,6 +182,8 @@ class BrowserSession:
     def close(self) -> None:
         self._closed = True
         self._engine.close()
+        if self._files is not None:
+            self._files.close()
 
     def _request(
         self, operation: str, arguments: dict[str, Any], cancelled: Callable[[], bool], timeout: float,

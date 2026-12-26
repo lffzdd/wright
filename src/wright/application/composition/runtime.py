@@ -59,7 +59,12 @@ from ...domain.policy import (
 )
 from ...domain.policy.verifier import ResultVerifier, Verifier
 from ...domain.prompt import SINGLE_RUN_INSTRUCTION, get_role_instruction
-from ...infrastructure.browser import PlaywrightEngine, why_unavailable
+from ...infrastructure.browser import (
+    MAX_FILE_BYTES,
+    FolderPages,
+    PlaywrightEngine,
+    why_unavailable,
+)
 from ...infrastructure.config.plugin_list import plugin_list_path
 from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
@@ -367,6 +372,15 @@ def _restore_permissions(project_root: Path, session_state: Session, start: Star
         # Last, so that the mode the session keeps is its own.
         start.lay_over(session_state)
     return permissions
+
+
+def _page_files(permissions: PermissionService, session_state: Session) -> FolderPages:
+    """Files for the conversation's browser, read as the ``read`` tool would read them."""
+    def read(path: Path) -> bytes:
+        backend = permissions.backend_factory(session_state.workspace_dir, session_state.get_cwd)
+        return permissions.read_file(session_state, backend, path, max_bytes=MAX_FILE_BYTES)
+
+    return FolderPages(read, lambda: Path(session_state.workspace_dir), session_state.get_cwd)
 
 
 def _approval_workflow(interactive: bool, user_prompter: Any, events: SessionEvents) -> AuthorizationWorkflow:
@@ -751,7 +765,10 @@ def assemble_runtime(
         commands=command_execution,
         identity=identity,
         browser=(
-            BrowserSession(PlaywrightEngine, command_execution.served_ports, partial(permissions.host_rule, session_state))
+            BrowserSession(
+                PlaywrightEngine, command_execution.served_ports, partial(permissions.host_rule, session_state),
+                files=_page_files(permissions, session_state),
+            )
             if config.mode != "general" and sys.platform != "win32" else None
         ),
     )
