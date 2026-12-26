@@ -634,8 +634,8 @@ it("says which remembered detail a push would send, beside the real command", ()
   setLocale("en");
   render(<InteractionCard sessionId="s" root="/project" interaction={{
     request_id: "r", kind: "permission", tool_name: "shell", subject: "git push origin main", command: "git push origin main",
-    operation: "memory egress", risk_flags: ["memory_egress"], choices, reason: "fallback",
-    reason_code: "permission.memory_egress", reason_params: { found: "“alex@example.com”" }, preview: "- personal information",
+    operation: "shell", risk_flags: ["memory_egress"], choices, reason: "fallback", reason_code: "permission.needs_approval",
+    private_memory: { code: "permission.memory_egress", params: { found: "“alex@example.com”" } },
   }} respond={vi.fn()} />);
   expect(screen.getByText("git push origin main")).toBeTruthy();
   expect(screen.getByText("This would send private information Wright remembers: “alex@example.com”")).toBeTruthy();

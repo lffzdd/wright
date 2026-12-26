@@ -217,6 +217,8 @@ export type Interaction = {
   /** Everything but credentials can be read, not only `sandbox_readable`. */
   sandbox_reads_openly?: boolean;
   publication?: Publication;
+  /** Private memory this call would send out. */
+  private_memory?: { code: string; params?: Record<string, string> };
   choices?: Array<{
     id: string;
     label: string;

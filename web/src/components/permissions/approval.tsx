@@ -14,7 +14,7 @@
  */
 import { Icon } from "../ui/Icon";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useT } from "../../i18n";
+import { present, useT } from "../../i18n";
 import type { Interaction } from "../../types";
 import { useShellReadiness } from "./useShellReadiness";
 import { Select } from "../ui/Select";
@@ -113,6 +113,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const selected = remembered.find((choice) => choice.id === picked && usable(choice)) ?? defaultPick;
 
   const reason = approvalReason(interaction, risks, outsideScope);
+  const memory = present(interaction.private_memory?.code, interaction.private_memory?.params, "");
   // A push or pull request shows all it does, so flags would only repeat it.
   const badges = interaction.publication ? [] : [
     ...(outsideScope ? ["path_outside_scope"] : []),
@@ -205,6 +206,8 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
       </header>
 
       <div className="approval-body">
+        {/* First: a long request scrolls, and this must not start out of sight. */}
+        {memory && <p className="approval-memory">{memory}</p>}
         {interaction.agent_task_id && <SubagentBadge taskId={interaction.agent_task_id} />}
         {batch && <ol className="approval-tasks">{tasks.map((task, index) => <li key={index}>{task}</li>)}</ol>}
         {batch && <p className="hint">{tr("web.approval.first_of_batch")}</p>}

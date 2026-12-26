@@ -87,6 +87,7 @@ html.light .permission-preview {
 .approval-icon { color: var(--warning); flex: 0 0 auto; }
 .approval-waiting { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; }
 .approval-body { display: flex; flex-direction: column; overflow: auto; min-height: 0; padding: 10px 14px 12px; gap: 10px; }
+.approval-memory { margin: 0; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 
 /* ── .ask-card ── */
 .ask-card { display: flex; flex-direction: column; gap: 8px; max-height: min(46vh, 420px); overflow: auto; background: var(--bg-card); box-shadow: var(--shadow-md); line-height: 20px; outline: none; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border-subtle)); border-left-width: 1px; border-radius: var(--radius-lg); padding: 12px 14px 14px; font-size: var(--text-sm); }

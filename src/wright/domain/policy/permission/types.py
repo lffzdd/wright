@@ -47,6 +47,9 @@ class PermissionSubject:
     commands_reach_local_servers: Callable[[], bool] = lambda: False
     # The diff of a file edit, from its arguments and the resolved path, or why it would fail.
     proposed_change: Callable[[dict, ExecutionPath], dict | ToolResult] | None = None
+    # What the call would send out of long-term memory: ``code`` and ``params``.
+    # Only a person may allow that, whatever else allows the call.
+    private_memory: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -199,6 +202,8 @@ class PermissionPrompt:
     change: Mapping[str, object] | None = None
     # Where nobody can answer: the rule that would have allowed it, as ``--allow`` takes it.
     allow_rule: str = ""
+    # Private memory this call would send out: ``code`` and ``params``.
+    private_memory: Mapping[str, object] | None = None
 
     def to_dict(self) -> dict[str, object]:
         payload = {
@@ -229,6 +234,8 @@ class PermissionPrompt:
             payload["publication"] = dict(self.publication)
         if self.change is not None:
             payload["change"] = dict(self.change)
+        if self.private_memory is not None:
+            payload["private_memory"] = dict(self.private_memory)
         if self.allow_rule:
             payload["allow_rule"] = self.allow_rule
         if self.reason_code:

@@ -226,6 +226,10 @@ class AuthorizationWorkflow:
             executable_target=prepared.executable_target,
             missing_command_rules=prepared.missing_command_rules,
         )
+        private_memory = getattr(subject, "private_memory", None)
+        if private_memory is not None:
+            prompt = replace(prompt, private_memory=private_memory, risk_level="elevated",
+                             risk_flags=(*prompt.risk_flags, "memory_egress"))
         request = PermissionRequest(
             tool_call,
             arguments,
@@ -242,7 +246,16 @@ class AuthorizationWorkflow:
                 arguments, "deny", reason, effective_access.risk_flags, source,
                 prompt=prompt, reason_code=reason_code, reason_params=_pairs(reason_params),
             )
+        def ask(question: PermissionRequest) -> PermissionResolution:
+            return self._ask(question, subject, access, prepared, session_rules, backend, interaction_mode,
+                             permission_mode, _rewrite_depth)
+
         if decision == "allow":
+            if private_memory is not None:
+                answer = ask(request.with_prompt(_only_about_memory(prompt)))
+                if answer.decision != "allow" or answer.final_arguments != arguments:
+                    return answer
+                source = "approval"
             return self._allowed(
                 arguments,
                 effective_access,
@@ -262,14 +275,13 @@ class AuthorizationWorkflow:
                 reason_params=reason_params,
             )
 
-        def ask(question: PermissionRequest) -> PermissionResolution:
-            return self._ask(question, subject, access, prepared, session_rules, backend, interaction_mode,
-                             permission_mode, _rewrite_depth)
-
         if not prepared.reviewable or self.review is None:
             return ask(request)
         review = self.review(request, attended=self.attended)
-        if review.decision == "allow":
+        if review.decision == "allow" and private_memory is not None:
+            # The reviewer answers for the call, not for what it would reveal.
+            resolution = ask(request.with_prompt(_only_about_memory(prompt)))
+        elif review.decision == "allow":
             network = "shell" in effective_access.operations and effective_access.operations & {"network_read", "network_write"}
             resolution = self._allowed(
                 arguments, effective_access, resolved, fixed_cwd, identity, review.text, "auto_review",
@@ -332,7 +344,7 @@ class AuthorizationWorkflow:
         _rewrite_depth: int,
     ) -> PermissionResolution:
         """Put the question to the user and act on the answer."""
-        if self.approval_handler is not None and not self.attended and not subject.requires_user_interaction:
+        if self.approval_handler is not None and not self.attended and not subject.requires_user_interaction and request.prompt.private_memory is None:
             rule = self._allowing_rule(request, subject, session_rules, backend, interaction_mode, permission_mode)
             request = request.with_prompt(replace(request.prompt, allow_rule=rule))
         tool_call, arguments, prompt = request.tool_call, request.arguments, request.prompt
@@ -356,7 +368,7 @@ class AuthorizationWorkflow:
                 reason_params=_pairs({"reason": reason}),
             )
         try:
-            if self.batch is not None and self.batch.allows(tool_call):
+            if self.batch is not None and self.batch.allows(tool_call) and prompt.private_memory is None:
                 response = PermissionResponse("allow_once")
             else:
                 response = normalize_response(handler(request))
@@ -716,6 +728,14 @@ class AuthorizationWorkflow:
 
 _LIFETIMES = (("session", "This conversation (including resume)"), ("project", "This project"), ("user", "All projects"))
 _FILE_OPERATIONS = frozenset({"file_read", "file_write"})
+
+
+def _only_about_memory(prompt: PermissionPrompt) -> PermissionPrompt:
+    """The question for a call that needs none but for the private memory in it."""
+    return replace(
+        prompt, reason="This operation needs approval", reason_code="permission.needs_approval", reason_params=(),
+        choices=tuple(choice for choice in prompt.choices if choice.id in {"allow_once", "allow_once_network", "deny"}),
+    )
 
 
 def _directory_choices(access: ToolAccess, targets: tuple[ResolvedTarget, ...], scope: AccessScope) -> list[PermissionChoice]:

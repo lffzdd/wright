@@ -164,13 +164,19 @@ def shell_note_code(prompt: dict[str, Any]) -> str:
 
 
 # That it needs an answer is plain from being asked. The web console leaves out the same ones.
-_GENERIC_REASONS = frozenset({"permission.needs_approval"})
+_GENERIC_REASONS = frozenset({"permission.needs_approval", "permission.publish"})
 
 # What the request itself does not show. A flag without a text only repeats it.
 _RISKS = frozenset({
     "recursive_delete", "deletes_files", "may_delete_files", "modifies_git_state", "may_modify_git", "writes_git_control",
     "package_manager", "private_network", "protected_path", "path_outside_scope",
 })
+
+
+def private_memory_text(payload: dict[str, Any]) -> str:
+    """What the call would send out of memory, as a sentence; empty for most calls."""
+    found = payload.get("private_memory")
+    return present(str(found.get("code") or ""), found.get("params") or {}) if isinstance(found, dict) else ""
 
 
 def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
@@ -196,14 +202,17 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
     proposed = payload.get("change")
     change = diff_text(without_file_names(str(proposed.get("diff") or ""))) if isinstance(proposed, dict) else Text()
     change.rstrip()
+    reason = "" if text.get("reason_code") in _GENERIC_REASONS else present(
+        text.get("reason_code", ""), payload.get("reason_params") or {}, fallback=text.get("reason", ""))
     rows = [
+        ("permission.reason", private_memory_text(payload)),
         ("permission.subject", subject if subject != command else ""),
         ("permission.command", command),
         ("tui.permission.http", f"{text.get('http_method', '')} {text.get('http_target', '')}".strip()),
         ("permission.preview", preview),
         ("permission.change", change),
         ("permission.directory", "" if boundary else cwd),
-        ("permission.reason", "" if text.get("reason_code") in _GENERIC_REASONS else present(text.get("reason_code", ""), payload.get("reason_params") or {}, fallback=text.get("reason", ""))),
+        ("permission.reason", reason),
         ("permission.grant", grant),
         ("permission.boundary", boundary),
         ("permission.risk", ", ".join(t(f"terminal.risk.{flag}") for flag in risks)),
@@ -212,4 +221,4 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
     return [(t(name), value) for name, value in rows if value]
 
 
-__all__ = ["answer_text", "arrange_choices", "choice_text", "request_rows"]
+__all__ = ["answer_text", "arrange_choices", "choice_text", "private_memory_text", "request_rows"]

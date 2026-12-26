@@ -28,6 +28,7 @@ PERMISSION_FIELDS = (
     "tool_name", "subject", "risk_flags", "reason", "targets", "choices", "principal", "operation",
     "grant_summary", "preview", "change", "cwd", "command", "http_method", "http_target", "shell_note",
     "execution_mode", "reason_code", "reason_params", "summary_code", "summary_params", "publication",
+    "private_memory",
 )
 # Enter counts as an answer only after this long without a key: a request may
 # appear while the person is typing, and must not be approved by that typing.

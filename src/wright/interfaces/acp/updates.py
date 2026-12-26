@@ -13,7 +13,12 @@ from typing import Any
 
 from ...domain.model.session.user_text import user_words
 from ..i18n import present, t, tool_error_text
-from ..rendering.permission import answer_text, arrange_choices, shell_note_code
+from ..rendering.permission import (
+    answer_text,
+    arrange_choices,
+    private_memory_text,
+    shell_note_code,
+)
 from ..rendering.tool import shown_call
 
 MAX_TEXT = 20_000
@@ -265,7 +270,7 @@ def permission_options(prompt: Json) -> list[Json]:
 def permission_text(prompt: Json) -> str:
     """Everything the decision depends on, as Markdown. A title alone can hide part of a command."""
     reason = present(str(prompt.get("reason_code") or ""), prompt.get("reason_params") or {}, fallback=str(prompt.get("reason") or ""))
-    parts = [reason]
+    parts = [private_memory_text(prompt), reason]
     subject = str(prompt.get("command") or prompt.get("http_target") or prompt.get("subject") or "")
     if subject:
         parts.append(fenced(" ".join(filter(None, (str(prompt.get("http_method") or ""), subject)))))
