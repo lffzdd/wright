@@ -43,6 +43,7 @@ from ...application.session.service import (
     SessionService,
     SessionServiceError,
     plan_brief,
+    plan_steps,
     set_session_model,
 )
 from ...application.session.title import is_unlabeled
@@ -93,6 +94,7 @@ from .format import (
     _context_ring,
     _json_text,
     fitting_keys,
+    in_plan_pane,
     key_line,
     task_usage_detail,
 )
@@ -122,6 +124,7 @@ from .modals import (
     RewindFilesModal,
     RewindModal,
 )
+from .plan import PlanPane
 from .renderer import TUIRenderer
 from .session_control import available_models
 from .slash import SlashCompletion, menu_window, tui_help_text, tui_slash_commands
@@ -169,6 +172,7 @@ class WrightTUI(App):
         Binding("ctrl+x", "stop_turn", "Stop", priority=True),
         Binding("ctrl+shift+x", "stop_all", "Stop all", priority=True),
         Binding("ctrl+o", "toggle_tools", "Toggle tools", show=False),
+        Binding("ctrl+t", "toggle_plan", "Plan", show=False),
         Binding("ctrl+g", "edit_message", "Edit in your editor", show=False),
         Binding("ctrl+r", "search_history", "Search messages", show=False),
         Binding("ctrl+l", "scroll_end", "Scroll to bottom", show=False),
@@ -252,6 +256,7 @@ class WrightTUI(App):
             yield Static("○", id="context")
         yield Transcript(id="transcript")
         with Vertical(id="composer-wrap"):
+            yield PlanPane()
             yield Activity()
             yield Static("", id="attachments", markup=False)
             yield Static("", id="slash-suggestions", markup=False)
@@ -346,7 +351,7 @@ class WrightTUI(App):
                     if not isinstance(tool, dict):
                         continue
                     ok = tool.get("ok")
-                    transcript.mount(ToolBlock(ToolView(
+                    view_model = ToolView(
                         key=str(tool.get("call_id") or ""),
                         name=str(tool.get("name") or "tool"),
                         arguments=tool.get("arguments") if isinstance(tool.get("arguments"), dict) else {},
@@ -355,7 +360,9 @@ class WrightTUI(App):
                         display=tool.get("display"),
                         error=str(tool.get("err") or ""),
                         failure=tool,
-                    )))
+                    )
+                    if not in_plan_pane(view_model):
+                        transcript.mount(ToolBlock(view_model))
                     restored = True
                 if item.get("assistant"):
                     transcript.mount(AssistantBlock(str(item["assistant"])))
@@ -401,7 +408,7 @@ class WrightTUI(App):
                     status = "running"
                 else:
                     status = "done" if result.get("ok") else "error"
-                transcript.mount(ToolBlock(ToolView(
+                view_model = ToolView(
                     key=call_id,
                     name=execution.call.name,
                     arguments=execution.call.arguments,
@@ -409,7 +416,9 @@ class WrightTUI(App):
                     result=result.get("data") if result and result.get("ok") else None,
                     error=str(result.get("err", "")) if result and not result.get("ok") else "",
                     failure=result,
-                )))
+                )
+                if not in_plan_pane(view_model):
+                    transcript.mount(ToolBlock(view_model))
                 restored = True
 
             answer = turn.parsed.get("final_answer")
@@ -564,6 +573,8 @@ class WrightTUI(App):
         self._end_reasoning()
         tool = event.tool
         existing = self._tools.get(tool.key)
+        if existing is None and in_plan_pane(tool):
+            return
         if existing is None:
             block = ToolBlock(tool)
             self._tools[tool.key] = block
@@ -1249,6 +1260,10 @@ class WrightTUI(App):
             screen.dismiss(None)
         self._refresh_status()  # says that it is stopping; the end of the turn says that it stopped
 
+    def action_toggle_plan(self) -> None:
+        if not self.query_one(PlanPane).toggle():
+            self.notify(t("tui.plan.none"), timeout=_QUIT_SECONDS)
+
     def on_transcript_typed(self, event: Transcript.Typed) -> None:
         """Typing goes on in the message box, wherever the keyboard was."""
         composer = self.query_one("#composer", MultilineComposer)
@@ -1387,7 +1402,8 @@ class WrightTUI(App):
                 idle = execution == "idle"
                 context_tokens = int(view.get("context_tokens") or 0)
                 context_limit = view.get("context_limit")
-                plan = plan_progress(view.get("plan_brief"))
+                plan = view.get("plan_brief")
+                steps = view.get("plan_steps") or []
                 model = str(view.get("model") or "")
                 ws_dir = view.get("workspace_dir")
                 pending = view.get("draft_attachments") or []
@@ -1407,7 +1423,8 @@ class WrightTUI(App):
                 execution = "idle" if idle else "running"
                 context_tokens = context_used(self.rt.session_state)
                 context_limit = getattr(getattr(self.rt, "agent", None), "context_limit", None)
-                plan = plan_progress(plan_brief(self.rt.session_state))
+                plan = plan_brief(self.rt.session_state)
+                steps = plan_steps(self.rt.session_state)
                 model = str(getattr(getattr(self.rt, "llm", None), "model", "") or "")
                 ws_dir = getattr(self.rt.session_state, "workspace_dir", None)
                 drafts = getattr(self.rt, "draft_attachments", None)
@@ -1417,6 +1434,8 @@ class WrightTUI(App):
                 background = 0
                 modes, planning = [], False
             self.query_one(Activity).follow(self.renderer, execution)
+            pane = self.query_one(PlanPane)
+            pane.follow(steps, idle=idle)
             waiting = set() if idle or self.service is None else self._waiting_messages()
             for block in self.query(UserBlock):
                 block.show_waiting(bool(block.command_id) and block.command_id in waiting)
@@ -1432,8 +1451,8 @@ class WrightTUI(App):
             mark.set_class(own_command, "command")
             context, tooltip, context_class = _context_ring(context_tokens, context_limit)
             meta_parts = []
-            if plan:
-                meta_parts.append(plan)
+            if plan:  # the pane names the step
+                meta_parts.append(plan_progress({**plan, "current": ""} if pane.display else plan))
             if execution == "queued" and queue_reason:
                 meta_parts.append(queue_reason)
             elif execution == "waiting_for_input":

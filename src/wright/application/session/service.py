@@ -72,6 +72,11 @@ def _last_assistant_text(session_state: Any) -> str:
     return ""
 
 
+def plan_steps(session_state: Any) -> list[dict[str, str]]:
+    steps = getattr(getattr(session_state, "plan_manager", None), "steps", ())
+    return [{"title": step.title, "status": step.status} for step in steps]
+
+
 def plan_brief(session_state: Any) -> dict[str, Any] | None:
     """How far the plan is: steps done, steps in all, and the title of the current one."""
     steps = getattr(getattr(session_state, "plan_manager", None), "steps", ())
@@ -1585,6 +1590,7 @@ class SessionService:
             "background_commands": len(commands.in_background()) if (commands := self._running_commands()) is not None else 0,
             "workspace_dir": str(getattr(state, "workspace_dir", "") or ""),
             "plan_brief": plan_brief(state),
+            "plan_steps": plan_steps(state),
             "staged_references": self.staged_references(),
             "draft_attachments": [
                 {

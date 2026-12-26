@@ -157,6 +157,11 @@ def call_text(tool: ToolView) -> str:
     return "\n".join(part for part in (head, found.rstrip("\n"), tool.error if failed else "") if part)
 
 
+def in_plan_pane(tool: ToolView) -> bool:
+    """Steps written to the plan show there, not as a row of the conversation. A failure still does."""
+    return tool.status != "error" and shown_call(tool.name, tool.arguments)[0] == "update_plan"
+
+
 def verb_of(name: str) -> str:
     return t(f"tool.verb.{name}") if name in _VERBS else call_name(name)
 

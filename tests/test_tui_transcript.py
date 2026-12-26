@@ -12,6 +12,8 @@ from wright.interfaces.tui.blocks import (
     UserBlock,
 )
 from wright.interfaces.tui.format import _tool_body
+from wright.interfaces.tui.messages import ToolUpsert
+from wright.interfaces.tui.plan import PlanPane, plan_rows
 from wright.interfaces.tui.renderer import ToolView, TUIRenderer
 from wright.interfaces.tui.transcript import GroupRow
 
@@ -127,6 +129,41 @@ async def test_the_chosen_entry_can_be_copied(monkeypatch):
         await pilot.press("ctrl+y", "up", "ctrl+y")
         await pilot.pause()
         assert copied == ["$ make\nbuilt", "**Fixed** `a`"]
+
+
+def plan_call(status="done", **more):
+    return ToolView("p", "update_plan", {"steps": [{"id": "1", "title": "Look"}]}, status, **more)
+
+
+@pytest.mark.anyio
+async def test_the_plan_shows_above_the_message_box_and_not_as_rows():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        transcript = app.query_one("#transcript")
+        app.on_tool_upsert(ToolUpsert(plan_call("running")))
+        app.on_tool_upsert(ToolUpsert(plan_call()))
+        await pilot.pause()
+        assert not transcript.query(ToolBlock)
+        app.on_tool_upsert(ToolUpsert(plan_call("error", error="no steps")))
+        await pilot.pause()
+        assert len(transcript.query(ToolBlock)) == 1
+
+
+def test_the_plan_pane_shows_itself_while_there_is_work():
+    pane = PlanPane()
+    steps = [{"title": f"step {n}", "status": "completed" if n < 6 else "in_progress" if n == 6 else "pending"} for n in range(12)]
+    assert not pane.toggle()
+    pane.follow(steps, idle=False)
+    assert pane.display
+    pane.follow(steps, idle=True)
+    assert not pane.display
+    assert pane.toggle() and pane.display
+    pane.follow(steps, idle=True)
+    assert pane.display  # as asked
+    pane.follow([{"title": "new", "status": "pending"}], idle=False)
+    assert pane.display and pane.toggle() and not pane.display
+    rows = plan_rows(steps).plain.splitlines()
+    assert "▶ step 6" in rows and rows[-1].strip() == "5 more steps" and len(rows) == 8
 
 
 def test_changes_that_a_command_printed_are_colored():

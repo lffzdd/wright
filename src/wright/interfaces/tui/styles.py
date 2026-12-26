@@ -61,6 +61,13 @@ Screen {
     color: #e0af68;
 }
 
+#plan {
+    height: auto;
+    padding: 0 1 1 2;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
 #transcript {
     height: 1fr;
     padding: 1 2;
