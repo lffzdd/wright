@@ -184,13 +184,11 @@ Screen {
 .system {
     color: #94a2b3;
     border-left: solid #354456;
-    text-style: italic;
 }
 
 .system.failed {
     color: #e88388;
     border-left: solid #e88388;
-    text-style: none;
 }
 
 .usage {

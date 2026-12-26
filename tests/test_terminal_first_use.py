@@ -457,6 +457,27 @@ async def test_enter_right_after_the_last_key_runs_what_was_typed(tui):
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("earlier", [0, 40])
+async def test_a_long_answer_is_read_from_its_first_line(tui, earlier):
+    app, _service = tui
+    async with app.run_test(size=(100, 24)) as pilot:
+        for number in range(earlier):
+            app.renderer.on_system_notice(f"earlier {number}")
+        await pilot.pause()
+        await pilot.press(*"/help", "enter")
+        transcript = app.query_one("#transcript")
+
+        def first_line_on_top():
+            block = app.query(SystemBlock).last()
+            return "/ref PATH" in str(block.render()) and block.region.y - transcript.region.y == 2  # its margin and the padding
+
+        await _until(pilot, first_line_on_top)
+        for _ in range(5):
+            await pilot.pause()
+        assert first_line_on_top()  # and it stays there
+
+
+@pytest.mark.anyio
 async def test_an_empty_session_says_what_can_be_asked(tui):
     app, _service = tui
     async with app.run_test(size=(100, 30)) as pilot:

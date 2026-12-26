@@ -560,7 +560,21 @@ class WrightTUI(App):
             # Only the latest attempt matters.
             last.update(event.text)
             return
-        transcript.mount(SystemBlock(event.text, code=event.code))
+        block = SystemBlock(event.text, code=event.code)
+        transcript.mount(block)
+        if str(event.text).count("\n") >= transcript.size.height > 0:
+            self.call_after_refresh(self._read_from_top, block)
+
+    def _read_from_top(self, block: SystemBlock) -> None:
+        """An answer longer than the window, such as /help, is read from its first line."""
+        if not block.is_attached:
+            return
+        transcript = self._transcript()
+        if not block.region.height:  # not laid out yet, so its place is unknown
+            self.set_timer(0.02, lambda: self._read_from_top(block))
+            return
+        transcript.release_anchor()
+        transcript.scroll_to_widget(block, top=True, animate=False)
 
     @_of_shown_session
     def on_agent_event_notice(self, event: AgentEventNotice) -> None:
