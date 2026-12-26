@@ -38,6 +38,7 @@ from wright.interfaces.tui.blocks import (
     ReasoningBlock,
     SystemBlock,
     ToolBlock,
+    UserBlock,
 )
 from wright.interfaces.tui.composer import MultilineComposer
 from wright.interfaces.tui.messages import SystemNotice, ToolUpsert
@@ -475,6 +476,30 @@ async def test_a_long_answer_is_read_from_its_first_line(tui, earlier):
         for _ in range(5):
             await pilot.pause()
         assert first_line_on_top()  # and it stays there
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("ends", ["starts", "/cancel 7", "/stop-all", "ctrl+shift+x"])
+async def test_a_message_says_that_it_waits_until_it_starts_or_is_removed(tui, ends):
+    app, service = tui
+    queued = {}
+    service.view = lambda: {**service.summary(), "execution": "running"}
+    service.submit = lambda value, command_id="", **_: queued.update({command_id: {"command_id": command_id, "number": 7, "prompt": value}})
+    service.queued_messages = lambda: list(queued.values())
+    service.cancel_queued = lambda _id, target: queued.pop(target) and {"type": "command.accepted"}
+    service.stop_all = lambda *_: queued.clear()
+    async with app.run_test(size=(100, 40)) as pilot:
+        await pilot.press(*"later", "enter")
+        await _until(pilot, lambda: "waiting  ·  /cancel removes it" in _screen(app))
+        if ends == "starts":
+            queued.clear()
+            app._refresh_status()
+        elif ends.startswith("/"):
+            await pilot.press(*ends, "enter")
+        else:
+            await pilot.press(ends)
+        await _until(pilot, lambda: "waiting  ·" not in _screen(app))
+        assert len(app.query(UserBlock)) == (1 if ends == "starts" else 0)
 
 
 @pytest.mark.anyio

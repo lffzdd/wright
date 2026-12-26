@@ -453,7 +453,9 @@ class WrightTUI(App):
 
     def _seed_queue(self, queued: list[dict[str, Any]]) -> None:
         for item in queued:
-            self._transcript().mount(UserBlock(_message_text({**item, "text": item.get("prompt")})))
+            self._transcript().mount(UserBlock(
+                _message_text({**item, "text": item.get("prompt")}), command_id=str(item.get("command_id") or ""),
+            ))
 
     @staticmethod
     def _history_user_before(records: list[Any], assistant_index: int) -> tuple[str, list[str]]:
@@ -752,7 +754,7 @@ class WrightTUI(App):
         if show_joined_history(self.renderer, self.service, value):
             return
         documents, self._documents = self._documents, []
-        self._transcript().mount(block := UserBlock(value))
+        self._transcript().mount(block := UserBlock(value, command_id=own_command_id()))
         self._follow_output()
         images = composer.images.of(value)
         # A prompt of an MCP server is asked for first, which may take a while. So may storing images.
@@ -777,7 +779,7 @@ class WrightTUI(App):
 
     def _send(self, service: Any, value: str, documents: list[str], block: UserBlock) -> None:
         try:
-            send_typed(service, value, own_command_id(), **({"document_ids": documents} if documents else {}))
+            send_typed(service, value, block.command_id, **({"document_ids": documents} if documents else {}))
         except SessionServiceError as exc:
             self._not_sent(exc, value, documents, block)
         self._refresh_status()
@@ -788,7 +790,7 @@ class WrightTUI(App):
         async with self._sending:  # in the order they were typed
             try:
                 await asyncio.to_thread(
-                    send_typed, service, value, own_command_id(), images,
+                    send_typed, service, value, block.command_id, images,
                     **({"document_ids": documents} if documents else {}),
                 )
             except SessionServiceError as exc:
@@ -806,6 +808,7 @@ class WrightTUI(App):
 
     def _run_control(self, action: ControlAction) -> None:
         assert self.service is not None
+        waiting = self._waiting_messages() if action.name == "stop_all" else set()
         try:
             if action.name in {"copy", "export"}:
                 # Not the method of this app: it would try the clipboard here again.
@@ -816,6 +819,9 @@ class WrightTUI(App):
         except (SessionServiceError, ValueError, OSError) as exc:
             self.renderer.on_system_notice(error_text(exc))
             return
+        if action.name == "cancel_queued" and result.get("cancelled"):
+            waiting = {str(result["cancelled"].get("command_id"))}
+        self._take_back(waiting)
         if action.name == "document":
             self._documents.append(str(result["id"]))
             text = t("control.reference", listing=result["filename"])
@@ -824,6 +830,17 @@ class WrightTUI(App):
         if text:
             self.renderer.on_system_notice(text)
         self._refresh_status()
+
+    def _waiting_messages(self) -> set[str]:
+        """The ids of the messages still in the queue."""
+        listed = getattr(self.service, "queued_messages", list)()
+        return {str(item.get("command_id")) for item in listed}
+
+    def _take_back(self, command_ids: set[str]) -> None:
+        """Messages removed from the queue were never sent, so they leave the conversation."""
+        for block in self.query(UserBlock):
+            if block.command_id in command_ids:
+                block.remove()
 
     async def _pick(self, action: ControlAction) -> None:
         """A list for ``/permission``, ``/mode`` or ``/effort`` without a value."""
@@ -1252,11 +1269,13 @@ class WrightTUI(App):
     def action_stop_all(self) -> None:
         if self.service is None:
             return
+        waiting = self._waiting_messages()
         try:
             self.service.stop_all(own_command_id())
         except SessionServiceError as exc:
             self.renderer.on_system_notice(error_text(exc))
             return
+        self._take_back(waiting)
         self.renderer.on_system_notice(t("tui.stopping_all"))
         self._refresh_status()
 
@@ -1355,6 +1374,9 @@ class WrightTUI(App):
                 background = 0
                 modes = []
             self.query_one(Activity).follow(self.renderer, execution)
+            waiting = set() if idle or self.service is None else self._waiting_messages()
+            for block in self.query(UserBlock):
+                block.show_waiting(bool(block.command_id) and block.command_id in waiting)
             composer = self.query_one("#composer", MultilineComposer)
             composer.placeholder = t("tui.placeholder_idle") if idle else t("tui.placeholder_busy")
             hint = self.query_one("#composer-hint", Static)

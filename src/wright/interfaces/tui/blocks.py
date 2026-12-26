@@ -35,12 +35,25 @@ _MESSAGE_EDGE_LENGTH = 500
 
 
 class UserBlock(Static):
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, *, command_id: str = "") -> None:
         self._text = text
         self._open = False
+        self._waiting = False
+        self.command_id = command_id
         super().__init__(self._drawn(), classes="msg user")
 
+    def show_waiting(self, waiting: bool) -> None:
+        """Say that the message is still in the queue."""
+        if waiting != self._waiting:
+            self._waiting = waiting
+            self.set_class(waiting, "waiting")
+            self.update(self._drawn())
+
     def _drawn(self) -> Content:
+        drawn = self._message()
+        return Content.assemble(drawn, "\n", (t("tui.message.waiting"), "dim")) if self._waiting else drawn
+
+    def _message(self) -> Content:
         lines = self._text.splitlines()
         mark = ("❯ ", "bold cyan")
         if len(lines) <= _OPEN_MESSAGE_LINES and len(self._text) <= _OPEN_MESSAGE_LENGTH:
