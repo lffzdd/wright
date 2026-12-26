@@ -437,6 +437,8 @@ def test_a_refusal_says_why_it_was_asked_and_what_it_covers(command, compound):
     assert result.decision == "deny"
     assert result.reason.startswith("Approval denied: deny. Asked because: Matched an ask rule")
     assert ("parts that need no approval" in result.reason) is compound
+    # The person sees the command on the card, so the reason names only the rule.
+    assert dict(result.prompt.reason_params)["rule"] == "shell(rm*)"
     # The interfaces show their own text from the code and its parameters.
     assert result.reason_code == "permission.approval_denied"
     assert dict(result.reason_params) == {"choice": "deny"}

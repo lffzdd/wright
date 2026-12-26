@@ -116,7 +116,8 @@ def _restrictions(call: _Call) -> _Outcome | None:
         ask = tuple(rule for rule in ask if _rule_text(rule) not in STOCK_ASK_RULES)
     ask = tuple(rule for rule in ask if _rule_text(rule) not in STOCK_ASK_RULES
                 or not sandbox_settles(rule.pattern, call.subject, call.context))
-    if _matches(ask, call.tool_name, call.subject, effect="ask", context=call.context):
+    if asking := _matching(ask, call.tool_name, call.subject, effect="ask", context=call.context):
+        params["rule"] = _shown_rule(asking[0])
         return ("ask", f"Matched an ask rule and needs confirmation: {call.tool_name}({call.subject})",
                 "rule_config", "permission.ask_rule", params)
     return None
@@ -167,7 +168,8 @@ def _publication(call: _Call) -> _Outcome | None:
     params = {"tool_name": call.tool_name, "subject": call.subject}
     settings = call.settings
     asks = [rule for rule in (settings.ask if settings is not None else ()) if rule.pattern != STOCK_PUSH_ASK]
-    if _matches(asks, SHELL, call.subject, effect="ask", context=call.context):
+    if asking := _matching(asks, SHELL, call.subject, effect="ask", context=call.context):
+        params["rule"] = _shown_rule(asking[0])
         return "ask", f"Matched an ask rule and needs confirmation: {call.subject}", "rule_config", "permission.ask_rule", params
     remembered = [rule for rule in (*call.session_rules, *(settings.allow if settings is not None else ()))
                   if rule.kind == "publication"]
@@ -882,6 +884,12 @@ def _rule_text(rule: PermissionRule) -> str:
     if rule.kind != "shell" or rule.lifetime == "project":
         return ""
     return f"{rule.tool_name}({rule.subject_glob or rule.pattern})"
+
+
+def _shown_rule(rule: PermissionRule) -> str:
+    """A rule as the settings page and the user's file name it."""
+    pattern = rule.subject_glob or " ".join(rule.argv) or rule.pattern
+    return f"{rule.tool_name}({pattern})" if pattern and pattern != "*" else rule.tool_name
 
 
 def _subject_from_arguments(arguments: dict) -> str:
