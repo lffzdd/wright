@@ -31,7 +31,7 @@ function boot(compact: boolean, permission = false, changedFile = false, timelin
     if (changedFile && path.split("?")[0].endsWith("/changes/a.txt")) {
       return { path: "a.txt", binary: false, truncated: false, revision: "r1", patch: diff };
     }
-    if (changedFile && /\/changes(\?scope=unstaged)?$/.test(path)) {
+    if (changedFile && /\/changes(\?scope=unstaged.*)?$/.test(path)) {
       return {
         changes: [{ path: "a.txt", status: "M", additions: 1, deletions: 1 }], revision: "r1", baseline: "HEAD", git: true,
       };

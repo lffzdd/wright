@@ -305,3 +305,4 @@ html.light .diff-header {
 .changes-panel .diff-file-head .changes-file-meta small { padding: 0; border: 0; border-radius: 0; background: none; color: var(--text-3); font: 11.5px var(--font-mono); }
 
 .changes-panel .hint, .changes-panel .empty-small, .changes-panel .form-error, .changes-panel .changes-note { margin: 0; padding: 10px 12px; }
+.changes-baseline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }

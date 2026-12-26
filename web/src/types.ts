@@ -418,7 +418,8 @@ export type ContextBreakdown = {
 
 export type ReviewChange = {
   path: string;
-  state: string;
+  /** Missing for the changes of one turn, which are for reading. */
+  state?: string;
   origin?: string;
   kind?: string;
   display_kind?: string;
@@ -433,12 +434,13 @@ export type ReviewChange = {
   can_revert?: boolean;
   reason?: string;
   committed?: boolean;
+  patch?: string;
   /** The tool calls that changed it, oldest first. */
   calls?: { tool_name?: string }[];
 };
 
-export type GitChangeScope = "working" | "unstaged" | "staged";
-export type ChangeScope = GitChangeScope | "session";
+export type GitChangeScope = "working" | "unstaged" | "staged" | "branch";
+export type ChangeScope = GitChangeScope | "session" | "turn";
 export type GitChange = {
   path: string;
   old_path?: string;
@@ -453,6 +455,8 @@ export type GitChange = {
   size?: number;
   reason?: string;
   capabilities?: { stage?: boolean; unstage?: boolean; discard?: boolean; hunk?: boolean };
+  /** The diff, when it is short enough to open with the list. */
+  patch?: string;
 };
 export type ChangesSummary = {
   scope?: GitChangeScope;

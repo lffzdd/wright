@@ -166,7 +166,7 @@ test("isolates sessions and completes a structured permission flow", async ({ pa
     const id = route.request().url().match(/sessions\/([^/]+)\/snapshot/)?.[1] ?? "";
     await route.fulfill({ json: snapshots.get(id) });
   });
-  await page.route("**/api/v1/sessions/*/changes", (route) => route.fulfill({
+  await page.route("**/api/v1/sessions/*/changes*", (route) => route.fulfill({
     json: { local_warning: false, baseline: "HEAD", changes: [] },
   }));
   await page.route("**/api/v1/sessions/*/turns", async (route) => {
@@ -341,7 +341,7 @@ test("switching sessions only changes the view subscription", async ({ page }) =
     const id = route.request().url().match(/sessions\/([^/]+)\/snapshot/)?.[1] ?? "";
     await route.fulfill({ json: snapshots.get(id) });
   });
-  await page.route("**/api/v1/sessions/*/changes", (route) => route.fulfill({
+  await page.route("**/api/v1/sessions/*/changes*", (route) => route.fulfill({
     json: { local_warning: false, baseline: "HEAD", changes: [] },
   }));
   await page.route("**/api/v1/sessions/*/close", (route) => route.fulfill({

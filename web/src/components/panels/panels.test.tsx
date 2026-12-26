@@ -369,7 +369,7 @@ describe("workspace panels", () => {
       if (String(url).includes("/review/revert")) {
         return { ok: true, statusText: "OK", json: async () => ({ applied: false, results: [{ path: "a.txt", state: "conflict", result: "bytes changed outside this task" }] }) };
       }
-      if (String(url).endsWith("/review")) {
+      if (String(url).split("?")[0].endsWith("/review")) {
         return { ok: true, statusText: "OK", json: async () => ({ revision: "session-r1", changes: [{ path: "a.txt", state: "task", origin: "task", can_revert: true }] }) };
       }
       return { ok: true, statusText: "OK", json: async () => ({ local_warning: false, baseline: "head", changes: [{ path: "a.txt", status: "M" }] }) };

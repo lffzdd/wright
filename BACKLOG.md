@@ -85,6 +85,12 @@
 - 什么时候做：优先级很低，主流编程 Agent 基本不做。要做的话：设置项默认关；回合结束后用便宜的模型另起一次调用生成，不让主模型在回复末尾顺带写（会污染回复和上下文）；接到现有 `suggestions` 口
 - 相关：`web/src/components/timeline/TurnFooter.tsx`、`web/src/types.ts`（`TimelineItem.suggestions`）
 
+### 对话停在底部时，偶尔会跳到开头
+
+- 现状：2026-12-26 截图时出现过一次：机器很忙，回答完成后对话停在最上面，而不是最下面。之后忙时重复 6 次、反复开关右侧面板 48 次，都没有再出现，每次滚动记录也正常。
+- 为什么没做：没有复现，不知道是哪一步触发的，改 `web/src/components/timeline/timelineHooks.ts` 只能靠猜。
+- 什么时候做：再次出现，或有人报告时。先记录 `.conversation-scroll` 的滚动事件，看是哪次变化让它不再跟随底部。
+
 ## 浏览器
 
 ### 不支持 Windows，也没有实时画面

@@ -380,3 +380,42 @@ describe("Changes user workflow", () => {
     expect(screen.queryByText("No diff available.")).toBeNull();
   });
 });
+
+describe("Reviewing a list of files", () => {
+  const listed = (path: string, brought?: string): GitChange => ({ path, status: "M", additions: 1, deletions: 1, patch: brought });
+  const row = (name: string) => screen.findByRole("button", { name: new RegExp(`M\\s*${name}`) });
+
+  it("opens the short diffs that came with the list and leaves the others closed", async () => {
+    git([listed("a.txt", patch().patch), listed("long.txt")]);
+    render(panel());
+    expect((await row("a.txt")).closest(".diff-file")?.querySelector(".diff-table")).toBeTruthy();
+    expect((await row("long.txt")).closest(".diff-file")?.classList.contains("is-collapsed")).toBe(true);
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
+  it("keeps a file closed that the person closed, and opens a new one, when the list is read again", async () => {
+    git([listed("a.txt", patch().patch)]);
+    render(panel());
+    fireEvent.click(await row("a.txt"));
+    git([listed("a.txt", patch().patch), listed("b.txt", patch().patch)]);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh changes" }));
+    expect((await row("b.txt")).closest(".diff-file")?.querySelector(".diff-table")).toBeTruthy();
+    expect((await row("a.txt")).closest(".diff-file")?.classList.contains("is-collapsed")).toBe(true);
+  });
+
+  it("shows the last turn and the whole branch for reading only", async () => {
+    vi.mocked(api.review).mockResolvedValue({ changes: [{ path: "turn.txt", kind: "modify", patch: patch().patch }] });
+    render(panel());
+    fireEvent.click(screen.getByRole("radio", { name: "Last turn" }));
+    await screen.findByRole("button", { name: /turn\.txt/, pressed: true });
+    expect(api.review).toHaveBeenLastCalledWith("a", { scope: "turn", patches: true });
+    expect(screen.queryByRole("button", { name: /Undo|Discard|Stage/ })).toBeNull();
+
+    vi.mocked(api.changes).mockResolvedValue({ ...summary(), baseline: "origin/main",
+      changes: [{ ...listed("branch.txt", patch().patch), capabilities: {} }] });
+    fireEvent.click(screen.getByRole("radio", { name: "Branch" }));
+    await row("branch.txt");
+    expect(screen.getByText("compared with origin/main")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Undo|Discard|Stage/ })).toBeNull();
+  });
+});

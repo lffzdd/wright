@@ -12,20 +12,13 @@ import { ChangeFeedbackForm } from "./ChangeFeedbackForm";
 import { CommitBar } from "./CommitBar";
 import { RowStats } from "./RowStats";
 import { layoutRows } from "./changeTree";
-import { kindLetter, sessionRows, splitPath, sumStats, type Group, type Row } from "./changeRows";
+import { kindLetter, splitPath, sumStats, type Group, type Row } from "./changeRows";
+import {
+  errorText, gitGroups, groupsOf, keyOf, sameFile, useChangeListing, type ChangeView, type PatchState, type Selection,
+} from "./useChangeListing";
 
-type GroupListing = { revision?: string; rows: Row[] };
-type Listing = { owner: string; view: ChangeView; git?: boolean; groups: Partial<Record<Group, GroupListing>> };
-type ChangeView = "git" | "session";
-type Selection = { group: Group; path: string };
-
-const views: ChangeView[] = ["git", "session"];
-// Staged first, as it is what a commit will contain.
-const gitGroups: GitChangeScope[] = ["staged", "unstaged"];
-const message = (error: unknown) => error instanceof Error ? error.message : String(error);
-const keyOf = (selection: Selection) => `${selection.group}\u0000${selection.path}`;
-/** One open file's diff. `refresh` is the listing refresh it was fetched for, so a refresh refetches it. */
-type PatchState = { refresh: number; loading: boolean; value?: ChangePatch; error?: string };
+const views: ChangeView[] = ["git", "turn", "session", "branch"];
+const emptyText: Record<ChangeView, string> = { git: "working", turn: "turn", session: "session", branch: "branch" };
 /** Past this many files, "expand all" would fire too many diff requests at once. */
 const EXPAND_ALL_LIMIT = 30;
 
@@ -46,133 +39,48 @@ export function ChangesPanel({
 }) {
   const tr = useT();
   const [view, setView] = useState<ChangeView>("git");
-  const [listing, setListing] = useState<Listing | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [refresh, setRefresh] = useState(0);
-  // Several files can be open at once, as in a code host's review page.
-  const [expanded, setExpanded] = useState<Selection[]>([]);
-  const [patches, setPatches] = useState<Record<string, PatchState>>({});
   const [actionPending, setActionPending] = useState(false);
   const [note, setNote] = useState("");
   const [commitMessage, setCommitMessage] = useState("");
   const [feedback, setFeedback] = useState<{ group: Group; path: string; line?: DiffFeedbackLine } | null>(null);
-  const generation = useRef(0);
   const workingRef = useRef(onWorkingChanges);
   workingRef.current = onWorkingChanges;
   const sessionBusy = state.connection !== "connected" || ["running", "queued", "waiting_for_input", "cancelling"].includes(state.session.execution ?? state.session.status);
-  const wasBusy = useRef(false);
+  const {
+    owned, loading, error, expanded, setExpanded, patches, generation, reload,
+  } = useChangeListing({ sessionId, view, sessionBusy, onListed: (changes, isGit) => {
+    workingRef.current?.(changes);
+    if (isGit && uncommitted !== null && changes.length !== uncommitted) onChanged?.();
+  } });
 
   useEffect(() => { setCommitMessage(""); }, [sessionId]);
-
-  useEffect(() => {
-    ++generation.current;
-    setListing(null); setExpanded([]); setPatches({}); setNote("");
-    setActionPending(false); setFeedback(null);
-  }, [sessionId, view]);
-
-  useEffect(() => {
-    if (wasBusy.current && !sessionBusy) setRefresh((value) => value + 1);
-    wasBusy.current = sessionBusy;
-  }, [sessionBusy]);
-
-  // Show the spinner only when nothing for this session and view is on screen yet; a refresh keeps the old rows.
-  const startLoading = useEffectEvent(() => {
-    if (!listing || listing.view !== view || listing.owner !== sessionId) setLoading(true);
-  });
-  const reportListed = useEffectEvent((count: number) => {
-    if (uncommitted !== null && count !== uncommitted) onChanged?.();
-  });
-  useEffect(() => {
-    let current = true;
-    startLoading();
-    setError("");
-    const read = async (): Promise<Listing> => {
-      if (view === "session") {
-        const result = await api.review(sessionId);
-        const rows = sessionRows(result.changes);
-        return { owner: sessionId, view, groups: { session: { revision: result.revision, rows } } };
-      }
-      // Each group keeps its own revision: an action is checked against the
-      // exact scope it changes.
-      const [staged, unstaged] = await Promise.all(gitGroups.map((group) => api.changes(sessionId, group)));
-      const byPath = new Map([...staged.changes, ...unstaged.changes].map((row) => [row.path, row]));
-      if (current) workingRef.current?.([...byPath.values()]);
-      return { owner: sessionId, view, git: staged.git !== false && unstaged.git !== false, groups: {
-        staged: { revision: staged.revision, rows: staged.changes },
-        unstaged: { revision: unstaged.revision, rows: unstaged.changes },
-      } };
-    };
-    void read().then((result) => {
-      if (!current) return;
-      const paths = Object.values(result.groups).flatMap((group) => group?.rows.map((row) => row.path) ?? []);
-      setListing(result);
-      if (view === "git" && result.git) reportListed(new Set(paths).size);
-      setLoading(false);
-      setExpanded((open) => {
-        const listed = (selection: Selection) =>
-          result.groups[selection.group]?.rows.some((row) => row.path === selection.path);
-        const kept = open.filter(listed);
-        return kept.length === open.length ? open : kept;
-      });
-    }).catch((reason) => {
-      if (!current) return;
-      setError(message(reason)); setLoading(false); setListing(null);
-    });
-    return () => { current = false; };
-  }, [sessionId, view, refresh]);
+  useEffect(() => { setNote(""); setActionPending(false); setFeedback(null); }, [sessionId, view]);
 
   // The header's number moved, so the working tree did. Compared once per change: the two may differ for good.
   const followCount = useEffectEvent(() => {
     if (uncommitted === null || view !== "git" || loading || actionPending || !owned || fileCount === uncommitted) return;
-    setRefresh((value) => value + 1);
+    reload();
   });
   useEffect(() => followCount(), [uncommitted]);
 
-  // Fetch each open file's diff once per listing refresh; an old diff stays on screen while it reloads.
-  const expandedKey = expanded.map(keyOf).join("\u0001");
-  // `patches` is read, not watched: a fetch result must not start another fetch.
-  const fetchPatches = useEffectEvent(() => {
-    const owner = generation.current;
-    for (const selection of expanded) {
-      const key = keyOf(selection);
-      const entry = patches[key];
-      if (entry && entry.refresh === refresh) continue;
-      setPatches((current) => ({ ...current, [key]: { refresh, loading: true, value: current[key]?.value } }));
-      const request = selection.group === "session"
-        ? api.reviewPatch(sessionId, selection.path)
-        : api.patch(sessionId, selection.path, selection.group);
-      // A reply for an older refresh, or another session, changes nothing.
-      const settle = (done: { value?: ChangePatch; error?: string }) => {
-        if (generation.current !== owner) return;
-        setPatches((current) => current[key]?.refresh === refresh
-          ? { ...current, [key]: { refresh, loading: false, ...done } }
-          : current);
-      };
-      void request.then((value) => settle({ value })).catch((reason) => settle({ error: message(reason) }));
-    }
-  });
-  useEffect(() => fetchPatches(), [expandedKey, sessionId, refresh]);
-
-  const same = (a: Selection) => (b: Selection) => a.group === b.group && a.path === b.path;
-  const isOpen = (selection: Selection) => expanded.some(same(selection));
+  const isOpen = (selection: Selection) => expanded.some(sameFile(selection));
   const toggleOpen = (selection: Selection) => {
     setExpanded((open) => isOpen(selection)
-      ? open.filter((item) => !same(selection)(item))
+      ? open.filter((item) => !sameFile(selection)(item))
       : [...open, selection]);
     if (feedback && feedback.group === selection.group && feedback.path === selection.path) setFeedback(null);
   };
 
   const handledFocus = useRef(0);
   useEffect(() => {
-    if (!focus || handledFocus.current === focus.request || !listing || listing.owner !== sessionId || listing.view !== "git") return;
-    const group = gitGroups.find((item) => listing.groups[item]?.rows.some((row) => row.path === focus.path));
+    if (!focus || handledFocus.current === focus.request || owned?.view !== "git") return;
+    const group = gitGroups.find((item) => owned.groups[item]?.rows.some((row) => row.path === focus.path));
     if (!group) return;
     handledFocus.current = focus.request;
     const selection = { group, path: focus.path };
-    setExpanded((open) => open.some(same(selection)) ? open : [...open, selection]);
+    setExpanded((open) => open.some(sameFile(selection)) ? open : [...open, selection]);
     setFocusTarget(keyOf(selection));
-  }, [focus, listing, sessionId]);
+  }, [focus, owned, setExpanded]);
   // Bring a file opened from elsewhere into view once its row is rendered.
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -180,7 +88,7 @@ export function ChangesPanel({
     if (!focusTarget) return;
     const row = [...(panelRef.current?.querySelectorAll<HTMLElement>("[data-change-key]") ?? [])].find((item) => item.dataset.changeKey === focusTarget);
     if (row) { row.scrollIntoView?.({ block: "start" }); setFocusTarget(null); }
-  }, [focusTarget, listing]);
+  }, [focusTarget, owned]);
   // File heads stick under the panel header, whatever height it wraps to.
   const topRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -194,8 +102,7 @@ export function ChangesPanel({
     return () => observer.disconnect();
   }, []);
 
-  const owned = listing?.owner === sessionId && listing.view === view ? listing : null;
-  const groupsShown: Group[] = view === "session" ? ["session"] : gitGroups;
+  const groupsShown = groupsOf(view);
   const rowsOf = (group: Group) => owned?.groups[group]?.rows ?? [];
   const revisionOf = (group: Group) => owned?.groups[group]?.revision;
   const allRows = groupsShown.flatMap(rowsOf);
@@ -221,7 +128,7 @@ export function ChangesPanel({
   const bulkBlocked = (group: Group, action: ChangeAction) => rowsOf(group).some((row) => !allowed(action)(row));
   const unavailableUndo = rowsOf("session").length - targetsFor("session", "undo").length;
   const partial = (row: Row) => rowsOf("staged").some((other) => other.path === row.path) && rowsOf("unstaged").some((other) => other.path === row.path);
-  const rowState = (row: Row) => row.review
+  const rowState = (row: Row) => row.review?.state
     ? tr(`web.changes.state.${row.review.committed ? "committed" : row.review.state}`)
     : [row.untracked ? tr("web.changes.new_badge") : "", partial(row) ? tr("web.changes.partial_badge") : ""].filter(Boolean).join(" · ");
 
@@ -257,9 +164,9 @@ export function ChangesPanel({
         // The Git view compares its new list with the header itself.
         if (action === "undo" || uncommitted === null) onChanged?.();
       }
-      setRefresh((value) => value + 1);
+      reload();
     } catch (reason) {
-      if (generation.current === owner) { setNote(message(reason)); setRefresh((value) => value + 1); }
+      if (generation.current === owner) { setNote(errorText(reason)); reload(); }
     } finally { if (generation.current === owner) setActionPending(false); }
   };
 
@@ -311,6 +218,7 @@ export function ChangesPanel({
 
   const bulkButton = (group: Group, action: ChangeAction, label: string, danger = false) => <button type="button" className={`button sm${danger ? " ghost changes-danger changes-bulk-danger" : " outline"}`} disabled={blocked(group) || bulkBlocked(group, action) || !targetsFor(group, action).length} title={bulkBlocked(group, action) ? tr("web.changes.bulk_unavailable") : undefined} onClick={() => void act(action, group, targetsFor(group, action))}>{label}</button>;
   const groupActions = (group: Group) => {
+    if (group === "turn" || group === "branch") return null;
     if (group === "staged") return bulkButton(group, "unstage", tr("web.changes.unstage_all"));
     if (group === "unstaged") {
       return <>
@@ -414,12 +322,15 @@ export function ChangesPanel({
           {allRows.length > 0 && (allRows.length <= EXPAND_ALL_LIMIT || expanded.length > 0) && <button type="button"
             className="icon-button sm" onClick={toggleAll} aria-label={expandLabel} title={expandLabel}>
             {collapseOnly ? <ArrowsInLineVertical size={14} /> : <ArrowsOutLineVertical size={14} />}</button>}
-          <button type="button" className="icon-button sm" aria-label={tr("web.changes.refresh")} title={tr("web.changes.refresh")} disabled={loading || actionPending} aria-busy={loading} onClick={() => setRefresh((value) => value + 1)}><ArrowClockwise size={14} className={loading ? "is-spinning" : undefined} /></button>
+          <button type="button" className="icon-button sm" aria-label={tr("web.changes.refresh")} title={tr("web.changes.refresh")} disabled={loading || actionPending} aria-busy={loading} onClick={() => reload()}><ArrowClockwise size={14} className={loading ? "is-spinning" : undefined} /></button>
         </div>
       </div>
       {showSummary && <div className="changes-summary pane-head">
         <b>{tr(fileCount === 1 ? "web.changes.count_one" : "web.changes.count", { count: fileCount })}</b>
         <span className="diff-stat"><span className="add stat-add">+{stats.add}</span><span className="del stat-del">−{stats.del}</span></span>
+        {view === "branch" && owned.baseline && <small className="changes-baseline">
+          {owned.baseline === "HEAD" ? tr("web.changes.compared_with_last")
+            : tr("web.changes.compared_with", { name: owned.baseline })}</small>}
         <span className="grow" />
         {soloGroup && <div className="changes-actions">{groupActions(soloGroup)}</div>}
       </div>}
@@ -431,7 +342,7 @@ export function ChangesPanel({
     {error && <p className="form-error" role="alert">{error}</p>}
     {note && <p className="changes-note" role="status">{note}</p>}
     {owned?.git === false && <p className="hint">{tr("web.changes.no_git")}</p>}
-    {!loading && owned && !error && owned.git !== false && !allRows.length && <div className="pane-empty"><Check size={26} aria-hidden="true" /><p className="empty-small">{tr(`web.changes.empty.${view === "git" ? "working" : "session"}`)}</p></div>}
+    {!loading && owned && !error && owned.git !== false && !allRows.length && <div className="pane-empty"><Check size={26} aria-hidden="true" /><p className="empty-small">{tr(`web.changes.empty.${emptyText[view]}`)}</p></div>}
     {soloGroup === "session" && unavailableUndo > 0 && <p className="hint">{tr("web.changes.undo_unavailable", { count: unavailableUndo })}</p>}
     {soloGroup && groupBlockedHint(soloGroup) && <p className="hint">{tr("web.changes.bulk_unavailable")}</p>}
     {owned?.git !== false && groupsShown.map(groupSection)}

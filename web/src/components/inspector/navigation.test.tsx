@@ -34,7 +34,7 @@ it("keeps keyboard focus inside an open drawer", () => {
 });
 
 it("expands the diff under the file row without a dialog or patch card", async () => {
-  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => ({ ok: true, json: async () => String(input).split("?")[0].endsWith("/changes/a.txt") ? { path: "a.txt", binary: false, truncated: false, revision: "r1", patch: "diff --git a/a.txt b/a.txt\nindex 111..222 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n" } : { changes: String(input).endsWith("/changes?scope=unstaged") ? [{ path: "a.txt", status: "M" }] : [] } })));
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => ({ ok: true, json: async () => String(input).split("?")[0].endsWith("/changes/a.txt") ? { path: "a.txt", binary: false, truncated: false, revision: "r1", patch: "diff --git a/a.txt b/a.txt\nindex 111..222 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n" } : { changes: String(input).includes("/changes?scope=unstaged") ? [{ path: "a.txt", status: "M" }] : [] } })));
   render(<Inspector state={state} sessionId="s" open close={() => undefined} />);
   fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
   const row = await screen.findByRole("button", { name: /M\s*a.txt/ });

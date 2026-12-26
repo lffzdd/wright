@@ -2,7 +2,7 @@ import type { GitChange, GitChangeScope, ReviewChange } from "../../types";
 
 /** A changed file as the Changes panel lists it; session rows carry their review record. */
 export type Row = GitChange & { review?: ReviewChange };
-export type Group = GitChangeScope | "session";
+export type Group = GitChangeScope | "session" | "turn";
 
 export const splitPath = (path: string) => {
   const index = path.lastIndexOf("/");
@@ -18,9 +18,9 @@ const REVIEW_STATUS: Record<string, string> = { add: "A", delete: "D" };
 /** A session review row in the shape of a git row; a rename shows once, under its new path. */
 export function sessionRows(changes: ReviewChange[]): Row[] {
   // A session diff is about recorded Agent writes, not every old dirty
-  // file saved in the journal baseline.
-  const recorded = changes.filter((item) =>
-    item.origin === "task" || ["task", "accepted", "conflict", "unsafe"].includes(item.state));
+  // file saved in the journal baseline. One turn's changes carry no state, and all of them count.
+  const recorded = changes.filter((item) => item.state === undefined
+    || item.origin === "task" || ["task", "accepted", "conflict", "unsafe"].includes(item.state ?? ""));
   const renamedAway = (item: ReviewChange) => item.display_kind === "rename" && item.kind === "delete"
     && changes.some((other) => other.path === item.rename_with && other.rename_with === item.path);
   return recorded.filter((item) => !renamedAway(item)).map((item) => {
@@ -30,7 +30,7 @@ export function sessionRows(changes: ReviewChange[]): Row[] {
       old_path: renamed && item.kind !== "delete" ? item.rename_with : undefined,
       status: renamed ? "R" : REVIEW_STATUS[item.kind ?? ""] ?? "M",
       additions: item.additions, deletions: item.deletions, binary: item.binary,
-      truncated: item.truncated, reason: item.reason, review: item,
+      truncated: item.truncated, reason: item.reason, patch: item.patch, review: item,
     };
   });
 }

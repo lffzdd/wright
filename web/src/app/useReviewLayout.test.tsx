@@ -1,0 +1,62 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useReviewLayout } from "./useReviewLayout";
+import { useWorkspaceLayout } from "./useWorkspaceLayout";
+
+const original = window.innerWidth;
+
+function resize(width: number) {
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  window.dispatchEvent(new Event("resize"));
+}
+
+const saved = vi.fn();
+beforeEach(() => { localStorage.clear(); saved.mockReset(); vi.stubGlobal("fetch", saved); });
+afterEach(() => { resize(original); vi.unstubAllGlobals(); });
+
+function start(width = 1600) {
+  resize(width);
+  const { result } = renderHook(() => {
+    const layout = useWorkspaceLayout();
+    return { layout, review: useReviewLayout(layout, true) };
+  });
+  act(() => result.current.layout.applyPreferences({ inspector_open: true, inspector_width: 400, sidebar_width: 280 }));
+  const show = (tab: "task" | "changes" | "files") => act(() =>
+    result.current.layout.inspectorView.onTab(tab));
+  const now = () => [result.current.review.sidebarOpen, result.current.review.inspectorWidth];
+  return { result, show, now };
+}
+
+it("takes half the window for the changes and gives everything back afterwards", () => {
+  const { show, now } = start();
+  expect(now()).toEqual([true, 400]);
+  show("changes");
+  expect(now()).toEqual([false, 800]);
+  show("files");
+  expect(now()).toEqual([false, 800]);
+  show("task");
+  expect(now()).toEqual([true, 400]);
+  show("files");
+  expect(now()).toEqual([true, 400]);
+  expect(saved).not.toHaveBeenCalled();
+});
+
+it("lets the person bring the session list back, and leaves the conversation its room", () => {
+  const { result, show, now } = start(1300);
+  show("changes");
+  act(() => result.current.review.toggleRail());
+  expect(now()).toEqual([true, 510]);
+  act(() => result.current.review.commitInspectorWidth(5000));
+  expect(now()).toEqual([true, 540]);
+});
+
+it("remembers the width of a review apart from the usual one", () => {
+  const { result, show, now } = start();
+  show("changes");
+  act(() => result.current.review.commitInspectorWidth(950));
+  show("task");
+  expect(now()).toEqual([true, 400]);
+  show("changes");
+  expect(now()).toEqual([false, 950]);
+  expect(saved).not.toHaveBeenCalled();
+});

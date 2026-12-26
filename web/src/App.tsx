@@ -17,6 +17,7 @@ import { LOCAL_DRAFT, useDrafts } from "./app/useDrafts";
 import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
 import { useGitStatus } from "./app/useGitStatus";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
+import { useReviewLayout } from "./app/useReviewLayout";
 import { useServerLatency } from "./app/useServerLatency";
 import { useSessionActions } from "./app/useSessionActions";
 import { useSessionList } from "./app/useSessionList";
@@ -67,8 +68,7 @@ export default function App() {
   const fail = (error: unknown) => setFatal(String(error));
   const layout = useWorkspaceLayout();
   const {
-    railOpen, setRailOpen, sidebarOpen, sidebarWidth, setSidebarWidth, commitSidebarWidth, toggleRail,
-    inspectorOpen, inspectorWidth, setInspectorWidth, commitInspectorWidth, inspectorView,
+    railOpen, setRailOpen, sidebarWidth, setSidebarWidth, commitSidebarWidth, inspectorOpen, inspectorView,
     narrowInspector, setNarrowInspector, compactViewport, openInspector, closeInspector, toggleInspector,
   } = layout;
   const appearance = useAppearance();
@@ -110,6 +110,9 @@ export default function App() {
     selected, browsing, setBrowsing: list.setBrowsing, sessions, workspaceId, refreshSessions,
     draftsRef: drafts.draftsRef, updateDraft, setFatal,
   });
+  const {
+    sidebarOpen, toggleRail, inspectorWidth, inspectorMax, setInspectorWidth, commitInspectorWidth,
+  } = useReviewLayout(layout, Boolean(!page && state && selected));
   const shellsBusy = useShellsBusy(selectedProjectId || null, Boolean(state) && !terminal.open);
   const git = useGitStatus({ state, projectId: booted ? selectedProjectId || null : null, shellsBusy,
     launchBranch: workspaceId.current === workspaces.launchId.current ? project?.branch : null });
@@ -367,7 +370,7 @@ export default function App() {
         </> : emptyPane}
       </main>}
       {!page && state && selected && inspectorOpen && !compactViewport ? (
-        <InspectorResizeHandle width={inspectorWidth}
+        <InspectorResizeHandle width={inspectorWidth} max={inspectorMax}
           onWidthChange={setInspectorWidth} onCommit={commitInspectorWidth} />
       ) : null}
       {!page && state && selected ? <OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}

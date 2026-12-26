@@ -228,7 +228,8 @@ export const api = {
   attachmentUrl: (id: string, attachmentId: string) => `/api/v1/sessions/${id}/attachments/${attachmentId}`,
   attachmentThumbnailUrl: (id: string, attachmentId: string) => `/api/v1/sessions/${id}/attachments/${attachmentId}/thumbnail`,
   artifactUrl: (id: string, artifactId: string) => `/api/v1/sessions/${id}/artifacts/${artifactId}`,
-  changes: (id: string, scope: GitChangeScope = "working") => json<ChangesSummary>(`/api/v1/sessions/${id}/changes${scope === "working" ? "" : `?scope=${scope}`}`),
+  changes: (id: string, scope: GitChangeScope = "working", patches = false) =>
+    json<ChangesSummary>(`/api/v1/sessions/${id}/changes${scope === "working" ? "" : `?scope=${scope}`}${patches ? "&patches=true" : ""}`),
   patch: (id: string, path: string, scope: GitChangeScope = "working") => json<ChangePatch>(`/api/v1/sessions/${id}/changes/${path.split("/").map(encodeURIComponent).join("/")}${scope === "working" ? "" : `?scope=${scope}`}`),
   changeAction: (id: string, body: { action: ChangeAction; scope: GitChangeScope; paths: string[]; expected_revision: string; hunk?: number; message?: string; confirm?: boolean }) => json<ChangeActionResult>(`/api/v1/sessions/${id}/changes/actions`, { method: "POST", body: JSON.stringify(body) }),
   workspaces: () => json<{ selected_project_id: string | null; projects: Array<{ project_id: string; name: string; root: string; selected?: boolean; exists?: boolean }> }>("/api/v1/workspaces"),
@@ -301,8 +302,10 @@ export const api = {
       method: "POST", body: JSON.stringify({ expected_version, confirm: true }),
     }),
   sandbox: (sessionId: string, action: "setup" | "cleanup") => json<SandboxStatus>(`/api/v1/sessions/${sessionId}/sandbox`, { method: "POST", body: JSON.stringify({ action }) }),
-  review: (sessionId: string) => json<ReviewSummary>(`/api/v1/sessions/${sessionId}/review`),
-  reviewPatch: (sessionId: string, path: string) => json<ChangePatch>(`/api/v1/sessions/${sessionId}/review/patch?path=${encodeURIComponent(path)}`),
+  review: (sessionId: string, { scope, patches }: { scope: "session" | "turn"; patches: boolean }) =>
+    json<ReviewSummary>(`/api/v1/sessions/${sessionId}/review?scope=${scope}&patches=${patches}`),
+  reviewPatch: (sessionId: string, path: string, scope: "session" | "turn" = "session") =>
+    json<ChangePatch>(`/api/v1/sessions/${sessionId}/review/patch?path=${encodeURIComponent(path)}&scope=${scope}`),
   reviewAction: (sessionId: string, action: "accept" | "revert", paths: string[], expectedRevision?: string) => json<ChangeActionResult>(`/api/v1/sessions/${sessionId}/review/${action}`, { method: "POST", body: JSON.stringify({ confirm: true, paths, expected_revision: expectedRevision }) }),
   memory: (projectId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory`),
   createFact: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts`, { method: "POST", body: JSON.stringify(body) }),
