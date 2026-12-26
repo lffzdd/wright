@@ -299,10 +299,14 @@ describe("SettingsPage rows", () => {
     page();
     openSection("Context & cost");
     const limit = await screen.findByLabelText("Context limit");
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "llm.context_limit must be at least 0" }), { status: 400 })));
+    const refusal = {
+      message: "llm.context_limit must be at least 0",
+      code: "error.setting_minimum", params: { key: "llm.context_limit", minimum: "0" },
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: refusal }), { status: 400 })));
     fireEvent.change(limit, { target: { value: "-1" } });
     fireEvent.blur(limit);
-    expect((await screen.findByRole("alert")).textContent).toBe("llm.context_limit must be at least 0");
+    expect((await screen.findByRole("alert")).textContent).toBe("Context limit must be at least 0.");
   });
 
   it("matches trigger width and aligns settings dropdowns to the right edge", async () => {

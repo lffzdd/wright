@@ -4986,7 +4986,13 @@ export function present(
   code: string | undefined, params: Record<string, string> | undefined, fallback: string,
 ): string {
   if (!code || (EN[code] === undefined && ZH[code] === undefined)) return fallback;
-  return t(code, params ?? {});
+  return t(code, code.startsWith("error.setting_") ? withSettingName(params) : params ?? {});
+}
+
+/** The page shows settings by name; their keys are for the terminal and the files. */
+function withSettingName(params: Record<string, string> = {}): Record<string, string> {
+  const name = `web.setting.${params.key}`;
+  return t(name) === name ? params : { ...params, key: t(name) };
 }
 
 export function useT(): typeof t {
