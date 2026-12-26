@@ -3,7 +3,7 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { useCodeWrap } from "./codeWrap";
-import { parseFileReference } from "./fileRef";
+import { isPicture, parseFileLink, parseFileReference, type FileReference } from "./fileRef";
 import { languageForFence, useHighlight } from "./highlight";
 import { useFileContext, useOpenFile } from "./openFile";
 import { useT } from "../../i18n";
@@ -36,19 +36,30 @@ markdownRenderer.codespan = function (token) {
 /** The mark of a task as text: a form field would be cut out with the rest of the forms. */
 markdownRenderer.checkbox = ({ checked }) => `<span class="task-check">${checked ? "☑" : "☐"}</span> `;
 
-/** A picture beside the file has no address here, so its name stands for it. */
+/** A picture in the project is drawn once the server found it; until then its name stands for it. */
 markdownRenderer.image = function (token) {
   if (/^(?:https?:|data:|\/api\/)/i.test(token.href)) return baseRenderer.image.call(this, token);
-  return token.text ? `<em>${escapeAttr(token.text)}</em>` : "";
+  const ref = parseFileLink(token.href);
+  const name = token.text || ref?.path.replace(/^\.\//, "") || "";
+  if (!ref) return name && `<em>${escapeAttr(name)}</em>`;
+  return `<span class="md-picture" data-picture-path="${escapeAttr(ref.path)}"><em>${escapeAttr(name)}</em></span>`;
 };
+
+/** A file opens in the side panel. Its address would lead out of the conversation, to a page that does not exist. */
+function fileLink(ref: FileReference, content: string): string {
+  const line = ref.line === undefined ? "" : ` data-file-line="${ref.line}"`;
+  return `<a href="#" title="${escapeAttr(ref.path.replace(/^\.\//, ""))}" data-file-path="${escapeAttr(ref.path)}"${line}>${content}</a>`;
+}
 
 /** A web address opens beside the console: following it here would leave the conversation. */
 markdownRenderer.link = function (token) {
+  const ref = parseFileLink(token.href);
+  if (ref) return fileLink(ref, this.parser.parseInline(token.tokens));
   const html = baseRenderer.link.call(this, token);
   return /^https?:/i.test(token.href) ? html.replace(/^<a /, '<a target="_blank" rel="noopener noreferrer" ') : html;
 };
 
-const ALLOWED_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|file):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i;
+const ALLOWED_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i;
 
 function sanitizeHtml(html: string): string {
   return DOMPurify.sanitize(html, {
@@ -174,73 +185,60 @@ const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string; lang?:
   );
 });
 
+/** Puts the picture where its name stands. One that cannot be loaded leaves the name. */
+function drawPicture(node: HTMLElement, path: string, url: string) {
+  if (node.querySelector("img")) return;
+  const name = node.textContent ?? "";
+  const picture = document.createElement("img");
+  picture.alt = name;
+  picture.title = path;
+  picture.onerror = () => { node.textContent = name; };
+  picture.src = url;
+  node.replaceChildren(picture);
+  node.setAttribute("data-file-path", path);
+}
+
 const HtmlChunk = memo(function HtmlChunk({ html }: { html: string }) {
   const openFile = useOpenFile();
-  const { resolve, requestResolve } = useFileContext();
+  const { resolve, requestResolve, pictureUrl } = useFileContext();
   const containerRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const root = containerRef.current;
     if (!root) return;
-    const nodes = root.querySelectorAll<HTMLElement>("code[data-file-path]");
-    for (const node of nodes) {
+    for (const node of root.querySelectorAll<HTMLElement>("code[data-file-path], a[data-file-path]")) {
       const rawPath = node.getAttribute("data-file-path");
-      if (!openFile || !rawPath) {
-        node.removeAttribute("data-file-resolvable");
-        continue;
-      }
+      const resolved = openFile && rawPath ? resolve(rawPath) : null;
+      if (typeof resolved === "string") node.setAttribute("data-file-resolvable", "true");
+      else node.removeAttribute("data-file-resolvable");
+      if (resolved === undefined && rawPath) requestResolve?.(rawPath);
+    }
+    if (!pictureUrl) return;
+    for (const node of root.querySelectorAll<HTMLElement>("[data-picture-path]")) {
+      const rawPath = node.getAttribute("data-picture-path") ?? "";
+      if (!isPicture(rawPath)) continue;
       const resolved = resolve(rawPath);
-      if (typeof resolved === "string") {
-        node.setAttribute("data-file-resolvable", "true");
-      } else {
-        node.removeAttribute("data-file-resolvable");
-        if (resolved === undefined) requestResolve?.(rawPath);
-      }
+      if (typeof resolved === "string") drawPicture(node, resolved, pictureUrl(resolved));
+      else if (resolved === undefined) requestResolve?.(rawPath);
     }
-    if (!openFile) return;
-    const anchors = root.querySelectorAll<HTMLAnchorElement>("a[href]");
-    for (const anchor of anchors) {
-      const href = anchor.getAttribute("href");
-      const ref = href ? parseFileReference(href) : null;
-      if (ref && resolve(ref.path) === undefined) {
-        requestResolve?.(ref.path);
-      }
-    }
-  }, [html, openFile, resolve, requestResolve]);
+  }, [html, openFile, resolve, requestResolve, pictureUrl]);
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (!openFile) return;
     const target = event.target;
-    if (!(target instanceof Element)) return;
-
-    const codeRef = target.closest("[data-file-path]");
-    if (codeRef) {
-      const rawPath = codeRef.getAttribute("data-file-path");
-      if (!rawPath) return;
-      const resolved = resolve(rawPath);
-      if (typeof resolved !== "string") return;
-      const rawLine = codeRef.getAttribute("data-file-line");
-      const line = rawLine ? Number(rawLine) : undefined;
-      openFile(resolved, line);
-      return;
-    }
-
-    const anchor = target.closest("a[href]");
-    if (!anchor) return;
-    const href = anchor.getAttribute("href");
-    if (!href) return;
-    const ref = parseFileReference(href);
-    if (!ref) return;
-    event.preventDefault();
-    const resolved = resolve(ref.path);
-    if (typeof resolved === "string") openFile(resolved, ref.line);
+    const node = target instanceof Element ? target.closest("[data-file-path]") : null;
+    if (!node) return;
+    if (node instanceof HTMLAnchorElement) event.preventDefault();
+    const rawPath = node.getAttribute("data-file-path") ?? "";
+    const resolved = node.hasAttribute("data-picture-path") ? rawPath : resolve(rawPath);
+    const line = node.getAttribute("data-file-line");
+    if (typeof resolved === "string") openFile?.(resolved, line ? Number(line) : undefined);
   };
 
   return (
     <div
       ref={containerRef}
       className="markdown-chunk"
-      onClick={openFile ? handleClick : undefined}
+      onClick={handleClick}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

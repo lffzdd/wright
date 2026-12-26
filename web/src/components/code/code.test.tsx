@@ -5,7 +5,7 @@ import { ToolCard, toolCardFromState, toolCardFromTimeline } from "../cards/Tool
 import { CodeView } from "./CodeView";
 import { CodeWrapContext } from "./codeWrap";
 import { MarkdownContent } from "./Markdown";
-import { parseFileReference } from "./fileRef";
+import { parseFileLink, parseFileReference } from "./fileRef";
 import { languageForPath } from "./highlight";
 import { LatestPlanContext } from "../timeline/latestPlan";
 import { FileContext, OpenFileContext } from "./openFile";
@@ -249,6 +249,47 @@ it("highlights and opens only server-verified files and requests resolution for 
   fireEvent.click(screen.getByText("web"));
   expect(openFile).toHaveBeenCalledTimes(countBefore);
   expect(container.querySelector('[data-file-path="v1.2.3"]')).toBeNull();
+});
+
+it("reads any name in a link, with the addresses models write", () => {
+  expect(parseFileLink("sandbox:/repo/clean.csv")).toEqual({ path: "/repo/clean.csv" });
+  expect(parseFileLink("sandbox:///repo/clean.csv")).toEqual({ path: "/repo/clean.csv" });
+  expect(parseFileLink("file:///repo/a%20b.md#L5")).toEqual({ path: "/repo/a b.md", line: 5 });
+  expect(parseFileLink("%E6%8A%A5%E5%91%8A.md")).toEqual({ path: "./报告.md" });
+  expect(parseFileLink("./out/")).toEqual({ path: "./out" });
+  for (const other of ["https://example.com", "mailto:a@example.com", "#part", "//example.com/a", "javascript:alert(1)"]) {
+    expect(parseFileLink(other)).toBeNull();
+  }
+});
+
+it("opens a linked file in the panel and never leaves the page for one", () => {
+  const openFile = vi.fn();
+  const resolve = (path: string) => (path === "/repo/clean.csv" ? "clean.csv" : null);
+  render(<FileContext.Provider value={{ resolve }}><OpenFileContext.Provider value={openFile}>
+    <MarkdownContent content={"[data](sandbox:/repo/clean.csv) and [gone](gone.csv)"} />
+  </OpenFileContext.Provider></FileContext.Provider>);
+  expect(fireEvent.click(screen.getByText("data"))).toBe(false);
+  expect(openFile).toHaveBeenCalledWith("clean.csv", undefined);
+  expect(fireEvent.click(screen.getByText("gone"))).toBe(false);
+  expect(openFile).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("gone").hasAttribute("data-file-resolvable")).toBe(false);
+});
+
+it("draws a picture of the project in the answer, and names one that is not there", () => {
+  const openFile = vi.fn();
+  const resolve = (path: string) => (path === "out/sales.png" ? path : null);
+  render(<FileContext.Provider value={{ resolve, pictureUrl: (path) => `/picture?path=${path}` }}>
+    <OpenFileContext.Provider value={openFile}>
+      <MarkdownContent content={"![Sales](out/sales.png)\n\n![Lost](lost.png)"} />
+    </OpenFileContext.Provider></FileContext.Provider>);
+  const picture = screen.getByRole("img", { name: "Sales" });
+  expect(picture.getAttribute("src")).toBe("/picture?path=out/sales.png");
+  fireEvent.click(picture);
+  expect(openFile).toHaveBeenCalledWith("out/sales.png", undefined);
+  expect(screen.getByText("Lost")).toBeTruthy();
+  fireEvent.error(picture);
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.getByText("Sales")).toBeTruthy();
 });
 
 it("opens web links beside the console, while other links stay in it", () => {

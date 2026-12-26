@@ -78,7 +78,12 @@ export function useFileResolver(
     [resolvedMap],
   );
 
-  return useMemo(() => ({ resolve, requestResolve }), [resolve, requestResolve]);
+  const pictureUrl = useMemo(
+    () => (sessionId ? (path: string) => api.pictureUrl(sessionId, path, projectId) : undefined),
+    [sessionId, projectId],
+  );
+
+  return useMemo(() => ({ resolve, requestResolve, pictureUrl }), [resolve, requestResolve, pictureUrl]);
 }
 
 /** The resolver for text about a session, wherever it shows: the conversation or the side panel. */

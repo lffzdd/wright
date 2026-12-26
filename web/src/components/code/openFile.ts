@@ -12,6 +12,8 @@ export type FileResolverMeta = {
    */
   resolve: (rawPath: string) => string | null | undefined;
   requestResolve?: (rawPath: string) => void;
+  /** Where the page gets a picture of the project from. */
+  pictureUrl?: (path: string) => string;
 };
 
 const EMPTY_RESOLVER: FileResolverMeta = {

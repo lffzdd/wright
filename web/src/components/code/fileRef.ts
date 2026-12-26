@@ -6,6 +6,7 @@ const KNOWN_EXTENSIONS = new Set([
   "txt", "env", "ini", "cfg", "conf", "xml", "svg",
   "java", "kt", "swift", "c", "cc", "cpp", "h", "hpp",
   "rb", "php", "vue", "svelte",
+  "png", "jpg", "jpeg", "gif", "webp", "csv", "tsv", "pdf", "docx", "xlsx", "pptx", "ipynb", "log", "diff", "patch",
 ]);
 
 const KNOWN_FILENAMES = new Set([
@@ -22,7 +23,9 @@ export type FileReference = {
   line?: number;
 };
 
-function stripFileScheme(raw: string): string | null {
+function stripFileScheme(raw: string): string {
+  // Some models write the links of their own sandbox, such as `sandbox:/repo/out.csv`.
+  if (/^sandbox:/i.test(raw)) return raw.replace(/^sandbox:(?:\/\/(?=\/))?/i, "");
   if (!raw.startsWith("file://")) return raw;
   const rest = raw.slice("file://".length);
   const path = rest.startsWith("/") ? rest : `/${rest.replace(/^[^/]*/, "")}`;
@@ -86,3 +89,25 @@ export function parseFileReference(raw: string): FileReference | null {
 
 /** Whether the page can draw this file itself. */
 export const isPicture = (path: string) => /\.(?:png|jpe?g|gif|webp|svg)$/i.test(path);
+
+/**
+ * The file a link points to, or null for a web address or a part of the page.
+ * A link says that it is one, so any name counts, with spaces or in any language.
+ * A bare name gets `./`: it is the file at the top, not any file of that name.
+ */
+export function parseFileLink(href: string): FileReference | null {
+  const trimmed = href.trim();
+  if (!trimmed || trimmed.length > 1000 || /^(?:#|\/\/|\/api\/)/.test(trimmed)) return null;
+  let target = stripFileScheme(trimmed);
+  try {
+    target = decodeURIComponent(target);
+  } catch {
+    // A percent sign of its own.
+  }
+  const { path: rawPath, line } = splitLineSuffix(target);
+  if (SCHEME_PREFIX.test(rawPath) && !/^[a-zA-Z]:[\\/]/.test(rawPath)) return null;
+  const clean = rawPath.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+  if (!clean) return null;
+  const path = clean.includes("/") ? clean : `./${clean}`;
+  return line ? { path, line } : { path };
+}

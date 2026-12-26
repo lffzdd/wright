@@ -199,8 +199,12 @@ def _normalize_candidate(root_resolved: Path, raw: str) -> str:
     if not text:
         return ""
     text = text.removeprefix("file://")
-    root_prefix = root_resolved.as_posix().rstrip("/") + "/"
-    text = text.removeprefix(root_prefix)
+    if Path(text).is_absolute():
+        try:
+            text = Path(text).resolve().relative_to(root_resolved).as_posix()
+        except (OSError, ValueError):
+            return ""
+        text = "" if text == "." else text
     while text.startswith("./"):
         text = text[2:]
     return text.strip()
@@ -251,7 +255,10 @@ def resolve_file_references(
         if not norm or norm.endswith("/"):
             resolved[raw] = None
             continue
-        if "/" in norm:
+        # An address from the top, unlike a name in passing, which several files may have.
+        if raw.startswith(("./", "/", "file://")) and (root_resolved / norm).is_file() and "/" not in norm:
+            resolved[raw] = norm
+        elif "/" in norm:
             try:
                 target = resolve_inside(root_resolved, norm)
             except PathRejected:
@@ -299,7 +306,8 @@ def resolve_file_references(
             if len(under_ctx_dir) == 1:
                 resolved[raw] = under_ctx_dir[0]
                 continue
-        resolved[raw] = None
+        # Git leaves out ignored files, such as results.
+        resolved[raw] = basename if not matches and (root_resolved / basename).is_file() else None
 
     return resolved
 

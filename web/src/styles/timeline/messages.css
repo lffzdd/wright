@@ -139,6 +139,13 @@ html.light .code-block pre code {
 .markdown-body { color: var(--text); overflow-wrap: anywhere; }
 .markdown-body hr { height: 0; margin: 14px 0; border: 0; border-top: 1px solid var(--border); }
 .markdown-body ul, .markdown-body ol { margin: 0 0 8px; padding-left: 1.25rem; }
+/* A file link that leads nowhere is only its text. */
+.markdown-body a[data-file-path]:not([data-file-resolvable]) { color: inherit; cursor: text; text-decoration: none; }
+.md-picture img {
+  display: block; max-width: 100%; max-height: 420px; margin: 6px 0;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
+}
+.markdown-body[data-can-open="true"] .md-picture img { cursor: zoom-in; }
 .markdown-body blockquote {
   margin: 0 0 8px;
   padding: 6px 10px;
