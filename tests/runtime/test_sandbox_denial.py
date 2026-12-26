@@ -11,6 +11,7 @@ from wright.application.command import sandbox_denial
 from wright.application.command.sandbox_denial import (
     describe_sandbox_denial,
     needs_outside_message,
+    other_process_message,
     sandbox_denial_message,
 )
 from wright.domain.gateway.runtime_types import ExecutionPath
@@ -167,3 +168,20 @@ def test_a_program_with_its_own_sandbox_is_not_a_blocked_path(tmp_path):
     output = "error: Invalid manifest\nsandbox-exec: sandbox_apply: Operation not permitted"
     assert describe_sandbox_denial(output, grant(tmp_path)) is None
     assert "--disable-sandbox" in needs_outside_message(output, grant(tmp_path))
+
+
+@pytest.mark.parametrize("output", [
+    "lsof: can't get PID byte count: Operation not permitted\nkill: usage: kill [-s sigspec] pid",
+    "/bin/bash: line 1: kill: (4242) - Operation not permitted",
+    "kill: kill 4242 failed: operation not permitted",
+    "pkill: signalling pid 4242: Operation not permitted",
+])
+def test_reaching_for_another_commands_process_points_at_shell_kill(tmp_path, output):
+    said = other_process_message(output, grant(tmp_path), [("cmd_1", "node\n server.js")])
+    assert "shell_kill" in said and "cmd_1 (node server.js)" in said
+    assert "shell_kill" not in other_process_message(output, grant(tmp_path), [])
+    assert not other_process_message(output, grant(tmp_path, "host"), [])
+
+
+def test_a_blocked_file_is_not_taken_for_a_process(tmp_path):
+    assert not other_process_message("cat: /x/kill: Operation not permitted", grant(tmp_path), [])

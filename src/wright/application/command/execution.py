@@ -39,6 +39,7 @@ from .sandbox_denial import (
     describe_sandbox_denial,
     needs_outside_message,
     network_denial_message,
+    other_process_message,
     sandbox_denial_message,
 )
 
@@ -312,17 +313,23 @@ class CommandExecution:
             data["message"] = network_denial_message(network_denials, succeeded=process.returncode == 0)
         if process.returncode == 0:
             return CommandOutcome(True, data=data)
-        denial = describe_sandbox_denial(page.text, getattr(execution, "grant", None))
-        if denial is not None:
+        grant = getattr(execution, "grant", None)
+        if process_hint := other_process_message(page.text, grant, self._left_running()):
+            data["message"] = process_hint
+        elif (denial := describe_sandbox_denial(page.text, grant)) is not None:
             data["sandbox_denial"] = denial
             data["message"] = sandbox_denial_message(denial)
-        elif outside := needs_outside_message(page.text, getattr(execution, "grant", None)):
+        elif outside := needs_outside_message(page.text, grant):
             data["message"] = outside
         return CommandOutcome(
             False,
             f"Command exited with code {process.returncode}",
             data,
         )
+
+    def _left_running(self) -> list[tuple[str, str]]:
+        return [(record.command_id, record.command) for record in self._session.list_commands()
+                if self._status(record) == "running"]
 
     def at_end(self, command_id: str, action: Callable[[], None]) -> None:
         """Run ``action`` when the command has ended, or now if it has.

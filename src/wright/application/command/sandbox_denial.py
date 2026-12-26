@@ -73,6 +73,27 @@ def needs_outside_message(output: str, grant) -> str:
     )
 
 
+# A sandboxed command on macOS can neither look into nor signal what another command or program started.
+_OTHER_PROCESS = re.compile(
+    r"lsof: can't get PID byte count|(?:^|: )kill: .*Operation not permitted|pkill: signalling pid \d+: Operation not permitted",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def other_process_message(output: str, grant, running: list[tuple[str, str]]) -> str:
+    """What to do when the command reached for a process it did not start; empty when the output does not say so.
+
+    ``running`` holds the id and text of the session's commands in the background.
+    """
+    if grant is None or getattr(grant, "execution_mode", "") != "sandbox" or not _OTHER_PROCESS.search(output):
+        return ""
+    text = "In the sandbox a command can inspect and signal only the processes it started itself. "
+    if running:
+        listed = "; ".join(f"{command_id} ({' '.join(command.split())[:80]})" for command_id, command in running[:5])
+        text += f"To stop a command that you left running, use shell_kill. Running now: {listed}. "
+    return text + "A process that something else started needs outside_sandbox=true, which asks the user."
+
+
 def describe_sandbox_denial(output: str, grant) -> dict | None:
     """Return the hint payload, or None when the sandbox is not the likely cause.
 
