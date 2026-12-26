@@ -6,21 +6,42 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
+from rich.cells import cell_len, set_cell_size
 from rich.text import Text
 
 from ..application.session.controls import ControlAction, restorable_files
 from ..application.session.dispatch import SlashCommand, slash_command_matches
-from .command_names import mcp_prompt_commands
+from .command_names import COMMAND_GROUPS, mcp_prompt_commands
 from .i18n import effort_notice, failure_text, queue_text, t
 from .rendering.activity import duration_text
 from .rendering.diff import diff_text
 
 
 def help_text(commands: Iterable[SlashCommand]) -> str:
-    lines = [t("tui.help.header") + ":"]
-    lines.extend(f"  {command.usage:<28} {command.description}" for command in slash_command_matches("/", tuple(commands)))
-    lines.append(f"  {t('tui.command.own_usage'):<28} {t('tui.command.own')}")
-    return "\n".join(lines)
+    """Every command under the heading it belongs to."""
+    known = {command.name: command for command in slash_command_matches("/", tuple(commands))}
+    known.pop("/quit", None)  # another name of /exit
+    lines = []
+    for group, names in COMMAND_GROUPS:
+        rows = [(command.usage, command.description) for name in names if (command := known.pop(name, None))]
+        if group == "message":
+            rows.append((t("tui.command.own_usage"), t("tui.command.own")))
+        lines += _help_rows(group, rows)
+    lines += _help_rows("other", [(command.usage, command.description) for command in known.values()])
+    return "\n".join(lines).strip()
+
+
+_USAGE_CELLS = 30
+
+
+def _help_rows(group: str, rows: list[tuple[str, str]]) -> list[str]:
+    lines = ["", t(f"tui.help.group.{group}")]
+    for usage, description in rows:
+        if cell_len(usage) > _USAGE_CELLS:
+            lines.append(f"  {usage}")
+            usage = ""
+        lines.append(f"  {set_cell_size(usage, _USAGE_CELLS)}  {description}")
+    return lines
 
 
 def control_text(action: ControlAction, result: dict[str, Any], summary: dict[str, Any]) -> str | Text:

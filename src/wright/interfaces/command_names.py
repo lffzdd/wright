@@ -11,6 +11,15 @@ from ..application.settings.command import USAGE as SETTINGS_USAGE
 from ..domain.model.mcp import mcp_prompt_usage
 from .i18n import t
 
+# How /help orders the commands. Those not named here come last.
+COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("message", ("/ref", "/doc", "/attach", "/attachments", "/detach", "/send")),
+    ("work", ("/stop", "/stop-all", "/cancel", "/tasks", "/loop", "/event")),
+    ("result", ("/diff", "/rewind", "/history", "/copy", "/export")),
+    ("agent", ("/model", "/effort", "/mode", "/permission", "/start", "/allow", "/mcp", "/hooks")),
+    ("session", ("/status", "/context", "/compact", "/new", "/clear", "/resume", "/rename", "/close", "/env")),
+)
+
 
 def session_commands() -> tuple[SlashCommand, ...]:
     """Commands every terminal interface understands, in the interface language."""
@@ -80,4 +89,4 @@ def mcp_prompt_commands(servers: Iterable[dict[str, Any]]) -> tuple[SlashCommand
     )
 
 
-__all__ = ["mcp_prompt_commands", "session_commands", "terminal_commands", "unknown_session_command"]
+__all__ = ["COMMAND_GROUPS", "mcp_prompt_commands", "session_commands", "terminal_commands", "unknown_session_command"]
