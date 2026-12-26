@@ -28,7 +28,8 @@ export function formatDuration(duration: number): string {
 
 export function formatSize(size: number): string {
   if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  // Just under a megabyte would round to 1024.0 KB.
+  if (size < 1023.95 * 1024) return `${(size / 1024).toFixed(1)} KB`;
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
