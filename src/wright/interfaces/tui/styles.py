@@ -295,6 +295,32 @@ Collapsible Contents {
     padding: 0;
 }
 
+.group {
+    height: 1;
+    padding: 0 2;
+    color: #c8c8c8;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.group:hover {
+    background: #2c2c2c;
+}
+
+.member {
+    margin-left: 2;
+}
+
+.tool.member.-collapsed, .reasoning.member.-collapsed {
+    margin: 0 0 0 2;
+}
+
+/* The entry the arrow keys are at. Column 0 is free in all of them. */
+.chosen {
+    background: #242424;
+    outline-left: thick #7aa2f7;
+}
+
 .tool-body {
     color: #c8c8c8;
     margin: 0 0 0 2;

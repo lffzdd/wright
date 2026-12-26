@@ -40,6 +40,8 @@ A long text you paste appears as `[Pasted text #1 +45 lines]`, and Wright gets a
 
 `shift+tab` steps through the modes: ask before changes, edit files freely, plan only. The first two can be switched while Wright works, and so can the others with `/permission`, except plan. In `--ui cli`, `ctrl+c` stops a turn instead of `esc`.
 
+In the full-screen terminal, `tab` moves to the conversation. There the up and down keys choose an entry, left and right close and open it, `shift+left` and `shift+right` jump between your messages, and `ctrl+y` copies the entry. Press `tab` again or type a letter to return to the message box. `page up` and `page down` scroll at any time. When Wright reads or searches several things in a row, they take one line that you can open.
+
 `/rename TITLE` names the session, so you find it again in `/resume` and the web console. `/clear` starts a new session and keeps this one saved.
 
 `/rewind` goes back to before an earlier message. That message and everything after it leave the conversation, and its text returns to the input line for you to change. In `--ui tui`, pressing `esc` twice in an empty input line opens the same list. If those turns changed files, Wright lists them and asks whether to restore them too. It leaves a file alone when it was also changed outside the conversation or has been committed.

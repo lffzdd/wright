@@ -24,6 +24,7 @@ from .format import (
     _tool_body,
     _tool_class,
     _tool_title,
+    call_text,
     row_title,
 )
 from .styles import GRAY, SOFT, VIOLET
@@ -76,22 +77,34 @@ class UserBlock(Static):
         return Content.assemble(mark, start, toggle, "\n", end)
 
     def action_toggle(self) -> None:
-        self._open = not self._open
+        self.fold(None)
+
+    def fold(self, close: bool | None) -> None:
+        self._open = not self._open if close is None else not close
         self.update(self._drawn())
+
+    def copy_text(self) -> str:
+        return self._text
 
 
 class AssistantBlock(Static):
     def __init__(self, text: str = "", *, draft: bool = False) -> None:
         classes = "msg assistant draft" if draft else "msg assistant"
+        self._text = text
         super().__init__(_format_assistant_text(text, draft=draft), classes=classes, markup=False)
 
     def set_draft(self, text: str) -> None:
+        self._text = text
         self.set_classes("msg assistant draft")
         self.update(_format_assistant_text(text, draft=True))
 
     def set_final(self, text: str) -> None:
+        self._text = text
         self.set_classes("msg assistant")
         self.update(_format_assistant_text(text, draft=False))
+
+    def copy_text(self) -> str:
+        return self._text
 
 def fold_in_place(card: Collapsible, collapsed: bool) -> None:
     """Open or close a card without the scrolling that a reader's click on it causes."""
@@ -109,6 +122,11 @@ class Card(Collapsible):
             body, title=title, collapsed=collapsed, collapsed_symbol="", expanded_symbol="", classes=classes,
         )
 
+    def on_mount(self) -> None:
+        # The conversation is walked entry by entry, so its titles are no stops of their own.
+        for title in self.query("CollapsibleTitle"):
+            title.can_focus = False
+
 
 class ReasoningBlock(Card):
     """A visible, in-place view of the model's streamed reasoning."""
@@ -117,27 +135,32 @@ class ReasoningBlock(Card):
         self._body = Static(text or "…", classes="reasoning-body", markup=False)
         self._started = time.monotonic()
         self._seconds: float | None = None
-        self._ended = bool(text)
+        self.ended = bool(text)
+        self._text = text
         super().__init__(self._body, self._heading(), collapsed=collapsed, classes="reasoning")
 
     def _heading(self) -> Content:
-        if not self._ended:
+        if not self.ended:
             label = t("tool.thinking_now")
         elif self._seconds is None:  # from an earlier run, which did not note the time
             label = t("tool.thinking")
         else:
             label = t("tool.thought_for", time=duration_text(self._seconds))
-        return Content.assemble(("◆ ", GRAY if self._ended else VIOLET), (label, GRAY))
+        return Content.assemble(("◆ ", GRAY if self.ended else VIOLET), (label, GRAY))
 
     def finish(self) -> None:
         """The model went on to its answer or a tool: only the time stays in sight."""
-        if not self._ended:
-            self._ended, self._seconds = True, time.monotonic() - self._started
+        if not self.ended:
+            self.ended, self._seconds = True, time.monotonic() - self._started
             self.title = self._heading()
             fold_in_place(self, True)
 
     def update_reasoning(self, text: str) -> None:
+        self._text = text
         self._body.update(text or "…")
+
+    def copy_text(self) -> str:
+        return self._text
 
     def refresh_language(self) -> None:
         self.title = self._heading()
@@ -146,6 +169,7 @@ class SubagentBlock(Card):
     """One delegated agent. It stands for the call that started it and follows what the agent does."""
 
     def __init__(self, event: dict[str, Any]) -> None:
+        self._event = event
         self._body = Static(self._details(event), classes="tool-body", markup=False)
         super().__init__(
             self._body,
@@ -168,7 +192,11 @@ class SubagentBlock(Card):
             parts.append(Text(reason, style="bold red"))
         return Text("\n\n").join(part for part in parts if part.plain)
 
+    def copy_text(self) -> str:
+        return f"{self.title}\n\n{self._details(self._event)}"
+
     def apply(self, event: dict[str, Any]) -> None:
+        self._event = event
         self.title = self._heading(event)
         for state in ("running", "done", "error"):
             self.set_class(state == agent_state(event), state)
@@ -177,7 +205,11 @@ class SubagentBlock(Card):
 class SystemBlock(Static):
     def __init__(self, text: str | Text, *, code: str = "") -> None:
         super().__init__(text, classes="msg system failed" if code == TURN_FAILED else "msg system", markup=False)
+        self._text = str(text)
         self.code = code
+
+    def copy_text(self) -> str:
+        return self._text
 
 class TaskUsageBlock(Static):
     """Ends a turn: how long it took and what it used."""
@@ -204,11 +236,12 @@ class ToolBlock(Card):
             classes=f"tool {_tool_class(tool)}",
         )
         self.tool_key = tool.key
-        self._tool = tool
+        self.tool = tool
+        self.group: Any = None  # the row this one is folded into
         self._change_shown = _shows_change(tool)
 
     def apply(self, tool: ToolView) -> None:
-        self._tool = tool
+        self.tool = tool
         self.tool_key = tool.key
         self.title = _tool_title(tool)
         # The state is one class among others: replacing them all would open the card.
@@ -218,3 +251,8 @@ class ToolBlock(Card):
             self._change_shown = True
             fold_in_place(self, False)
         self._body.update(_tool_body(tool))
+        if self.group is not None:
+            self.group.draw()
+
+    def copy_text(self) -> str:
+        return call_text(self.tool)

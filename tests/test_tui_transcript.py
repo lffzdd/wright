@@ -1,0 +1,128 @@
+"""Walking the conversation with the keyboard, and folding calls that only look."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from tests.test_tui import ScrollTestApp
+from wright.interfaces.tui.blocks import (
+    AssistantBlock,
+    ReasoningBlock,
+    ToolBlock,
+    UserBlock,
+)
+from wright.interfaces.tui.renderer import ToolView, TUIRenderer
+from wright.interfaces.tui.transcript import GroupRow
+
+
+def make_app():
+    return ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+
+
+def looked(key, name="read", status="done", **more):
+    arguments = {"file_path": f"{key}.py"} if name == "read" else {"pattern": key}
+    return ToolBlock(ToolView(key, name, arguments, status, **more))
+
+
+async def show(app, pilot, *blocks):
+    transcript = app.query_one("#transcript")
+    for block in blocks:
+        await transcript.mount(block)
+        transcript.regroup(newest=True)
+    await pilot.pause()
+    return transcript
+
+
+@pytest.mark.anyio
+async def test_calls_that_only_look_fold_into_one_row():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        calls = [looked("a"), looked("b"), looked("x", "grep", "error", error="bad pattern")]
+        shell = ToolBlock(ToolView("s", "shell", {"command": "make"}, "done"))
+        transcript = await show(app, pilot, *calls, shell, looked("c"))
+        group = transcript.query_one(GroupRow)
+        assert "Read 2 files, Searched 1 time · 1 failed" in str(group.render())
+        assert not any(call.display for call in calls)
+        assert shell.display and transcript.children[-1].display  # one call alone stays as it is
+        await pilot.click(group)
+        assert all(call.display for call in calls)
+
+
+@pytest.mark.anyio
+async def test_a_group_follows_a_call_that_ends_later():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        late = looked("b", status="running")
+        group = (await show(app, pilot, looked("a"), late)).query_one(GroupRow)
+        assert "failed" not in str(group.render())
+        late.apply(ToolView("b", "read", {"file_path": "b.py"}, "error", error="gone"))
+        assert "1 failed" in str(group.render())
+
+
+@pytest.mark.anyio
+async def test_a_thought_between_two_looks_folds_with_them():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        between, last = ReasoningBlock("which one?"), ReasoningBlock("done now")
+        await show(app, pilot, looked("a"), between, looked("b"), last)
+        assert not between.display and last.display
+
+
+@pytest.mark.anyio
+async def test_the_arrows_choose_open_and_close_an_entry():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        ask, card, answer = UserBlock("fix it"), looked("a"), AssistantBlock("**Fixed**")
+        transcript = await show(app, pilot, ask, card, answer)
+        app.query_one("#composer").focus()
+        await pilot.press("tab")
+        assert app.focused is transcript and answer.has_class("chosen")
+        await pilot.press("up", "right")
+        assert card.has_class("chosen") and not card.collapsed and not answer.has_class("chosen")
+        await pilot.press("left")
+        assert card.collapsed
+        await pilot.press("down", "shift+left")
+        assert ask.has_class("chosen")
+        await pilot.press("tab")
+        assert app.focused is app.query_one("#composer") and not ask.has_class("chosen")
+
+
+@pytest.mark.anyio
+async def test_left_leaves_a_call_for_the_group_it_is_in():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        first, second = looked("a"), looked("b")
+        transcript = await show(app, pilot, first, second)
+        group = transcript.query_one(GroupRow)
+        transcript.focus()
+        await pilot.press("right", "down")
+        assert first.has_class("chosen")
+        await pilot.press("left")
+        assert group.has_class("chosen") and not first.display
+
+
+@pytest.mark.anyio
+async def test_a_letter_goes_on_in_the_message_box():
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        transcript = await show(app, pilot, UserBlock("hello"))
+        transcript.focus()
+        await pilot.press("h", "i")
+        composer = app.query_one("#composer")
+        assert app.focused is composer and composer.text == "hi"
+
+
+@pytest.mark.anyio
+async def test_the_chosen_entry_can_be_copied(monkeypatch):
+    copied = []
+    monkeypatch.setattr("wright.interfaces.tui.app.copy_text", lambda text: copied.append(text) or True)
+    app = make_app()
+    async with app.run_test(size=(80, 40)) as pilot:
+        run = ToolBlock(ToolView("s", "shell", {"command": "make"}, "done", output="built\n"))
+        transcript = await show(app, pilot, AssistantBlock("**Fixed** `a`"), run)
+        transcript.focus()
+        await pilot.press("ctrl+y", "up", "ctrl+y")
+        await pilot.pause()
+        assert copied == ["$ make\nbuilt", "**Fixed** `a`"]

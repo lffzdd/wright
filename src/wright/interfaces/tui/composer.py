@@ -52,6 +52,13 @@ class MultilineComposer(TextArea):
     class EscapePressed(Message):
         pass
 
+    class PageTurned(Message):
+        """Page up or down, which turns the pages of the conversation."""
+
+        def __init__(self, step: int) -> None:
+            super().__init__()
+            self.step = step
+
     class ModeStepped(Message):
         """Shift+Tab, which the app turns into the next mode."""
 
@@ -213,6 +220,11 @@ class MultilineComposer(TextArea):
             event.prevent_default()
             event.stop()
             self.post_message(self.EscapePressed() if event.key == "escape" else self.ModeStepped())
+            return
+        if event.key in {"pageup", "pagedown"}:
+            event.prevent_default()
+            event.stop()
+            self.post_message(self.PageTurned(-1 if event.key == "pageup" else 1))
             return
         if event.key in {"up", "down"} and self._leaves_text(event.key):
             if self._recall(-1 if event.key == "up" else 1):

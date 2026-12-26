@@ -15,12 +15,12 @@ from uuid import uuid4
 from rich.text import Text
 from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.events import Key
 from textual.markup import escape
 from textual.timer import Timer
-from textual.widgets import Collapsible, Static
+from textual.widgets import Static
 
 from ...application.composition.model_sdk import preload_model_sdk
 from ...application.composition.runtime import WrightRuntime, assemble_runtime
@@ -87,7 +87,6 @@ from .blocks import (
     TaskUsageBlock,
     ToolBlock,
     UserBlock,
-    fold_in_place,
 )
 from .composer import MultilineComposer
 from .format import (
@@ -127,6 +126,7 @@ from .renderer import TUIRenderer
 from .session_control import available_models
 from .slash import SlashCompletion, menu_window, tui_help_text, tui_slash_commands
 from .styles import ANSI_COLORS, APP_CSS, GRAY
+from .transcript import GroupRow, Transcript
 from .view_models import ToolView
 from .welcome import Welcome, WelcomeRow
 
@@ -250,7 +250,7 @@ class WrightTUI(App):
             yield Static("", id="workspace", markup=False)
             yield Static("", id="status-meta", markup=False)
             yield Static("○", id="context")
-        yield VerticalScroll(id="transcript")
+        yield Transcript(id="transcript")
         with Vertical(id="composer-wrap"):
             yield Activity()
             yield Static("", id="attachments", markup=False)
@@ -301,7 +301,7 @@ class WrightTUI(App):
 
     def _seed_history(self, view: dict[str, Any] | None = None) -> None:
         """Draw what is on record. ``view`` also has the turn in progress and the queue."""
-        transcript = self.query_one("#transcript", VerticalScroll)
+        transcript = self._transcript()
         if self.rt.resumed:
             sid = self.rt.session_state.session_id
             transcript.mount(SystemBlock(t("history.resumed", session=sid)))
@@ -365,6 +365,7 @@ class WrightTUI(App):
             if active:
                 self._seed_active_turn(active)
             self._seed_queue(queued)
+            transcript.regroup()
             self._follow_output()
             return
         for turn in session.turns:
@@ -431,6 +432,7 @@ class WrightTUI(App):
         if waiting := waiting_text(self.service):
             transcript.mount(SystemBlock(waiting))
         self._seed_queue(queued)
+        transcript.regroup()
         self._follow_output()
 
     def _seed_active_turn(self, turn: dict[str, Any]) -> None:
@@ -485,8 +487,8 @@ class WrightTUI(App):
             return content.strip(), attachment_ids if isinstance(attachment_ids, list) else []
         return "", []
 
-    def _transcript(self) -> VerticalScroll:
-        return self.query_one("#transcript", VerticalScroll)
+    def _transcript(self) -> Transcript:
+        return self.query_one("#transcript", Transcript)
 
     def _close_draft(self, text: str | None = None) -> None:
         draft = self._draft
@@ -566,6 +568,7 @@ class WrightTUI(App):
             block = ToolBlock(tool)
             self._tools[tool.key] = block
             self._transcript().mount(block)
+            self._transcript().regroup(newest=True)
         else:
             existing.apply(tool)
 
@@ -903,13 +906,15 @@ class WrightTUI(App):
         self._refresh_status()
         try:
             for block in self.query(ToolBlock):
-                tool = getattr(block, "_tool", None)
+                tool = getattr(block, "tool", None)
                 if tool is not None:
                     block.apply(tool)
             for block in self.query(ReasoningBlock):
                 refresh = getattr(block, "refresh_language", None)
                 if callable(refresh):
                     refresh()
+            for row in self.query(GroupRow):
+                row.draw()
             self.query_one(Activity).refresh_language()
             for page in self.query(Welcome):
                 page.refresh(recompose=True)
@@ -970,7 +975,7 @@ class WrightTUI(App):
         if viewed is not None and hasattr(viewed, "bind_collector"):
             viewed.bind_collector(interrupt=self._interrupt_for_interaction)
         try:
-            self.query_one("#transcript", VerticalScroll).remove_children()
+            self._transcript().remove_children()
         except Exception:
             pass
         self._draft = None
@@ -1244,6 +1249,21 @@ class WrightTUI(App):
             screen.dismiss(None)
         self._refresh_status()  # says that it is stopping; the end of the turn says that it stopped
 
+    def on_transcript_typed(self, event: Transcript.Typed) -> None:
+        """Typing goes on in the message box, wherever the keyboard was."""
+        composer = self.query_one("#composer", MultilineComposer)
+        composer.focus()
+        if event.text:
+            composer.insert(event.text)
+
+    def on_transcript_copied(self, event: Transcript.Copied) -> None:
+        self.copy_to_clipboard(event.text)
+        self.notify(t("tui.copied"), timeout=_QUIT_SECONDS)
+
+    def on_multiline_composer_page_turned(self, event: MultilineComposer.PageTurned) -> None:
+        transcript = self._transcript()
+        transcript.scroll_page_up(animate=False) if event.step < 0 else transcript.scroll_page_down(animate=False)
+
     def on_welcome_row_chosen(self, event: WelcomeRow.Chosen) -> None:
         """A command runs; a sentence is put in the box, to be sent or changed."""
         composer = self.query_one("#composer", MultilineComposer)
@@ -1307,10 +1327,7 @@ class WrightTUI(App):
         self._refresh_status()
 
     def action_toggle_tools(self) -> None:
-        cards = [card for card in self.query("ToolBlock, SubagentBlock").results(Collapsible) if card.display]
-        close = not any(card.collapsed for card in cards)
-        for card in cards:
-            fold_in_place(card, close)
+        self._transcript().show_all()
 
     def action_edit_message(self) -> None:
         """Hand the terminal to the person's editor with the message in it. Wright keeps working meanwhile."""
@@ -1355,13 +1372,6 @@ class WrightTUI(App):
                 event.prevent_default()
                 event.stop()
                 self._escape()
-            elif event.key in ("i", "enter"):
-                event.prevent_default()
-                event.stop()
-                try:
-                    self.query_one("#composer", MultilineComposer).focus()
-                except Exception:
-                    pass
 
     def _session_title(self) -> str:
         """The name of the session, once it has one of its own."""
@@ -1413,7 +1423,9 @@ class WrightTUI(App):
             composer = self.query_one("#composer", MultilineComposer)
             composer.placeholder = t("tui.placeholder_idle") if idle else t("tui.placeholder_busy")
             hint = self.query_one("#composer-hint", Static)
-            keys = fitting_keys(t("tui.hint" if idle else "tui.hint_busy"), hint.content_size.width or self.size.width)
+            in_transcript = getattr(self.focused, "id", None) == "transcript"
+            shown_keys = "tui.hint_scroll" if in_transcript else "tui.hint" if idle else "tui.hint_busy"
+            keys = fitting_keys(t(shown_keys), hint.content_size.width or self.size.width)
             hint.update(self._mode_hint or key_line(keys))
             mark = self.query_one("#prompt-mark", Static)
             own_command = composer.text.startswith("!")

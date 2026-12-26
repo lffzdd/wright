@@ -145,6 +145,17 @@ def _tool_title(tool: ToolView) -> Content:
     return title + Content.styled(f" · {summary}", RED if tool.status == "error" else GRAY) if summary else title
 
 
+def call_text(tool: ToolView) -> str:
+    """A call to paste elsewhere: the command or what it was about, and all of what came back."""
+    name, arguments = shown_call(tool.name, tool.arguments)
+    command = arguments.get("command")
+    failed = tool.status == "error"
+    data = (tool.failure or {}).get("data") if failed else tool.result
+    found = _display_diff(tool) or tool.output or result_outcome(name, {"ok": not failed, "data": data, "display": tool.display}).detail.plain
+    head = f"$ {command}" if isinstance(command, str) else tool_call_line(tool)
+    return "\n".join(part for part in (head, found.rstrip("\n"), tool.error if failed else "") if part)
+
+
 def verb_of(name: str) -> str:
     return t(f"tool.verb.{name}") if name in _VERBS else call_name(name)
 
