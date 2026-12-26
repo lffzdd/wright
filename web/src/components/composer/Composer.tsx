@@ -1,4 +1,4 @@
-import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, PencilSimple, Shield, ShieldCheck, ShieldWarning, Square, Warning } from "@phosphor-icons/react";
+import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, ShieldCheck, ShieldWarning, Square, Warning } from "@phosphor-icons/react";
 import { FormEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelOverview } from "../../types";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
@@ -8,13 +8,15 @@ import { useT } from "../../i18n";
 import { commandAfter } from "../../protocol";
 import type { Attachment, ExecutionMode, FileReference, McpServerView, ReasoningEffort, ViewState } from "../../types";
 import { AttachmentChips } from "./AttachmentChips";
-import { emptyDraft, type Draft } from "./draft";
+import { emptyDraft, hasDraftContent, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
 import { nextMode } from "./nextMode";
 import { type MentionItem, useMentionMenu } from "./useMentionMenu";
 import { useFloatingAnchor } from "./useFloatingAnchor";
 import { MenuButton } from "../ui/Menu";
+import { Icon } from "../ui/Icon";
 import { Select } from "../ui/Select";
+import { permissionModeIconName } from "../permissions/permissionModes";
 import { shortPath } from "../session/session";
 
 export function EnvironmentChoice({
@@ -62,13 +64,7 @@ const MODE_ICONS = {
   plan: <Compass size={15} />,
   ask: <ChatCircleDots size={15} />,
 } as const;
-const PERM_ICONS = {
-  default: <Shield size={15} />,
-  acceptEdits: <PencilSimple size={15} />,
-  auto: <ShieldCheck size={15} />,
-  bypass: <Warning size={15} />,
-  plan: <Compass size={15} />,
-} as const;
+const permIcon = (mode: string) => <Icon name={permissionModeIconName(mode)} size={15} />;
 
 /** The keys worth knowing, shown where a session starts; Settings lists them all. */
 export function ComposerHints({ sendWithModifier = false }: { sendWithModifier?: boolean }) {
@@ -80,9 +76,7 @@ export function ComposerHints({ sendWithModifier = false }: { sendWithModifier?:
     <span><kbd>{newlineKey}</kbd>{tr("web.hint.newline")}</span>
     <span><kbd>/</kbd>{tr("web.hint.commands")}</span>
     <span><kbd>@</kbd>{tr("web.hint.files")}</span>
-    <span><kbd>!</kbd>{tr("web.hint.own_command")}</span>
     <span><kbd>⇧Tab</kbd>{tr("web.hint.mode")}</span>
-    <span><kbd>{tr("web.shortcut_key", { key: "K" })}</kbd>{tr("web.hint.search")}</span>
   </div>;
 }
 
@@ -167,10 +161,7 @@ export function Composer({
     if (errors.length) updateDraft(owner, (current) => ({ ...current, reason: errors.join("; ") }));
     setUploading(false);
   };
-  const hasInput = Boolean(
-    draft.prompt.trim() || draft.command || draft.attachments.length
-    || (draft.documents ?? []).length || (draft.references ?? []).length || (draft.localFiles ?? []).length,
-  );
+  const hasInput = hasDraftContent(draft);
   const sending = useRef(false);
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -345,10 +336,10 @@ export function Composer({
         title={tr(permissionMode === "bypass" && executionMode === "host" ? "web.execution.host_bypass" : `web.perm_help.${permissionMode || "default"}`)}
         value={permissionMode || "default"} onChange={(next) => onPolicy({ permission_mode: next }).catch((error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })))}
         options={[
-          ...(["default", "acceptEdits", "auto", "bypass"] as const).map((mode) => ({ value: mode, label: tr(`web.perm_short.${mode}`), hint: tr(`web.perm_menu.${mode}`), icon: PERM_ICONS[mode] })),
-          ...(permissionMode === "plan" ? [{ value: "plan", label: tr("web.perm.plan"), hint: tr("web.perm_menu.plan"), icon: PERM_ICONS.plan }] : []),
+          ...(["default", "acceptEdits", "auto", "bypass"] as const).map((mode) => ({ value: mode, label: tr(`web.perm_short.${mode}`), hint: tr(`web.perm_menu.${mode}`), icon: permIcon(mode) })),
+          ...(permissionMode === "plan" ? [{ value: "plan", label: tr("web.perm.plan"), hint: tr("web.perm_menu.plan"), icon: permIcon("plan") }] : []),
         ]} />}
-      {executionMode === "host" && <span className="composer-host pill" title={tr("web.execution.host_help")}><ShieldWarning size={13} weight="fill" aria-hidden="true" /><span className="composer-host-label">{tr("web.execution.host")}</span></span>}
+      {executionMode === "host" && <span className="composer-host pill" title={tr("web.execution.host_help")}><ShieldWarning size={13} weight="fill" aria-hidden="true" /><span className="composer-host-label">{tr("web.execution_short.host")}</span></span>}
       {onModel && <Select className="select composer-pill pill select-model" ariaLabel={tr("web.model")} value={currentModel}
         valueLabel={(modelRow?.name ?? currentModel) || tr("web.model_choose")} title={modelTitle}
         leading={modelTriggerLeading(modelOverview, currentModel)}

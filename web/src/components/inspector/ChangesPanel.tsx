@@ -1,4 +1,4 @@
-import { ArrowClockwise, ArrowCounterClockwise, ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Eye, Info, Minus } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowCounterClockwise, ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Eye, Info, Minus, Plus } from "@phosphor-icons/react";
 import { confirmDialog } from "../ui/dialogs";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api";
@@ -344,7 +344,7 @@ export function ChangesPanel({
       {group === "unstaged" && <>
         {iconAction(tr("web.changes.discard"), canDiscard(row), () => act("discard", group, [row]),
           <ArrowCounterClockwise size={14} />)}
-        {iconAction(tr("web.changes.stage"), canStage(row), () => act("stage", group, [row]), <Check size={14} />)}
+        {iconAction(tr("web.changes.stage"), canStage(row), () => act("stage", group, [row]), <Plus size={14} />)}
       </>}
     </>;
     const fileLabel = [`${letter} ${row.old_path ? `${row.old_path} → ` : ""}${row.path}`, badge, row.binary ? "BIN" : `+${row.additions ?? 0} −${row.deletions ?? 0}`].filter(Boolean).join(", ");
@@ -356,7 +356,7 @@ export function ChangesPanel({
         <CaretRight className="chev" size={14} aria-hidden="true" />
         <span className={`badge ${letter} changes-kind kind-${letter}`} title={row.status}>{letter}</span>
         <span className="path changes-file-path" title={row.old_path ? `${row.old_path} → ${row.path}` : row.path}>
-          <bdi><span className="changes-file-dir">{dir}</span><b>{name}</b></bdi>
+          <b>{name}</b><span className="changes-file-dir">{dir}</span>
         </span>
         {(badge || row.old_path) && <span className="changes-file-meta">{row.old_path && <small>{row.old_path} →</small>}{badge && <small className="changes-file-state">{badge}</small>}</span>}
         <span className="diff-stat changes-file-stats"><RowStats row={row} /></span>

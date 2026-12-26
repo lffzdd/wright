@@ -26,9 +26,10 @@ import { useToast } from "./app/useToast";
 import { useTurnCancel } from "./app/useTurnCancel";
 import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
-import { withFileReference } from "./components/composer/draft";
+import { hasDraftContent, withFileReference } from "./components/composer/draft";
 import { ComposerBars } from "./components/composer/ComposerBars";
 import { Composer } from "./components/composer/Composer";
+import { CapabilityTopbar } from "./components/panels/CapabilityTopbar";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { SidebarResizeHandle } from "./components/session/SidebarResizeHandle";
 import type { SectionId } from "./components/panels/settings/entries";
@@ -286,7 +287,8 @@ export default function App() {
         <SidebarResizeHandle width={sidebarWidth} onWidthChange={setSidebarWidth} onCommit={commitSidebarWidth} />
       ) : null}
       {page ? <main className="conversation capability-main">
-        <div className="capability-rail">{railToggle}</div>
+        <CapabilityTopbar railToggle={railToggle} sessionTitle={state ? headerTitle : undefined}
+          onBack={() => setPage(null)} />
         {page === "memory" && <MemoryPage projectId={selectedProjectId || null} onChanged={refreshCounts} />}
         {page === "skills" && <SkillsPage projectId={selectedProjectId || null} onChanged={refreshCounts} />}
         {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} openSession={openSession} onChanged={refreshCounts} />}
@@ -320,7 +322,9 @@ export default function App() {
             <div className="composer-inner">
             {!cardWaits && jump}
             <ComposerBars state={state} live={browsing === "live"} busy={Boolean(running || directoryQueued)}
-              onOpenSubagents={() => showInspectorTab("task")} onStop={() => { cancelTurn().catch(() => undefined); }}
+              hideWaitingStatus={cardWaits}
+              onOpenSubagents={() => showInspectorTab("task")}
+              onStop={hasDraftContent(draft) ? () => { cancelTurn().catch(() => undefined); } : undefined}
               onCancelQueued={(target) => {
                 sendCommand({ type: "turn.cancel_queued", command_id: crypto.randomUUID(), target_command_id: target }).catch(() => undefined);
               }} onStartPlan={actions.startPlan} onError={fail} />
@@ -328,7 +332,7 @@ export default function App() {
               key={state.session.session_id}
               sendWithModifier={ui.sendWithModifier}
               sessionId={state.session.session_id}
-              context={typeof breakdown?.total === "number" && <ContextRing total={breakdown.used ?? breakdown.total} limit={breakdown.limit} onClick={() => showInspectorTab("context")} />}
+              context={typeof breakdown?.total === "number" && <ContextRing total={breakdown.calibrated_used ?? breakdown.used ?? breakdown.total} limit={breakdown.limit} onClick={() => showInspectorTab("context")} />}
               projectId={projectKey() || null} mcpServers={state.mcp_servers}
               deferUploads={browsing === "preview"}
               connection={composerConnection(state, browsing === "preview")}

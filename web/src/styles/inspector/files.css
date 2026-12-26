@@ -130,7 +130,7 @@
 .files-preview .file-picture { display: block; min-height: 0; overflow: auto; }
 .files-preview .file-picture img {
   display: block; max-width: 100%; margin: 0 auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
-  background: white;
+  background: var(--bg-card);
 }
 .files-preview .cv-body { padding: 10px 0 20px; }
 .files-preview .cv-src { padding: 0 14px; }

@@ -914,7 +914,7 @@ describe("message actions", () => {
     expect([...first.querySelectorAll(".tf-meta")].map((node) => node.textContent)).toEqual(["·", "9 rounds", "·", "$0.92"]);
     expect(last.textContent).toContain("Done");
     expect(last.textContent).toContain("21s");
-    expect(last.textContent).toContain("24.9k tokens");
+    expect(last.textContent).toContain("24.9K tokens");
     expect(last.textContent).toContain("2 rounds");
     expect(last.textContent).not.toContain("$");
     expect(last.textContent).not.toContain("Elapsed");

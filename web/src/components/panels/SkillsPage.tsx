@@ -95,10 +95,22 @@ export function SkillsPage({ projectId, onChanged }: { projectId: string | null;
         onChanged?.();
       }} onClose={() => setOpened(null)} />;
   } else {
+    const custom = skills.filter((item) => item.scope === "project" || item.scope === "user");
+    const bundled = skills.filter((item) => item.scope !== "project" && item.scope !== "user");
+    const splitGroups = custom.length > 0 && bundled.length > 0;
     content = <div className="cap-stack">
       {creating && <NewSkill projectId={projectId} onCancel={() => setCreating(false)}
         onSaved={() => { setCreating(false); load().catch(() => undefined); onChanged?.(); }} />}
-      {skills.length > 0 && <ul className="cap-list">{skills.map(row)}</ul>}
+      {splitGroups ? <>
+        <section className="cap-group">
+          <h2 className="cap-group-head">{tr("web.skills.group_custom")}<span>{custom.length}</span></h2>
+          <ul className="cap-list">{custom.map(row)}</ul>
+        </section>
+        <section className="cap-group">
+          <h2 className="cap-group-head">{tr("web.skills.group_bundled")}<span>{bundled.length}</span></h2>
+          <ul className="cap-list">{bundled.map(row)}</ul>
+        </section>
+      </> : skills.length > 0 && <ul className="cap-list">{skills.map(row)}</ul>}
       {errors.map((error) => <p key={error} className="hint">{error}</p>)}
       {!skills.length && !creating && notice.tone !== "busy"
         && <EmptyState icon={<PuzzlePiece size={22} />} title={tr("web.panel.no_skills")} />}

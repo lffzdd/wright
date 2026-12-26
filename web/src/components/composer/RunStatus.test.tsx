@@ -66,6 +66,17 @@ describe("RunStatus", () => {
     expect(screen.getByRole("status").textContent).toContain("2m 05s");
   });
 
+  it("hides duplicate waiting text when a live interaction card is already docked, unless reconnecting", () => {
+    const pending = [{ request_id: "r", kind: "permission" } as Interaction];
+    const { container, rerender } = render(
+      <RunStatus state={view({}, pending)} hideWaiting onStop={() => undefined} />,
+    );
+    expect(container.textContent).toBe("");
+    const lost = { ...view({}, pending), connection: "reconnecting" } as ViewState;
+    rerender(<RunStatus state={lost} hideWaiting onStop={() => undefined} />);
+    expect(screen.getByRole("status").textContent).toBe("Lost the connection to Wright. Reconnecting…");
+  });
+
   it("renders nothing when no turn is running", () => {
     const { container } = render(<RunStatus state={view(null)} />);
     expect(container.textContent).toBe("");

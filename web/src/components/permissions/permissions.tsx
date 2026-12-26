@@ -3,10 +3,11 @@ import { ApiError, api } from "../../api";
 import { useT } from "../../i18n";
 import type { ExecutionMode, Grants } from "../../types";
 import { Switch } from "../panels/capability";
-import { Icon, type IconName } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { Select } from "../ui/Select";
 import { EffectivePolicyFold } from "./EffectivePolicyFold";
+import { permissionModeIconName } from "./permissionModes";
 import {
   PermissionGrants,
   ResourceOperations,
@@ -23,14 +24,6 @@ export type { PolicyRuleRow };
 const MODES = ["default", "acceptEdits", "auto", "bypass"] as const;
 
 type Decision = "allow" | "ask" | "deny";
-
-function modeIcon(mode: string): IconName {
-  if (mode === "bypass") return "shieldCheck";
-  if (mode === "acceptEdits") return "edit";
-  if (mode === "auto") return "eye";
-  if (mode === "plan") return "compass";
-  return "shield";
-}
 
 function sandboxNetworkGrants(grants: Grants | null) {
   return (grants?.grants ?? []).filter((grant) => grant.resource_kind === "sandbox_network");
@@ -155,7 +148,7 @@ export function PermissionsPanel({
   const hasNotices = explained || Boolean(networkNotice) || readOnly || Boolean(error) || sandboxNeedsAttention;
   return <div className="permissions-panel">
     <section className="perm-section perm-execution pm-card">
-      <div className="pm-row"><Icon name={modeIcon(mode)} size={14} />
+      <div className="pm-row"><Icon name={permissionModeIconName(mode)} size={14} />
         <span className="pm-l">{tr("web.permission_mode")}</span>
         <Select className="pm-v" value={mode} ariaLabel={tr("web.permission_mode")} disabled={readOnly || Boolean(saving)}
           options={[...new Set([...MODES, mode])].map((item) => ({
