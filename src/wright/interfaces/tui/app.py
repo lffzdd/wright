@@ -65,7 +65,7 @@ from ..cli.startup import (
     still_running_elsewhere,
 )
 from ..command_names import mcp_prompt_commands
-from ..commands import control_text, mode_name, waiting_text
+from ..commands import control_text, mode_name, other_sessions, waiting_text
 from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
@@ -1027,7 +1027,7 @@ class WrightTUI(App):
         if self.service is None:
             self.renderer.on_system_notice(t("tui.no_sessions"))
             return
-        sessions = self.service.list_saved_sessions(limit=12)
+        sessions = other_sessions(self.service)
         if not sessions:
             self.renderer.on_system_notice(t("tui.no_sessions"))
             return

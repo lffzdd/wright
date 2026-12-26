@@ -17,6 +17,12 @@ from .rendering.activity import duration_text
 from .rendering.diff import diff_text
 
 
+def other_sessions(service: Any, limit: int = 12) -> list[dict[str, Any]]:
+    """The saved sessions that ``/resume`` can go to: not the one on the screen."""
+    saved = service.list_saved_sessions(limit=limit + 1)
+    return [item for item in saved if item["session_id"] != service.session_id][:limit]
+
+
 def help_text(commands: Iterable[SlashCommand]) -> str:
     """Every command under the heading it belongs to."""
     known = {command.name: command for command in slash_command_matches("/", tuple(commands))}

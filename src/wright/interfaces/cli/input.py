@@ -24,7 +24,7 @@ from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.workspace.worktree import WorktreeError
 from ..command_names import terminal_commands, unknown_session_command
-from ..commands import control_text, help_text, waiting_text
+from ..commands import control_text, help_text, other_sessions, waiting_text
 from ..first_message import FirstMessage
 from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
@@ -310,7 +310,12 @@ class CliInputController:
             raise RuntimeError("this process has no session directory")
         if kind == "resume":
             if not argument and self._resume_chooser is not None:
-                argument = self._resume_chooser(self._service.list_saved_sessions())
+                others = other_sessions(self._service)
+                if not others:
+                    if self._renderer is not None:
+                        self._renderer.on_system_notice(t("tui.no_sessions"))
+                    return
+                argument = self._resume_chooser(others)
             if argument == getattr(self._service, "session_id", None):
                 if self._renderer is not None:
                     self._renderer.on_system_notice(t("session.already_shown", session_id=argument))
