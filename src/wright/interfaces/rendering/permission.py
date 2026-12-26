@@ -169,7 +169,7 @@ _GENERIC_REASONS = frozenset({"permission.needs_approval"})
 # What the request itself does not show. A flag without a text only repeats it.
 _RISKS = frozenset({
     "recursive_delete", "deletes_files", "may_delete_files", "modifies_git_state", "may_modify_git", "writes_git_control",
-    "package_manager", "private_network", "memory_egress", "protected_path", "path_outside_scope",
+    "package_manager", "private_network", "protected_path", "path_outside_scope",
 })
 
 

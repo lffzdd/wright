@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.domain.model.memory import EgressHit, EgressVerdict
 from wright.domain.model.tool import ToolCall, ToolResult
 from wright.domain.model.tool_definition import Tool
 from wright.domain.policy import PermissionResponse, ToolAccess
+from wright.interfaces.i18n import present
 
 
 class FixedGuard:
@@ -71,6 +74,27 @@ def test_user_can_allow_one_held_call(tmp_path):
     assert prompts[0].risk_flags == ("memory_egress",)
     assert "面试其他公司" in prompts[0].preview
     assert [choice.id for choice in prompts[0].choices] == ["allow_once", "deny"]
+
+
+@pytest.mark.parametrize(("hit", "code", "found"), [
+    (EgressHit("personal", "content", "面试其他公司", "f-0000000000000001"), "permission.memory_egress", "“面试其他公司”"),
+    (EgressHit("shared_rules", "unrequested", "AGENTS.md"), "permission.memory_shared_rules", "“AGENTS.md”"),
+    (EgressHit("personal", "judge_unavailable", "TimeoutError"), "permission.memory_unchecked", ""),
+])
+def test_the_question_names_the_call_and_what_was_found(tmp_path, hit, code, found):
+    prompts = []
+
+    def handler(request):
+        prompts.append(request.prompt)
+        return PermissionResponse("deny")
+
+    dispatcher, _ = _dispatcher(tmp_path, FixedGuard(EgressVerdict("ask", (hit,), "private")), handler)
+    dispatcher.execute([ToolCall("publish", {"body": "x"}, "c1")])
+    prompt = prompts[0]
+    assert prompt.subject == "publish"
+    assert prompt.reason_code == code and dict(prompt.reason_params).get("found", "") == found
+    shown = present(code, dict(prompt.reason_params))
+    assert shown.endswith(found) and shown != code
 
 
 def test_user_denial_keeps_the_call_from_running(tmp_path):

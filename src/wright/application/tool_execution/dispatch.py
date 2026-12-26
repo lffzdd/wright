@@ -103,6 +103,16 @@ class PreparedInvocation:
     permission_audit: dict | None = None
 
 
+def _egress_reason(verdict: EgressVerdict) -> tuple[str, tuple[tuple[str, str], ...]]:
+    """Why the check asks, as a code and what it found."""
+    real = [hit for hit in verdict.hits if hit.reason not in ("check_failed", "judge_unavailable")]
+    if not real:
+        return "permission.memory_unchecked", ()
+    shared = all(hit.level == "shared_rules" for hit in real)
+    found = ", ".join(f"“{snippet}”" for snippet in dict.fromkeys(hit.snippet for hit in real[:6]))
+    return "permission.memory_shared_rules" if shared else "permission.memory_egress", (("found", found),)
+
+
 class ToolDispatchService:
     """Application service for gating, preparing, and scheduling tool executions."""
 
@@ -424,13 +434,16 @@ class ToolDispatchService:
             return ToolResult.fail(held + "\nNo one is available to approve it, so it was skipped.", data=data)
         try:
             backend_cwd = self._execution_backend.cwd()
+            reason_code, reason_params = _egress_reason(verdict)
             prompt = PermissionPrompt(
                 request_id=call.id or f"egress:{call.name}",
                 tool_name=call.name,
-                subject="Private memory in outgoing content",
+                subject=access.subject or call.name,
                 reason="This call may send private memory to a place others can see.",
+                reason_code=reason_code,
+                reason_params=reason_params,
                 risk_flags=("memory_egress",),
-                targets=tuple(hit.snippet for hit in verdict.hits[:6]),
+                targets=(),
                 choices=(
                     PermissionChoice("allow_once", "Allow once", "This call only", "Not saved"),
                     PermissionChoice("deny", "Deny", "Do not run; the agent removes the content", "Not saved"),
@@ -440,6 +453,7 @@ class ToolDispatchService:
                 grant_summary="This call only; no rule is saved",
                 preview=detail,
                 cwd=str(backend_cwd.value),
+                command=str(call.arguments.get("command") or "") if "shell" in access.operations else "",
                 risk_level="elevated",
             )
             request = PermissionRequest(

@@ -630,6 +630,18 @@ it("labels every risk flag the runtime sends instead of showing raw keys", () =>
   }
 });
 
+it("says which remembered detail a push would send, beside the real command", () => {
+  setLocale("en");
+  render(<InteractionCard sessionId="s" root="/project" interaction={{
+    request_id: "r", kind: "permission", tool_name: "shell", subject: "git push origin main", command: "git push origin main",
+    operation: "memory egress", risk_flags: ["memory_egress"], choices, reason: "fallback",
+    reason_code: "permission.memory_egress", reason_params: { found: "“alex@example.com”" }, preview: "- personal information",
+  }} respond={vi.fn()} />);
+  expect(screen.getByText("git push origin main")).toBeTruthy();
+  expect(screen.getByText("This would send private information Wright remembers: “alex@example.com”")).toBeTruthy();
+  expect(screen.queryByText("Contains personal information from memory")).toBeNull();
+});
+
 it("names the subagent that asks, falling back to its id", () => {
   const ask = { request_id: "r", kind: "permission" as const, tool_name: "shell", agent_task_id: "task-1", agent_depth: 1,
     choices: [{ id: "allow_once", label: "Once", scope: "", persistence: "" }] };

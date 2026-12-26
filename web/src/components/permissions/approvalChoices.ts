@@ -8,7 +8,7 @@ export type Action = "shell" | "network" | "http" | "file_write" | "file_read" |
 /** Reasons that only restate "this needs approval" add nothing to the card. */
 const GENERIC_REASONS = new Set(["permission.needs_approval", ""]);
 /** Flags already implied by the action sentence. */
-export const IMPLIED_FLAGS = new Set(["reads_files", "writes_files", "executes_shell", "network_read"]);
+export const IMPLIED_FLAGS = new Set(["reads_files", "writes_files", "executes_shell", "network_read", "memory_egress"]);
 
 export function actionOf(interaction: Interaction): Action {
   const tool = interaction.tool_name || "";
