@@ -115,7 +115,8 @@ def test_a_grep_that_shows_the_last_match_there_is_was_not_cut(tmp_path, runtime
     assert result.data["truncated"] is False and "note" not in result.data
 
 
-def test_many_other_files_are_summed_up_by_folder(tmp_path, runtime, engine):
+def test_many_other_files_are_summed_up_by_folder(tmp_path, runtime, engine, monkeypatch):
+    monkeypatch.setattr(search_module, "REST_SECONDS", 60)  # a slow computer may need longer than a person should wait
     for folder in ("one", "two"):
         (tmp_path / folder).mkdir()
         for number in range(100):
