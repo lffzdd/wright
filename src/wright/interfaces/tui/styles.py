@@ -394,6 +394,14 @@ Collapsible Contents {
     color: #e1e1e1;
 }
 
+#viewer-search {
+    height: 3;
+    background: #1c1c1c;
+    color: #e1e1e1;
+    border: round #323237;
+    padding: 0 1;
+}
+
 #viewer-hint {
     height: 2;
     padding: 1 0 0 0;

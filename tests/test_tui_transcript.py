@@ -257,6 +257,55 @@ async def test_the_viewer_follows_a_command_that_still_prints():
 
 
 @pytest.mark.anyio
+async def test_the_viewer_searches_a_long_output():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        lines = [f"第 {number} 行 {'Error: broken' if number in {40, 120, 280} else 'fine'}" for number in range(300)]
+        shell = ToolBlock(ToolView("s", "shell", {"command": "make"}, "done", {"output": "\n".join(lines), "returncode": 0}))
+        (await show(app, pilot, shell)).focus()
+        await pilot.press("enter")
+        viewer = app.screen
+        body, text = viewer.query_one("#viewer-body"), viewer.query_one("#viewer-text")
+
+        def seen():
+            return [text.render_line(row).text for row in range(int(body.scroll_y), int(body.scroll_y) + body.size.height)]
+
+        await pilot.press("slash", *"error")  # small letters find capitals
+        assert any("第 40 行" in row for row in seen()) and "1/3" in str(viewer.query_one("#viewer-hint").render())
+        await pilot.press("enter", "n")
+        assert any("第 120 行" in row for row in seen())
+        await pilot.press("N", "N")
+        assert any("第 280 行" in row for row in seen())  # round to the last
+        row = next(at for at in range(text.size.height) if "第 280 行" in text.render_line(at).text)
+        marked = [part.text for part in text.render_line(row) if part.style and part.style.bgcolor
+                  and part.style.bgcolor.name == "#ffd75f"]
+        assert marked == ["Error"]
+        await pilot.press("slash", *"!")
+        assert body.scroll_y > 200  # nothing found leaves the view alone
+        await pilot.press("escape")
+        assert app.screen is viewer and not viewer.query_one("#viewer-search").display
+        await pilot.press("escape")
+        assert app.screen is not viewer
+
+
+@pytest.mark.anyio
+async def test_a_search_goes_on_when_more_is_printed():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        def tool(count):
+            return ToolView("s", "shell", {"command": "make"}, "running", output="warning\n" * count)
+
+        shell = ToolBlock(tool(2))
+        (await show(app, pilot, shell)).focus()
+        await pilot.press("enter", "slash", *"warning", "enter")
+        assert "1/2" in str(app.screen.query_one("#viewer-hint").render())
+        shell.apply(tool(5))
+        app.screen._look()
+        await pilot.pause()
+        assert "1/5" in str(app.screen.query_one("#viewer-hint").render())
+
+
+@pytest.mark.anyio
 async def test_enter_opens_the_row_of_several_calls():
     app = make_app()
     async with app.run_test(size=(80, 24)) as pilot:
