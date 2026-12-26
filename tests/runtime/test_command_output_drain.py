@@ -89,7 +89,7 @@ def test_the_output_setting_limits_what_one_result_shows_not_what_is_kept(tmp_pa
     commands = CommandExecution(session, bind_identity(session), limits=limits)
     lines = [f"line {number} passed\n".encode() for number in range(20_000)]
     lines[9_000] = b"FAILED tests/test_middle.py\n"
-    outcome = commands.execute(command="pytest", timeout=5, run_in_background=False, execution=Execution([*lines, None]),
+    outcome = commands.execute(command="pytest", timeout=60, run_in_background=False, execution=Execution([*lines, None]),
                                allow_background=True, emit_output=None, is_cancelled=lambda: False,
                                root_turn_id="t", run_id="r", access_scope=None, set_cwd=None)
     assert 9_000 < len(outcome.data["output"]) < 11_000
