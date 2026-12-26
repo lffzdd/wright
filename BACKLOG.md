@@ -26,7 +26,8 @@
 - 又见一次（2026-12-25）：`tests/e2e_web/test_reconnect.py::test_a_reload_knows_which_parallel_calls_of_a_subagent_are_done` 和后端全量测试同时跑时失败，刷新后的页面与原页面文字不同，具体差异没记下。之后单条连跑 21 次、整套再跑一次都通过。同日又见一次，之后同样组合再跑 21 次都通过。现在失败时会直接打印两页的差异，再出现时照着查。
 - 2026-12-22 排查：出口代理测试 3 路并行循环 21 遍、`-n 3` 跑全量，都没有失败
 - 2026-12-25：三个真实模型任务同时在跑时，`tests/mcp_servers/test_project_servers.py` 的 `test_an_unanswered_server_does_not_take_the_place_of_the_users` 和 `test_what_the_user_adds_is_approved_but_an_edit_is_no_answer` 一起失败过一次，没留下报错。8 路并行重跑 64 遍都通过
-- 为什么没做：剩下的没有测试名，也没能复现
+- 2026-12-25：`tests/test_plan2_execution.py::test_one_executor_refreshes_scope_for_shell_and_child` 在 `-n 10` 跑全量时失败过一次，没留下报错。14 路并行重跑 80 遍、再跑一次全量都通过
+- 为什么没做：都没能复现
 - 什么时候做：再次出现时记下测试名和并行数，查共享状态或时序问题
 
 ### 修网页问题时，gpt-6-luna 偶尔顺手重做界面
