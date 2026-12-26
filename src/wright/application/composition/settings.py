@@ -21,10 +21,16 @@ from ...core.paths import (
     wright_home,
 )
 from ...core.temp_files import prune_session_temps, session_temp, shared_temp
+from ...domain.gateway.tool_capabilities import CommandLimits
 from ...domain.model.llm.catalog import ModelRouter
 from ...domain.model.llm.providers import ProviderConfigError, ProviderRegistry
 from ...domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
-from ...domain.model.settings import KnowledgeSettings, SettingsError, WrightSettings
+from ...domain.model.settings import (
+    KnowledgeSettings,
+    SettingsError,
+    ToolsSettings,
+    WrightSettings,
+)
 from ...infrastructure.chatgpt import LocalChatGPTAuth
 from ...infrastructure.config.bundle import ConfigBundle
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
@@ -193,6 +199,12 @@ def skill_switches(project_root: Path | None) -> EnabledSkills:
     directories = skill_directories(project_root) if project_root is not None else [user_skills_dir(), builtin_skills_dir()]
     shared = SharedFolders(project_root) if project_root is not None else None
     return EnabledSkills(SkillRegistry(directories, PluginLibrary(), shared), disabled_skills(project_root), write_disabled_skills(project_root))
+
+
+def command_limits(tools: ToolsSettings) -> CommandLimits:
+    if tools.shell_output == "default":
+        return CommandLimits(hard_timeout=tools.shell_timeout)
+    return CommandLimits(shown_bytes=int(tools.shell_output), hard_timeout=tools.shell_timeout)
 
 
 def load_settings(project_root: Path | None) -> WrightSettings:
@@ -405,6 +417,7 @@ def write_disabled_skills(project_root: Path | None) -> Callable[[tuple[str, ...
 __all__ = [
     "TemporaryRoots",
     "chatgpt_service",
+    "command_limits",
     "disabled_skills",
     "knowledge_status",
     "load_settings",

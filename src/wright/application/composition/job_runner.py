@@ -52,6 +52,7 @@ from ..session_runtime.publisher import open_session_events
 from ..tool_execution.capabilities import assemble_tool_capabilities
 from .auto_review import auto_reviewer
 from .memory_assembly import unattended_egress_guard
+from .settings import command_limits, load_settings
 from .stores import run_conversations
 
 logger = get_logger(__name__)
@@ -417,6 +418,7 @@ def launch_job_run(
         child_session,
         bind_identity(child_session),
         allow_background=False,
+        limits=command_limits(load_settings(child_session.project_root).tools),
     )
     read_instructions = ProjectInstructions()
     instructions = read_instructions(child_session.workspace_dir)

@@ -128,6 +128,7 @@ from .project_hooks import ProjectHooks
 from .project_mcp import ProjectMcp
 from .runtime_config import RuntimeConfig
 from .settings import (
+    command_limits,
     disabled_skills,
     load_settings,
     model_directory,
@@ -733,7 +734,6 @@ def assemble_runtime(
     opened.background_runtime = background_runtime
     opened.autonomy_store = autonomy_store
     from ..command.execution import CommandExecution
-    from ..command.output_log import DEFAULT_MAX_BYTES
     from ..execution.identity import bind_identity
 
     identity = bind_identity(session_state, autonomy_store)
@@ -741,8 +741,7 @@ def assemble_runtime(
         session_state,
         identity,
         notify=lambda command_id: event_queue.put(("TASK_DONE", command_id)),
-        hard_timeout=settings.tools.shell_timeout,
-        max_output_bytes=int(settings.tools.shell_output) if settings.tools.shell_output != "default" else DEFAULT_MAX_BYTES,
+        limits=command_limits(settings.tools),
     )
     runtime_resources = RuntimeResources(
         session_state.session_id,

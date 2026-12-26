@@ -136,7 +136,9 @@ a change counts at once. All of them are user-only: a repository must not choose
 who reviews its commands or what is let through. A damaged `auto_mode.block` or
 `auto_mode.never` is an error instead of an empty list.
 `tools.disabled` excludes named built-ins from new sessions and their subagents, `tools.shell_timeout`
-caps command lifetime, and `tools.shell_output` caps retained output.
+caps command lifetime, and `tools.shell_output` sets how many bytes of a command's output one result
+shows the model (8,000 by default). Subagents and scheduled runs keep to both. The setting does not
+change what is stored, so `shell_output` still finds lines in the rest.
 
 The About section supports selected configuration categories. Bundles exclude
 credential files and MCP credential values; Hooks bundles carry the file

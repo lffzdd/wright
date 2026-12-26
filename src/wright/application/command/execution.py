@@ -22,6 +22,7 @@ from ...core.logger import get_logger
 from ...core.temp_files import private_directory
 from ...domain.gateway.runtime_protocols import ProcessHandle
 from ...domain.gateway.runtime_types import ExecutionPath, SearchMatch
+from ...domain.gateway.tool_capabilities import CommandLimits
 from ...domain.model.command import CommandOutcome, CommandRecord
 from ...domain.model.execution import WAIT_ENDED_BY_MESSAGE
 from ...domain.policy.permission.scope import AccessScope
@@ -43,7 +44,6 @@ from .sandbox_denial import (
 
 logger = get_logger(__name__)
 
-DEFAULT_OUTPUT_LIMIT = 8_000
 MAX_OUTPUT_LIMIT = 32_000
 _NOTICE_OUTPUT = 4_000
 # A message from the user moves a foreground command to the background, but not
@@ -97,14 +97,16 @@ class CommandExecution:
         allow_background: bool = True,
         notify: Callable[[str], None] | None = None,
         max_output_bytes: int = DEFAULT_MAX_BYTES,
-        hard_timeout: int = 0,
+        limits: CommandLimits | None = None,
     ) -> None:
         self._session = session
         self._identity = identity
         self._allow_background = allow_background
         self._notify = notify
         self._max_output_bytes = max_output_bytes
-        self._hard_timeout = hard_timeout
+        self.limits = limits or CommandLimits()
+        self._shown_bytes = self.limits.shown_bytes
+        self._hard_timeout = self.limits.hard_timeout
         self._live: dict[str, _LiveCommand] = {}
         self._lock = threading.RLock()
         self._log_dir: Path | None = None
@@ -218,7 +220,7 @@ class CommandExecution:
                 ended = live.done.is_set()
                 live.notified = ended
             if ended:
-                outcome = self._ended(record, live, execution, self._page(live, None, DEFAULT_OUTPUT_LIMIT))
+                outcome = self._ended(record, live, execution, self._page(live, None, self._shown_bytes))
                 message = "The command has already ended; nothing runs in the background."
                 return replace(outcome, data={
                     "message": message, **outcome.data, "command_id": command_id, "terminal": True, **servers,
@@ -236,7 +238,7 @@ class CommandExecution:
                 record.cancel_reason = "shell cancelled"
                 process.terminate()
                 live.done.wait(timeout=2)
-                page = self._page(live, None, DEFAULT_OUTPUT_LIMIT)
+                page = self._page(live, None, self._shown_bytes)
                 self._drop_unpublished(command_id, live)
                 # What it printed and changed until then is as real as if it had ended by itself.
                 return CommandOutcome(
@@ -262,7 +264,7 @@ class CommandExecution:
                 record.cancel_reason = f"Command exceeded {timeout}s"
                 process.terminate()
                 live.done.wait(timeout=2)
-                page = self._page(live, None, DEFAULT_OUTPUT_LIMIT)
+                page = self._page(live, None, self._shown_bytes)
                 self._drop_unpublished(command_id, live)
                 return CommandOutcome(
                     False,
@@ -281,7 +283,7 @@ class CommandExecution:
             data["output_so_far"] = data.pop("output")
             return CommandOutcome(True, data=data)
 
-        page = self._page(live, None, DEFAULT_OUTPUT_LIMIT)
+        page = self._page(live, None, self._shown_bytes)
         if page.truncated:
             # Registered only so the other pages can be read; the caller has the result.
             self._publish(command_id, record, live, announce=False)
@@ -410,13 +412,23 @@ class CommandExecution:
         record.cancel_reason = "Configured Shell time limit reached"
         live.process.terminate()
 
+    def _limit(self, limit: int | None) -> int:
+        if limit is None:
+            return self._shown_bytes
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise TypeError("limit must be an integer")
+        most = max(MAX_OUTPUT_LIMIT, self._shown_bytes)
+        if limit < 1 or limit > most:
+            raise ValueError(f"limit must be between 1 and {most}")
+        return limit
+
     def get(
-        self, command_id: str, *, offset: int | None = None, limit: int = DEFAULT_OUTPUT_LIMIT,
+        self, command_id: str, *, offset: int | None = None, limit: int | None = None,
         pattern: str = "",
     ) -> dict:
         self._identity.require(command_id, "command")
         record = self._require_record(command_id)
-        return self._view(record, offset=_bounded_offset(offset), limit=_bounded_limit(limit), pattern=pattern)
+        return self._view(record, offset=_bounded_offset(offset), limit=self._limit(limit), pattern=pattern)
 
     def wait(
         self,
@@ -424,7 +436,7 @@ class CommandExecution:
         *,
         timeout: float,
         offset: int | None = None,
-        limit: int = DEFAULT_OUTPUT_LIMIT,
+        limit: int | None = None,
         pattern: str = "",
         cancellation_check: Callable[[], bool] | None = None,
         message_waiting: Callable[[], bool] | None = None,
@@ -435,7 +447,7 @@ class CommandExecution:
         record = self._require_record(command_id)
         live = self._live.get(command_id)
         offset = _bounded_offset(offset)
-        limit = _bounded_limit(limit)
+        limit = self._limit(limit)
         if live is None:
             view = self._view(record, offset=offset, limit=limit, pattern=pattern)
             view["wait_completed"] = view["terminal"]
@@ -467,7 +479,7 @@ class CommandExecution:
         live = self._live.get(command_id)
         already = record.disposition != "running"
         if live is None or live.done.is_set():
-            view = self._view(record, offset=None, limit=DEFAULT_OUTPUT_LIMIT)
+            view = self._view(record, offset=None, limit=self._shown_bytes)
             view["already_terminal"] = already or view["terminal"]
             view["terminated"] = False
             return view
@@ -475,7 +487,7 @@ class CommandExecution:
         record.cancel_reason = reason[:1_000]
         stopped = live.process.terminate()
         live.done.wait(timeout=2)
-        view = self._view(record, offset=None, limit=DEFAULT_OUTPUT_LIMIT)
+        view = self._view(record, offset=None, limit=self._shown_bytes)
         view["already_terminal"] = False
         view["terminated"] = bool(stopped and view["terminal"])
         if not view["terminated"]:
@@ -853,7 +865,7 @@ class CommandExecution:
 
     def _background_payload(self, command_id: str, execution, *, timed_out: bool) -> dict:
         live = self._live[command_id]
-        page = self._page(live, None, DEFAULT_OUTPUT_LIMIT)
+        page = self._page(live, None, self._shown_bytes)
         data = {
             "command_id": command_id,
             "timed_out": timed_out,
@@ -908,17 +920,8 @@ def _bounded_offset(offset: int | None) -> int | None:
     return offset
 
 
-def _bounded_limit(limit: int) -> int:
-    if isinstance(limit, bool) or not isinstance(limit, int):
-        raise TypeError("limit must be an integer")
-    if limit < 1 or limit > MAX_OUTPUT_LIMIT:
-        raise ValueError(f"limit must be between 1 and {MAX_OUTPUT_LIMIT}")
-    return limit
-
-
 # Re-export mismatch so command tools can catch one module's errors.
 __all__ = [
-    "DEFAULT_OUTPUT_LIMIT",
     "MAX_OUTPUT_LIMIT",
     "CommandCancelled",
     "CommandExecution",

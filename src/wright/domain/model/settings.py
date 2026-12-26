@@ -302,7 +302,7 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec("tools.shell_timeout", "int", 0, env=("WRIGHT_SHELL_TIMEOUT",), minimum=0,
                 description="Hard Shell timeout in seconds (zero keeps current behavior)."),
     SettingSpec("tools.shell_output", "choice", "default", env=("WRIGHT_SHELL_OUTPUT",),
-                choices=("default", "10000", "30000", "100000"), description="Shell output retention in bytes."),
+                choices=("default", "10000", "30000", "100000"), description="How much of a command's output the model gets at once, in bytes. It can look up the rest."),
     SettingSpec("llm.disabled_models", "list", (), env=("WRIGHT_DISABLED_MODELS",),
                 description="Provider-qualified models hidden from the catalog and unavailable to new requests."),
     SettingSpec("ui.shortcuts", "list", (), env=("WRIGHT_UI_SHORTCUTS",), description="Web shortcut overrides."),

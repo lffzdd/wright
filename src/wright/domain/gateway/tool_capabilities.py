@@ -24,6 +24,14 @@ class RunScope:
 
 
 @dataclass(frozen=True)
+class CommandLimits:
+    """What the person set for shell commands. Subagents and scheduled runs keep to the same."""
+
+    shown_bytes: int = 8_000  # of one result; the whole output stays readable with shell_output
+    hard_timeout: int = 0  # seconds until a command is stopped; zero is never
+
+
+@dataclass(frozen=True)
 class CommandOperations:
     execute: Callable[..., Any]
     get: Callable[..., dict]
@@ -93,6 +101,8 @@ class DelegationOperations:
     read_instructions: Callable[[Any], str] | None = None
     # Display only: what a delegation did (its live session, then a copy of its records).
     attach_transcript: Callable[[str, Any], None] | None = None
+    # A subagent's shell commands keep to the limits of its parent.
+    command_limits: CommandLimits = CommandLimits()
 
 
 @dataclass(frozen=True)

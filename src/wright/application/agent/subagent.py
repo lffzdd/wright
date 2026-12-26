@@ -428,6 +428,7 @@ def make_spawn_agent_tool(
             child_session,
             bind_identity(child_session),
             allow_background=False,
+            limits=delegation.command_limits,
         )
         child_resources = RuntimeResources(child_session.session_id, commands=child_commands)
         child_assembly = delegation.assemble_child(child_session, child_resources, journal_factory) if delegation.assemble_child else assemble_tool_capabilities(
