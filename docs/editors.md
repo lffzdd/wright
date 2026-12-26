@@ -27,7 +27,7 @@ If the editor cannot find `wright`, use the full path that `which wright` prints
 
 - Streamed answers and reasoning, tool calls with file locations and diffs, plans, and Stop.
 - Approvals in the editor: once, for this conversation, or no. Closing the question refuses. Rules for a whole project are managed in the [Web console](web-console.md).
-- Agent, Plan and Ask modes, the approval mode and the model. A mode chosen while Wright works holds from the next turn; change the model between turns.
+- Agent, Plan and Ask modes, the approval mode, the model and the reasoning effort. A mode chosen while Wright works holds from the next turn; change the model and the effort between turns.
 - Earlier sessions of the project, images, attached files, enabled skills, and MCP servers configured in the editor.
 - Type `/help` for the commands. `/tasks` shows or stops commands in the background, `/diff` shows what this session changed, `/context` shows how full the context is, and `/compact` summarizes the conversation.
 

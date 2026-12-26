@@ -37,7 +37,7 @@ class Setup:
         # These tests answer approvals; the shipped mode asks for few of them.
         (home / "permission_settings.json").write_text(json.dumps({"version": 2, "mode": "default"}))
         (home / "cache" / "models" / "fake.json").write_text(json.dumps(
-            {"models": ["fake-model", "other-model"], "fetched_at": time.time(), "error": ""}
+            {"models": ["fake-model", "other-model", "gpt-5"], "fetched_at": time.time(), "error": ""}
         ))
         self.env = {
             **os.environ, "WRIGHT_HOME": str(home), "FAKE_API_KEY": "sk-test", "OPENAI_MODEL": "fake-model",

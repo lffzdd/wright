@@ -25,6 +25,7 @@ from ...application.session_runtime.events import (
 )
 from ...core.logger import get_logger
 from ...domain.model.session.user_text import user_words
+from ...domain.model.settings import REASONING_EFFORTS
 from ..cli.startup import joined_text
 from ..command_names import mcp_prompt_commands, skill_commands
 from ..i18n import error_text, failure_text, present, t
@@ -390,12 +391,17 @@ class AcpSession:
             self._apply(interaction_mode=value)
         elif option == "permission":
             self._apply(permission_mode=value)
+        elif option == "effort":
+            self._change(self.service.set_effort, value)
         else:
-            try:
-                self.service.set_model(value)
-            except Exception as exc:  # a route, key or checkpoint problem; the message says which
-                raise RpcError(INVALID_REQUEST, error_text(exc)) from exc
-            self._show_options()
+            self._change(self.service.set_model, value)
+
+    def _change(self, change: Callable[[str], Any], value: str) -> None:
+        try:
+            change(value)
+        except Exception as exc:  # a route, key or checkpoint problem; the message says which
+            raise RpcError(INVALID_REQUEST, error_text(exc)) from exc
+        self._show_options()
 
     def _apply(self, **modes: str) -> None:
         try:
@@ -450,7 +456,8 @@ class AcpSession:
         if permission not in _PERMISSION_MODES:
             permissions.append({"value": permission, "name": permission})
         models = list(dict.fromkeys([*self.service.model_choices(), model]))
-        return [
+        summary = self.service.summary()
+        options = [
             {
                 "id": "mode", "name": t("acp.mode"), "category": "mode", "type": "select",
                 "currentValue": self._modes()["currentModeId"],
@@ -468,6 +475,17 @@ class AcpSession:
                 "currentValue": model, "options": [{"value": name, "name": name} for name in models],
             },
         ]
+        if summary["takes_effort"]:
+            effort = summary["reasoning_effort"]
+            options.append({
+                "id": "effort", "name": t("acp.effort"), "category": "thought_level", "type": "select",
+                "currentValue": effort,
+                "options": [
+                    {"value": value, "name": t(f"effort.name.{value}"), "description": t(f"effort.hint.{value}")}
+                    for value in REASONING_EFFORTS
+                ],
+            })
+        return options
 
     def _show_options(self) -> None:
         options = self.config_options()
@@ -576,7 +594,7 @@ class AcpSession:
         elif kind == "session.status_changed":
             if model_turn_started(payload):
                 self._begin_message()
-            elif "model" in payload:
+            elif "model" in payload or "reasoning_effort" in payload:
                 self._show_options()
         elif kind == "session.policy_updated":
             self._show_options()

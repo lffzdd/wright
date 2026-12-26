@@ -227,12 +227,34 @@ def test_modes_options_and_commands(acp):
 
     changed = client.call("session/set_config_option", sessionId=session, configId="model", value="fake/other-model")
     assert changed["configOptions"][2]["currentValue"].endswith("other-model")
+    assert all(option["id"] != "effort" for option in changed["configOptions"])
     assert client.error("session/set_config_option", sessionId=session, configId="model", value="nope")["code"] == -32602
     assert client.error("session/set_mode", sessionId=session, modeId="yolo")["code"] == -32602
 
     before = client.text()
     assert client.prompt(session, "/status")["result"]["stopReason"] == "end_turn"
     assert session in client.text()[len(before):]
+
+
+def test_effort_config_option_is_only_offered_for_models_that_take_it(acp):
+    client = acp.client()
+    client.start()
+    opened = client.call("session/new", cwd=str(acp.workspace), mcpServers=[])
+    session = opened["sessionId"]
+    assert all(option["id"] != "effort" for option in opened["configOptions"])
+
+    changed = client.call("session/set_config_option", sessionId=session, configId="model", value="fake/gpt-5")
+    effort = next(option for option in changed["configOptions"] if option["id"] == "effort")
+    assert effort["category"] == "thought_level"
+    assert effort["currentValue"] == "default"
+    assert [item["value"] for item in effort["options"]] == ["default", "low", "medium", "high", "max"]
+
+    updated = client.call("session/set_config_option", sessionId=session, configId="effort", value="high")
+    assert next(option for option in updated["configOptions"] if option["id"] == "effort")["currentValue"] == "high"
+
+    client.prompt(session, "/effort low")
+    shown = client.updates("config_option_update")[-1]["configOptions"]
+    assert next(option for option in shown if option["id"] == "effort")["currentValue"] == "low"
 
 
 def test_help_lists_exactly_the_commands_the_editor_offers(acp):
