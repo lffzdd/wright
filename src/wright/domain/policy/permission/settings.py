@@ -92,6 +92,8 @@ class MatchContext:
     # The address is on this computer: a command of this session serves it ("session"),
     # or commands in the sandbox can reach it as well ("commands").
     local_service: str = ""
+    # The address is a package registry that commands in the sandbox can reach as well.
+    package_registry: bool = False
 
 
 @dataclass(frozen=True)

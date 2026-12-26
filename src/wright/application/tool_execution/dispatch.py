@@ -478,6 +478,7 @@ class ToolDispatchService:
                           user_links=self.session.authorization.user_links if self.session is not None else tuple,
                           private_memory=None if egress is None else _private_memory(egress),
                           commands_reach_local_servers=self.permissions.sandbox_local_servers,
+                          commands_reach_registries=self.permissions.commands_reach_registries,
                           **({} if commands is None else {"served_ports": commands.served_ports}))
         try:
             invocation = self.permissions.authorize(self.session, effective_call, subject, backend=backend,
