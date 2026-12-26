@@ -50,6 +50,11 @@ def test_independent_calls_are_asked_for_in_one_reply():
     assert "together in one reply" in build_system_prompt([_tool("read"), _tool("grep")])
 
 
+def test_facts_that_change_are_looked_up_only_where_a_tool_can():
+    assert "look them up" not in build_system_prompt([_tool("read")])
+    assert "look them up" in build_system_prompt([_tool("shell")])
+
+
 def test_code_lookup_comes_before_grep_only_where_it_exists():
     assert "code_lookup" not in build_system_prompt([_tool("grep")])
     assert "call code_lookup first" in build_system_prompt([_tool("grep"), _tool("code_lookup")])
