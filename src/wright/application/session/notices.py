@@ -55,8 +55,11 @@ def _background_commands(session: Session) -> dict[str, str]:
     """The commands that the history says went on in the background, by id."""
     found = {}
     for record in list(getattr(session, "tool_executions", {}).values()):
-        data = record.result.data if record.result is not None and record.result.ok else None
-        if record.call.name == SHELL and isinstance(data, dict) and data.get("command_id") and data.get("terminal") is not True:
+        data = record.result.data if record.result is not None else None
+        if record.call.name != SHELL or not isinstance(data, dict) or not data.get("command_id") or data.get("terminal") is True:
+            continue
+        # One that ended has an id too when its output was too long to show whole.
+        if data.get("left_running") or "returncode" not in data:
             found[str(data["command_id"])] = str(record.call.arguments.get("command") or "")
     return found
 

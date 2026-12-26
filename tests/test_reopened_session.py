@@ -164,3 +164,10 @@ def test_a_start_that_was_rewound_is_not_mentioned(work):
     ended = reopened(work)
     work.session.truncate_history(0)
     assert ended() == []
+
+
+def test_a_command_with_a_long_output_that_ended_is_not_called_gone(work):
+    work.record("shell", {"command": "npm run build"}, started("cmd_a", returncode=0, truncated=True))
+    work.record("shell", {"command": "npm start &"}, started("cmd_b", returncode=0, left_running=True))
+    (notice,) = reopened(work)()
+    assert notice["task"]["command_id"] == "cmd_b"
