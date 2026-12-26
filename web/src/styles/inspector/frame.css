@@ -153,6 +153,10 @@ body.inspector-resizing * {
 .inspector-head .icon-button + h2 { margin-left: 2px; }
 .inspector-head .cnt { display: grid; place-items: center; min-width: 17px; height: 17px; margin-left: 4px; padding: 0 5px; border-radius: 99px; background: var(--bg-card-secondary); color: var(--text-secondary); font: 500 10.5px var(--font-sans); font-variant-numeric: tabular-nums; }
 .inspector .inspector-head .icon-button { width: 30px; height: 30px; }
+/* The panel this one pairs with, one step away: the same heading, quieter. */
+.inspector-head .inspector-switch { flex: none; margin-left: 14px; color: var(--text-muted); font: 500 var(--text-sm)/1.4 var(--font-sans); }
+.inspector-head .inspector-switch:hover { color: var(--text-primary); }
+.inspector-head .inspector-switch small { margin-left: 5px; font: 500 10.5px var(--font-sans); font-variant-numeric: tabular-nums; }
 
 .inspector .in-body, .inspector .inspector-body.in-body { flex: 1; overflow: auto; padding: 16px; }
 .inspector-panes.split > .inspector-body { flex-basis: 0; flex-shrink: 1; min-height: 72px; animation: none; }

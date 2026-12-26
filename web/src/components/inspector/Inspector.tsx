@@ -300,6 +300,7 @@ export function Inspector({
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
     <InspectorHead tab={tab} count={tabCount(tab)} onBack={goHome} onClose={close} splitWith={splitWith} split={split}
+      onSwitch={setTab} partnerCount={splitWith && tabCount(splitWith)}
       onSplit={() => setSplit(!split)} terminalToggle={terminalToggle} />
     {tab === "task" && <OverviewPanel state={state} live={livePlan} subagentId={subagentId}
       onOpenSubagent={setSubagentId} onTab={setTab} onShow={showMessage} onAsk={onFeedback}

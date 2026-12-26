@@ -10,16 +10,21 @@ export const TAB_ICONS: Record<InspectorTab, IconName> = {
   task: "list",
   changes: "diff",
   files: "folder",
-  context: "book",
+  context: "gauge",
   permissions: "shield",
   aside: "chat",
 };
 
 /** The panel's top bar: what is shown, the way back to the cards, and the panel's own buttons. */
-export function InspectorHead({ tab, count, onBack, splitWith, split, onSplit, onClose, terminalToggle }: {
+export function InspectorHead({
+  tab, count, onBack, onSwitch, partnerCount = 0, splitWith, split, onSplit, onClose, terminalToggle,
+}: {
   tab: InspectorTab;
   count: number;
   onBack: () => void;
+  /** Goes straight to the panel this one pairs with, `splitWith`. */
+  onSwitch: (tab: InspectorTab) => void;
+  partnerCount?: number;
   splitWith?: InspectorTab;
   split: boolean;
   onSplit: () => void;
@@ -36,6 +41,10 @@ export function InspectorHead({ tab, count, onBack, splitWith, split, onSplit, o
       title={backLabel}><CaretLeft size={16} aria-hidden="true" /></button>}
     <h2>{tr(`web.tab.${tab}`)}</h2>
     {count > 0 && <small className="cnt" data-count={tab}>{count}</small>}
+    {splitWith && !split && <button type="button" className="text-button inspector-switch"
+      onClick={() => onSwitch(splitWith)}
+      aria-label={tr("web.inspector_switch", { name: tr(`web.tab.${splitWith}`) })}>
+      {tr(`web.tab.${splitWith}`)}{partnerCount > 0 && <small>{partnerCount}</small>}</button>}
     <div className="inspector-head-actions">
       {splitWith && <button type="button" className={`icon-button inspector-split-toggle${split ? " on" : ""}`}
         aria-pressed={split} onClick={onSplit} aria-label={splitLabel} title={splitLabel}>

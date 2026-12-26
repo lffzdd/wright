@@ -40,7 +40,7 @@ describe("Inspector task tab", () => {
     render(inspector(view()));
     expect(screen.getByText("No goal set yet.").closest(".goal-card")).toBeTruthy();
     expect([...document.querySelectorAll("#inspector-panel-task .activity-card h3")].map((item) => item.textContent))
-      .toEqual(["Changes", "Files"]);
+      .toEqual(["Changes", "Files", "Context", "Permissions"]);
     expect(document.querySelector("#inspector-panel-task .inspector-task-empty")).toBeTruthy();
     for (const text of ["No active plan for this turn.", "No files accessed in this session.", "No subagents"]) {
       expect(screen.queryByText(text)).toBeNull();
@@ -116,8 +116,20 @@ describe("Inspector cards", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to overview" }));
     expect(shownPanel()).toBe("Overview");
     expect(screen.queryByRole("button", { name: "Back to overview" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Permissions" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Permissions/ }));
     expect(shownPanel()).toBe("Permissions");
+    expect(screen.queryByRole("button", { name: /^Switch to/ })).toBeNull();
+  });
+
+  it("goes between Files and Changes in one step, unless both are already shown", () => {
+    render(inspector(view()));
+    openPanel("changes");
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Files" }));
+    expect(shownPanel()).toBe("Files");
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Changes" }));
+    expect(shownPanel()).toBe("Changes");
+    fireEvent.click(screen.getByRole("button", { name: "Show Files below" }));
+    expect(screen.queryByRole("button", { name: /^Switch to/ })).toBeNull();
   });
 
   it("names the changed files and opens the one that is chosen", async () => {

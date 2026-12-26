@@ -5,6 +5,7 @@ import type { PlanStep, ViewState, WaitReason } from "../../types";
 import { formatElapsed } from "../../numbers";
 import { givenGoal } from "../session/session";
 import type { InspectorTab } from "./InspectorHead";
+import { StatusCard } from "./StatusCard";
 
 const ACTIVE_STEP = ["in_progress", "running", "active"];
 /** Notes longer than this clamp to two lines and expand on click. */
@@ -124,7 +125,7 @@ function PlanSteps({ state, live }: { state: ViewState; live: boolean }) {
   </section>;
 }
 
-/** The cards: the goal with its plan, the changes, what ran, and the files. */
+/** The goal with its plan, then the cards: the changes, what ran, the files, and what the session runs with. */
 export function TaskOverview({ state, live, changes, files, onTab, activity }: {
   state: ViewState;
   /** The session is running now, so a running step's time counts up. */
@@ -157,10 +158,7 @@ export function TaskOverview({ state, live, changes, files, onTab, activity }: {
     {changes}
     {activity}
     {files}
-    <p className="overview-more">
-      {(["context", "permissions"] as const).map((tab) => <button key={tab} type="button" className="text-button"
-        data-panel={tab} onClick={() => onTab(tab)}>{tr(`web.tab.${tab}`)}</button>)}
-    </p>
+    <StatusCard state={state} onTab={onTab} />
     {!steps.length && !activity
       && <p className="in-empty inspector-task-empty">{tr("web.inspector_task_empty")}</p>}
   </div>;

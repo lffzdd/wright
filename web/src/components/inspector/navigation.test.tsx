@@ -23,8 +23,8 @@ it("keeps keyboard focus inside an open drawer", () => {
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ changes: [] }) })));
   render(<Inspector state={state} sessionId="s" open narrow close={() => undefined} />);
   const first = screen.getByRole("button", { name: "Close inspector" });
-  // The links below the cards are the drawer's last controls.
-  const last = [...document.querySelectorAll<HTMLButtonElement>(".overview-more button")].pop()!;
+  // The session's status is the drawer's last controls.
+  const last = [...document.querySelectorAll<HTMLButtonElement>(".status-card button")].pop()!;
   expect(document.activeElement).toBe(first);
   fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
   expect(document.activeElement).toBe(last);

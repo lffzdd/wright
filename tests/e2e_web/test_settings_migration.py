@@ -63,7 +63,7 @@ def test_host_network_and_http_approval_stay_independent(stack, console):
     inspector = page.locator("#workspace-inspector")
     if not inspector.is_visible():
         page.get_by_role("button", name="Open inspector").click()
-    inspector.get_by_role("button", name="Permissions", exact=True).click()
+    inspector.locator('[data-panel="permissions"]').click()
     permission = inspector.locator("#inspector-panel-permissions")
     host = permission.get_by_role("radio", name="Host (no sandbox)")
     expect(host).to_be_enabled()
