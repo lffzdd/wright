@@ -178,6 +178,21 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc), status_code=409) from exc
 
+    def ask_aside(self, question: str) -> dict[str, Any]:
+        """Ask about the conversation without adding to it. The answer follows as ``aside.*`` events."""
+        try:
+            return {"asides": self.service.asides.ask(question)}
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc), status_code=409) from exc
+
+    def stop_aside(self) -> dict[str, Any]:
+        self.service.asides.stop()
+        return {"stopped": True}
+
+    def clear_asides(self) -> dict[str, Any]:
+        self.service.asides.clear()
+        return {"asides": []}
+
     def rewind_files(self, message_id: str) -> dict[str, Any]:
         """What restoring files along with a rewind to ``message_id`` would do."""
         try:
@@ -332,6 +347,7 @@ class SessionHandle:
                 ),
                 "pending_interactions": service_snapshot["pending_interactions"],
                 "notices": view["notices"],
+                "asides": view["asides"],
                 "queued_commands": queued_commands,
                 "queue_depth": len(queued_commands),
                 "usage": {

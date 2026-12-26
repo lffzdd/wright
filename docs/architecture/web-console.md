@@ -38,6 +38,15 @@
 - `git status` 用 `GIT_OPTIONAL_LOCKS=0`，不和 Agent 的 Git 命令抢 index 锁，10 秒没有结果就放弃。
   读不到时 `uncommitted_count` 是 `null`：页面先保留上一个数字并重试一次，再失败就不显示数字，不显示 0。
 
+## 旁问
+
+`POST /sessions/{id}/asides` 问一个和会话有关的问题，不打断任务，也不写进会话。
+
+- `application/session/aside.py` 的 `Asides` 在自己的线程里逐个回答，最多保留 20 条，只在内存里，会话关闭就没有。同时只答一个，前一个没答完时返回 409（`error.aside_busy`）。
+- 请求由 `application/agent/aside.py` 组装：用主任务当前这次请求（没有就用下一次请求的预览）的消息、工具和 `cache_key`，只在最后加一条消息，所以能用上厂商的缓存。还没有结果的工具调用补一条占位结果，否则厂商会拒绝。
+- 工具清单照样带上，只为保持前缀一致；模型真的调用了工具也不会执行，会再要一次文字回答。
+- 用量计入会话。答案以 `aside.updated`（整个列表）和 `aside.delta`（一段文字）事件发出，由 `DisplayFold` 折叠进快照，所以刷新页面、另一个窗口或另一个进程看到的一样。
+
 ## 加锁顺序
 
 `SessionService` 的会话锁总在 `EventPublisher` 的锁之前获取：会话命令会在持有会话锁时发布事件。

@@ -28,6 +28,7 @@ UI_EVENT_TYPES = frozenset({
     "system.checkpoint_error", "command.accepted", "command.rejected",
     "session.history_requested", "plan.updated", "session.policy_updated",
     "session.mcp_updated", "session.hooks_updated", "user_command.started", "user_command.output", "user_command.finished",
+    "aside.updated", "aside.delta",
 })
 
 

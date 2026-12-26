@@ -89,7 +89,7 @@ class ModelTurnRunner:
         self._tool_names = tool_names
         self._emit_lifecycle = emit_lifecycle
         self._is_cancelled = is_cancelled
-        self._record_auxiliary_usage = record_auxiliary_usage
+        self.record_auxiliary_usage = record_auxiliary_usage
         self._render_system_prompt = render_system_prompt
         # Keep the prefix stable on additions, but drop superseded or forgotten items promptly.
         self._resident: tuple[object, str] | None = None
@@ -259,7 +259,7 @@ class ModelTurnRunner:
         })
         llm = getattr(self.llm, "compact_client", None) or self.llm
         summary = summarize(
-            llm, messages, instructions=instructions, record_usage=self._record_auxiliary_usage,
+            llm, messages, instructions=instructions, record_usage=self.record_auxiliary_usage,
             is_cancelled=self._is_cancelled,
         )
         record_id = append_summary(self.session_state, summary, self.context_limit)
@@ -583,6 +583,33 @@ class ModelTurnRunner:
             code="notice.model_silent", params={"seconds": seconds},
         )
 
+    def model_request(
+        self, messages: Sequence[dict], view, *, breakpoints: tuple[int, ...] | None,
+    ) -> ModelRequest:
+        """``messages`` with the tools of ``view``, for the model this run uses."""
+        run = self.session_state.active_run()
+        run_config = run.model_config if run is not None else {}
+        return ModelRequest(
+            messages=tuple(messages),
+            tools=tuple(view.tools),
+            context_token_estimate=view.estimated_tokens,
+            cache_breakpoints=breakpoints,
+            model=run_config.get("model") or None,
+            transport=run_config.get("transport") or None,
+            metadata={
+                "interaction_mode": self.session_state.authorization.interaction_mode,
+                # One key per session (a subagent has its own) keeps its requests on its cached prefix.
+                "cache_key": self.session_state.session_id,
+            },
+        )
+
+    def view_for_aside(self):
+        """What a side question is asked behind, and the text of the reply that is being written."""
+        in_flight = self._in_flight_view
+        if in_flight is None:
+            return self._preview_view(), ""
+        return in_flight, "".join(self._partial_content)
+
     def _stream_model_response(
         self,
         view,
@@ -601,24 +628,7 @@ class ModelTurnRunner:
         quiet_since: float | None = None
         silence_noticed = False
         try:
-            run_config = (
-                self.session_state.active_run().model_config
-                if self.session_state.active_run() is not None
-                else {}
-            )
-            request = ModelRequest(
-                messages=tuple(wire_messages),
-                tools=tuple(view.tools),
-                context_token_estimate=view.estimated_tokens,
-                cache_breakpoints=getattr(view, "cache_breakpoints", None),
-                model=run_config.get("model") or None,
-                transport=run_config.get("transport") or None,
-                metadata={
-                    "interaction_mode": self.session_state.authorization.interaction_mode,
-                    # One key per session (a subagent has its own) keeps its requests on its cached prefix.
-                    "cache_key": self.session_state.session_id,
-                },
-            )
+            request = self.model_request(wire_messages, view, breakpoints=getattr(view, "cache_breakpoints", None))
             stream = self.llm(request, tools=self.tool_schemas)
             for event in stream:
                 # A complete response that already arrived is kept: the normal
@@ -673,7 +683,7 @@ class ModelTurnRunner:
             )
         except Exception as exc:
             if usage_record is not None:
-                self._record_auxiliary_usage(usage_record)
+                self.record_auxiliary_usage(usage_record)
             self._emit_lifecycle("llm_error", {
                 "error": f"{type(exc).__name__}: {exc}",
                 "duration_ms": round((time.monotonic() - started) * 1_000, 3),

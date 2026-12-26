@@ -83,6 +83,10 @@ class RewindRequest(BaseModel):
     files_revision: str | None = None
 
 
+class AsideRequest(BaseModel):
+    question: str
+
+
 class ForkRequest(BaseModel):
     # Omitted: copy the whole conversation.
     message_id: str | None = None
@@ -397,6 +401,32 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         _require_auth(request, auth)
         try:
             return manager.fork(session_id, body.message_id).snapshot()
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/asides")
+    def ask_aside(session_id: str, body: AsideRequest, request: Request) -> dict[str, Any]:
+        """Ask about the conversation without adding to it. The answer arrives as ``aside.*`` events."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).ask_aside(body.question)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/asides/stop")
+    def stop_aside(session_id: str, request: Request) -> dict[str, Any]:
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).stop_aside()
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.delete("/sessions/{session_id}/asides")
+    def clear_asides(session_id: str, request: Request) -> dict[str, Any]:
+        """Forget the side questions; one being answered stops."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).clear_asides()
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
