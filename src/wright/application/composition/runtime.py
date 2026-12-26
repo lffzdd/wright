@@ -322,6 +322,7 @@ def _open_session(
 
 
 _env_project: Path | None = None
+_reported_env: set[tuple[Path, tuple[str, ...]]] = set()
 
 
 def load_env(project: Path | None = None) -> None:
@@ -340,8 +341,10 @@ def load_env(project: Path | None = None) -> None:
     if not project_env.is_file():
         return
     values = dotenv_values(project_env)
-    ignored = sorted(key for key in values if key not in _PROJECT_ENV_KEYS)
-    if ignored:
+    # Everything else in the file belongs to the project's own program.
+    ignored = tuple(sorted(key for key in values if key.startswith("WRIGHT_") and key not in _PROJECT_ENV_KEYS))
+    if ignored and (project_env, ignored) not in _reported_env:
+        _reported_env.add((project_env, ignored))
         logger.warning(
             "Ignored settings in %s; move them to %s: %s",
             project_env, wright_home() / ".env", ", ".join(ignored),

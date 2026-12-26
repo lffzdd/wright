@@ -131,6 +131,17 @@ def test_the_project_env_is_the_one_of_the_named_workspace(tmp_path, monkeypatch
     assert "TAVILY_API_KEY" not in os.environ
 
 
+def test_only_settings_of_wright_in_a_project_env_are_reported_and_once(tmp_path, monkeypatch, caplog):
+    from wright.application.composition.runtime import load_env
+
+    (tmp_path / ".env").write_text("TOKEN=x\nDATABASE_URL=y\nWRIGHT_HOME=/h\nOPENAI_BASE_URL=http://localhost\n")
+    monkeypatch.chdir(tmp_path)
+    load_env(tmp_path)
+    load_env()
+    [record] = [record for record in caplog.records if "Ignored settings" in record.getMessage()]
+    assert record.getMessage().endswith(": WRIGHT_HOME")
+
+
 def test_wright_home_env_may_set_configuration(tmp_path, monkeypatch):
     from wright.application.composition.runtime import load_env
 
