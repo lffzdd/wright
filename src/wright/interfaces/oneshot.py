@@ -246,7 +246,10 @@ def _run_once(args: argparse.Namespace) -> int:
     result.update(seconds=round(time.monotonic() - started, 1), refused=hub.refused)
     _print(result, args.output)
     if planned and args.output == "text" and not args.no_session_persistence:
-        go_on = shlex.join(["wright", "--resume", opened.session_id, "--permission-mode", "acceptEdits", "-p", t("cli.once.go_ahead")])
+        elsewhere = ["--workspace", str(config.workspace)] if config.workspace else []
+        go_on = shlex.join([
+            "wright", *elsewhere, "--resume", opened.session_id, "--permission-mode", "acceptEdits", "-p", t("cli.once.go_ahead"),
+        ])
         print(t("cli.once.plan", command=go_on), file=sys.stderr)
     return {"completed": EXIT_OK, "cancelled": EXIT_INTERRUPTED}.get(result["status"], EXIT_FAILED)
 

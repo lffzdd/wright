@@ -609,9 +609,18 @@ def test_a_plan_comes_with_the_command_that_carries_it_out(once):
     for replies in ([response(calls=[steps]), response(content="the plan")], [response(content="the plan")]):
         code, out, err, _model = once("-p", "write it", "--permission-mode", "plan", replies=replies)
         assert (code, out) == (0, "the plan\n")
-        assert re.search(r"wright --resume \w+ --permission-mode acceptEdits -p 'Go ahead'", err)
+        assert re.search(r"wright --workspace \S+ --resume \w+ --permission-mode acceptEdits -p 'Go ahead'", err)
     _code, _out, err, _model = once("-p", "hello", replies=[response(content="hi")])
     assert "--resume" not in err
+
+
+def test_the_command_for_a_plan_names_the_workspace_it_was_made_in(once, tmp_path):
+    other = tmp_path / "other project"
+    other.mkdir()
+    _code, _out, err, _model = once(
+        "-p", "write it", "--permission-mode", "plan", "--workspace", str(other), replies=[response(content="the plan")],
+    )
+    assert f"wright --workspace '{other}' --resume " in err
 
 
 @pytest.mark.parametrize("woken", [False, True])
