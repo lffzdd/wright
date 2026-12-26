@@ -25,7 +25,7 @@ from ...application.session_runtime.events import (
 from ...core.logger import get_logger
 from ...domain.model.session.user_text import user_words
 from ..cli.startup import joined_text
-from ..command_names import mcp_prompt_commands
+from ..command_names import mcp_prompt_commands, unknown_session_command
 from ..i18n import error_text, failure_text, present, t
 from ..skill_text import localized_skills
 from .connection import INTERNAL_ERROR, INVALID_REQUEST, Connection, RpcError
@@ -282,6 +282,9 @@ class AcpSession:
     def prompt(self, request_id: Any, text: str, images: list[tuple[str, bytes]]) -> None:
         """Submit a prompt. A thread of its own answers the request when the turn has ended."""
         self._following.wait(10)  # a quick client prompts while ``announce`` is starting
+        unknown = unknown_session_command(text, self.service)
+        if unknown:
+            raise invalid(t("cli.command.unknown", command=unknown))
         prompt = _Prompt(request_id, uuid4().hex)
         with self._lock:
             if self._prompt is not None:

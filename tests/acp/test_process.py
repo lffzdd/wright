@@ -52,6 +52,21 @@ def test_handshake_and_streamed_answer(acp):
     assert client.messages[-1] == response
 
 
+def test_unknown_slash_command_is_rejected_instead_of_sent_to_model(acp):
+    client = acp.client()
+    client.start()
+    session = client.new_session()
+
+    error = client.error("session/prompt", sessionId=session, prompt=[{"type": "text", "text": "/not-a-command"}])
+    assert error["code"] == -32602
+    assert "Unknown command /not-a-command" in error["message"]
+
+    acp.script({"content": "valid prompt reached the model"})
+    response = client.prompt(session, "hello")
+    assert response["result"]["stopReason"] == "end_turn"
+    assert client.text() == "valid prompt reached the model"
+
+
 def test_login_is_offered_only_to_clients_that_can_run_a_terminal(acp):
     methods = acp.client().start(auth={"terminal": True})["authMethods"]
     assert [(method["type"], method["args"]) for method in methods] == [("terminal", ["--chatgpt-login"])]
