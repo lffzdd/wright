@@ -264,3 +264,21 @@ body.files-split-resizing-side { cursor: col-resize; user-select: none; }
 body.files-split-resizing-stack { cursor: row-resize; user-select: none; }
 /* Beside an open file the tree is too narrow for the count; its rows and the Changes tab still say it. */
 .files-split.side.has-file .files-change-summary { display: none; }
+
+/* ── A page of this machine ── */
+.inspector .inspector-body.page-pane { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
+.inspector .inspector-body.page-pane[hidden] { display: none; }
+.page-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--border-subtle); }
+.page-bar input {
+  flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg); color: var(--text-primary); font-size: var(--text-xs); outline: 0;
+}
+.page-bar input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
+.page-bar input[aria-invalid="true"] { border-color: var(--danger); }
+.page-bar .icon-button { flex: none; }
+.page-note { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 14px; }
+.page-note > p { flex-basis: 100%; margin: 0; }
+/* A page without a background of its own expects a white window, in the dark theme too. */
+.page-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: white; }
+/* A frame keeps the pointer to itself, and a drag across it would stop there. */
+body[data-dragging] .page-frame { pointer-events: none; }

@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { useLocalPageLinks } from "../components/inspector/localPage";
 import type { InspectorTab } from "../components/inspector/panelTabs";
 
 export type CallFocus = {
@@ -7,7 +8,7 @@ export type CallFocus = {
 export type FileFocus = { sessionId: string; path: string; line?: number; request: number };
 export type SubagentFocus = { sessionId: string; taskId: string; request: number };
 /** "terminal" is the last shell, or a new one; "leave-terminal" goes back to what was shown before it. */
-export type RequestedTab = InspectorTab | "terminal" | "leave-terminal";
+export type RequestedTab = InspectorTab | `page:${string}` | "terminal" | "leave-terminal";
 export type TabRequest = { tab: RequestedTab; request: number };
 
 const next = (previous: { request: number } | null | undefined) => (previous?.request ?? 0) + 1;
@@ -75,5 +76,7 @@ export function useInspectorLinks(
     showTab(tab);
     openInspector();
   }, [showTab, openInspector]);
+  const openPage = useCallback((url: string) => showInspectorTab(`page:${url}`), [showInspectorTab]);
+  useLocalPageLinks(selected ? openPage : null);
   return { openFileAt, openSubagent, showInspectorTab };
 }

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
@@ -68,3 +70,44 @@ def test_files_and_shells_get_tabs_that_survive_a_reload(stack, console):
     shell.click(button="middle")
     shell.wait_for(state="detached")
     assert _names(page) == ["Overview", "Files", "calc.py"]
+
+
+class _Site(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        if self.path == "/closed":
+            self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(b"<button onclick=\"this.textContent='clicked'\">Press me</button>")
+
+    def log_message(self, *args):
+        pass
+
+
+def test_a_local_page_opens_beside_the_conversation(stack, console):
+    page = console.page
+    site = HTTPServer(("127.0.0.1", 0), _Site)
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+    address = f"localhost:{site.server_port}"
+    try:
+        console.new_task()
+        stack.script([{"content": f"It runs at http://{address}/ now.", "finish_reason": "stop"}])
+        console.send("start it")
+        page.locator(".timeline").get_by_role("link", name=address).click()
+        button = page.frame_locator(".page-frame").get_by_role("button")
+        button.click()
+        assert button.inner_text() == "clicked"
+        # Another tab and back: the page is still the same one.
+        page.get_by_role("tab", name="Overview").click()
+        page.get_by_role("tab", name=address).click()
+        assert button.inner_text() == "clicked"
+
+        field = page.get_by_role("textbox", name="Address on this machine")
+        field.fill(f"{address}/closed")
+        field.press("Enter")
+        page.get_by_text("does not let itself be shown").wait_for()
+        assert _names(page) == ["Overview", f"{address}/closed"]
+    finally:
+        site.shutdown()
+        site.server_close()

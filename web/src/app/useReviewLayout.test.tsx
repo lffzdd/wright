@@ -21,7 +21,7 @@ function start(width = 1600) {
     return { layout, review: useReviewLayout(layout, true) };
   });
   act(() => result.current.layout.applyPreferences({ inspector_open: true, inspector_width: 400, sidebar_width: 280 }));
-  const show = (tab: "task" | "changes" | "files") => act(() =>
+  const show = (tab: "task" | "changes" | "files" | "page:http://localhost:1/") => act(() =>
     result.current.layout.inspectorView.onTab(tab));
   const now = () => [result.current.review.sidebarOpen, result.current.review.inspectorWidth];
   return { result, show, now };
@@ -39,6 +39,12 @@ it("takes half the window for the changes and gives everything back afterwards",
   show("files");
   expect(now()).toEqual([true, 400]);
   expect(saved).not.toHaveBeenCalled();
+});
+
+it("gives a page the same room", () => {
+  const { show, now } = start();
+  show("page:http://localhost:1/");
+  expect(now()).toEqual([false, 800]);
 });
 
 it("lets the person bring the session list back, and leaves the conversation its room", () => {

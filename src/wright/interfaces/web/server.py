@@ -27,6 +27,7 @@ from ..first_message import FirstMessage, first_message
 from ..i18n import error_text
 from .auth import BootstrapAuth
 from .errors import error_detail
+from .local_page import FRAME_SOURCES, create_local_page_router
 from .routes import create_api_router
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 from .terminal_routes import create_terminal_router, handle_terminal_stream
@@ -75,6 +76,7 @@ def create_app(
         response.headers.setdefault("Content-Security-Policy", (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
             "img-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; "
+            f"frame-src 'self' {FRAME_SOURCES}; "
             "font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
         ))
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -94,6 +96,8 @@ def create_app(
 
     app.include_router(create_terminal_router(
         terminals, require, lambda registered_id: resolve_project_root(manager, registered_id)))
+
+    app.include_router(create_local_page_router(require))
 
     @app.get(CALLBACK_PATH)
     def chatgpt_callback(request: Request) -> HTMLResponse:

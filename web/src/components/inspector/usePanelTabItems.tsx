@@ -8,7 +8,8 @@ import type { MenuEntry } from "../ui/Menu";
 import { splitPath, sumStats } from "./changeRows";
 import type { TabItem } from "./InspectorTabs";
 import { Stats } from "./PanelCards";
-import { filePathOf, shellIdOf, TAB_ICONS, type InspectorTab, type TabId } from "./panelTabs";
+import { shortPageUrl } from "./localPage";
+import { filePathOf, pageUrlOf, shellIdOf, TAB_ICONS, type InspectorTab, type TabId } from "./panelTabs";
 import type { InspectorTabsState } from "./useInspectorTabs";
 
 const nameOf = (path: string) => splitPath(path)[1];
@@ -45,6 +46,8 @@ export function usePanelTabItems({
   const itemOf = (id: TabId): TabItem => {
     const path = filePathOf(id);
     if (path !== null) return { id, icon: "file", label: nameOf(path), title: path };
+    const url = pageUrlOf(id);
+    if (url !== null) return { id, icon: "globe", label: shortPageUrl(url) || tr("web.tab.page"), title: url };
     const shellId = shellIdOf(id);
     if (shellId !== null) return shellItem(id, terminal?.shells.shells.find((item) => item.terminal_id === shellId));
     if (id === "files") return filesItem();
@@ -60,13 +63,16 @@ export function usePanelTabItems({
     label: tr(`web.tab.${tab}`), icon: <Icon name={TAB_ICONS[tab]} size={15} />, end: extras[tab],
     onSelect: () => pick(tab),
   });
+  const page = (pick: (id: TabId) => void): MenuEntry => ({
+    label: tr("web.tab.page"), icon: <Icon name="globe" size={15} />, onSelect: () => pick("page:"),
+  });
   const add = (): MenuEntry[] => [
     open("changes", tabs.show), open("files", tabs.show),
     ...(terminal && terminal.shells.available !== false ? [{
       label: tr("web.terminal.title"), icon: <Icon name="terminal" size={15} />, end: keys("terminal"),
       onSelect: terminal.open,
     }] : []),
-    open("aside", tabs.show), "separator",
+    page(tabs.show), open("aside", tabs.show), "separator",
     ...(terminal ? [open("agent", tabs.show)] : []), open("context", tabs.show), open("permissions", tabs.show),
   ];
   const items = (["task", ...tabs.open] as TabId[]).map(itemOf);

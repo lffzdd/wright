@@ -2,8 +2,8 @@ import type { IconName } from "../ui/Icon";
 
 /** "task" is the overview: always first, never closed. "agent" lists the commands the agent ran. */
 export type InspectorTab = "task" | "files" | "changes" | "permissions" | "context" | "aside" | "agent";
-/** Besides those there is a tab for each file kept open and for each of the person's shells. */
-export type TabId = InspectorTab | `file:${string}` | `shell:${string}`;
+/** Besides those there is a tab for each file kept open, each of the person's shells and each page being looked at. */
+export type TabId = InspectorTab | `file:${string}` | `shell:${string}` | `page:${string}`;
 
 export const TAB_ICONS: Record<InspectorTab, IconName> = {
   task: "list",
@@ -30,6 +30,8 @@ export const NO_TABS: PanelTabs = { open: [], active: "task", lower: null, recen
 const valueOf = (id: TabId, prefix: string) => (id.startsWith(prefix) ? id.slice(prefix.length) : null);
 export const filePathOf = (id: TabId) => valueOf(id, "file:");
 export const shellIdOf = (id: TabId) => valueOf(id, "shell:");
+/** Empty for a page tab whose address is still to be typed. */
+export const pageUrlOf = (id: TabId) => valueOf(id, "page:");
 export const isTerminalTab = (id: TabId) => id === "agent" || shellIdOf(id) !== null;
 
 /** The panel's element id; paths may hold characters an id list cannot. */
@@ -62,6 +64,16 @@ export function splitTabs(tabs: PanelTabs, id: TabId | null): PanelTabs {
   if (id !== tabs.active) return { ...tabs, open: id ? opened(tabs.open, id) : tabs.open, lower: id };
   const active = tabs.recent.find((item) => item !== id) ?? "task";
   return active === id ? tabs : { ...tabs, active, lower: id, recent: without(tabs.recent, active) };
+}
+
+/** Gives a tab another id in its place, as when a page tab goes to another address. */
+export function replaceTab(tabs: PanelTabs, from: TabId, to: TabId): PanelTabs {
+  if (tabs.open.includes(to)) return showTab(closeTab(tabs, from), to);
+  const swap = (id: TabId) => (id === from ? to : id);
+  return {
+    open: tabs.open.map(swap), active: swap(tabs.active), lower: tabs.lower && swap(tabs.lower),
+    recent: tabs.recent.map(swap),
+  };
 }
 
 /** Matches the shell tabs to the shells there are: any window can open or close one. */

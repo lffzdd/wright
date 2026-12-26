@@ -2,6 +2,9 @@ import { useState, useSyncExternalStore } from "react";
 import { CONVERSATION_WIDTH_MIN, INSPECTOR_WIDTH_MIN } from "../components/inspector/inspectorWidth";
 import type { useWorkspaceLayout } from "./useWorkspaceLayout";
 
+/** The changes, and a page made for a window of its own. */
+const needsRoom = (tab: string | null) => tab === "changes" || Boolean(tab?.startsWith("page:"));
+
 const WIDTH_KEY = "wright.review.width";
 
 function onResize(changed: () => void) {
@@ -18,9 +21,9 @@ function storeWidth(width: number) {
 }
 
 /**
- * Reviewing changes takes half the window: the inspector widens and the session list folds away until the review
- * ends. Both are for the review only, so the saved widths and the saved list come back by themselves. Going on to a
- * file, a terminal or another tab keeps the room, so the tabs stay where they are; the overview ends the review.
+ * Reviewing changes, or a page, takes half the window: the inspector widens and the session list folds away until the
+ * review ends. Both are for the review only, so the saved widths and the saved list come back by themselves. Going on
+ * to a file, a terminal or another tab keeps the room, so the tabs stay where they are; the overview ends the review.
  */
 export function useReviewLayout(layout: ReturnType<typeof useWorkspaceLayout>, shown: boolean) {
   const { compactViewport, inspectorOpen, inspectorView: { tab, lower } } = layout;
@@ -28,7 +31,7 @@ export function useReviewLayout(layout: ReturnType<typeof useWorkspaceLayout>, s
   const [reviewing, setReviewing] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [chosen, setChosen] = useState(storedWidth);
-  const next = possible && (tab === "changes" || lower === "changes" || (reviewing && tab !== "task"));
+  const next = possible && (needsRoom(tab) || needsRoom(lower) || (reviewing && tab !== "task"));
   if (next !== reviewing) {
     setReviewing(next);
     setListOpen(false);

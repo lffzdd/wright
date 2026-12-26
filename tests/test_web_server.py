@@ -131,7 +131,13 @@ def test_api_requires_cookie_origin_and_sets_security_headers(tmp_path):
     client, _auth = _authenticated_client(tmp_path / "other")
     response = client.get("/api/v1/project")
     assert response.status_code == 200
-    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+    policy = response.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in policy
+    # Only pages of this machine can be shown inside the console.
+    frames = next(part.split() for part in policy.split("; ") if part.startswith("frame-src"))
+    assert frames[1:] == [
+        "'self'", "http://localhost:*", "https://localhost:*", "http://127.0.0.1:*", "https://127.0.0.1:*",
+    ]
 
 
 def test_websocket_replays_events_after_authenticated_connect(tmp_path):

@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useState } from "react";
 import {
-  closeTab, isTerminalTab, loadTabs, saveTabs, showTab, splitTabs, syncShells, type TabId,
+  closeTab, isTerminalTab, loadTabs, replaceTab, saveTabs, showTab, splitTabs, syncShells, type TabId,
 } from "./panelTabs";
 
 /** The panel's tabs for one session. `onTab` tells the window what is shown: the changes take more room. */
@@ -14,6 +14,10 @@ export function useInspectorTabs(sessionId: string, onTab?: (tab: TabId, lower: 
     setTouched(true);
     setTabs((current) => splitTabs(current, id));
   }, []);
+  const replace = useCallback((from: TabId, to: TabId) => {
+    setTouched(true);
+    setTabs((current) => replaceTab(current, from, to));
+  }, []);
   /** Leaves the terminal for what was shown before it. */
   const leaveTerminal = useCallback(() => {
     setTabs((current) => showTab(current, current.recent.find((id) => !isTerminalTab(id)) ?? "task"));
@@ -24,7 +28,7 @@ export function useInspectorTabs(sessionId: string, onTab?: (tab: TabId, lower: 
   }, []);
   useLayoutEffect(() => { onTab?.(tabs.active, tabs.lower); }, [tabs.active, tabs.lower, onTab]);
   useLayoutEffect(() => { saveTabs(sessionId, tabs); }, [sessionId, tabs]);
-  return { ...tabs, touched, show, close, split, leaveTerminal, setShells };
+  return { ...tabs, touched, show, close, split, replace, leaveTerminal, setShells };
 }
 
 export type InspectorTabsState = ReturnType<typeof useInspectorTabs>;

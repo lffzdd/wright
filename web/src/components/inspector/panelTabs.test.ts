@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import {
-  closeTab, loadTabs, NO_TABS, saveTabs, showTab, splitTabs, syncShells, type PanelTabs, type TabId,
+  closeTab, loadTabs, replaceTab, NO_TABS, saveTabs, showTab, splitTabs, syncShells, type PanelTabs, type TabId,
 } from "./panelTabs";
 
 const after = (...ids: TabId[]) => ids.reduce(showTab, NO_TABS);
@@ -55,4 +55,14 @@ it("remembers each session's tabs, and forgets one that has none left", () => {
   expect(loadTabs("b").active).toBe("files");
   localStorage.setItem("wright.inspector.tabs", '{"b":{"open":3}}');
   expect(loadTabs("b")).toEqual(NO_TABS);
+});
+
+it("moves a page tab to another address in its place", () => {
+  const tabs = { open: ["files", "page:", "aside"], active: "page:", lower: "aside", recent: ["files"] } as PanelTabs;
+  const moved = replaceTab(tabs, "page:", "page:http://localhost:1/");
+  expect(moved).toEqual({ ...tabs, open: ["files", "page:http://localhost:1/", "aside"], active: "page:http://localhost:1/" });
+  // A page that has a tab already is not opened twice.
+  const again = replaceTab(showTab(moved, "page:"), "page:", "page:http://localhost:1/");
+  expect(again.open).toEqual(["files", "page:http://localhost:1/", "aside"]);
+  expect(again.active).toBe("page:http://localhost:1/");
 });

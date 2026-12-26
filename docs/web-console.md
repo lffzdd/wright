@@ -20,6 +20,7 @@ To run a command yourself, start the message with `!`, for example `!git status`
 
 - One click in the file tree shows the file in the **Files** tab, where the next one replaces it (its title is in italics). Double-click it, or choose the pin, to give it a tab of its own.
 - Every terminal has a tab, up to eight; closing the tab ends its shell. **Agent commands** lists what the agent ran. Right-click a terminal's tab to move the terminal under the conversation.
+- **Page preview** shows a page that runs on this machine, such as `localhost:5173`, beside the conversation. A click on a local link in the conversation opens it here; hold `⌘` (or `Ctrl`) to use the browser as usual. Other sites, and pages that forbid being embedded, open in the browser.
 - **Show below** puts a second tab under the current one, for example Changes above a terminal.
 
 ## Plan first

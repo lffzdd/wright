@@ -11,12 +11,14 @@ export function followPointer(
     window.removeEventListener("pointerup", stop);
     window.removeEventListener("pointercancel", stop);
     document.body.classList.remove(bodyClass);
+    delete document.body.dataset.dragging;
   };
   const stop = () => {
     drop();
     onEnd?.();
   };
   document.body.classList.add(bodyClass);
+  document.body.dataset.dragging = "";
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", stop);
   window.addEventListener("pointercancel", stop);

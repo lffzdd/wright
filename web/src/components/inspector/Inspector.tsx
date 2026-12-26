@@ -27,7 +27,8 @@ import { OverviewPanel } from "./OverviewPanel";
 import { AsideCard, ChangesCard, FilesCard } from "./PanelCards";
 import { clampSplit, SPLIT_DEFAULT, SplitBar } from "./SplitBar";
 import { mergeAccessed, normalizeRoot, projectRelative } from "./filesModel";
-import { filePathOf, panelDomId, shellIdOf, type InspectorTab, type TabId } from "./panelTabs";
+import { PagePane } from "./PagePane";
+import { filePathOf, pageUrlOf, panelDomId, shellIdOf, type InspectorTab, type TabId } from "./panelTabs";
 import { useInspectorTabs } from "./useInspectorTabs";
 import { useContextLoaders, useGrants, useUncommitted } from "./usePanelData";
 import { usePanelTabItems } from "./usePanelTabItems";
@@ -266,6 +267,14 @@ export function Inspector({
           focusLine={path === focusedFile ? focusLine : undefined}
           status={changes?.find((item) => item.path === path)?.status}
           usage={accessedFiles.find((item) => item.path === path && item.access !== "list")} />
+      </div>;
+    })}
+    {kept.map((id) => {
+      const url = pageUrlOf(id);
+      if (url === null) return null;
+      return <div key={id} {...pane(id, "inspector-body in-body page-pane")}>
+        <PagePane url={url} shown={open && shows(id)} onOpen={(next) => tabs.replace(id, `page:${next}`)}
+          ports={(state.background_tasks ?? []).flatMap((task) => task.ports)} />
       </div>;
     })}
     {shells.shells.shells.map((shell) => {
