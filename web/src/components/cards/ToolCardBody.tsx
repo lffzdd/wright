@@ -112,6 +112,8 @@ function ResultView({ view }: { view: ToolView }) {
   }
   if (!body) return null;
   if (isBrowserTool(view.name) && view.metricSource) return <BrowserOutput data={view.metricSource} />;
+  // The picture is right above, and the header has its size.
+  if (view.metricSource?.type === "image" && view.images.length > 0) return null;
   const agent = AGENT_TOOLS.has(view.name) ? agentRecord(parseJsonOutput(body)) : null;
   if (agent) return <AgentOutput name={view.name} record={agent} display={view.display} />;
   if (view.family === "edit") {

@@ -67,6 +67,12 @@ function lineRange(source: Record<string, unknown> | null | undefined) {
   return { start, end };
 }
 
+/** How large the picture is that `read` looked at. */
+function pictureSize(source: Record<string, unknown> | null | undefined): string {
+  if (source?.type !== "image" || !source.width || !source.height) return "";
+  return `${source.width}×${source.height}`;
+}
+
 /** The call's argument in the header: the command, or the pattern and path it worked on. */
 function ToolArg({ family, command, pattern, path }: {
   family: string; command: string; pattern: string; path: string;
@@ -180,6 +186,8 @@ export const ToolCard = memo(function ToolCard({
     }
     if (hits) metaParts.push(tr("web.steps.result_count", { count: hits.length }));
   }
+  const pixels = phase === "succeeded" ? pictureSize(metricSource) : "";
+  if (pixels) metaParts.push(pixels);
   if (readRange) metaParts.push(tr("web.n_lines", { count: readRange.end - readRange.start + 1 }));
   if (code !== null && code !== 0) {
     metaParts.push(<span className="edit-del">{tr("web.exit_code", { code })}</span>);

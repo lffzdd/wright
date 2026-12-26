@@ -33,6 +33,14 @@ it("shows a screenshot right away and says when its file is gone", () => {
   expect(view.textContent).toContain("screenshot.png is no longer available.");
 });
 
+it("shows a picture that was read with its size, and not the record of it", () => {
+  const data = { type: "image", media_type: "image/png", width: 2000, height: 1136, size: 194912 };
+  const view = card("read", { file: "chart.png" }, data, [{ ...image, name: "chart.png" }]);
+  expect(view.querySelector(".tool-images img")).not.toBeNull();
+  expect(view.querySelector(".tool-meta")?.textContent).toContain("2000×1136");
+  expect(view.textContent).not.toContain("media_type");
+});
+
 it("keeps the cells of a notebook as they were read", () => {
   const content = '<cell number="1" id="a" type="code">\nx = 1\ny = 2\n</cell>';
   const view = card("read", { file: "a.ipynb" }, { type: "notebook", content });
