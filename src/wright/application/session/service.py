@@ -72,21 +72,14 @@ def _last_assistant_text(session_state: Any) -> str:
     return ""
 
 
-def plan_brief(session_state: Any) -> str:
-    manager = getattr(session_state, "plan_manager", None)
-    if manager is None or not getattr(manager, "has_plan", False):
-        return ""
-    steps = getattr(manager, "steps", ())
+def plan_brief(session_state: Any) -> dict[str, Any] | None:
+    """How far the plan is: steps done, steps in all, and the title of the current one."""
+    steps = getattr(getattr(session_state, "plan_manager", None), "steps", ())
     if not steps:
-        return ""
-    current = next((step for step in steps if step.status == "in_progress"), None)
+        return None
+    current = next((step.title for step in steps if step.status == "in_progress"), "")
     done = sum(1 for step in steps if step.status in {"completed", "skipped"})
-    if current is not None:
-        title = current.title
-        if len(title) > 32:
-            title = title[:29] + "…"
-        return f"plan {done}/{len(steps)} {title}"
-    return f"plan {getattr(manager, 'status', '')} {done}/{len(steps)}"
+    return {"done": done, "total": len(steps), "current": current}
 
 if TYPE_CHECKING:
     from ..composition.runtime import WrightRuntime

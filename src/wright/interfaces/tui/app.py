@@ -65,7 +65,7 @@ from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
 from ..lost_terminal import end_with_terminal
-from ..rendering.activity import usage_line, wake_text
+from ..rendering.activity import plan_progress, usage_line, wake_text
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
@@ -1301,7 +1301,7 @@ class WrightTUI(App):
                 idle = execution == "idle"
                 context_tokens = int(view.get("context_tokens") or 0)
                 context_limit = view.get("context_limit")
-                plan = str(view.get("plan_brief") or "")
+                plan = plan_progress(view.get("plan_brief"))
                 model = str(view.get("model") or "")
                 ws_dir = view.get("workspace_dir")
                 pending = view.get("draft_attachments") or []
@@ -1320,7 +1320,7 @@ class WrightTUI(App):
                 execution = "idle" if idle else "running"
                 context_tokens = context_used(self.rt.session_state)
                 context_limit = getattr(getattr(self.rt, "agent", None), "context_limit", None)
-                plan = plan_brief(self.rt.session_state)
+                plan = plan_progress(plan_brief(self.rt.session_state))
                 model = str(getattr(getattr(self.rt, "llm", None), "model", "") or "")
                 ws_dir = getattr(self.rt.session_state, "workspace_dir", None)
                 drafts = getattr(self.rt, "draft_attachments", None)

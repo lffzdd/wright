@@ -22,11 +22,13 @@ from wright.application.session.controls import (
     next_mode,
     unknown_command,
 )
+from wright.application.session.service import plan_brief
 from wright.domain.model.settings import SETTING_SPECS
 from wright.interfaces.cli.console_renderer import ConsoleRenderer
 from wright.interfaces.cli.input import CliInputController
 from wright.interfaces.commands import control_text
 from wright.interfaces.i18n import catalog, set_locale, t
+from wright.interfaces.rendering.activity import plan_progress
 from wright.interfaces.rendering.permission import request_rows
 from wright.interfaces.tui.app import WrightTUI
 from wright.interfaces.tui.blocks import (
@@ -153,6 +155,18 @@ def test_brackets_in_console_text_are_not_markup():
     renderer.show_submitted_input("why [/x]", queued=True)
     said = renderer._console.file.getvalue()
     assert "/compact [instructions] [/x]" in said and "why [/x]" in said
+
+
+def test_the_header_tells_the_plan_in_the_language_of_the_interface():
+    steps = [SimpleNamespace(status="completed", title="Look"), SimpleNamespace(status="in_progress", title="修" * 50)]
+    state = SimpleNamespace(plan_manager=SimpleNamespace(steps=steps))
+    set_locale("zh-CN")
+    assert plan_progress(plan_brief(state)) == "计划 1/2 · " + "修" * 31 + "…"
+    steps[1].status = "completed"
+    assert plan_progress(plan_brief(state)) == "计划 2/2"
+    set_locale("en")
+    assert plan_progress(plan_brief(state)) == "Plan 2/2"
+    assert plan_progress(plan_brief(SimpleNamespace())) == ""
 
 
 # --- approvals

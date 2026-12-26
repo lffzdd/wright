@@ -9,6 +9,7 @@ from typing import Any
 from ..i18n import t
 
 FRAME_SECONDS = 0.1
+_PLAN_TITLE = 32
 _FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 
@@ -28,6 +29,17 @@ def usage_line(tokens: int, seconds: float | None = None) -> str:
     """What stands at the end of a turn."""
     used = tokens_text(tokens)
     return used if seconds is None else f"{duration_text(seconds)}  ·  {used}"
+
+
+def plan_progress(brief: Any) -> str:
+    """The plan in a few words, for a header. ``brief`` is the application's ``plan_brief``."""
+    if not isinstance(brief, dict) or not brief.get("total"):
+        return ""
+    said = t("tui.status.plan", done=brief.get("done", 0), total=brief["total"])
+    current = " ".join(str(brief.get("current") or "").split())
+    if len(current) > _PLAN_TITLE:
+        current = current[: _PLAN_TITLE - 1] + "…"
+    return f"{said} · {current}" if current else said
 
 
 def activity_line(doing: str, started: float | None, now: float) -> str:
