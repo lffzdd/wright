@@ -279,6 +279,8 @@ class TUIRenderer(Renderer):
     def on_usage_summary(
         self, prompt_tokens: int, completion_tokens: int, total_tokens: int,
     ) -> None:
+        if not total_tokens:
+            return  # nothing came back from the model; the failure that follows says so
         with self._lock:
             detail = task_usage_detail(prompt_tokens, completion_tokens, total_tokens)
             started = self.turn_started

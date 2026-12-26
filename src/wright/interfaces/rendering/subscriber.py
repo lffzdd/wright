@@ -21,7 +21,7 @@ from ...domain.model.tool import ToolCall, ToolResult
 from ..i18n import failure_text, format_issues, present, queue_text, t
 from .activity import wake_text
 from .agents import AgentProgress
-from .contracts import Renderer, is_own_command
+from .contracts import TURN_FAILED, Renderer, is_own_command
 from .tool import call_line
 
 
@@ -145,7 +145,7 @@ class RendererEventSubscriber:
         elif event.type == "turn.failed" and payload.get("error"):
             code, params = notice_display(event.type, payload)
             detail = failure_text(code if payload.get("code") else "", params, fallback=str(payload.get("error")))
-            self.renderer.on_system_notice(t("notice.turn_failed", detail=detail))
+            self.renderer.on_system_notice(t("notice.turn_failed", detail=detail), code=TURN_FAILED)
         elif event.type == "turn.completed" and payload.get("plan_ready"):
             self.renderer.on_system_notice(t("plan.ready"))
         elif event.type == "system.checkpoint_error":

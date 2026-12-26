@@ -18,6 +18,9 @@ from ...domain.model.tool import ToolCall, ToolResult
 # comes back as an event. A message without it was sent from another window.
 _OWN = uuid4().hex[:12]
 
+# The code of the notice that says why a turn failed.
+TURN_FAILED = "turn_failed"
+
 
 def own_command_id() -> str:
     return _OWN + uuid4().hex[12:]

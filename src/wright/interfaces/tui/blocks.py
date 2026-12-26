@@ -15,6 +15,7 @@ from textual.widgets import Collapsible, Static
 from ...domain.model.session.user_command import is_user_command_id
 from ..i18n import t
 from ..rendering.agents import agent_line, agent_reason, agent_state
+from ..rendering.contracts import TURN_FAILED
 from ..rendering.tool import ICONS
 from .format import (
     _display_diff,
@@ -131,7 +132,7 @@ class SubagentBlock(Collapsible):
 
 class SystemBlock(Static):
     def __init__(self, text: str | Text, *, code: str = "") -> None:
-        super().__init__(text, classes="msg system", markup=False)
+        super().__init__(text, classes="msg system failed" if code == TURN_FAILED else "msg system", markup=False)
         self.code = code
 
 class TaskUsageBlock(Static):

@@ -187,6 +187,12 @@ Screen {
     text-style: italic;
 }
 
+.system.failed {
+    color: #e88388;
+    border-left: solid #e88388;
+    text-style: none;
+}
+
 .usage {
     height: auto;
     margin: 1 0 1 2;

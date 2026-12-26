@@ -29,6 +29,7 @@ from wright.interfaces.cli.input import CliInputController
 from wright.interfaces.commands import control_text
 from wright.interfaces.i18n import catalog, set_locale, t
 from wright.interfaces.rendering.activity import plan_progress
+from wright.interfaces.rendering.contracts import TURN_FAILED
 from wright.interfaces.rendering.permission import request_rows
 from wright.interfaces.tui.app import WrightTUI
 from wright.interfaces.tui.blocks import (
@@ -38,7 +39,7 @@ from wright.interfaces.tui.blocks import (
     ToolBlock,
 )
 from wright.interfaces.tui.composer import MultilineComposer
-from wright.interfaces.tui.messages import ToolUpsert
+from wright.interfaces.tui.messages import SystemNotice, ToolUpsert
 from wright.interfaces.tui.modals import (
     AskUserModal,
     ModelModal,
@@ -155,6 +156,21 @@ def test_brackets_in_console_text_are_not_markup():
     renderer.show_submitted_input("why [/x]", queued=True)
     said = renderer._console.file.getvalue()
     assert "/compact [instructions] [/x]" in said and "why [/x]" in said
+
+
+def test_a_failed_turn_stands_out_and_does_not_count_nothing():
+    console = ConsoleRenderer()
+    console._console = Console(file=io.StringIO(), width=100, force_terminal=True, color_system="standard")
+    tui, sent = TUIRenderer(), []
+    tui._emit = sent.append
+    for renderer in (console, tui):
+        renderer.on_usage_summary(0, 0, 0)
+        renderer.on_system_notice("it failed", code=TURN_FAILED)
+    said = console._console.file.getvalue()
+    assert "tokens" not in said and "\x1b[31m✗ it failed" in said
+    assert [type(message) for message in sent] == [SystemNotice]
+    assert SystemBlock("it failed", code=sent[0].code).has_class("failed")
+    assert not SystemBlock("compacted").has_class("failed")
 
 
 def test_the_header_tells_the_plan_in_the_language_of_the_interface():

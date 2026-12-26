@@ -41,7 +41,7 @@ from ..rendering.agents import (
     agent_state,
 )
 from ..rendering.answer_markdown import AnswerMarkdown
-from ..rendering.contracts import Renderer
+from ..rendering.contracts import TURN_FAILED, Renderer
 from ..rendering.history import collect_history_entries, shortened
 from ..rendering.permission import (
     answer_text,
@@ -453,6 +453,8 @@ class ConsoleRenderer(Renderer):
             started = self._turn_started
             seconds = None if started is None else time.monotonic() - started
             line = usage_line(total_tokens, seconds)
+            if not total_tokens:
+                return  # nothing came back from the model; the failure that follows says so
             if self._stopping:
                 self._stopped_usage = line  # told after the word that the turn stopped
                 return
@@ -500,8 +502,12 @@ class ConsoleRenderer(Renderer):
             self._settle()
 
     def on_system_notice(self, text: str | Text, *, code: str = "", params: dict | None = None) -> None:
-        del code, params
+        del params
         with self._change():
+            if code == TURN_FAILED:
+                self._console.print()
+                self._console.print(f"✗ {text}", style="red", markup=False)
+                return
             self._console.print(text, markup=False)
 
     def show_stopping(self) -> None:
