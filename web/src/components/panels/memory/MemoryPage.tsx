@@ -5,6 +5,7 @@ import { PageNotice, noteOf, type Notice } from "../shared";
 import { api } from "../../../api";
 import { useT } from "../../../i18n";
 import { Select } from "../../ui/Select";
+import { isImeComposing } from "../../ui/keyboard";
 import { ChangesView } from "./ChangesView";
 import { CommitmentsView } from "./CommitmentsView";
 import { EpisodesView } from "./EpisodesView";
@@ -74,7 +75,7 @@ function normalize(raw: Raw): MemorySnapshot {
 
 type MemoryTab = "facts" | "episodes" | "commitments" | "changes";
 
-export function MemoryPage({ projectId }: { projectId: string | null }) {
+export function MemoryPage({ projectId, onChanged }: { projectId: string | null; onChanged?: () => void }) {
   const tr = useT();
   const [data, setData] = useState<MemorySnapshot | null>(null);
   const [notice, setNotice] = useState<Notice>({ tone: "idle", text: "" });
@@ -98,6 +99,7 @@ export function MemoryPage({ projectId }: { projectId: string | null }) {
     try {
       await action();
       await load(true);
+      onChanged?.();
       return true;
     } catch (error) {
       setNotice(noteOf(error));
@@ -122,7 +124,12 @@ export function MemoryPage({ projectId }: { projectId: string | null }) {
       <MagnifyingGlass size={14} aria-hidden="true" />
       <input type="search" aria-label={tr("web.memory.search")} placeholder={tr("web.memory.search")} value={query}
         onChange={(event) => setQuery(event.target.value)}
-        onKeyDown={(event) => { if (event.key === "Escape") setQuery(""); }} />
+        onKeyDown={(event) => {
+          if (isImeComposing(event) || event.key !== "Escape" || !query) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setQuery("");
+        }} />
       {query && <button type="button" className="mem-search-clear" aria-label={tr("web.memory.search_clear")}
         onClick={() => setQuery("")}><X size={12} /></button>}
     </label>

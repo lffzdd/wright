@@ -73,7 +73,7 @@ it("says that only this command leaves the sandbox", () => {
 it("disables busy switching and localizes the host scope", () => {
   setLocale("zh-CN");
   render(<PermissionsPanel sessionId="s" grants={{ ...grants, execution_mode: "host" }} update={vi.fn()} executionBusy interactionMode="plan" permissionMode="default" />);
-  expect(screen.getByRole("radio", { name: "宿主（无沙箱）" })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("radio", { name: "本机（无沙箱）" })).toHaveProperty("disabled", true);
   expect(screen.getByRole("radio", { name: "沙箱（默认）" })).toHaveProperty("disabled", true);
   expect(screen.getByText(/Plan 和 Ask 仍禁止 Shell/)).toBeTruthy();
 });

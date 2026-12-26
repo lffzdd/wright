@@ -24,6 +24,14 @@ export const emptyDraft = (execution_mode: ExecutionMode = "sandbox"): Draft => 
   clientRequestId: null, boundSessionId: null, environment: "local", execution_mode, localFiles: [], phase: "idle", reason: "",
 });
 
+/** Whether the draft holds any text, command, attachment, or reference ready to submit. */
+export function hasDraftContent(draft: Draft): boolean {
+  return Boolean(
+    draft.prompt.trim() || draft.command || draft.attachments.length
+    || (draft.documents ?? []).length || (draft.references ?? []).length || (draft.localFiles ?? []).length,
+  );
+}
+
 /** The draft with a project file attached; a file already there is not added twice. */
 export function withFileReference(draft: Draft, path: string, projectId: string): Draft {
   const references = draft.references ?? [];

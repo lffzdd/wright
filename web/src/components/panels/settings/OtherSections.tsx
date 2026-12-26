@@ -63,7 +63,7 @@ export function appearanceEntries(ctx: SectionContext): Entry[] {
       node: <div className="settings-row srow stack">
         <div className="runtime-meta row-txt">
           <span className="settings-label row-t">{tr("web.settings.color_scheme")}</span>
-          <p className="hint">{tr("web.settings.color_scheme.hint")}</p>
+          <p className="hint">{tr(`web.settings.color_scheme.hint.${appearance.theme}`)}</p>
         </div>
         <div className="themes" role="radiogroup" aria-label={tr("web.theme")}>
           {(["system", "light", "dark"] as const).map((theme) =>

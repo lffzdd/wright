@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useT } from "../../../i18n";
 import type { ModelOverview, RuntimeSetting } from "../../../types";
 import { Icon } from "../../ui/Icon";
+import { isImeComposing } from "../../ui/keyboard";
 import { MenuItem } from "../../ui/Menu";
 import { placeMenu } from "../../ui/menuPosition";
 import type { SectionContext } from "./entries";
@@ -159,6 +160,7 @@ function ModelChoiceEditor({ id, anchor, initial, overview, automatic, custom, p
   return createPortal(<form ref={panel} id={id} className="menu menu-popover model-choices-popover"
     data-match-width="exact" role="dialog" tabIndex={-1} aria-label={tr("web.setting.llm.models")} aria-busy={pending}
     onKeyDown={(event) => {
+      if (isImeComposing(event)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -204,7 +206,7 @@ function ModelChoiceEditor({ id, anchor, initial, overview, automatic, custom, p
         <Icon name="search" size={14} />
         <input ref={search} type="search" value={query} disabled={pending} aria-label={tr("web.settings.model_search")}
           placeholder={tr("web.models.search_to_add")}
-          onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
+          onKeyDown={(event) => { if (!isImeComposing(event) && event.key === "Enter") event.preventDefault(); }}
           onChange={(event) => setQuery(event.target.value)} />
       </label>
       <div className="model-choices-items" ref={availableList} tabIndex={-1}>

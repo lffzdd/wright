@@ -245,6 +245,9 @@ button.pm-row:hover { background: var(--bg-hover); }
 .rule-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .rule-row-pattern { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rule-row-pattern.mono { font: var(--text-xs) var(--font-mono); }
+/* Authorized folder/file paths lose their redundant leading root rather than the granted tail. */
+.rule-row-pattern.is-path { direction: rtl; text-align: left; }
+.rule-row-pattern.is-path::before, .rule-row-pattern.is-path::after { content: "\200E"; }
 .rule-row-body small { font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rule-row-effect { flex: none; font: 11px var(--font-mono); color: var(--text-3); }
 .rule-row-action, .rule-row-revoke {

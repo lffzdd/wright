@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { FolderListing } from "../../types";
+import { isImeComposing, trapTabKey, useRestoreFocus } from "../ui/keyboard";
 import { shortPath } from "./session";
 
 /** Pick a local folder and register it as a workspace. */
@@ -17,7 +18,9 @@ export function AddWorkspaceDialog({ close, register }: {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const request = useRef(0);
+  const dialogRef = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  useRestoreFocus();
   const browse = (target?: string) => {
     const id = ++request.current;
     setLoading(true);
@@ -35,7 +38,7 @@ export function AddWorkspaceDialog({ close, register }: {
   };
   useEffect(() => { browse(); }, []);
   const add = () => {
-    const target = listing?.path;
+    const target = path.trim() || listing?.path;
     if (!target) return;
     setSaving(true);
     setError("");
@@ -46,11 +49,16 @@ export function AddWorkspaceDialog({ close, register }: {
   };
   return <div className="small-dialog-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) close(); }}>
     <section
+      ref={dialogRef}
       className="small-dialog folder-dialog"
       role="dialog"
       aria-modal="true"
       aria-labelledby="folder-dialog-title"
-      onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}
+      onKeyDown={(event) => {
+        if (isImeComposing(event)) return;
+        trapTabKey(dialogRef.current, event);
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+      }}
     >
       <h2 id="folder-dialog-title">{tr("web.register_workspace")}</h2>
       <p>{tr("web.folder.help")}</p>
@@ -74,7 +82,7 @@ export function AddWorkspaceDialog({ close, register }: {
       <div className="small-dialog-actions">
         {listing && <span className="folder-target" title={listing.path}>{listing.git && <GitBranch size={12} />}{shortPath(listing.path, 4)}</span>}
         <button type="button" className="button" onClick={close}>{tr("web.cancel")}</button>
-        <button type="button" className="button primary" disabled={!listing || loading || saving} onClick={add}>{tr("web.folder.add")}</button>
+        <button type="button" className="button primary" disabled={!(path.trim() || listing) || loading || saving} onClick={add}>{tr("web.folder.add")}</button>
       </div>
     </section>
   </div>;

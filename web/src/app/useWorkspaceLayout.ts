@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { clampInspectorWidth, defaultInspectorWidth, fitInspectorWidth, parseInspectorWidth } from "../components/inspector/inspectorWidth";
+import type { InspectorTab } from "../components/inspector/InspectorTabs";
 import { clampSidebarWidth, parseSidebarWidth, SIDEBAR_WIDTH_DEFAULT } from "../components/session/sidebarWidth";
 
 const COMPACT_QUERY = "(max-width: 1024px)";
@@ -27,6 +28,9 @@ export type LayoutPreferences = {
 export function useWorkspaceLayout() {
   const [railOpen, setRailOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("task");
+  const [inspectorSplit, setInspectorSplit] = useState(false);
+  const [inspectorSplitRatio, setInspectorSplitRatio] = useState(0.55);
   const [inspectorWidth, setInspectorWidth] = useState(() => defaultInspectorWidth());
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_WIDTH_DEFAULT);
@@ -97,10 +101,20 @@ export function useWorkspaceLayout() {
   const shownInspector = compactViewport ? inspectorWidth
     : fitInspectorWidth(inspectorWidth, viewportWidth, sidebarOpen ? shownSidebar : 0);
 
+  const inspectorView = {
+    tab: inspectorTab,
+    onTab: setInspectorTab,
+    split: inspectorSplit,
+    onSplit: setInspectorSplit,
+    splitRatio: inspectorSplitRatio,
+    onSplitRatio: setInspectorSplitRatio,
+  };
+
   return {
     railOpen, setRailOpen,
     sidebarOpen, setSidebarOpen, sidebarWidth: shownSidebar, setSidebarWidth, commitSidebarWidth, toggleRail,
     inspectorOpen, setInspectorOpen, inspectorWidth: shownInspector, setInspectorWidth, commitInspectorWidth,
+    inspectorView,
     narrowInspector, setNarrowInspector, compactViewport, visibility,
     openInspector, closeInspector, toggleInspector, applyPreferences,
   };

@@ -9,9 +9,10 @@ import { FileContext } from "../code/openFile";
 import { useSessionFiles } from "../code/useFileResolver";
 import { InspectorPermissionActivity } from "../permissions/InspectorPermissionActivity";
 import { PermissionsPanel } from "../permissions/permissions";
+import { trapTabKey } from "../ui/keyboard";
 import { followPointer } from "../ui/pointerDrag";
-import { Icon } from "../ui/Icon";
-import { InspectorTabs, TAB_ICONS, type InspectorTab } from "./InspectorTabs";
+import { InspectorTabs, type InspectorTab } from "./InspectorTabs";
+import { clampSplit, SPLIT_DEFAULT, SPLIT_PARTNER, SplitBar } from "./SplitBar";
 import { ChangesPanel } from "./ChangesPanel";
 import { ContextPanel } from "./ContextPanel";
 import { FilesPanel, isWorkUse } from "./FilesPanel";
@@ -24,50 +25,20 @@ export type { InspectorTab };
 export { shortTime } from "./TaskOverview";
 export { projectRelative };
 type FileMeta = { size?: number; additions?: number; deletions?: number };
-/** Files and Changes can share the panel: the selected one on top, the other below. */
-const SPLIT_PARTNER: Partial<Record<InspectorTab, InspectorTab>> = { files: "changes", changes: "files" };
-const SPLIT_MIN = 0.2;
-const clampSplit = (value: number) => Math.min(1 - SPLIT_MIN, Math.max(SPLIT_MIN, value));
-const SPLIT_STEP: Record<string, number> = { ArrowUp: -0.05, ArrowDown: 0.05 };
-const SPLIT_DEFAULT = 0.55;
-const FOCUSABLE = [
-  'button:not([disabled]):not([tabindex="-1"])', "a[href]", "input:not([disabled])", "select:not([disabled])",
-  "textarea:not([disabled])", '[tabindex="0"]',
-].join(", ");
 
-/** The bar between split panes: drag or arrow keys resize, the title focuses the lower pane. */
-function SplitBar({ tab, count, ratio, onResize, onDrag, onFocus, onClose }: {
+export type InspectorView = {
   tab: InspectorTab;
-  count: number;
-  ratio: number;
-  onResize: (ratio: number | ((current: number) => number)) => void;
-  onDrag: (event: ReactPointerEvent<HTMLElement>) => void;
-  onFocus: () => void;
-  onClose: () => void;
-}) {
-  const tr = useT();
-  const name = tr(`web.tab.${tab}`);
-  return <div className="inspector-split-bar" style={{ order: 2 }}>
-    <div className="inspector-split-grip" role="separator" aria-orientation="horizontal" aria-label={tr("web.split_resize")}
-      tabIndex={0} aria-valuemin={SPLIT_MIN * 100} aria-valuemax={(1 - SPLIT_MIN) * 100}
-      aria-valuenow={Math.round(ratio * 100)} onPointerDown={onDrag} onDoubleClick={() => onResize(SPLIT_DEFAULT)}
-      onKeyDown={(event) => {
-        const step = SPLIT_STEP[event.key];
-        if (step === undefined) return;
-        event.preventDefault(); onResize((value) => clampSplit(value + step));
-      }} />
-    <button type="button" className="inspector-split-title" onClick={onFocus} title={tr("web.split_focus", { name })}>
-      <Icon name={TAB_ICONS[tab]} size={13} /><span>{name}</span>{count > 0 && <small className="cnt">{count}</small>}
-    </button>
-    <button type="button" className="icon-button inspector-split-close" onClick={onClose}
-      aria-label={tr("web.split_close", { name })} title={tr("web.split_close", { name })}><Icon name="x" size={13} /></button>
-  </div>;
-}
+  onTab: (tab: InspectorTab) => void;
+  split: boolean;
+  onSplit: (split: boolean) => void;
+  splitRatio: number;
+  onSplitRatio: (ratio: number) => void;
+};
 
 export function Inspector({
   onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
-  focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onReference, showCall, showMessage,
-  terminal, terminalToggle, uncommitted = null, onFilesChanged,
+  focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onCommand, onReference, showCall,
+  showMessage, terminal, terminalToggle, uncommitted = null, onFilesChanged, view,
 }: {
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
@@ -84,6 +55,7 @@ export function Inspector({
   close: () => void;
   onResume?: () => Promise<unknown>;
   onFeedback?: (feedback: string) => void;
+  onCommand?: (command: string) => void;
   onReference?: (path: string) => void;
   showCall?: (callId: string) => void;
   showMessage?: (target: MessageTarget) => void;
@@ -94,6 +66,7 @@ export function Inspector({
   uncommitted?: number | null;
   /** The Changes panel found or made changes the count does not have yet. */
   onFilesChanged?: () => void;
+  view?: InspectorView;
 }) {
   const tr = useT();
   // Stable per session, so the Context detail pane fetches once per selection.
@@ -113,7 +86,12 @@ export function Inspector({
       else document.querySelector<HTMLButtonElement>('button[aria-controls="workspace-inspector"]')?.focus();
     };
   }, [open, narrow]);
-  const [tab, setTab] = useState<InspectorTab>("task");
+  const onTab = view?.onTab;
+  const [tab, setTabState] = useState<InspectorTab>(view?.tab ?? "task");
+  const setTab = useCallback((next: InspectorTab) => {
+    setTabState(next);
+    onTab?.(next);
+  }, [onTab]);
   // Files and Changes stay mounted once opened, so their trees, previews and scroll survive tab switches.
   // Other parts of the window (the header's context meter) can ask for a tab.
   const requestedTab = tabRequest?.tab;
@@ -123,12 +101,12 @@ export function Inspector({
     if (!requestedTab) return;
     setTab(requestedTab);
     if (requestedTab === "task") setSubagentId(null);
-  }, [requestedTab, tabRequestId]);
+  }, [requestedTab, tabRequestId, setTab]);
   useEffect(() => {
     if (!subagentRequest) return;
     setSubagentId(subagentRequest.taskId);
     setTab("task");
-  }, [subagentRequest]);
+  }, [subagentRequest, setTab]);
   // Choosing Overview while a subagent's details fill it goes back to the overview.
   const chooseTab = (next: InspectorTab) => {
     if (next === "task" && tab === "task") setSubagentId(null);
@@ -137,8 +115,16 @@ export function Inspector({
   const [filesVisited, setFilesVisited] = useState(false);
   const [changesVisited, setChangesVisited] = useState(false);
   // The split is opt-in and only pairs Files with Changes; the lower pane has its own header and close button.
-  const [split, setSplit] = useState(false);
-  const [splitRatio, setSplitRatio] = useState(SPLIT_DEFAULT);
+  const [split, setSplitState] = useState(view?.split ?? false);
+  const setSplit = (next: boolean) => { setSplitState(next); view?.onSplit(next); };
+  const [splitRatio, setSplitRatioState] = useState(view?.splitRatio ?? SPLIT_DEFAULT);
+  const setSplitRatio = (next: number | ((current: number) => number)) => {
+    setSplitRatioState((current) => {
+      const resolved = typeof next === "function" ? next(current) : next;
+      view?.onSplitRatio(resolved);
+      return resolved;
+    });
+  };
   const panesRef = useRef<HTMLDivElement>(null);
   const splitWith = SPLIT_PARTNER[tab];
   const splitTab = split ? splitWith ?? null : null;
@@ -149,12 +135,15 @@ export function Inspector({
     if (showsFiles) setFilesVisited(true);
     if (showsChanges) setChangesVisited(true);
   }, [showsFiles, showsChanges]);
+  const splitDragCleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => { splitDragCleanup.current?.(); }, []);
   const startSplitDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const panes = panesRef.current;
     if (!panes || event.button !== 0) return;
     event.preventDefault();
+    splitDragCleanup.current?.();
     const rect = panes.getBoundingClientRect();
-    followPointer("inspector-split-resizing", (moveEvent) => {
+    splitDragCleanup.current = followPointer("inspector-split-resizing", (moveEvent) => {
       if (rect.height > 0) setSplitRatio(clampSplit((moveEvent.clientY - rect.top) / rect.height));
     });
   };
@@ -196,10 +185,11 @@ export function Inspector({
   const livePlan = state.session.active && state.connection === "connected"
     && ["running", "waiting_for_input"].includes(execution);
   const changesGeneration = useRef(0);
+  useEffect(() => { setFilePath(""); }, [sessionId]);
   useEffect(() => {
     ++changesGeneration.current;
     setChanges(null); setPermissionsError("");
-    setRecentFileMeta({}); setFilePath(""); setChangesFocus(null);
+    setRecentFileMeta({}); setChangesFocus(null);
     setGrants(null);
   }, [sessionId, historyOnly]);
   const refresh = useCallback(() => {
@@ -327,11 +317,7 @@ export function Inspector({
     || state.pending_interactions.length > 0;
   // As a narrow-screen dialog, Tab cycles inside the panel.
   const trapFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (!open || !narrow || event.key !== "Tab") return;
-    const controls = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
-    const first = controls[0], last = controls[controls.length - 1];
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    if (open && narrow) trapTabKey(panelRef.current, event);
   };
   return <aside id="workspace-inspector" ref={panelRef} inert={!open} aria-hidden={!open || undefined}
     role={narrow ? "dialog" : undefined} aria-modal={narrow || undefined} aria-label={tr("web.inspector")}
@@ -347,7 +333,7 @@ export function Inspector({
     {(shows("files") || shows("changes") || filesVisited || changesVisited) && <div ref={panesRef}
       className={`inspector-panes${splitTab ? " split" : ""}`} hidden={!shows("files") && !shows("changes")}>
     {(shows("files") || filesVisited) && <div {...paneProps("files")}>
-      <FileContext.Provider value={files}><FilesPanel sessionKey={`${sessionId}:${historyOnly}:${historyProjectId ?? ""}`} canReadFiles={canReadFiles}
+      <FileContext.Provider value={files}><FilesPanel sessionKey={sessionId} canReadFiles={canReadFiles}
         historyOnly={historyOnly} accessedFiles={accessedFiles} fileMeta={fileMeta} readTree={readTree}
         readFile={readFile} searchFiles={searchFiles} filePath={filePath}
         focusLine={filePath === focusedFile ? focusLine : undefined}
@@ -381,7 +367,7 @@ export function Inspector({
     </div>}
     {tab === "context" && <div {...tabPanel("context")}>
       <ContextPanel breakdown={breakdown} usage={state.usage} historyOnly={historyOnly} model={state.session.model}
-        mcpServers={state.mcp_servers} onCommand={onFeedback}
+        mcpServers={state.mcp_servers} onCommand={onCommand ?? onFeedback}
         onToggleMcp={(name, enabled) => api.setMcpServer(sessionId, name, enabled)}
         onReconnectMcp={(name) => api.reconnectMcpServer(sessionId, name)}
         onTrustMcp={(name) => api.trustMcpServer(sessionId, name, true)}

@@ -19,16 +19,17 @@ import { sentText } from "../session/sentText";
 
 export type { MessageActions } from "./TurnBlock";
 
-export function InteractionDock({ sessionId, pending, respond, root }: {
+export function InteractionDock({ sessionId, pending, respond, root, sendWithModifier = false }: {
   sessionId: string;
   root?: string;
   pending: ViewState["pending_interactions"];
   respond: (requestId: string, answer: unknown) => boolean | Promise<boolean>;
+  sendWithModifier?: boolean;
 }) {
   if (!pending.length) return null;
   return <div className="interaction-dock" aria-live="polite">
     {pending.map((item) => <InteractionCard key={item.request_id} sessionId={sessionId} interaction={item}
-      respond={respond} root={root} />)}
+      respond={respond} root={root} sendWithModifier={sendWithModifier} />)}
   </div>;
 }
 
@@ -75,7 +76,7 @@ export function Timeline({
   const [outlinePinned, setOutlinePinned] = useState(false);
   // Which user turn's model requests are open, counted from 0.
   const [requestsTurn, setRequestsTurn] = useState<number | null>(null);
-  const { stuck, onScroll, toBottom } = useStickyScroll(scroller, {
+  const { stuck, onScroll, toBottom, unpin } = useStickyScroll(scroller, {
     restore: restoreScroll,
     scrollKey: `wright.scroll.${state.session.session_id}`,
     growth: {
@@ -128,7 +129,17 @@ export function Timeline({
     >
     <div className="conversation-body">
     <div className="conversation-scroll-pane">
-    <div className="conversation-scroll" data-at-end={stuck || undefined} ref={scroller} onScroll={onScroll}>
+    <div
+      className="conversation-scroll"
+      data-at-end={stuck || undefined}
+      ref={scroller}
+      onScroll={onScroll}
+      onClickCapture={(event) => {
+        if (event.target instanceof HTMLElement && event.target.closest(".timeline button, .timeline summary")) {
+          unpin();
+        }
+      }}
+    >
     <div className="conversation-main">
     <div className="timeline">
     <TimelineTOC {...toc} />

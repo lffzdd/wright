@@ -81,13 +81,15 @@ export function InspectorTabs({
         {tabs.map((item, index) => {
           const waiting = item === "permissions" && pending > 0;
           const count = counts[item] ?? 0;
-          const className = `in-tab${tab === item ? " on" : ""}${waiting ? " pending-tab" : ""}`;
+          const active = tab === item;
+          const hideLabel = compactTabs && !active;
+          const className = `in-tab${active ? " on" : ""}${compactTabs ? " is-compact" : ""}${waiting ? " pending-tab" : ""}`;
           return <button key={item} id={`inspector-tab-${item}`} aria-controls={`inspector-panel-${item}`}
-            tabIndex={tab === item ? 0 : -1} className={className} role="tab" aria-selected={tab === item}
+            tabIndex={active ? 0 : -1} className={className} role="tab" aria-selected={active}
             onMouseDown={(event) => { if (event.button === 0) onTab(item); }} onClick={() => onTab(item)}
             onKeyDown={(event) => onTabKey(event, index)} title={tr(`web.tab.${item}`)}>
-            <Icon name={TAB_ICONS[item]} size={16} className="tab-ico" />
-            <span className={`tab-label${compactTabs ? " sr-only" : ""}`}>{tr(`web.tab.${item}`)}</span>
+            <Icon name={TAB_ICONS[item]} size={15} className="tab-ico" />
+            <span className={`tab-label${hideLabel ? " sr-only" : ""}`}>{tr(`web.tab.${item}`)}</span>
             {count > 0 && <small className="cnt">{count}</small>}
             {waiting && <span className="tab-alert" aria-hidden="true" />}
           </button>;

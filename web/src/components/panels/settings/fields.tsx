@@ -1,6 +1,7 @@
 import { Icon } from "../../ui/Icon";
 import { useState, type ReactNode } from "react";
 import { useT } from "../../../i18n";
+import { isImeComposing } from "../../ui/keyboard";
 import type { RuntimeSetting, SettingScope } from "../../../types";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
@@ -211,8 +212,9 @@ export function TextSetting({ item, label, stored, disabled, apply, prefix, suff
     onChange={(event) => setDraft(event.target.value)}
     onBlur={commit}
     onKeyDown={(event) => {
+      if (isImeComposing(event)) return;
       if (event.key === "Enter") { event.preventDefault(); commit(); }
-      if (event.key === "Escape") { event.preventDefault(); setDraft(saved); }
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDraft(saved); }
     }} />;
   if (!prefix && !suffix) return field;
   return <span className="inp-g">

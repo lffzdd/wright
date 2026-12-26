@@ -54,15 +54,18 @@ export function FilesSplit({ browser, file }: { browser: ReactNode; file?: React
     setSizes((current) => ({ ...current, [orientation]: next }));
     if (save) writeSize(limits, next);
   };
+  const cleanupDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => { cleanupDrag.current?.(); }, []);
   const drag = (event: PointerEvent<HTMLDivElement>) => {
     const box = ref.current?.getBoundingClientRect();
     if (!box || event.button !== 0) return;
     event.preventDefault();
+    cleanupDrag.current?.();
     const at = (move: { clientX: number; clientY: number }) => (orientation === "side"
       ? move.clientX - box.left : (move.clientY - box.top) / Math.max(1, box.height));
     let last = size;
     const follow = (move: globalThis.PointerEvent) => { last = at(move); resize(last, false); };
-    followPointer(`files-split-resizing-${orientation}`, follow, () => resize(last, true));
+    cleanupDrag.current = followPointer(`files-split-resizing-${orientation}`, follow, () => resize(last, true));
   };
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const direction = KEY_STEP[orientation][event.key];

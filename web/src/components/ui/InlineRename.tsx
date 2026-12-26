@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isImeComposing } from "./keyboard";
 
 /** Edit a title in place: Enter or blur saves, Escape cancels. */
 export function InlineRename({ value, label, onSubmit, onCancel, className = "" }: {
@@ -10,6 +11,7 @@ export function InlineRename({ value, label, onSubmit, onCancel, className = "" 
 }) {
   const [draft, setDraft] = useState(value);
   const input = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
   const done = useRef(false);
   const armed = useRef(false);
   useEffect(() => {
@@ -32,9 +34,11 @@ export function InlineRename({ value, label, onSubmit, onCancel, className = "" 
     value={draft}
     onChange={(event) => setDraft(event.target.value)}
     onClick={(event) => event.stopPropagation()}
+    onCompositionStart={() => { composing.current = true; }}
+    onCompositionEnd={() => { composing.current = false; }}
     onBlur={() => { if (armed.current) finish(true); }}
     onKeyDown={(event) => {
-      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+      if (composing.current || isImeComposing(event)) return;
       if (event.key === "Enter") { event.preventDefault(); finish(true); }
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(false); }
     }}

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useT } from "../../i18n";
 import { DialogCheck } from "../ui/dialogs";
+import { isImeComposing } from "../ui/keyboard";
 import type { MessageEdit } from "./messageEdit";
 
 /** The text box a sent message becomes while it is rewritten. */
@@ -21,7 +22,7 @@ export function MessageEditor({ edit }: { edit: MessageEdit }) {
 
   const send = () => { if (text.trim()) edit.settle(text); };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeComposing(event)) return;
     if (event.key === "Escape") {
       event.preventDefault(); event.stopPropagation();
       edit.settle(null);

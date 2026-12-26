@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useT } from "../../i18n";
 import { markRevealed } from "../ui/revealMark";
 import { SegmentedControl } from "../ui/SegmentedControl";
+import { isImeComposing } from "../ui/keyboard";
 import { FilePreview } from "./FilePreview";
 import { FilesSplit } from "./FilesSplit";
 import { FileSearchResults, type SearchResults } from "./FileSearchResults";
@@ -104,11 +105,16 @@ export function FilesPanel({
     });
   }, [readTree]);
 
+  const prevSessionKey = useRef<string | null>(null);
   useEffect(() => {
     ++generation.current;
+    const switched = prevSessionKey.current !== sessionKey;
+    prevSessionKey.current = sessionKey;
     const saved = expandedBySession.get(sessionKey) ?? [];
-    setBranches({}); setExpanded(new Set(saved)); setQuery(""); setSearchOpen(false); setResults(null);
-    setRevealPath(null); setView("tree");
+    if (switched) {
+      setBranches({}); setExpanded(new Set(saved)); setQuery(""); setSearchOpen(false); setResults(null);
+      setRevealPath(null); setView("tree");
+    }
     if (canReadFiles) { load(""); for (const path of saved) load(path); }
   }, [sessionKey, canReadFiles, load]);
 
@@ -258,7 +264,7 @@ export function FilesPanel({
       const shared = { "data-path": entry.path, role: "treeitem", "aria-level": depth + 1, style: pad,
         title: absolutePath(entry.path, projectRoot) };
       const marks = [entry.ignored && "files-ignored",
-        filePath === entry.path && "active"];
+        filePath === entry.path && "sel"];
       if (entry.kind === "dir") {
         const open = expanded.has(entry.path);
         const changedCount = changedDirs.get(entry.path) ?? 0;
@@ -325,7 +331,10 @@ export function FilesPanel({
       {searchVisible ? <label className="files-filter">
         <MagnifyingGlass size={13} aria-hidden="true" />
         <input type="search" autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr("web.files.filter")} aria-label={tr("web.files.filter")}
-          onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeSearch(); } }}
+          onKeyDown={(event) => {
+            if (isImeComposing(event)) return;
+            if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeSearch(); }
+          }}
           onBlur={() => { if (!query) setSearchOpen(false); }} />
         <button type="button" className="files-filter-clear" onMouseDown={(event) => event.preventDefault()} onClick={closeSearch} aria-label={tr("web.files.clear_filter")} title={tr("web.files.clear_filter")}><X size={12} /></button>
       </label> : <>

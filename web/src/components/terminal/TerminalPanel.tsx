@@ -1,9 +1,10 @@
-import { useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useT } from "../../i18n";
 import {
   TERMINAL_HEIGHT_DEFAULT, TERMINAL_RATIO_DEFAULT, type TerminalPanelState,
 } from "../../app/useTerminalPanel";
 import type { ShellCall } from "../cards/ToolCard";
+import { confirmDialog } from "../ui/dialogs";
 import { Icon } from "../ui/Icon";
 import { InlineRename } from "../ui/InlineRename";
 import { followPointer } from "../ui/pointerDrag";
@@ -16,12 +17,15 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 
 /** Drag the top edge to resize; the size is a share of the inspector, or pixels under the conversation. */
 function useResizeDrag(panel: TerminalPanelState) {
+  const cleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => { cleanup.current?.(); }, []);
   return (event: ReactPointerEvent<HTMLElement>) => {
     const parent = event.currentTarget.closest(".terminal-panel")?.parentElement;
     if (!parent || event.button !== 0) return;
     event.preventDefault();
+    cleanup.current?.();
     const rect = parent.getBoundingClientRect();
-    followPointer("terminal-resizing", (moveEvent) => {
+    cleanup.current = followPointer("terminal-resizing", (moveEvent) => {
       const size = rect.bottom - moveEvent.clientY;
       if (panel.placement === "inspector") panel.setRatio(clamp(size / rect.height, 0.2, 0.85));
       else panel.setHeight(Math.round(clamp(size, 120, rect.height * 0.85)));
@@ -87,11 +91,38 @@ export function TerminalPanel({ panel, shells, calls, onShow, onFix }: {
     ? { "--terminal-share": String(panel.ratio) } : { "--terminal-height": `${panel.height}px` };
   const docked = panel.placement === "inspector";
   const resetSize = () => (docked ? panel.setRatio(TERMINAL_RATIO_DEFAULT) : panel.setHeight(TERMINAL_HEIGHT_DEFAULT));
+  const onGripKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown" && event.key !== "Home" && event.key !== "End" && event.key !== "Enter") return;
+    event.preventDefault();
+    if (event.key === "Enter") { resetSize(); return; }
+    if (docked) {
+      if (event.key === "Home") panel.setRatio(0.2);
+      else if (event.key === "End") panel.setRatio(0.85);
+      else panel.setRatio(clamp(panel.ratio + (event.key === "ArrowUp" ? 0.05 : -0.05), 0.2, 0.85));
+    } else {
+      if (event.key === "Home") panel.setHeight(120);
+      else if (event.key === "End") panel.setHeight(520);
+      else panel.setHeight(Math.round(clamp(panel.height + (event.key === "ArrowUp" ? 24 : -24), 120, 720)));
+    }
+  };
+  const closeShell = async (item: UserShells["shells"][number]) => {
+    if (item.busy) {
+      const ok = await confirmDialog({
+        title: tr("web.terminal.close_busy_confirm", { name: item.title }),
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    if (tab === item.terminal_id) setActive(AGENT);
+    shells.close(item.terminal_id).catch(() => undefined);
+  };
   return <section className={`terminal-panel ${panel.placement}${panel.collapsed ? " collapsed" : ""}${panel.maximized ? " max" : ""}`}
     style={size as CSSProperties} aria-label={tr("web.terminal.title")} data-testid="terminal">
-    {!panel.collapsed && !panel.maximized && <div className="terminal-grip" role="separator" aria-orientation="horizontal"
-      aria-label={tr("web.terminal.resize")} onPointerDown={startDrag}
-      onDoubleClick={resetSize} />}
+    {!panel.collapsed && !panel.maximized && <div className="terminal-grip" role="separator" tabIndex={0}
+      aria-orientation="horizontal" aria-label={tr("web.terminal.resize")}
+      aria-valuemin={docked ? 20 : 120} aria-valuemax={docked ? 85 : 720}
+      aria-valuenow={docked ? Math.round(panel.ratio * 100) : panel.height}
+      onPointerDown={startDrag} onKeyDown={onGripKey} onDoubleClick={resetSize} />}
     <header className="terminal-head">
       <div className="terminal-tabs" role="tablist" aria-label={tr("web.terminal.title")}>
         <button type="button" role="tab" aria-selected={tab === AGENT} className={`terminal-tab terminal-tab-name agent${tab === AGENT ? " on" : ""}`}
@@ -102,10 +133,7 @@ export function TerminalPanel({ panel, shells, calls, onShow, onFix }: {
         {shells.shells.map((item) => <ShellTab key={item.terminal_id} title={item.title} running={item.running}
           busy={item.busy} active={tab === item.terminal_id} onSelect={() => setActive(item.terminal_id)}
           onRename={(title) => { shells.rename(item.terminal_id, title).catch(() => undefined); }}
-          onClose={() => {
-            if (tab === item.terminal_id) setActive(AGENT);
-            shells.close(item.terminal_id).catch(() => undefined);
-          }} />)}
+          onClose={() => { closeShell(item).catch(() => undefined); }} />)}
         {shells.available && <button type="button" className="icon-button terminal-add" aria-label={tr("web.terminal.new_shell")}
           title={tr("web.terminal.new_shell")} onClick={() => { newShell().catch(() => undefined); }}><Icon name="plus" size={13} /></button>}
       </div>

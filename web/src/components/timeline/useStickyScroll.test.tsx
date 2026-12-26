@@ -96,3 +96,12 @@ it("keeps following when a card is laid out anew before the browser tells about 
   expect(box.node.dataset.stuck).toBe("true");
   expect(box.top()).toBe(1100);
 });
+
+it("unpins immediately on a gentle upward scroll even within 48px of the bottom", () => {
+  const box = setup();
+  // Gently scroll up 16px (still within 48px of bottom): streaming must not yank back.
+  box.move(584);
+  fireEvent.scroll(box.node);
+  box.resize(1300);
+  expect(box.top()).toBe(584);
+});

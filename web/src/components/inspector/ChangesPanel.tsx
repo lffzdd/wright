@@ -1,4 +1,4 @@
-import { ArrowClockwise, ArrowCounterClockwise, ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Eye, Info, Minus } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowCounterClockwise, ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Eye, Info, Minus, Plus } from "@phosphor-icons/react";
 import { confirmDialog } from "../ui/dialogs";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api";
@@ -344,7 +344,7 @@ export function ChangesPanel({
       {group === "unstaged" && <>
         {iconAction(tr("web.changes.discard"), canDiscard(row), () => act("discard", group, [row]),
           <ArrowCounterClockwise size={14} />)}
-        {iconAction(tr("web.changes.stage"), canStage(row), () => act("stage", group, [row]), <Check size={14} />)}
+        {iconAction(tr("web.changes.stage"), canStage(row), () => act("stage", group, [row]), <Plus size={14} />)}
       </>}
     </>;
     const fileLabel = [`${letter} ${row.old_path ? `${row.old_path} → ` : ""}${row.path}`, badge, row.binary ? "BIN" : `+${row.additions ?? 0} −${row.deletions ?? 0}`].filter(Boolean).join(", ");
@@ -356,7 +356,7 @@ export function ChangesPanel({
         <CaretRight className="chev" size={14} aria-hidden="true" />
         <span className={`badge ${letter} changes-kind kind-${letter}`} title={row.status}>{letter}</span>
         <span className="path changes-file-path" title={row.old_path ? `${row.old_path} → ${row.path}` : row.path}>
-          <bdi><span className="changes-file-dir">{dir}</span><b>{name}</b></bdi>
+          <b>{name}</b><span className="changes-file-dir">{dir}</span>
         </span>
         {(badge || row.old_path) && <span className="changes-file-meta">{row.old_path && <small>{row.old_path} →</small>}{badge && <small className="changes-file-state">{badge}</small>}</span>}
         <span className="diff-stat changes-file-stats"><RowStats row={row} /></span>
@@ -396,10 +396,10 @@ export function ChangesPanel({
 
   const allOpen = allRows.length > 0
     && allRows.every((row) => groupsShown.some((group) => isOpen({ group, path: row.path })));
-  const toggleAll = () => {
-    if (allOpen) { setExpanded([]); return; }
-    setExpanded(groupsShown.flatMap((group) => rowsOf(group).map((row) => ({ group, path: row.path }))));
-  };
+  const collapseOnly = allOpen || allRows.length > EXPAND_ALL_LIMIT;
+  const expandLabel = tr(collapseOnly ? "web.changes.collapse_all" : "web.changes.expand_all");
+  const toggleAll = () => setExpanded(collapseOnly ? []
+    : groupsShown.flatMap((group) => rowsOf(group).map((row) => ({ group, path: row.path }))));
   const showSummary = !!owned && !error && owned.git !== false && allRows.length > 0;
 
   return <div className="changes-panel" ref={panelRef}>
@@ -411,10 +411,10 @@ export function ChangesPanel({
           onChange={setView} />
         <div className="changes-toolbar-actions">
           <span className="changes-scope-info" title={tr(`web.changes.help.${view}`)} aria-hidden="true"><Info size={14} /></span>
-          {allRows.length > 0 && allRows.length <= EXPAND_ALL_LIMIT && <button type="button" className="icon-button sm" onClick={toggleAll}
-            aria-label={tr(allOpen ? "web.changes.collapse_all" : "web.changes.expand_all")} title={tr(allOpen ? "web.changes.collapse_all" : "web.changes.expand_all")}>
-            {allOpen ? <ArrowsInLineVertical size={14} /> : <ArrowsOutLineVertical size={14} />}</button>}
-          <button type="button" className="icon-button sm" aria-label={tr("web.changes.refresh")} title={tr("web.changes.refresh")} disabled={loading || actionPending} aria-busy={loading} onClick={() => setRefresh((value) => value + 1)}><ArrowClockwise size={14} className={loading ? "spin" : undefined} /></button>
+          {allRows.length > 0 && (allRows.length <= EXPAND_ALL_LIMIT || expanded.length > 0) && <button type="button"
+            className="icon-button sm" onClick={toggleAll} aria-label={expandLabel} title={expandLabel}>
+            {collapseOnly ? <ArrowsInLineVertical size={14} /> : <ArrowsOutLineVertical size={14} />}</button>}
+          <button type="button" className="icon-button sm" aria-label={tr("web.changes.refresh")} title={tr("web.changes.refresh")} disabled={loading || actionPending} aria-busy={loading} onClick={() => setRefresh((value) => value + 1)}><ArrowClockwise size={14} className={loading ? "is-spinning" : undefined} /></button>
         </div>
       </div>
       {showSummary && <div className="changes-summary pane-head">

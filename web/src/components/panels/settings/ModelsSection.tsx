@@ -30,14 +30,16 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
   const connection: Entry = {
     id: "connection", group: "connection", terms: providerTerms, node: <ProvidersCard ctx={ctx} />,
   };
+  const [primaryKey, ...secondaryKeys] = MODEL_ROLES;
   return present([
     ctx.providersFirst && connection,
-    ...MODEL_ROLES.map((key) => roleEntry(ctx, key, overview, main)),
+    roleEntry(ctx, primaryKey, overview, main, "models"),
     modelsItem && {
       id: modelsItem.key, group: "models", terms: settingTerms(tr, modelsItem),
       node: <ModelChoices key={ctx.projectId ?? ""} item={modelsItem} ctx={ctx} />,
     },
     !ctx.providersFirst && connection,
+    ...secondaryKeys.map((key) => roleEntry(ctx, key, overview, main, "model_roles")),
     effort && ctx.row(effort.key, {
       showMenu: false, control: (props) => <ReasoningEffort item={effort} {...props} />,
     }, "reasoning"),

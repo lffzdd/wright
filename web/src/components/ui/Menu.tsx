@@ -71,7 +71,15 @@ export function MenuPopover({
     };
     const closeOnResize = () => onClose(false);
     const closeOnScroll = (event: Event) => {
-      if (!ref.current?.contains(event.target as Node)) onClose(false);
+      const target = event.target;
+      if (ref.current?.contains(target as Node)) return;
+      const anchorEl = anchorRef?.current;
+      if (target instanceof Node && target !== document) {
+        if (anchorEl && !target.contains(anchorEl)) return;
+        if (!anchorEl && target instanceof HTMLElement
+          && target.closest(".conversation-scroll, .terminal-panel, .subagent-detail")) return;
+      }
+      onClose(false);
     };
     window.addEventListener("pointerdown", closeOutside, true);
     window.addEventListener("resize", closeOnResize);
@@ -193,12 +201,16 @@ export function MenuButton({
 /** Right-click support: spread `onContextMenu` on the target and render `menu`. */
 export function useContextMenu(items: () => MenuEntry[], label?: string) {
   const [point, setPoint] = useState<Anchor | null>(null);
+  const targetRef = useRef<HTMLElement | null>(null);
   const close = useRef(() => setPoint(null)).current;
   return {
     onContextMenu: (event: MouseEvent) => {
       event.preventDefault();
+      targetRef.current = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
       setPoint({ left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY });
     },
-    menu: point ? <MenuPopover anchor={point} items={items()} onClose={close} label={label} align="start" /> : null,
+    menu: point
+      ? <MenuPopover anchor={point} anchorRef={targetRef} items={items()} onClose={close} label={label} align="start" />
+      : null,
   };
 }

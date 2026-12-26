@@ -5,6 +5,7 @@ import {
 } from "@phosphor-icons/react";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { confirmDialog } from "../../ui/dialogs";
+import { isImeComposing } from "../../ui/keyboard";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
 import { api } from "../../../api";
@@ -163,9 +164,17 @@ function FactItem({ projectId, fact, spaces, run }: {
   menu.push("separator", { label: tr("web.memory.fact.forget"), danger: true, onSelect: () => { forgetFact(tr, projectId, fact, run).catch(() => undefined); } });
 
   return <li className={`mem-item${open ? " open" : ""}`}>
-    {editing ? <div className="mem-edit">
+    {editing ? <div className="mem-edit" onKeyDown={(event) => {
+      if (isImeComposing(event) || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setEditing(false);
+    }}>
       <textarea aria-label={tr("web.memory.fact.content")} value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} autoFocus
-        onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save().catch(() => undefined); } if (event.key === "Escape") setEditing(false); }} />
+        onKeyDown={(event) => {
+          if (isImeComposing(event)) return;
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save().catch(() => undefined); }
+        }} />
       <KindPicker value={kind} onChange={setKind} />
       <input aria-label={tr("web.memory.fact.why")} placeholder={tr("web.memory.fact.why_placeholder")} value={why} onChange={(event) => setWhy(event.target.value)} />
       <div className="mem-edit-actions">
@@ -252,10 +261,19 @@ function FactComposer({ projectId, spaces, run, onClose }: {
     if (await run(() => api.createFact(projectId, { content, kind, space: target, subject, pin }))) onClose();
   };
 
-  return <form className="mem-composer" onSubmit={(event) => { event.preventDefault(); submit().catch(() => undefined); }}>
+  return <form className="mem-composer" onSubmit={(event) => { event.preventDefault(); submit().catch(() => undefined); }}
+    onKeyDown={(event) => {
+      if (isImeComposing(event) || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }}>
     <textarea aria-label={tr("web.memory.fact.content")} placeholder={tr("web.memory.composer.placeholder")} value={content} rows={3} autoFocus
       onChange={(event) => setContent(event.target.value)}
-      onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit().catch(() => undefined); } if (event.key === "Escape") onClose(); }} />
+      onKeyDown={(event) => {
+        if (isImeComposing(event)) return;
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit().catch(() => undefined); }
+      }} />
     <div className="mem-composer-row">
       <span className="mem-composer-label">{tr("web.memory.fact.kind")}</span>
       <KindPicker value={kind} onChange={setKind} />
