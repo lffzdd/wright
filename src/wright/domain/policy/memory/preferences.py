@@ -101,6 +101,29 @@ _CONDITION = re.compile(
 )
 
 
+def complete_preference_group(parts: tuple[str, ...], texts: tuple[str, ...]) -> bool:
+    """Check the agent's proposed boundaries. Never generate parts from punctuation."""
+    if len(texts) != 1 or not 2 <= len(parts) <= 4:
+        return False
+    text = texts[0].strip()
+    if preference_evidence(text) != text or not all(part.strip() for part in parts):
+        return False
+    if tuple(part.strip().rstrip(".") for part in user_statements(text)) != tuple(
+        part.strip().rstrip(".") for part in parts
+    ):
+        return False
+    # No omitted qualifiers, questions, quoted spans or semicolon fragments.
+    for part in parts:
+        part = part.strip()
+        if not text.startswith(part) or _CONDITION.match(part) or _SCOPE.match(part):
+            return False
+        text = text[len(part):]
+        if text and not part.endswith(("。", "！", "!", ".")) and not text.startswith("\n"):
+            return False
+        text = text.lstrip()
+    return not text
+
+
 def _without_scope(text: str) -> str:
     return _SCOPE.sub("", text, count=1)
 

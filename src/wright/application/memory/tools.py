@@ -43,9 +43,13 @@ def _read_access(arguments: dict[str, Any]) -> ToolAccess:
 
 
 def _write_access(arguments: dict[str, Any]) -> ToolAccess:
+    subject = str(arguments.get("id") or arguments.get("content") or arguments.get("name") or "")
+    parts = arguments.get("additional_preferences")
+    if isinstance(parts, list) and parts:
+        subject = f"[{1 + len(parts)} preferences] " + " ".join([subject, *map(str, parts)])
     return ToolAccess(
         frozenset({"persistent_write"}),
-        subject=str(arguments.get("id") or arguments.get("content") or arguments.get("name") or "")[:200],
+        subject=subject[:200],
         risk_flags=("persistent_state",),
         reason="change cross-session memory",
     )
@@ -99,6 +103,11 @@ def _write_result(outcome: WriteOutcome, requested_space: str, *, proposed_why: 
         if outcome.status == "created" and fact.sensitivity != "sensitive":
             record["content"] = fact.content
         data["fact"] = record
+    if outcome.additional_facts:
+        data["facts"] = [data["fact"], *(
+            {"id": item.id, "space_id": item.space_id, "content": item.content}
+            for item in outcome.additional_facts
+        )]
     if outcome.related:
         data["related_ids"] = [item.id for item in outcome.related]
     if outcome.superseded:
@@ -160,6 +169,11 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             user_texts=user_texts,
             external_texts=tool_texts,
         )
+        if "additional_preferences" in args:
+            parts = args["additional_preferences"]
+            if not isinstance(parts, list) or not parts or not all(isinstance(part, str) for part in parts):
+                return _fail("additional_preferences requires a nonempty array of complete sentences.")
+            return _write_result(manager.service.write_preferences(request, tuple(parts)), space_id)
         return _write_result(
             manager.write_agent_fact(request), space_id,
             proposed_why="" if request.duplicate_of else request.why.strip(),
@@ -321,7 +335,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         Tool(
             name="memory_write",
             description=(
-                "Save one self-contained fact to long-term memory. First check the memory already in your context: "
+                "Save a self-contained fact to long-term memory. For multiple independent user preferences "
+                "in one message put the first sentence in content and the others in additional_preferences. First check the memory already in your context: "
                 "if a fact there says the same, do not write; if the new fact makes one no longer true, pass its id "
                 "as supersedes. A project or topic preference replacing a global one here needs overrides. "
                 "Use separate for an exception within one space. When related facts "
@@ -334,6 +349,12 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 "type": "object",
                 "properties": {
                     "content": {"type": "string", "description": "Keep related details of one decision together. Use original wording even if replying in another language. No extra rules."},
+                    "additional_preferences": {
+                        "type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3,
+                        "description": "Only for new independent user preferences in one space. Copy all sentences "
+                        "verbatim in order, including punctuation. No shared scope, condition or negation. "
+                        "No replacements, why or markers. All are saved together or none are.",
+                    },
                     "kind": {"type": "string", "enum": list(FACT_KINDS), "description": _KIND_HELP},
                     "subject": {
                         "type": "string", "enum": list(FACT_SUBJECTS),

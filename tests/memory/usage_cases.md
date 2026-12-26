@@ -78,7 +78,7 @@ uv run python scripts/live_usage.py --live --model openai/gpt-6-luna --file "$ca
 uv run python scripts/usage_eval.py --file "$cases" "$out/granularity.jsonl"
 ```
 
-[离线测试](test_reply_preferences.py)另查共享条件、单次要求和局部覆盖归档、恢复、遗忘。两次工具调用能分别保存完整句子，不足以证明可以安全地批量写入。还需检查第二条被拒时的事务回滚，以及写入回合本身产生的情景副本。
+[离线测试](test_reply_preferences.py)另查共享条件、单次要求和局部覆盖归档、恢复、遗忘。自然写入题同时检查每个 `additional_preferences` 调用的实际落库条数和独立 ID。检查批量回滚时让第二条命中已存在的事实，对照事实、变更日志和缓存代次。原话不合法可能在事务开始前就被拒绝，单测这类拒绝不能证明回滚。覆盖复核会另用一次模型请求，不能仅凭工具次数推算模型开销。
 
 #### 检查同一回合写入多条后的遗忘
 
