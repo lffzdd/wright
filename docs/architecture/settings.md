@@ -11,7 +11,7 @@ From lowest to highest precedence:
 2. User file: `~/.wright/settings.json` (under `WRIGHT_HOME`).
 3. Project file: `{project}/.wright/settings.json`, project-safe keys only.
 4. Environment variables, including those loaded from `~/.wright/.env` and the
-   allowlisted keys of a project `.env`.
+   allowlisted keys of the `.env` in the project Wright was started for.
 5. Command-line flags (`--model`, `--transport`, `--with-rag`) for that run.
 
 A model chosen inside a session (`/model`) is stored with the session and wins

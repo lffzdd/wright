@@ -201,8 +201,8 @@ def run_web(args: Any) -> None:
     from ...application.composition.model_sdk import preload_model_sdk
     from ...application.composition.runtime import load_env
 
-    load_env()
     project_root = resolved(args.workspace or Path.cwd())
+    load_env(project_root)
     first = first_message(args)
     listener = _listen(args.web_port)
     manager = RuntimeManager(

@@ -51,7 +51,7 @@ def test_unreadable_settings_are_reported(ready):
 
 
 def test_the_exit_code_tells_whether_something_must_be_fixed(ready, monkeypatch, capsys):
-    monkeypatch.setattr(launch, "load_env", lambda: None)
+    monkeypatch.setattr(launch, "load_env", lambda *_: None)
     monkeypatch.setattr(sys, "argv", ["wright", "--doctor", "--workspace", str(ready)])
     with pytest.raises(SystemExit) as caught:
         entry.main()

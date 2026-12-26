@@ -25,6 +25,8 @@ def the_environment_stays_as_it_was():
     """``load_env`` and code like it write to ``os.environ`` themselves, which ``monkeypatch`` does not undo."""
     before = dict(os.environ)
     yield
+    if assembly := sys.modules.get("wright.application.composition.runtime"):
+        assembly._env_project = None
     for name in os.environ.keys() - before.keys():
         del os.environ[name]
     os.environ.update(before)

@@ -320,14 +320,22 @@ def _open_session(
     ), False
 
 
-def load_env() -> None:
-    """Load trusted configuration, then only credentials from the current project.
+_env_project: Path | None = None
+
+
+def load_env(project: Path | None = None) -> None:
+    """Load trusted configuration, then only credentials from the project Wright was started for.
+
+    An entry point names that project once; without one it is the current folder. Projects
+    opened later in the web console do not add theirs, because the environment is shared.
 
     A project's .env can come from a cloned repository or a sandboxed command,
     so it must not reach permission, trust, path or endpoint settings.
     """
+    global _env_project
+    _env_project = project or _env_project
     load_dotenv(wright_home() / ".env")
-    project_env = Path.cwd() / ".env"
+    project_env = (_env_project or Path.cwd()) / ".env"
     if not project_env.is_file():
         return
     values = dotenv_values(project_env)

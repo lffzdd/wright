@@ -116,6 +116,21 @@ def test_workspace_env_cannot_set_security_configuration(tmp_path, monkeypatch):
         assert name not in os.environ
 
 
+def test_the_project_env_is_the_one_of_the_named_workspace(tmp_path, monkeypatch):
+    from wright.application.composition.runtime import load_env
+
+    here, project = tmp_path / "here", tmp_path / "project"
+    for folder, key in ((here, "TAVILY_API_KEY"), (project, "OPENAI_API_KEY")):
+        folder.mkdir()
+        (folder / ".env").write_text(f"{key}=from-{folder.name}\n")
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.chdir(here)
+    load_env(project)
+    load_env()  # each session loads it again
+    assert os.environ.get("OPENAI_API_KEY") == "from-project"
+    assert "TAVILY_API_KEY" not in os.environ
+
+
 def test_wright_home_env_may_set_configuration(tmp_path, monkeypatch):
     from wright.application.composition.runtime import load_env
 

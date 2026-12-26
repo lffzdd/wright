@@ -65,8 +65,8 @@ def no_model(tmp_path, monkeypatch):
         for name in spec.env:
             monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr("wright.launch.load_env", lambda: None)
-    monkeypatch.setattr("wright.application.composition.runtime.load_env", lambda: None)
+    monkeypatch.setattr("wright.launch.load_env", lambda *_: None)
+    monkeypatch.setattr("wright.application.composition.runtime.load_env", lambda *_: None)
     monkeypatch.setattr("wright.interfaces.cli.startup.model_directory", lambda: SimpleNamespace(choices=lambda _llm: ()))
     project = tmp_path / "project"
     project.mkdir()
@@ -105,7 +105,7 @@ def test_doctor_reports_a_missing_model(no_model):
 
 
 def test_a_missing_workspace_is_a_message(monkeypatch, tmp_path):
-    monkeypatch.setattr("wright.launch.load_env", lambda: None)
+    monkeypatch.setattr("wright.launch.load_env", lambda *_: None)
     monkeypatch.setattr(sys, "argv", ["wright", "--ui", "cli", "--workspace", str(tmp_path / "gone")])
     with pytest.raises(SystemExit, match="workspace does not exist"):
         entry.main()
