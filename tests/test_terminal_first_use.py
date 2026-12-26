@@ -663,3 +663,15 @@ def test_an_approval_says_each_thing_once_and_nothing_internal(locale):
     }
     plain = dict(request_rows({"subject": "a.py", "cwd": "/project", "reason_code": "permission.needs_approval", "reason": "x"}))
     assert t("permission.reason") not in plain
+
+
+def test_the_reason_stands_above_a_script_that_fills_the_window():
+    def reason_first(command, **options):
+        asked = {"subject": "x", "reason_code": "permission.outside_sandbox", "reason": "x", "command": command}
+        names = [name for name, _ in request_rows(asked, **options)]
+        return names.index(t("permission.reason")) < names.index(t("permission.command"))
+
+    script = "python3 - <<'PY'\n" + "pass\n" * 20 + "PY"
+    assert reason_first(script, from_top=True)
+    assert not reason_first(script)  # printed, the end is what stays in sight
+    assert not reason_first("ls", from_top=True)

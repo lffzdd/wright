@@ -172,6 +172,8 @@ def shell_note_code(prompt: dict[str, Any]) -> str:
 # That it needs an answer is plain from being asked. The web console leaves out the same ones.
 _GENERIC_REASONS = frozenset({"permission.needs_approval", "permission.publish"})
 
+# Lines of a command that may fill a small window on their own.
+_LONG_COMMAND = 10
 # What the request itself does not show. A flag without a text only repeats it.
 _RISKS = frozenset({
     "recursive_delete", "deletes_files", "may_delete_files", "modifies_git_state", "may_modify_git", "writes_git_control",
@@ -185,10 +187,11 @@ def private_memory_text(payload: dict[str, Any]) -> str:
     return present(str(found.get("code") or ""), found.get("params") or {}) if isinstance(found, dict) else ""
 
 
-def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
+def request_rows(payload: dict[str, Any], *, from_top: bool = False) -> list[tuple[str, str | Text]]:
     """Name and value of what helps to answer; the answers themselves say what they allow.
 
     What is about to happen comes first, because a small window cuts the end off.
+    ``from_top`` is for a window that opens at the first row: printed text ends at the last one.
     """
     text = {key: str(value) for key, value in payload.items() if isinstance(value, str)}
     subject, command, cwd = text.get("subject", ""), text.get("command", ""), text.get("cwd", "")
@@ -210,16 +213,19 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
     change.rstrip()
     reason = "" if text.get("reason_code") in _GENERIC_REASONS else present(
         text.get("reason_code", ""), payload.get("reason_params") or {}, fallback=text.get("reason", ""))
+    long = from_top and command.count("\n") >= _LONG_COMMAND
     rows = [
         ("permission.reason", private_memory_text(payload)),
         ("permission.subject", subject if subject != command else ""),
+        # Below a long script it would be out of sight.
+        ("permission.reason", reason if long else ""),
         ("permission.command_note", text.get("command_note", "")),
         ("permission.command", command),
         ("tui.permission.http", f"{text.get('http_method', '')} {text.get('http_target', '')}".strip()),
         ("permission.preview", preview),
         ("permission.change", change),
         ("permission.directory", "" if boundary or payload.get("in_project_root") else cwd),
-        ("permission.reason", reason),
+        ("permission.reason", "" if long else reason),
         ("permission.grant", grant),
         ("permission.boundary", boundary),
         ("permission.risk", ", ".join(t(f"terminal.risk.{flag}") for flag in risks)),

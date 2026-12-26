@@ -83,7 +83,7 @@ class PermissionModal(ModalScreen[str]):
             yield Static(t("permission.title"), classes="dialog-kicker")
             yield Static(self.tool_name, classes="dialog-title", markup=False)
             with VerticalScroll(classes="dialog-details", can_focus=False):
-                for name, value in request_rows(self.request):
+                for name, value in request_rows(self.request, from_top=True):
                     gap = "\n" if "\n" in value else "  "
                     shown = Content.from_rich_text(value) if isinstance(value, Text) else value
                     yield Static(Content.assemble((name, "#c4a35a"), gap, shown))
