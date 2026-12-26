@@ -266,6 +266,58 @@ async def test_enter_opens_the_row_of_several_calls():
         assert transcript.query_one(GroupRow).open and not isinstance(app.screen, EntryViewer)
 
 
+@pytest.mark.anyio
+async def test_a_message_set_aside_returns_after_the_next_one():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        composer = app.query_one("#composer")
+        composer.focus()
+        composer.set_text("long plan")
+        await pilot.press("ctrl+s")
+        assert composer.text == "" and composer.has_stash
+        await pilot.press("ctrl+s")
+        assert composer.text == "long plan" and not composer.has_stash
+        await pilot.press("ctrl+s", "ctrl+z")  # as with other changes, undo takes it back
+        assert composer.text == "long plan" and not composer.has_stash
+        await pilot.press("ctrl+s")
+        composer.set_text("/help")
+        composer.submit_text()
+        assert composer.text == "long plan" and not composer.has_stash
+
+
+@pytest.mark.anyio
+async def test_a_message_that_was_not_sent_does_not_replace_the_one_set_aside():
+    app = make_app()
+    async with app.run_test(size=(80, 24)):
+        composer = app.query_one("#composer")
+        composer.set_text("long plan")
+        composer.stash(comes_back=True)
+        composer.set_text("/nonsense")
+        composer.submit_text()
+        composer.give_back("/nonsense")
+        assert composer.text == "/nonsense" and composer.has_stash
+        composer.set_text("typed since")
+        composer.give_back("/nonsense")
+        assert composer.text == "typed since"
+
+
+@pytest.mark.anyio
+async def test_a_message_cleared_with_escape_comes_back_only_when_asked():
+    app = make_app()
+    app.rt.agent_idle = SimpleNamespace(is_set=lambda: True)
+    async with app.run_test(size=(80, 24)) as pilot:
+        composer = app.query_one("#composer")
+        composer.focus()
+        composer.set_text("long plan")
+        await pilot.press("escape", "escape")
+        assert composer.text == "" and composer.has_stash
+        composer.set_text("/help")
+        composer.submit_text()
+        assert composer.text == ""
+        await pilot.press("ctrl+s")
+        assert composer.text == "long plan"
+
+
 def _plain(renderable):
     console = Console(file=io.StringIO(), width=200)
     console.print(renderable)

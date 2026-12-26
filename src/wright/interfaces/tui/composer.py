@@ -20,7 +20,10 @@ class MultilineComposer(TextArea):
     """A chat composer that grows with its content and submits on Enter."""
 
     # Windows Terminal keeps ctrl+v for itself.
-    BINDINGS: ClassVar = [Binding("ctrl+v,alt+v", "paste", "Paste", show=False)]
+    BINDINGS: ClassVar = [
+        Binding("ctrl+v,alt+v", "paste", "Paste", show=False),
+        Binding("ctrl+s,alt+s", "stash", "Set aside", show=False),
+    ]
 
     _MIN_VISIBLE_ROWS = 1
     _MAX_VISIBLE_ROWS = 6
@@ -73,6 +76,10 @@ class MultilineComposer(TextArea):
         self._sent: list[str] = []
         self._recalled = 0  # index into _sent; its length means the unsent draft
         self._draft = ""
+        # One message set aside. ``_comes_back`` puts it in the box again after the next one is sent.
+        self._stashed = ""
+        self._comes_back = False
+        self._put_back = ""  # what the last send brought back, unless it was changed since
 
     @property
     def message(self) -> str:
@@ -83,6 +90,38 @@ class MultilineComposer(TextArea):
         """Replace the text and put the cursor behind it, ready for more typing."""
         self.load_text(text)
         self.move_cursor(self.document.end)
+
+    @property
+    def has_stash(self) -> bool:
+        return bool(self._stashed)
+
+    def stash(self, *, comes_back: bool) -> None:
+        """Set the message aside, in the place of one that was before."""
+        self._stashed, self._comes_back = self.text, comes_back
+        self.load_text("")  # and nothing to undo: the message would be there twice
+
+    def unstash(self) -> None:
+        text, self._stashed = self._stashed, ""
+        self.set_text(text)
+
+    def action_stash(self) -> None:
+        if self.text.strip():
+            self.stash(comes_back=True)
+        elif self._stashed:
+            self.unstash()
+
+    def action_undo(self) -> None:
+        if self._stashed and not self.text:
+            self.unstash()
+        else:
+            super().action_undo()
+
+    def give_back(self, value: str) -> None:
+        """A message that could not be sent. What has been typed since then stays."""
+        if self.text.strip() and self.text == self._put_back:
+            self.stash(comes_back=True)
+        if not self.text.strip():
+            self.set_text(value)
 
     def remember(self, text: str) -> None:
         """Keep ``text`` for recall with the up key."""
@@ -246,4 +285,8 @@ class MultilineComposer(TextArea):
             return
         self.remember(self.text.strip())
         self.clear()
+        self._put_back = ""
+        if self._stashed and self._comes_back:
+            self._put_back = self._stashed
+            self.unstash()
         self.post_message(self.Submitted(value))

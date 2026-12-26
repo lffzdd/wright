@@ -34,7 +34,7 @@ Type `/` for the commands, `@` to include a file and `/help` for the keys. `esc`
 
 To show Wright a screenshot, copy it and press `ctrl+v` (`alt+v` on Windows), or drop image files into the terminal. `[Image #1]` appears in your message; delete it to leave the image out. Over SSH the clipboard is out of reach, so save the image on that computer and use `/attach PATH`.
 
-For a long message, press `ctrl+g` to write it in your own editor (`$VISUAL` or `$EDITOR`). Save and close the editor, and the text is back in the input line. The up key goes through earlier messages, and `ctrl+r` searches them. Both also cover what you typed in this project's other terminal sessions. These keys work in `--ui tui` and `--ui cli`.
+For a long message, press `ctrl+g` to write it in your own editor (`$VISUAL` or `$EDITOR`). Save and close the editor, and the text is back in the input line. To ask something else first, press `ctrl+s` in the full-screen terminal: it sets the message aside, and it returns after you send the next one, or when you press `ctrl+s` again. The up key goes through earlier messages, and `ctrl+r` searches them. Both also cover what you typed in this project's other terminal sessions. Except for `ctrl+s`, these keys work in `--ui tui` and `--ui cli`.
 
 A long text you paste appears as `[Pasted text #1 +45 lines]`, and Wright gets all of it. One backspace removes it, and `ctrl+g` shows it in full.
 

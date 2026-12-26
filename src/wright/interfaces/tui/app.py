@@ -780,7 +780,7 @@ class WrightTUI(App):
                                              *(command.name for command in self._mcp_prompts())])
             if unknown:
                 self.renderer.on_system_notice(t("tui.command.unknown", command=unknown))
-                composer.set_text(value)
+                composer.give_back(value)
                 return
         if show_joined_history(self.renderer, self.service, value):
             return
@@ -833,9 +833,7 @@ class WrightTUI(App):
         self.renderer.on_system_notice(error_text(exc))
         self._documents = [*documents, *self._documents]
         block.remove()
-        composer = self.query_one("#composer", MultilineComposer)
-        if not composer.text.strip():
-            composer.set_text(value)
+        self.query_one("#composer", MultilineComposer).give_back(value)
 
     def _run_control(self, action: ControlAction) -> None:
         assert self.service is not None
@@ -1317,7 +1315,7 @@ class WrightTUI(App):
         self._escape_until = 0.0
         if written:
             composer.remember(composer.text)
-            composer.clear()
+            composer.stash(comes_back=False)
         elif self.service is not None:
             self.run_worker(self._rewind(ControlAction("rewind")), group="session-control", exit_on_error=False)
 
@@ -1475,7 +1473,8 @@ class WrightTUI(App):
             box = self.query_one("#composer-box")
             # The box parses its captions as markup, and neither is ours.
             box.border_subtitle = escape(" · ".join(part for part in (model, *modes) if part))
-            box.border_title = escape(self._session_title())
+            stashed = t("tui.stashed") if composer.has_stash else ""
+            box.border_title = escape(" · ".join(part for part in (stashed, self._session_title()) if part))
             box.set_class(planning, "plan")
             folder = Path(ws_dir) if ws_dir else Path.cwd()
             branch = head_branch(folder) or ""
