@@ -181,14 +181,18 @@ def _left_running(data: dict[str, Any]) -> bool:
     return bool(data.get("command_id")) and "timed_out" in data and "returncode" not in data and not data.get("terminal")
 
 
+def printed_text(output: str) -> Text:
+    """What a command printed. Changes, such as those of ``git diff``, get their colors."""
+    return diff_text(output) if re.search(r"^@@ ", output, re.MULTILINE) else Text(output)
+
+
 def _command(data: dict[str, Any]) -> Outcome:
     if _left_running(data):
         printed = str(data.get("output") or data.get("output_so_far") or "").rstrip("\n")
         return Outcome(detail=Text("\n".join(filter(None, (printed, t("tool.in_background"))))), from_end=True)
     parts = [str(data[key]).rstrip("\n") for key in ("output", "message") if data.get(key)]
     output = "\n".join(parts)
-    looks_like_diff = re.search(r"^@@ ", output, re.MULTILINE)
-    return Outcome(detail=diff_text(output) if looks_like_diff else Text(output), from_end=True)
+    return Outcome(detail=printed_text(output), from_end=True)
 
 
 def call_failure(failure: dict[str, Any], fallback: str) -> str:
@@ -304,4 +308,4 @@ def shorten(text: Text, limit: int, *, from_end: bool = False) -> Text:
     return Text("\n").join(kept)
 
 
-__all__ = ["ICONS", "Outcome", "call_subject", "fields", "outcome", "plain", "plan_titles", "result_outcome", "result_subject", "running_steps", "shorten", "shown_call"]
+__all__ = ["ICONS", "Outcome", "call_subject", "fields", "outcome", "plain", "plan_titles", "printed_text", "result_outcome", "result_subject", "running_steps", "shorten", "shown_call"]

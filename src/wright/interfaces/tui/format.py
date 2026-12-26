@@ -25,6 +25,7 @@ from ..rendering.tool import (
     fields,
     outcome,
     output_size,
+    printed_text,
     result_outcome,
     result_subject,
     shorten,
@@ -201,7 +202,7 @@ def _tool_body(tool: ToolView) -> Any:
     data = (tool.failure or {}).get("data") if failed else tool.result
     # A failed command still says in its output what went wrong.
     result = result_outcome(name, {"ok": not failed, "data": data, "display": tool.display})
-    output = Text(tool.output) if tool.output and patch is None else result.detail
+    output = printed_text(tool.output) if tool.output and patch is None else result.detail
     if output.plain.strip():
         limit = _OWN_OUTPUT_LINES if is_user_command_id(tool.key) else _COMMAND_OUTPUT_LINES if name == "shell" else _DETAIL_LINES
         parts.append(shorten(output, limit, from_end=result.from_end or bool(tool.output)))

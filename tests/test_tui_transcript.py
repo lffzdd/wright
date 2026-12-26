@@ -11,6 +11,7 @@ from wright.interfaces.tui.blocks import (
     ToolBlock,
     UserBlock,
 )
+from wright.interfaces.tui.format import _tool_body
 from wright.interfaces.tui.renderer import ToolView, TUIRenderer
 from wright.interfaces.tui.transcript import GroupRow
 
@@ -126,3 +127,10 @@ async def test_the_chosen_entry_can_be_copied(monkeypatch):
         await pilot.press("ctrl+y", "up", "ctrl+y")
         await pilot.pause()
         assert copied == ["$ make\nbuilt", "**Fixed** `a`"]
+
+
+def test_changes_that_a_command_printed_are_colored():
+    diff = "diff --git a/x b/x\n@@ -1 +1 @@\n-old\n+new\n"
+    body = _tool_body(ToolView("s", "shell", {"command": "git diff"}, "done", output=diff))
+    printed = body.renderables[-1]
+    assert {str(span.style) for span in printed.spans} >= {"red", "green"}
