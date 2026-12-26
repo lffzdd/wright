@@ -11,6 +11,7 @@ from typing import Any
 
 from rich.text import Text
 from textual.content import Content
+from textual.message import Message
 from textual.widgets import Collapsible, Static
 
 from ...domain.model.session.user_command import is_user_command_id
@@ -130,6 +131,13 @@ def fold_in_place(card: Collapsible, collapsed: bool) -> None:
 class Card(Collapsible):
     """One line that opens. The mark in its title stands for the state, so there is no arrow."""
 
+    class Clicked(Message):
+        """The title keeps a click to itself. Cards also open by themselves, which is no click."""
+
+        def __init__(self, card: Card) -> None:
+            super().__init__()
+            self.card = card
+
     def __init__(self, body: Static, title: Content, *, collapsed: bool, classes: str) -> None:
         super().__init__(
             body, title=title, collapsed=collapsed, collapsed_symbol="", expanded_symbol="", classes=classes,
@@ -139,6 +147,9 @@ class Card(Collapsible):
         # The conversation is walked entry by entry, so its titles are no stops of their own.
         for title in self.query("CollapsibleTitle"):
             title.can_focus = False
+
+    def on_collapsible_title_toggle(self) -> None:
+        self.post_message(self.Clicked(self))
 
     def view_title(self) -> Content:
         title = self.title

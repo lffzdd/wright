@@ -375,6 +375,43 @@ def _plain(renderable):
 
 
 @pytest.mark.anyio
+async def test_a_click_chooses_the_entry_and_leaves_the_view():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        answers = [AssistantBlock(f"answer {number}") for number in range(40)]
+        transcript = await show(app, pilot, *answers)
+        transcript.release_anchor()
+        transcript.scroll_to(y=10, animate=False)
+        await pilot.pause()
+        clicked = next(answer for answer in answers if answer.region.y >= transcript.region.y + 5)
+        await pilot.click(clicked, offset=(3, 0))
+        assert [block for block in answers if block.has_class("chosen")] == [clicked]
+        assert transcript.has_focus and transcript.scroll_y == 10
+        await pilot.press("down")
+        assert answers[answers.index(clicked) + 1].has_class("chosen")
+        await pilot.press("enter")
+        assert isinstance(app.screen, EntryViewer)
+
+
+@pytest.mark.anyio
+async def test_a_click_on_a_card_opens_and_chooses_it():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        first, second = (ToolBlock(ToolView(key, "shell", {"command": "make"}, "done")) for key in "ab")
+        await show(app, pilot, first, second)
+        await pilot.click(first.query_one("CollapsibleTitle"))
+        await pilot.pause()
+        assert not first.collapsed and first.has_class("chosen") and not second.has_class("chosen")
+
+        # One that opens by itself leaves the person at the message box.
+        app.query_one("#composer").focus()
+        second.collapsed = False
+        await pilot.pause()
+        await pilot.press(*"a b")
+        assert app.query_one("#composer").text == "a b"
+
+
+@pytest.mark.anyio
 async def test_the_palette_finds_a_command_by_what_it_does():
     sent = []
 

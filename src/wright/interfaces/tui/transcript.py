@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 from textual.binding import Binding
 from textual.containers import VerticalScroll
 from textual.content import Content
-from textual.events import Key
+from textual.events import Click, Key
 from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import Collapsible, Static
@@ -21,6 +21,7 @@ from textual.widgets import Collapsible, Static
 from ..i18n import t
 from .blocks import (
     AssistantBlock,
+    Card,
     ReasoningBlock,
     SystemBlock,
     ToolBlock,
@@ -101,6 +102,8 @@ class GroupRow(Static):
 
 
 class Transcript(VerticalScroll):
+    # A click takes the entry it is on. The focus alone would go to the last one and move the view there.
+    FOCUS_ON_CLICK = False
     BINDINGS: ClassVar = [
         Binding("up", "choose(-1)", show=False),
         Binding("down", "choose(1)", show=False),
@@ -176,12 +179,31 @@ class Transcript(VerticalScroll):
 
     def on_focus(self) -> None:
         entries = self.entries()
-        if entries:
+        if entries and not (self._chosen in entries and self._chosen.has_class("chosen")):  # a click chose already
             self._choose(self._chosen if self._chosen in entries else entries[-1])
 
     def on_blur(self) -> None:
         if self._chosen is not None:
             self._chosen.remove_class("chosen")
+
+    def on_click(self, event: Click) -> None:
+        if event.widget is not None and not self.screen.get_selected_text():
+            self._take(event.widget)
+
+    def on_card_clicked(self, event: Card.Clicked) -> None:
+        self._take(event.card)
+
+    def _take(self, clicked: Widget) -> None:
+        """Choose the entry that was clicked, and leave the view where it is."""
+        entry = next((item for item in clicked.ancestors_with_self if item.parent is self), None)
+        if entry not in self.entries():
+            return
+        if self._chosen is not None:
+            self._chosen.remove_class("chosen")
+        self._chosen = entry
+        entry.add_class("chosen")
+        if not self.has_focus:
+            self.focus(scroll_visible=False)
 
     def _choose(self, entry: Widget) -> None:
         if self._chosen is not None:
