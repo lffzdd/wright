@@ -22,6 +22,7 @@ from ...domain.model.session import (
 )
 from ...domain.model.session.user_command import USER_COMMAND_SOURCE, parse_user_command
 from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
+from ..session_runtime.attachments import public_attachments
 from ..session_runtime.tool_projection import public_tool_result, tool_phase
 from ..session_runtime.wake import WAKE_SOURCE, saved_wake_fields
 from .journal import SessionChangeJournal
@@ -80,6 +81,8 @@ def project_timeline(
                 "text": _text(message),
                 "order": index,
             }
+            if images := public_attachments(session, message.get("attachments")):
+                item["attachments"] = images
             if source == USER_INTERJECTION_SOURCE:
                 # Sent while the turn ran; it belongs to that turn's Run.
                 item["interjection"] = True

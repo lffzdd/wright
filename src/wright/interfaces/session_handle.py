@@ -13,12 +13,9 @@ from typing import Any
 from ..application.composition.runtime import WrightRuntime, shutdown_runtime
 from ..application.planning.projection import project_plan
 from ..application.session.dispatch import process_session_event
-from ..application.session.history_projection import (
-    project_history,
-    public_attachment,
-    seed_ids,
-)
+from ..application.session.history_projection import project_history, seed_ids
 from ..application.session.service import SessionService, SessionServiceError
+from ..application.session_runtime.attachments import public_attachment
 from ..application.session_runtime.tool_projection import tool_phase
 from ..core.logger import get_logger
 from ..core.paths import project_id

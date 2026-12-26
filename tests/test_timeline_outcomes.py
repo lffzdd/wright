@@ -14,6 +14,7 @@ from wright.application.session.history_projection import project_history
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.application.workspace.journal import SessionChangeJournal
 from wright.application.workspace.timeline import project_timeline, run_result_fields
+from wright.domain.model.attachment import AttachmentRecord
 from wright.domain.model.llm.usage import UsageRecord
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolCall, ToolResult
@@ -26,6 +27,19 @@ def _turn(session, prompt, answer=None):
     session.append_user_message(prompt)
     if answer is not None:
         session.append_message({"role": "assistant", "content": answer}, source="model")
+
+
+def test_a_message_keeps_its_images_in_the_saved_conversation(tmp_path):
+    session = Session.create("goal", tmp_path)
+    session.attachments["att-1"] = AttachmentRecord(
+        "att-1", "shot.png", "image/png", 10, "0" * 64, width=1, height=1, storage_path="somewhere/att-1.png",
+    )
+    _turn(session, "look", answer="seen")
+    session.message_records[0].message["attachments"] = ["att-1", "gone"]
+
+    [asked, answered] = [item for item in project_timeline(session) if item["kind"] == "text"]
+    assert [(image["id"], image["filename"]) for image in asked["attachments"]] == [("att-1", "shot.png")]
+    assert "storage_path" not in asked["attachments"][0] and "attachments" not in answered
 
 
 def test_outcomes_are_placed_after_their_own_turn(tmp_path):

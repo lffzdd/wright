@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import difflib
 import re
 import time
@@ -20,6 +21,7 @@ TRACK_SOCKETS = """(() => {
     constructor(url) { super(window.unreachable ? "ws://127.0.0.1:1/" : url); window.sockets.push(this); }
   };
 })()"""
+PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 DROP_STREAM = "window.sockets.forEach((socket) => socket.close())"
 
 
@@ -158,6 +160,20 @@ def test_a_reload_knows_which_parallel_calls_of_a_subagent_are_done(stack, conso
     other.locator(".approval-card button.primary").first.click()
     _wait_text(console.page, "All done")
     _assert_same(console.page, other)
+
+
+def test_a_reload_keeps_the_image_of_a_finished_message(stack, console):
+    console.new_task()
+    stack.script([{"content": "A white dot."}])
+    console.page.locator(".composer input[type=file], input.file-input").first.set_input_files(
+        {"name": "dot.png", "mimeType": "image/png", "buffer": base64.b64decode(PIXEL)},
+    )
+    console.page.locator(".attachments .picture").wait_for()
+    console.send("what is this")
+    _wait_text(console.page, "A white dot.")
+    console.page.reload()
+    _wait_text(console.page, "A white dot.")
+    _wait(console.page, lambda: console.page.locator("main img[src*='/attachments/']").count() == 1, "the image is gone")
 
 
 def test_a_dropped_stream_catches_up_with_a_turn_that_ended_meanwhile(stack, console, other):
