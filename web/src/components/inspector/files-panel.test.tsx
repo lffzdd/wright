@@ -1,10 +1,11 @@
 import { within, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
+import { OpenFileContext } from "../code/openFile";
 import { setLocale } from "../../i18n";
 import type { ViewState } from "../../types";
 import { Inspector } from "./Inspector";
-import { documentText } from "./MarkdownFile";
+import { documentText, fromDocument } from "./MarkdownFile";
 
 // Each test gets its own session id: expanded folders are remembered per session.
 let sid = "a";
@@ -40,6 +41,35 @@ const openFiles = async (state = view()) => {
   fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
   await screen.findByRole("treeitem", { name: /README.md/ });
 };
+
+describe("A document of the project", () => {
+  it("finds what it names beside itself first", () => {
+    expect(fromDocument("docs/zh/guide.md", "../images/a.png")).toBe("./docs/images/a.png");
+    expect(fromDocument("README.md", "./docs/a.md")).toBe("./docs/a.md");
+    expect(fromDocument("README.md", "../other/a.md")).toBeNull();
+  });
+
+  it("draws its pictures and opens its links in the panel", async () => {
+    vi.spyOn(api, "file").mockResolvedValue({
+      path: "README.md", binary: false,
+      content: "![Chart](docs/chart.png)\n\n<p><img src=\"docs/logo.png\" alt=\"Logo\" width=\"80\"></p>\n\n[Guide](docs/guide.md)",
+    });
+    const resolve = vi.spyOn(api, "resolveFiles").mockImplementation(async (_id, candidates) => ({
+      resolved: Object.fromEntries(candidates.map((name) => [name, name.replace(/^\.\//, "")])),
+    }));
+    const openFile = vi.fn();
+    render(<OpenFileContext.Provider value={openFile}>{inspector(view())}</OpenFileContext.Provider>);
+    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    fireEvent.click(await screen.findByRole("treeitem", { name: /README.md/ }));
+    await waitFor(() => expect(screen.getByRole("img", { name: "Chart" }).getAttribute("src")).toContain("docs%2Fchart.png"));
+    const logo = screen.getByRole("img", { name: "Logo" });
+    expect(logo.getAttribute("src")).toContain("docs%2Flogo.png");
+    expect(logo.getAttribute("width")).toBe("80");
+    fireEvent.click(screen.getByText("Guide"));
+    expect(openFile).toHaveBeenCalledWith("docs/guide.md", undefined);
+    expect(resolve).toHaveBeenCalled();
+  });
+});
 
 describe("Files used in this session", () => {
   const used = () => {

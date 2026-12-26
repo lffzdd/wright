@@ -87,6 +87,11 @@ export function parseFileReference(raw: string): FileReference | null {
   return line && line > 0 ? { path, line } : { path };
 }
 
+/** The address GitHub gives a heading, which tables of contents point to. */
+export function headingSlug(text: string): string {
+  return text.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "").replace(/ /g, "-");
+}
+
 /** Whether the page can draw this file itself. */
 export const isPicture = (path: string) => /\.(?:png|jpe?g|gif|webp|svg)$/i.test(path);
 
@@ -98,7 +103,8 @@ export const isPicture = (path: string) => /\.(?:png|jpe?g|gif|webp|svg)$/i.test
 export function parseFileLink(href: string): FileReference | null {
   const trimmed = href.trim();
   if (!trimmed || trimmed.length > 1000 || /^(?:#|\/\/|\/api\/)/.test(trimmed)) return null;
-  let target = stripFileScheme(trimmed);
+  // A part of the file, unlike a line of it, is not something the panel can go to.
+  let target = stripFileScheme(trimmed).replace(/#(?!L\d).*$/, "");
   try {
     target = decodeURIComponent(target);
   } catch {

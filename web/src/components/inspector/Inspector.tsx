@@ -5,6 +5,8 @@ import {
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { ContextDetailQuery, GitChange, Grants, MessageTarget, ViewState } from "../../types";
+import { FileContext } from "../code/openFile";
+import { useSessionFiles } from "../code/useFileResolver";
 import { InspectorPermissionActivity } from "../permissions/InspectorPermissionActivity";
 import { PermissionsPanel } from "../permissions/permissions";
 import { Icon } from "../ui/Icon";
@@ -191,6 +193,7 @@ export function Inspector({
     useWorkspaceFiles(sessionId, historyOnly, {
       root: state.session.execution_root, ownerId: state.session.project_id, recoverable: state.session.recoverable,
     });
+  const files = useSessionFiles(state);
   const [grants, setGrants] = useState<Grants | null>(null);
   const execution = state.session.execution ?? state.session.status;
   const livePlan = state.session.active && state.connection === "connected"
@@ -347,13 +350,13 @@ export function Inspector({
     {(shows("files") || shows("changes") || filesVisited || changesVisited) && <div ref={panesRef}
       className={`inspector-panes${splitTab ? " split" : ""}`} hidden={!shows("files") && !shows("changes")}>
     {(shows("files") || filesVisited) && <div {...paneProps("files")}>
-      <FilesPanel sessionKey={`${sessionId}:${historyOnly}:${historyProjectId ?? ""}`} canReadFiles={canReadFiles}
+      <FileContext.Provider value={files}><FilesPanel sessionKey={`${sessionId}:${historyOnly}:${historyProjectId ?? ""}`} canReadFiles={canReadFiles}
         historyOnly={historyOnly} accessedFiles={accessedFiles} fileMeta={fileMeta} readTree={readTree}
         readFile={readFile} searchFiles={searchFiles} filePath={filePath}
         focusLine={filePath === focusedFile ? focusLine : undefined}
         openFile={setFilePath} changes={changes ?? []} accessCounts={accessCounts} projectName={projectName}
         projectRoot={state.session.execution_root ?? undefined} openChanges={openChanges} showCall={showCall}
-        onReference={onReference} />
+        onReference={onReference} /></FileContext.Provider>
     </div>}
     {(shows("changes") || changesVisited) && <div {...paneProps("changes")}>
       {historyOnly

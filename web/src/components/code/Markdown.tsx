@@ -3,7 +3,7 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { useCodeWrap } from "./codeWrap";
-import { isPicture, parseFileLink, parseFileReference, type FileReference } from "./fileRef";
+import { headingSlug, isPicture, parseFileLink, parseFileReference, type FileReference } from "./fileRef";
 import { languageForFence, useHighlight } from "./highlight";
 import { useFileContext, useOpenFile } from "./openFile";
 import { useT } from "../../i18n";
@@ -36,9 +36,20 @@ markdownRenderer.codespan = function (token) {
 /** The mark of a task as text: a form field would be cut out with the rest of the forms. */
 markdownRenderer.checkbox = ({ checked }) => `<span class="task-check">${checked ? "☑" : "☐"}</span> `;
 
+/** Links around what is being written, because one cannot hold another. */
+let linkDepth = 0;
+
+/** The page loads nothing from elsewhere, so a picture on the web is a link to it. */
+function webPicture(href: string, text: string): string {
+  const name = escapeAttr(text || href);
+  return linkDepth ? name
+    : `<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer">${name}</a>`;
+}
+
 /** A picture in the project is drawn once the server found it; until then its name stands for it. */
 markdownRenderer.image = function (token) {
-  if (/^(?:https?:|data:|\/api\/)/i.test(token.href)) return baseRenderer.image.call(this, token);
+  if (/^https?:/i.test(token.href)) return webPicture(token.href, token.text);
+  if (/^(?:data:|\/api\/)/i.test(token.href)) return baseRenderer.image.call(this, token);
   const ref = parseFileLink(token.href);
   const name = token.text || ref?.path.replace(/^\.\//, "") || "";
   if (!ref) return name && `<em>${escapeAttr(name)}</em>`;
@@ -54,15 +65,29 @@ function fileLink(ref: FileReference, content: string): string {
 /** A web address opens beside the console: following it here would leave the conversation. */
 markdownRenderer.link = function (token) {
   const ref = parseFileLink(token.href);
-  if (ref) return fileLink(ref, this.parser.parseInline(token.tokens));
-  const html = baseRenderer.link.call(this, token);
+  linkDepth += 1;
+  const html = ref ? fileLink(ref, this.parser.parseInline(token.tokens)) : baseRenderer.link.call(this, token);
+  linkDepth -= 1;
   return /^https?:/i.test(token.href) ? html.replace(/^<a /, '<a target="_blank" rel="noopener noreferrer" ') : html;
 };
 
 const ALLOWED_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i;
 
+/** Pictures and links written as HTML, as many README files have them, mean files too. */
+function pointToFiles(node: Element) {
+  const picture = node.nodeName === "IMG";
+  if (node.hasAttribute("data-file-path") || (!picture && node.nodeName !== "A")) return;
+  const ref = parseFileLink(node.getAttribute(picture ? "src" : "href") ?? "");
+  if (!ref || (picture && node.getAttribute("src")?.startsWith("data:"))) return;
+  if (picture) node.removeAttribute("src"); else node.setAttribute("href", "#");
+  node.setAttribute(picture ? "data-picture-path" : "data-file-path", ref.path);
+}
+
+const purifier = DOMPurify();
+purifier.addHook("afterSanitizeAttributes", pointToFiles);
+
 function sanitizeHtml(html: string): string {
-  return DOMPurify.sanitize(html, {
+  return purifier.sanitize(html, {
     USE_PROFILES: { html: true },
     ALLOWED_URI_REGEXP,
     ADD_ATTR: ["data-file-path", "data-file-line", "target"],
@@ -187,6 +212,11 @@ const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string; lang?:
 
 /** Puts the picture where its name stands. One that cannot be loaded leaves the name. */
 function drawPicture(node: HTMLElement, path: string, url: string) {
+  if (node instanceof HTMLImageElement) {
+    if (!node.hasAttribute("src")) node.src = url;
+    node.setAttribute("data-file-path", path);
+    return;
+  }
   if (node.querySelector("img")) return;
   const name = node.textContent ?? "";
   const picture = document.createElement("img");
@@ -196,6 +226,17 @@ function drawPicture(node: HTMLElement, path: string, url: string) {
   picture.src = url;
   node.replaceChildren(picture);
   node.setAttribute("data-file-path", path);
+}
+
+function fragment(href: string): string {
+  try { return decodeURIComponent(href.slice(1)).toLowerCase(); } catch { return href.slice(1).toLowerCase(); }
+}
+
+/** Follows a link to a part of the same text. */
+function goToHeading(link: Element) {
+  const wanted = fragment(link.getAttribute("href") ?? "");
+  const headings = link.closest(".markdown-body")?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? [];
+  [...headings].find((heading) => headingSlug(heading.textContent ?? "") === wanted)?.scrollIntoView({ block: "start" });
 }
 
 const HtmlChunk = memo(function HtmlChunk({ html }: { html: string }) {
@@ -225,7 +266,10 @@ const HtmlChunk = memo(function HtmlChunk({ html }: { html: string }) {
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
     const target = event.target;
-    const node = target instanceof Element ? target.closest("[data-file-path]") : null;
+    if (!(target instanceof Element)) return;
+    const part = target.closest('a[href^="#"]:not([data-file-path])');
+    if (part) { event.preventDefault(); goToHeading(part); return; }
+    const node = target.closest("[data-file-path]");
     if (!node) return;
     if (node instanceof HTMLAnchorElement) event.preventDefault();
     const rawPath = node.getAttribute("data-file-path") ?? "";

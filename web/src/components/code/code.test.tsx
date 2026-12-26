@@ -256,6 +256,7 @@ it("reads any name in a link, with the addresses models write", () => {
   expect(parseFileLink("sandbox:///repo/clean.csv")).toEqual({ path: "/repo/clean.csv" });
   expect(parseFileLink("file:///repo/a%20b.md#L5")).toEqual({ path: "/repo/a b.md", line: 5 });
   expect(parseFileLink("%E6%8A%A5%E5%91%8A.md")).toEqual({ path: "./报告.md" });
+  expect(parseFileLink("docs/start.md#update-it")).toEqual({ path: "docs/start.md" });
   expect(parseFileLink("./out/")).toEqual({ path: "./out" });
   for (const other of ["https://example.com", "mailto:a@example.com", "#part", "//example.com/a", "javascript:alert(1)"]) {
     expect(parseFileLink(other)).toBeNull();
@@ -292,6 +293,18 @@ it("draws a picture of the project in the answer, and names one that is not ther
   expect(screen.getByText("Sales")).toBeTruthy();
 });
 
+it("follows a table of contents, and names pictures on the web instead of loading them", () => {
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = function () { scrolled(this.textContent); };
+  const badge = "[![CI](https://example.com/badge.svg)](https://example.com/ci) ![Photo](https://example.com/p.png)";
+  render(<MarkdownContent content={`[Go](#快速-start--go)\n\n${badge}\n\n## 快速 Start / Go!`} />);
+  expect(fireEvent.click(screen.getByText("Go"))).toBe(false);
+  expect(scrolled).toHaveBeenCalledWith("快速 Start / Go!");
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.getByRole("link", { name: "CI" }).getAttribute("href")).toBe("https://example.com/ci");
+  expect(screen.getByRole("link", { name: "Photo" }).getAttribute("href")).toBe("https://example.com/p.png");
+});
+
 it("opens web links beside the console, while other links stay in it", () => {
   render(<MarkdownContent content={"[docs](https://example.com/a) and [part](#part)"} />);
   const link = screen.getByRole("link", { name: "docs" });
@@ -301,7 +314,7 @@ it("opens web links beside the console, while other links stay in it", () => {
 });
 
 it("names a picture it has no address for", () => {
-  const { container } = render(<MarkdownContent content={"![Logo](img/a.png) ![](b.png) ![Web](https://example.com/a.png)"} />);
+  const { container } = render(<MarkdownContent content={"![Logo](img/a.png) ![](b.png) ![Web](data:image/png;base64,AA==)"} />);
   expect(screen.getByText("Logo").tagName).toBe("EM");
   expect([...container.querySelectorAll("img")].map((image) => image.alt)).toEqual(["Web"]);
 });
