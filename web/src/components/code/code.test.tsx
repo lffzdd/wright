@@ -157,6 +157,15 @@ it("folds the latest plan once every step is done", () => {
   expect(container.querySelector(".plan-tool")?.classList.contains("open")).toBe(false);
 });
 
+it("links an address written as code", () => {
+  const { container } = render(<MarkdownContent
+    content={"Open `http://localhost:4173`, or [`https://a.example`](https://b.example) and `http://`."} />);
+  expect([...container.querySelectorAll("a")].map((link) => [link.getAttribute("href"), link.textContent])).toEqual([
+    ["http://localhost:4173", "http://localhost:4173"], ["https://b.example", "https://a.example"],
+  ]);
+  expect(container.querySelector("a")?.getAttribute("target")).toBe("_blank");
+});
+
 it("shows a turned-down plan update with no plan yet as one warning, not the error twice", () => {
   const err = "Unknown step id: step_1";
   const { container } = render(toolCardFromTimeline({ id: "p", kind: "tool", name: "update_plan", phase: "failed",

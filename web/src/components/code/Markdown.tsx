@@ -22,10 +22,15 @@ function escapeAttr(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/** An address written as code, as models do with the page of a server they started. */
+function webAddress(url: string, content: string): string {
+  return `<a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${content}</a>`;
+}
+
 markdownRenderer.codespan = function (token) {
   const html = baseRenderer.codespan.call(this, token);
   const ref = parseFileReference(token.text);
-  if (!ref) return html;
+  if (!ref) return !linkDepth && /^https?:\/\/[^\s/]\S*$/i.test(token.text) ? webAddress(token.text, html) : html;
   const lineAttr = ref.line !== undefined ? ` data-file-line="${ref.line}"` : "";
   return html.replace(
     /^<code>/,
