@@ -564,3 +564,16 @@ def test_a_question_shows_the_agents_account_of_the_command(tmp_path):
 def test_an_editor_titles_a_script_by_what_it_does_and_a_plain_command_by_itself():
     assert tool_title("shell", {"command": "python3 - <<'PY'\nprint(1)\nPY", "description": "Count the rows"}) == "Count the rows"
     assert tool_title("shell", {"command": "npm test", "description": "Run the tests"}) == "npm test"
+
+
+def test_a_question_names_the_folder_only_when_it_is_not_the_project(tmp_path):
+    setup = Setup(tmp_path / "p", Reviewer(ASK))
+    (tmp_path / "p" / "sub").mkdir()
+    setup.shell()
+    setup.session.set_cwd(tmp_path / "p" / "sub")
+    setup.shell("touch other")
+    at_root, below = (prompt.to_dict() for prompt in setup.questions)
+    assert str(tmp_path) not in permission_text(at_root) + str(request_rows(at_root))
+    assert "Runs in the project folder" in dict(request_rows(at_root))["Access"]
+    assert f"Runs in {tmp_path / 'p' / 'sub'}" in dict(request_rows(below))["Access"]
+    assert f"Directory: {tmp_path / 'p' / 'sub'}" in permission_text(below)

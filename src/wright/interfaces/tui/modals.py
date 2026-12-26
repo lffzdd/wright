@@ -26,7 +26,7 @@ from ..rendering.permission import (
 
 PERMISSION_FIELDS = (
     "tool_name", "subject", "risk_flags", "reason", "targets", "choices", "principal", "operation",
-    "grant_summary", "preview", "change", "cwd", "command", "command_note", "http_method", "http_target",
+    "grant_summary", "preview", "change", "cwd", "in_project_root", "command", "command_note", "http_method", "http_target",
     "shell_note", "execution_mode", "reason_code", "reason_params", "summary_code", "summary_params", "publication",
     "private_memory",
 )

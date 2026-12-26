@@ -181,6 +181,8 @@ class PermissionPrompt:
     grant_summary: str = ""
     preview: str = ""
     cwd: str = ""
+    # The folder is the project's own, which the person knows without being told.
+    in_project_root: bool = False
     command: str = ""
     # What the agent says the command does: its claim, shown as such and never judged by.
     command_note: str = ""
@@ -232,6 +234,8 @@ class PermissionPrompt:
             "sandbox_writable": list(self.sandbox_writable),
             "sandbox_reads_openly": self.sandbox_reads_openly,
         }
+        if self.in_project_root:
+            payload["in_project_root"] = True
         if self.command_note:
             payload["command_note"] = self.command_note
         if self.publication is not None:

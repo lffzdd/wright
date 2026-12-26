@@ -635,6 +635,7 @@ class AuthorizationWorkflow:
             grant_summary=grant_summary,
             preview=preview,
             cwd=cwd.value,
+            in_project_root=scope.is_project_folder(cwd.value),
             command=command,
             command_note=" ".join(str((details or {}).get("command_note", "")).split())[:200],
             http_method=http_method,

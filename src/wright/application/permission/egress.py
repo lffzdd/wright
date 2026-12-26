@@ -20,6 +20,7 @@ from ...domain.policy.permission.auto_review import reviewable_question
 from ...domain.policy.permission.egress import EgressDecision, decide_egress
 from ...domain.policy.permission.hosts import format_authority
 from ...domain.policy.permission.rule_names import rule_for_run
+from ...domain.policy.permission.scope import AccessScope
 from ...domain.policy.permission.settings import PermissionConfiguration, PermissionRule
 from ...domain.policy.permission.types import (
     AuthorizationChange,
@@ -73,7 +74,7 @@ class ShellEgressPolicy:
         self,
         grant: InvocationGrant,
         *,
-        rules: Callable[[], tuple[PermissionConfiguration | None, tuple[PermissionRule, ...], object]],
+        rules: Callable[[], tuple[PermissionConfiguration | None, tuple[PermissionRule, ...], AccessScope | None]],
         approve: Callable[[PermissionRequest], PermissionResponse] | None = None,
         commit: Callable[[AuthorizationChange], None] | None = None,
         tool_call: ToolCall | None = None,
@@ -193,6 +194,7 @@ class ShellEgressPolicy:
             operation="network_connect",
             grant_summary=f"Connections from this command to {authority}",
             cwd=self._grant.cwd.value,
+            in_project_root=scope is not None and scope.is_project_folder(self._grant.cwd.value),
             command=command,
             command_note=" ".join(str(self._tool_call.arguments.get("description") or "").split())[:200],
             shell_note="Wright sees only the host and port. HTTPS content, methods and paths stay encrypted.",

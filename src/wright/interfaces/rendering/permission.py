@@ -156,6 +156,12 @@ def _may_need_network(payload: dict[str, Any]) -> bool:
     return bool(flags & {"network_fetch", "package_manager"} or _NETWORK_COMMAND.search(str(payload.get("command") or "")))
 
 
+def boundary_text(prompt: dict[str, Any]) -> str:
+    """Where the command runs and what it can reach."""
+    folder = t("permission.project_folder") if prompt.get("in_project_root") else str(prompt.get("cwd") or "")
+    return present(shell_note_code(prompt), {"cwd": folder}, fallback=str(prompt.get("shell_note") or ""))
+
+
 def shell_note_code(prompt: dict[str, Any]) -> str:
     """Which sentence tells what an approved command can reach."""
     if prompt.get("execution_mode") == "host":
@@ -190,7 +196,7 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
     if text.get("reason_code") == "permission.outside_sandbox":
         boundary = ""  # the reason says it
     elif boundary:
-        boundary = present(shell_note_code(payload), {"cwd": cwd}, fallback=boundary)
+        boundary = boundary_text(payload)
     # This one repeats the target and the first answer.
     once = text.get("summary_code") == "permission.scope.invocation_only"
     grant = "" if once else present(
@@ -212,7 +218,7 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
         ("tui.permission.http", f"{text.get('http_method', '')} {text.get('http_target', '')}".strip()),
         ("permission.preview", preview),
         ("permission.change", change),
-        ("permission.directory", "" if boundary else cwd),
+        ("permission.directory", "" if boundary or payload.get("in_project_root") else cwd),
         ("permission.reason", reason),
         ("permission.grant", grant),
         ("permission.boundary", boundary),
@@ -222,4 +228,4 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
     return [(t(name), value) for name, value in rows if value]
 
 
-__all__ = ["answer_text", "arrange_choices", "choice_text", "private_memory_text", "request_rows"]
+__all__ = ["answer_text", "arrange_choices", "boundary_text", "choice_text", "private_memory_text", "request_rows"]

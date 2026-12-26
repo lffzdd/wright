@@ -237,6 +237,7 @@
       "sandbox_readable": [],
       "sandbox_writable": [],
       "sandbox_reads_openly": false,
+      "in_project_root": true,
       "change": {
         "diff": "--- a/result.txt\n+++ b/result.txt\n@@ -0,0 +1,101 @@\n+A new file\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n+preview line\n",
         "additions": 101,
@@ -531,6 +532,7 @@
         "/project"
       ],
       "sandbox_reads_openly": true,
+      "in_project_root": true,
       "reason_code": "permission.needs_approval",
       "reason_params": {},
       "summary_code": "permission.scope.invocation_only",
@@ -819,6 +821,7 @@
         "/project"
       ],
       "sandbox_reads_openly": true,
+      "in_project_root": true,
       "reason_code": "permission.needs_approval",
       "reason_params": {},
       "summary_code": "permission.scope.invocation_only",
@@ -1067,6 +1070,7 @@
       "sandbox_readable": [],
       "sandbox_writable": [],
       "sandbox_reads_openly": false,
+      "in_project_root": true,
       "reason_code": "permission.needs_approval",
       "reason_params": {},
       "summary_code": "permission.scope.invocation_only",
@@ -1204,6 +1208,7 @@
       "sandbox_readable": [],
       "sandbox_writable": [],
       "sandbox_reads_openly": false,
+      "in_project_root": true,
       "reason_code": "permission.needs_approval",
       "reason_params": {},
       "summary_code": "permission.scope.invocation_only",

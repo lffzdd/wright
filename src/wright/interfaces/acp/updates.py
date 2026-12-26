@@ -16,8 +16,8 @@ from ..i18n import present, t, tool_error_text
 from ..rendering.permission import (
     answer_text,
     arrange_choices,
+    boundary_text,
     private_memory_text,
-    shell_note_code,
 )
 from ..rendering.tool import shown_call
 
@@ -278,10 +278,10 @@ def permission_text(prompt: Json) -> str:
         parts.append(t("acp.command_note", note=prompt["command_note"]))
     if subject:
         parts.append(fenced(" ".join(filter(None, (str(prompt.get("http_method") or ""), subject)))))
-    if prompt.get("cwd"):
+    if prompt.get("cwd") and not prompt.get("in_project_root"):
         parts.append(t("acp.directory", cwd=prompt["cwd"]))
     if prompt.get("command"):
-        parts.append(present(shell_note_code(prompt), {"cwd": prompt.get("cwd", "")}, fallback=str(prompt.get("shell_note") or "")))
+        parts.append(boundary_text(prompt))
     if prompt.get("risk_flags"):
         parts.append(t("acp.risk", risk=", ".join(map(str, prompt["risk_flags"]))))
     for choice in prompt.get("choices") or ():
