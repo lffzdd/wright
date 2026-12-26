@@ -14,6 +14,7 @@ from wright.application.session.controls import apply_control, interpret_control
 from wright.interfaces.commands import control_text
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.interaction import InteractionHub
+from wright.interfaces.rendering.tool import outcome
 from wright.interfaces.session_handle import session_handle
 from wright.interfaces.session_operations import run_on_session
 
@@ -108,3 +109,12 @@ def test_ports_are_shown_as_addresses():
     task = {"number": 1, "kind": "command", "id": "c", "name": "npm run dev", "started_at": time.time() - 65, "ports": [5173]}
     text = control_text(interpret_control("/tasks"), {"tasks": [task]}, {})
     assert "1  npm run dev  (command · 1m 05s · http://localhost:5173)" in text
+
+
+def test_a_command_left_running_is_told_to_the_person_and_not_to_the_agent():
+    message = "Command is running in the background as command_id cmd_1. Use shell_output to look at it."
+    for output in ("output", "output_so_far"):  # started there, or moved there after a while
+        data = {"command_id": "cmd_1", "timed_out": False, "message": message, output: "ready\n"}
+        assert outcome("shell", data).detail.plain == "ready\nRuns in the background. See or stop it with /tasks."
+    ended = {"command_id": "cmd_1", "message": "The command has already ended", "output": "ready\n", "returncode": 0, "terminal": True}
+    assert "already ended" in outcome("shell", ended).detail.plain
