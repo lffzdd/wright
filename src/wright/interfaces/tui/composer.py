@@ -22,9 +22,8 @@ class MultilineComposer(TextArea):
     # Windows Terminal keeps ctrl+v for itself.
     BINDINGS: ClassVar = [Binding("ctrl+v,alt+v", "paste", "Paste", show=False)]
 
-    _MIN_VISIBLE_ROWS = 3
+    _MIN_VISIBLE_ROWS = 1
     _MAX_VISIBLE_ROWS = 6
-    _FRAME_ROWS = 2
 
     class Submitted(Message):
         def __init__(self, value: str) -> None:
@@ -173,7 +172,7 @@ class MultilineComposer(TextArea):
             self._MAX_VISIBLE_ROWS,
             max(self._MIN_VISIBLE_ROWS, self.wrapped_document.height),
         )
-        self.styles.height = rows + self._FRAME_ROWS
+        self.styles.height = rows
 
     def on_key(self, event: Key) -> None:
         # iTerm2's xterm modifyOtherKeys protocol represents Shift+Enter as

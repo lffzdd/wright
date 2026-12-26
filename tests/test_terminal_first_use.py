@@ -439,7 +439,8 @@ async def test_enter_in_the_command_menu_uses_the_highlighted_command(tui):
         await pilot.pause()
         assert service.policy["permission_mode"] == "plan"
         assert "only reads" in app.renderer.notices[-1]
-        assert str(app.query_one("#status-meta").render()) == "Plan"
+        assert str(app.query_one("#composer-box").border_subtitle) == "local/m · Plan"
+        assert app.query_one("#composer-box").has_class("plan")
         assert service.submitted == []
 
 
@@ -508,6 +509,28 @@ async def test_an_empty_session_says_what_can_be_asked(tui):
     async with app.run_test(size=(100, 30)) as pilot:
         await pilot.pause()
         assert "Say what you want done" in _screen(app)
+
+
+@pytest.mark.anyio
+async def test_the_time_of_a_thought_stays_when_the_answer_starts(tui):
+    app, _service = tui
+    async with app.run_test(size=(100, 40)) as pilot:
+        app.renderer.on_reasoning_delta("Hm, let me see")
+        await _until(pilot, lambda: "Thinking…" in _screen(app) and "let me see" in _screen(app))
+        app.renderer.on_content_delta("Done")
+        await _until(pilot, lambda: "◆ Thought for 0s" in _screen(app))
+        assert "let me see" not in _screen(app)
+
+
+@pytest.mark.anyio
+async def test_the_turn_can_be_stopped_with_the_mouse(tui):
+    app, service = tui
+    service.view = lambda: {**service.summary(), "execution": "running"}
+    app.rt.agent_idle.clear()
+    async with app.run_test(size=(100, 40)) as pilot:
+        await _until(pilot, lambda: "[stop]" in _screen(app))
+        await pilot.click("#stop")
+        assert service.stopped == 1
 
 
 @pytest.mark.anyio

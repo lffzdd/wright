@@ -33,7 +33,7 @@ def _tui(name, arguments, result: ToolResult) -> tuple[str, str]:
     view.settle(result.to_dict())
     console = Console(file=io.StringIO(), width=100, color_system=None)
     console.print(_tool_body(view))
-    return _tool_title(view), console.file.getvalue()
+    return _tool_title(view).plain, console.file.getvalue()
 
 
 FILE = {"content": "     1\timport os\n     2\tprint(1)\n", "start_line": 1, "start_column": 1, "end_line": 2,
@@ -43,7 +43,7 @@ FILE = {"content": "     1\timport os\n     2\tprint(1)\n", "start_line": 1, "st
 def test_reading_a_file_says_how_much_and_keeps_the_text_out_of_the_console():
     assert _console("read", {"file": "src/a.py"}, ToolResult.success(FILE)) == "✓ read · src/a.py · 2 lines"
     title, body = _tui("read", {"file": "src/a.py"}, ToolResult.success(FILE))
-    assert title == "✓ read · src/a.py · 2 lines"
+    assert title == "◆ Read src/a.py · 2 lines"
     assert "import os" in body and "next_start_line" not in body
 
 
@@ -199,7 +199,8 @@ def _ran(code: int, output: str, **more) -> ToolResult:
     (_ran(3, "boom\n"), "exit code 3"), (ToolResult.fail("No such\nfolder"), "No such"),
 ])
 def test_the_title_of_a_command_says_how_it_went(result, note):
-    assert _tui("shell", {"command": "make"}, result)[0].endswith(f"$ make · {note}")
+    assert _tui("shell", {"command": "make"}, result)[0] in {f"◆ Run make · {note}", f"✗ Run make · {note}"}
+    assert _tui("shell", {"command": "make"}, result)[0].startswith("◆") is result.ok
 
 
 def test_an_exit_code_is_told_in_the_interface_language():
@@ -221,7 +222,7 @@ def test_an_answered_question_shows_its_answer_once():
 ])
 def test_a_row_says_what_an_id_stands_for(name, arguments, data, display, subject):
     tool = ToolView("1", name, arguments, status="done", result=data, display=display)
-    assert f" · {subject}" in _tool_title(tool)
+    assert _tool_title(tool).plain.endswith(f" {subject}")
     said = _console(name, arguments, ToolResult.success(data, display=display))
     assert f" · {subject}" in said
 
@@ -229,5 +230,5 @@ def test_a_row_says_what_an_id_stands_for(name, arguments, data, display, subjec
 def test_a_long_command_is_named_in_the_agents_words():
     arguments = {"command": "python3 - <<'PY'\nimport sqlite3\nPY", "description": "Revenue by city"}
     title, body = _tui("shell", arguments, _ran(0, "1\n"))
-    assert title.startswith("✓ shell · Revenue by city") and "import sqlite3" in body
+    assert title.startswith("◆ Run Revenue by city") and "import sqlite3" in body
     assert "shell · Revenue by city · $ python3 - <<'PY' import sqlite3" in _console("shell", arguments, _ran(0, "1\n"))

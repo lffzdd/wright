@@ -17,6 +17,7 @@ from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Key
+from textual.markup import escape
 from textual.timer import Timer
 from textual.widgets import Collapsible, Static
 
@@ -43,8 +44,10 @@ from ...application.session.service import (
     plan_brief,
     set_session_model,
 )
+from ...application.session.title import is_unlabeled
 from ...application.workspace.context_usage import context_used
 from ...application.workspace.references import active_mention_query, shown_words
+from ...core.git import head_branch
 from ...core.logger import drawn_terminal, get_logger
 from ...core.true_paths import resolved
 from ...domain.gateway.prompt_history import PromptHistory
@@ -90,6 +93,7 @@ from .format import (
     _context_ring,
     _json_text,
     fitting_keys,
+    key_line,
     task_usage_detail,
 )
 from .history_search import HistorySearchModal
@@ -129,6 +133,7 @@ logger = get_logger(__name__)
 _QUIT_SECONDS = 2.0
 _ESCAPE_SECONDS = 1.5
 _MODE_HINT_SECONDS = 5.0
+_PATH_LENGTH = 48
 _RETRY_NOTICE = "notice.model_retry"
 # Commands that offer a list when no value is given, and where the current one is.
 _PICKED = {"permission": "permission_mode", "mode": "interaction_mode", "effort": "reasoning_effort"}
@@ -239,10 +244,8 @@ class WrightTUI(App):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="status"):
-            yield Static("wright", id="brand")
-            yield Static("", id="status-model", markup=False)
-            yield Static("", id="status-workspace", markup=False)
-            yield Static("● idle", id="status-state")
+            yield Static("", id="branch", markup=False)
+            yield Static("", id="workspace", markup=False)
             yield Static("", id="status-meta", markup=False)
             yield Static("○", id="context")
         yield VerticalScroll(id="transcript")
@@ -250,11 +253,13 @@ class WrightTUI(App):
             yield Activity()
             yield Static("", id="attachments", markup=False)
             yield Static("", id="slash-suggestions", markup=False)
-            yield MultilineComposer(
-                placeholder=t("tui.placeholder_idle"),
-                id="composer",
-            )
-            yield Static(t("tui.hint"), id="composer-hint")
+            with Horizontal(id="composer-box"):
+                yield Static("❯", id="prompt-mark", markup=False)
+                yield MultilineComposer(
+                    placeholder=t("tui.placeholder_idle"),
+                    id="composer",
+                )
+            yield Static("", id="composer-hint", markup=False)
 
     def on_mount(self) -> None:
         self.renderer.attach(self)
@@ -503,6 +508,11 @@ class WrightTUI(App):
             self._transcript().mount(self._reasoning)
         return self._reasoning
 
+    def _end_reasoning(self) -> None:
+        if self._reasoning is not None:
+            self._reasoning.finish()
+            self._reasoning = None
+
     def _follow_output(self) -> None:
         """Go to the newest output and stay there until the reader scrolls away.
 
@@ -514,7 +524,7 @@ class WrightTUI(App):
     @_of_shown_session
     def on_turn_begin(self, _event: TurnBegin) -> None:
         self._close_draft()
-        self._reasoning = None
+        self._end_reasoning()
         self._refresh_status()
 
     @_of_shown_session
@@ -523,6 +533,7 @@ class WrightTUI(App):
         if reasoning:
             self._ensure_reasoning().update_reasoning(reasoning)
         if content:
+            self._end_reasoning()
             self._ensure_draft().set_draft(content)
         self._refresh_status()
 
@@ -532,6 +543,7 @@ class WrightTUI(App):
 
     @_of_shown_session
     def on_final_answer(self, event: FinalAnswer) -> None:
+        self._end_reasoning()
         if self._draft is None:
             block = AssistantBlock(event.text)
             self._transcript().mount(block)
@@ -545,6 +557,7 @@ class WrightTUI(App):
 
     @_of_shown_session
     def on_tool_upsert(self, event: ToolUpsert) -> None:
+        self._end_reasoning()
         tool = event.tool
         existing = self._tools.get(tool.key)
         if existing is None:
@@ -895,6 +908,7 @@ class WrightTUI(App):
                 refresh = getattr(block, "refresh_language", None)
                 if callable(refresh):
                     refresh()
+            self.query_one(Activity).refresh_language()
         except Exception:
             pass
 
@@ -1336,6 +1350,11 @@ class WrightTUI(App):
                 except Exception:
                     pass
 
+    def _session_title(self) -> str:
+        """The name of the session, once it has one of its own."""
+        state = self.rt.session_state
+        return "" if is_unlabeled(state) else " ".join(state.display_title().split())[:60]
+
     def _refresh_status(self) -> None:
         try:
             self._close_settled_dialog()
@@ -1353,6 +1372,7 @@ class WrightTUI(App):
                 queue_reason = queue_text(view)
                 background = int(view.get("background_commands") or 0)
                 # Modes other than the usual ones change what Wright may do, so they stay in sight.
+                planning = "plan" in (view.get("interaction_mode"), view.get("permission_mode"))
                 modes = list(dict.fromkeys(
                     mode_name(str(view.get(key)))
                     for key, usual in (("interaction_mode", "agent"), ("permission_mode", "default"))
@@ -1372,7 +1392,7 @@ class WrightTUI(App):
                 staged = []
                 queue_reason = ""
                 background = 0
-                modes = []
+                modes, planning = [], False
             self.query_one(Activity).follow(self.renderer, execution)
             waiting = set() if idle or self.service is None else self._waiting_messages()
             for block in self.query(UserBlock):
@@ -1380,7 +1400,11 @@ class WrightTUI(App):
             composer = self.query_one("#composer", MultilineComposer)
             composer.placeholder = t("tui.placeholder_idle") if idle else t("tui.placeholder_busy")
             hint = self.query_one("#composer-hint", Static)
-            hint.update(self._mode_hint or fitting_keys(t("tui.hint"), hint.content_size.width or self.size.width))
+            keys = fitting_keys(t("tui.hint" if idle else "tui.hint_busy"), hint.content_size.width or self.size.width)
+            hint.update(self._mode_hint or key_line(keys))
+            mark = self.query_one("#prompt-mark", Static)
+            own_command = composer.text.startswith("!")
+            mark.set_class(own_command, "command")
             context, tooltip, context_class = _context_ring(context_tokens, context_limit)
             meta_parts = []
             if plan:
@@ -1391,23 +1415,18 @@ class WrightTUI(App):
                 meta_parts.append(t("tui.status.waiting"))
             if background:
                 meta_parts.append(t("tui.status.background", count=background))
-            meta_parts.extend(modes)
-            if model:
-                self.query_one("#status-model", Static).update(f"🤖 {model}")
-            ws_name = Path(ws_dir).name if ws_dir else Path.cwd().name
-            self.query_one("#status-workspace", Static).update(f"📁 {ws_name}")
-            labels = {
-                "idle": "● " + t("tui.status.idle"),
-                "running": "⏳ " + t("tui.status.running"),
-                "queued": "⏳ " + t("tui.status.queued"),
-                "waiting_for_input": "⏳ " + t("tui.status.waiting_input"),
-                "cancelling": "⏳ " + t("tui.status.cancelling"),
-                "closing": "○ " + t("tui.status.closing"),
-                "closed": "○ " + t("tui.status.closed"),
-            }
-            status_state = self.query_one("#status-state", Static)
-            status_state.update(labels.get(execution, f"⏳ {execution}"))
-            status_state.set_class(execution not in {"idle", "closed"}, "running")
+            if execution in {"closing", "closed"}:
+                meta_parts.append(t(f"tui.status.{execution}"))
+            box = self.query_one("#composer-box")
+            # The box parses its captions as markup, and neither is ours.
+            box.border_subtitle = escape(" · ".join(part for part in (model, *modes) if part))
+            box.border_title = escape(self._session_title())
+            box.set_class(planning, "plan")
+            folder = Path(ws_dir) if ws_dir else Path.cwd()
+            branch = head_branch(folder) or ""
+            self.query_one("#branch", Static).update(branch)
+            self.query_one("#branch").display = bool(branch)
+            self.query_one("#workspace", Static).update(_short_path(folder))
             self.query_one("#status-meta", Static).update("  ·  ".join(meta_parts))
             attachment_bar = self.query_one("#attachments", Static)
             if pending:
@@ -1438,6 +1457,15 @@ class WrightTUI(App):
             indicator.set_class(context_class == "warning", "warning")
         except Exception:
             pass
+
+
+def _short_path(folder: Path) -> str:
+    """The folder from home on. Of a long path the end counts."""
+    try:
+        shown = Path("~") / folder.relative_to(Path.home())
+    except ValueError:
+        shown = folder
+    return str(shown) if len(str(shown)) <= _PATH_LENGTH else str(Path("…", *shown.parts[-2:]))
 
 
 def _message_text(item: dict[str, Any]) -> str:

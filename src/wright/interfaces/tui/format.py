@@ -12,13 +12,13 @@ from typing import Any
 from rich.cells import cell_len
 from rich.console import Group
 from rich.text import Text
+from textual.content import Content
 
 from ...domain.model.session.user_command import is_user_command_id
 from ..i18n import t
 from ..rendering.answer_markdown import AnswerMarkdown
 from ..rendering.diff import diff_text
 from ..rendering.tool import (
-    ICONS,
     call_failure,
     call_name,
     call_subject,
@@ -30,13 +30,20 @@ from ..rendering.tool import (
     shorten,
     shown_call,
 )
+from .styles import DIM, GRAY, GREEN, RED, SOFT, VIOLET, YELLOW
 from .view_models import ToolView
 
 _COMMAND_OUTPUT_LINES = 24
 _DETAIL_LINES = 200
 _OWN_OUTPUT_LINES = 500
 _SUBJECT_WIDTH = 60
-_KEY_GAP = "  ·  "
+_KEY_GAP = "  │  "
+_MARK = "◆"
+_MARK_COLORS = {"done": GRAY, "running": VIOLET, "awaiting": YELLOW, "error": RED}
+_VERBS = frozenset((
+    "shell", "read", "edit", "write", "ls", "glob", "grep", "web_fetch", "web_search", "ask_user",
+    "shell_output", "shell_kill",
+))
 
 def _json_text(value: Any) -> str:
     if value is None:
@@ -54,7 +61,7 @@ def _context_ring(tokens: int | None, limit: int | None) -> tuple[str, str, str]
         return "○", t("tui.context.waiting"), t("tui.context.waiting_detail")
     ratio = max(0.0, min(tokens / limit, 1.0))
     ring = ("○", "◔", "◑", "◕", "●")[min(4, int(ratio * 4.999))]
-    compact = f"{ring}  {ratio:.0%}"
+    compact = f"{ring} {tokens_short(tokens)} / {tokens_short(limit)}"
     detail = t("tui.context.detail", share=f"{ratio:.0%}", used=f"{tokens:,}", limit=f"{limit:,}")
     return compact, detail, "warning" if ratio >= 0.75 else "normal"
 
@@ -79,6 +86,30 @@ def fitting_keys(text: str, width: int) -> str:
     return _KEY_GAP.join([*keys, last])
 
 
+def key_line(text: str) -> Content:
+    """``Enter:send  │  …`` with the keys in bold."""
+    parts: list[Any] = []
+    for number, item in enumerate(text.split(_KEY_GAP)):
+        key, _, does = item.partition(":")
+        parts += [(_KEY_GAP, DIM)] if number else []
+        parts += [(key, f"bold {SOFT}"), (f":{does}", GRAY)]
+    return Content.assemble(*parts)
+
+
+def row_title(state: str, verb: str, rest: str) -> Content:
+    """One line of work: a mark in the color of its state, what is done, and to what."""
+    mark = "✗" if state == "error" else _MARK  # not by color alone
+    return Content.assemble((f"{mark} ", _MARK_COLORS.get(state, GRAY)), (verb, "bold"), f" {rest}" if rest else "")
+
+
+def tokens_short(count: int) -> str:
+    if count < 1_000:
+        return str(count)
+    if count < 1_000_000:
+        return f"{count / 1_000:.1f}K" if count < 10_000 else f"{count // 1_000}K"
+    return f"{count / 1_000_000:.1f}M"
+
+
 def _tool_class(tool: ToolView) -> str:
     if tool.status == "error":
         return "error"
@@ -88,18 +119,31 @@ def _tool_class(tool: ToolView) -> str:
         return "awaiting"
     return "running"
 
-def tool_call_line(tool: ToolView) -> str:
+def _call_parts(tool: ToolView) -> tuple[str, str]:
+    """What a call does, as a verb, and to what."""
     name, arguments = shown_call(tool.name, tool.arguments)
     subject = result_subject(name, tool.result, tool.display, _SUBJECT_WIDTH) or call_subject(name, arguments, _SUBJECT_WIDTH)
-    return " · ".join(part for part in (call_name(name), subject) if part)
+    if name == "shell":
+        subject = subject.removeprefix("$ ")
+    return t(f"tool.verb.{name}") if name in _VERBS else call_name(name), subject
 
-def _tool_title(tool: ToolView) -> str:
+
+def tool_call_line(tool: ToolView) -> str:
+    return " ".join(part for part in _call_parts(tool) if part)
+
+
+def _tool_title(tool: ToolView) -> Content:
     name, _arguments = shown_call(tool.name, tool.arguments)
     if tool.status == "done":
         summary = outcome(name, tool.result, tool.display).summary or output_size(name, tool.result)
     else:
         summary = _failure_note(tool) if tool.status == "error" else ""
-    return f"{ICONS.get(tool.status, '○')} " + " · ".join(part for part in (tool_call_line(tool), summary) if part)
+    verb, subject = _call_parts(tool)
+    title = row_title(_tool_class(tool), verb, subject)
+    if name == "shell" and tool.status == "done":  # the one kind of work that can end well or badly by itself
+        title = Content.assemble((f"{_MARK} ", GREEN), title[2:])
+    return title + Content.styled(f" · {summary}", RED if tool.status == "error" else GRAY) if summary else title
+
 
 def _failure_note(tool: ToolView) -> str:
     """Why a call failed, for the title of its card, which cuts what has no room."""

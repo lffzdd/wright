@@ -32,8 +32,8 @@ def turn():
     renderer.detach()
 
 
-def said(renderer, execution="running", after=0.0):
-    return activity_text(renderer, execution, time.monotonic() + after)
+def said(renderer, execution="running"):
+    return activity_text(renderer, execution)
 
 
 @pytest.mark.parametrize(("seconds", "text"), [(0, "0s"), (59.9, "59s"), (65, "1m 05s"), (3_720, "1h 02m")])
@@ -43,13 +43,13 @@ def test_durations(seconds, text):
 
 def test_it_names_what_goes_on_and_for_how_long(turn):
     renderer, _publisher, _target = turn
-    assert said(renderer, after=12.2) == "Thinking…  ·  12s"
+    assert said(renderer) == "Thinking…"
     first, second = (ToolCall("shell", {"command": command}, command) for command in ("make", "ls"))
     renderer.on_tool_call(first)
     renderer.on_tool_call(second)
-    assert said(renderer).startswith("shell · $ ls  +1 more")
+    assert said(renderer) == "Run ls  +1 more"
     renderer.on_tool_result(second, ToolResult.success({}))
-    assert said(renderer).startswith("shell · $ make  ·")
+    assert said(renderer) == "Run make"
     renderer.on_tool_result(first, ToolResult.success({}))
     renderer.on_content_delta("The")
     assert said(renderer).startswith("Writing…")
@@ -80,4 +80,4 @@ def test_a_session_shown_midway_keeps_its_time():
     renderer = TUIRenderer()
     started = datetime.now(timezone.utc) - timedelta(seconds=90)
     renderer.on_rejoin(None, {"active_turn": {"started_at": started.isoformat(), "timeline": []}})
-    assert said(renderer).endswith("1m 30s")
+    assert duration_text(time.monotonic() - renderer.turn_started) == "1m 30s"

@@ -360,7 +360,7 @@ def test_context_ring_uses_current_session_context():
         "○", "Waiting for context", "Context window:\nWaiting for a context limit",
     )
     assert _context_ring(64_000, 128_000) == (
-        "◑  50%",
+        "◑ 64K / 128K",
         "Context window:\n50% full\n64,000 of 128,000 tokens",
         "normal",
     )
@@ -546,13 +546,13 @@ def test_collect_history_pairs_empty():
 
 def test_tool_title_formats_icons_and_arguments():
     running = ToolView(key="1", name="shell", arguments={"command": "pytest -v"}, status="running")
-    assert _tool_title(running) == "⏳ shell · $ pytest -v"
+    assert _tool_title(running).plain == "◆ Run pytest -v"
 
     done = ToolView(key="2", name="edit", arguments={"file": "src/app.py", "old_text": "a", "new_text": "b"}, status="done")
-    assert _tool_title(done) == "✓ edit · src/app.py"
+    assert _tool_title(done).plain == "◆ Edit src/app.py"
 
     err = ToolView(key="3", name="web_search", arguments={"query": "python"}, status="error")
-    assert _tool_title(err) == '✗ web_search · "python"'
+    assert _tool_title(err).plain == '✗ Search the web "python"'
 
 
 def test_tool_body_renders_edit_file_replacement():
@@ -636,11 +636,11 @@ async def test_multiline_composer_submits_on_enter_and_accepts_newline_shortcuts
             "shift+enter", "l", "i", "n", "e", "4",
         )
         assert composer.text == "hi\nthere\nline3\nline4"
-        assert composer.styles.height.value == 6
+        assert composer.styles.height.value == 4
         await pilot.press("enter")
         assert app.submitted == ["hi\nthere\nline3\nline4"]
         assert composer.text == ""
-        assert composer.styles.height.value == 5
+        assert composer.styles.height.value == 1
 
 
 @pytest.mark.anyio
@@ -775,10 +775,10 @@ async def test_the_key_for_tool_details_works_while_the_message_box_has_the_focu
 
 
 def test_the_line_of_keys_drops_whole_keys_and_keeps_the_way_to_the_others():
-    line = "enter send  ·  esc stop  ·  / commands  ·  /help keys"
+    line = "Enter:send  │  Esc:stop  │  /:commands  │  /help:keys"
     assert fitting_keys(line, 80) == line
-    assert fitting_keys(line, 40) == "enter send  ·  esc stop  ·  /help keys"
-    assert fitting_keys(line, 5) == "/help keys"
+    assert fitting_keys(line, 40) == "Enter:send  │  Esc:stop  │  /help:keys"
+    assert fitting_keys(line, 5) == "/help:keys"
 
 
 @pytest.mark.anyio

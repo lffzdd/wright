@@ -6,6 +6,7 @@ markup, a ``[/x]`` in it would end the whole program.
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from rich.text import Text
@@ -14,16 +15,18 @@ from textual.widgets import Collapsible, Static
 
 from ...domain.model.session.user_command import is_user_command_id
 from ..i18n import t
+from ..rendering.activity import duration_text
 from ..rendering.agents import agent_line, agent_reason, agent_state
 from ..rendering.contracts import TURN_FAILED
-from ..rendering.tool import ICONS
 from .format import (
     _display_diff,
     _format_assistant_text,
     _tool_body,
     _tool_class,
     _tool_title,
+    row_title,
 )
+from .styles import GRAY, SOFT, VIOLET
 from .view_models import ToolView
 
 _OPEN_DIFF_LINES = 30
@@ -55,7 +58,7 @@ class UserBlock(Static):
 
     def _message(self) -> Content:
         lines = self._text.splitlines()
-        mark = ("❯ ", "bold cyan")
+        mark = ("❯ ", SOFT)
         if len(lines) <= _OPEN_MESSAGE_LINES and len(self._text) <= _OPEN_MESSAGE_LENGTH:
             return Content.assemble(mark, self._text)
         label = t("tui.message.less") if self._open else t("tui.message.more")
@@ -92,41 +95,63 @@ def fold_in_place(card: Collapsible, collapsed: bool) -> None:
         title.collapsed = collapsed
 
 
-class ReasoningBlock(Collapsible):
+class Card(Collapsible):
+    """One line that opens. The mark in its title stands for the state, so there is no arrow."""
+
+    def __init__(self, body: Static, title: Content, *, collapsed: bool, classes: str) -> None:
+        super().__init__(
+            body, title=title, collapsed=collapsed, collapsed_symbol="", expanded_symbol="", classes=classes,
+        )
+
+
+class ReasoningBlock(Card):
     """A visible, in-place view of the model's streamed reasoning."""
 
     def __init__(self, text: str = "", *, collapsed: bool = False) -> None:
         self._body = Static(text or "…", classes="reasoning-body", markup=False)
-        super().__init__(
-            self._body,
-            title=t("tool.thinking") if text else t("tool.thinking_now"),
-            collapsed=collapsed,
-            classes="reasoning",
-        )
+        self._started = time.monotonic()
+        self._seconds: float | None = None
+        self._ended = bool(text)
+        super().__init__(self._body, self._heading(), collapsed=collapsed, classes="reasoning")
+
+    def _heading(self) -> Content:
+        if not self._ended:
+            label = t("tool.thinking_now")
+        elif self._seconds is None:  # from an earlier run, which did not note the time
+            label = t("tool.thinking")
+        else:
+            label = t("tool.thought_for", time=duration_text(self._seconds))
+        return Content.assemble(("◆ ", GRAY if self._ended else VIOLET), (label, GRAY))
+
+    def finish(self) -> None:
+        """The model went on to its answer or a tool: only the time stays in sight."""
+        if not self._ended:
+            self._ended, self._seconds = True, time.monotonic() - self._started
+            self.title = self._heading()
+            fold_in_place(self, True)
 
     def update_reasoning(self, text: str) -> None:
         self._body.update(text or "…")
-        self.title = t("tool.thinking") if text else t("tool.thinking_now")
 
     def refresh_language(self) -> None:
-        body = str(self._body.renderable)
-        self.title = t("tool.thinking") if body and body != "…" else t("tool.thinking_now")
+        self.title = self._heading()
 
-class SubagentBlock(Collapsible):
+class SubagentBlock(Card):
     """One delegated agent. It stands for the call that started it and follows what the agent does."""
 
     def __init__(self, event: dict[str, Any]) -> None:
         self._body = Static(self._details(event), classes="tool-body", markup=False)
         super().__init__(
             self._body,
-            title=Content(self._heading(event)),
+            self._heading(event),
             collapsed=not agent_reason(event),
             classes=f"tool {agent_state(event)}",
         )
 
     @staticmethod
-    def _heading(event: dict[str, Any]) -> str:
-        return f"{ICONS[agent_state(event)]} {agent_line(event)}"
+    def _heading(event: dict[str, Any]) -> Content:
+        name, _, rest = agent_line(event).partition(" · ")
+        return row_title(agent_state(event), name, rest)
 
     @staticmethod
     def _details(event: dict[str, Any]) -> Text:
@@ -138,7 +163,7 @@ class SubagentBlock(Collapsible):
         return Text("\n\n").join(part for part in parts if part.plain)
 
     def apply(self, event: dict[str, Any]) -> None:
-        self.title = Content(self._heading(event))
+        self.title = self._heading(event)
         for state in ("running", "done", "error"):
             self.set_class(state == agent_state(event), state)
         self._body.update(self._details(event))
@@ -163,12 +188,12 @@ def _shows_change(tool: ToolView) -> bool:
     return tool.status == "done" and bool(patch) and patch.count("\n") <= _OPEN_DIFF_LINES
 
 
-class ToolBlock(Collapsible):
+class ToolBlock(Card):
     def __init__(self, tool: ToolView) -> None:
         self._body = Static(_tool_body(tool), classes="tool-body")
         super().__init__(
             self._body,
-            title=Content(_tool_title(tool)),
+            _tool_title(tool),
             collapsed=not _shows_change(tool),
             classes=f"tool {_tool_class(tool)}",
         )
@@ -179,7 +204,7 @@ class ToolBlock(Collapsible):
     def apply(self, tool: ToolView) -> None:
         self._tool = tool
         self.tool_key = tool.key
-        self.title = Content(_tool_title(tool))
+        self.title = _tool_title(tool)
         # The state is one class among others: replacing them all would open the card.
         for state in ("running", "awaiting", "done", "error"):
             self.set_class(state == _tool_class(tool), state)
