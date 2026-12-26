@@ -105,3 +105,16 @@ it("unpins immediately on a gentle upward scroll even within 48px of the bottom"
   box.resize(1300);
   expect(box.top()).toBe(584);
 });
+
+it("keeps following while a fold closes frame by frame", () => {
+  const box = setup();
+  // Each frame is a little shorter, and its scroll event comes before the observer's report.
+  for (const height of [990, 985, 982]) {
+    box.height(height);
+    box.move(box.top());
+    fireEvent.scroll(box.node);
+  }
+  box.resize(1500);
+  expect(box.top()).toBe(1100);
+  expect(box.node.dataset.stuck).toBe("true");
+});
