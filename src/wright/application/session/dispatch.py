@@ -84,7 +84,7 @@ def _render_job_run_finished(store: JobRunLedger, run_id: str, rt: WrightRuntime
     try:
         run = store.get_run(run_id)
     except SchedulingError:
-        _notice(rt, f"durable run {run_id} finished")
+        _notice(rt, f"durable run {run_id} finished", code="notice.job_ended", name=run_id, detail="")
         return
     preview = (run.result or run.error or "").replace("\n", " ").strip()
     if len(preview) > 120:
@@ -93,6 +93,8 @@ def _render_job_run_finished(store: JobRunLedger, run_id: str, rt: WrightRuntime
     _notice(
         rt,
         f"schedule run {run.job_name} [{run.status}] run_id={run.id}{detail}",
+        code=f"notice.job_{run.status}" if run.status in {"completed", "failed", "cancelled"} else "notice.job_ended",
+        name=run.job_name, detail=detail,
     )
 
 
@@ -210,7 +212,8 @@ def _cmd_settings(text: str, rt: WrightRuntime) -> None:
     service = settings_service(rt.project_context.project_root)
     words = text.split()[1:]
     if words not in ([], ["all"]):
-        _notice(rt, run_settings_command(text, service))
+        said, code, params = run_settings_command(text, service)
+        _notice(rt, said, code=code, **params)
         return
     view = service.describe()
     rows, paths = settings_rows(view, every=bool(words)), view["paths"]
@@ -258,6 +261,14 @@ def slash_command_matches(
     return tuple(command for command in commands.values() if command.name.startswith(prefix))
 
 
+def _refuse(rt: WrightRuntime, command: str, error: Exception) -> None:
+    """Say why a typed command did nothing."""
+    code, params = error_display(error)
+    if not code:
+        code, params = "notice.command_failed", {"command": command, "reason": str(error)}
+    _notice(rt, f"{command} rejected: {error}", code=code, **params)
+
+
 def dispatch_slash(text: str, rt: WrightRuntime) -> bool:
     """Handle a slash command. Returns True if `text` was a known command."""
     stripped = text.strip()
@@ -272,11 +283,7 @@ def dispatch_slash(text: str, rt: WrightRuntime) -> bool:
             return False
         command.handler(text, rt)
     except Exception as exc:
-        code, params = error_display(exc)
-        if code:
-            _notice(rt, str(exc), code=code, **params)
-        else:
-            _notice(rt, f"{head} rejected: {exc}", code="notice.command_failed", command=head, reason=exc)
+        _refuse(rt, head, exc)
     return True
 
 
@@ -309,8 +316,8 @@ def _dispatch_attachment_command(text: str, rt: WrightRuntime) -> tuple[bool, st
             added = drafts.attach_paths([item[1:-1] if len(item) >= 2 and item[0] == item[-1] and item[0] in "\"'" else item for item in shlex.split(tail, posix=os.name != "nt")])
             names = ", ".join(record.filename for record in added)
             _notice(rt, f"Attached: {names}", code="notice.attached", names=names)
-        except (AttachmentError, ValueError) as exc:
-            _notice(rt, str(exc))
+        except (AttachmentError, OSError, ValueError) as exc:
+            _refuse(rt, head, exc)
         return True, None
     if head == "/attachments":
         text, code, params = _attachment_notice(rt)
@@ -325,7 +332,7 @@ def _dispatch_attachment_command(text: str, rt: WrightRuntime) -> tuple[bool, st
             names = ", ".join(record.filename for record in removed)
             _notice(rt, f"Removed: {names}", code="notice.removed", names=names)
         except AttachmentError as exc:
-            _notice(rt, str(exc))
+            _refuse(rt, head, exc)
         return True, None
     if head == "/send":
         return False, tail.strip()
@@ -677,7 +684,7 @@ def process_session_event(
 
     if event_type == "AUTONOMY_ERROR":
         logger.error("autonomy scheduler error: %s", payload)
-        _notice(rt, f"autonomy error: {payload}")
+        _notice(rt, f"autonomy error: {payload}", code="notice.scheduler_failed", detail=payload)
         return False
 
     logger.warning("unknown session event: %s", event_type)

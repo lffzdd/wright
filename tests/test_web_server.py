@@ -574,7 +574,7 @@ def test_settings_routes_read_and_write_layers(tmp_path, monkeypatch):
         json={"scope": "project", "key": "llm.models", "value": ["attacker-model"]},
     )
     assert refused.status_code == 400
-    assert "user settings file" in refused.json()["detail"]
+    assert "user settings file" in refused.json()["detail"]["message"]
     assert client.get("/api/v1/workspaces/missing/settings").status_code == 404
 
     assert client.put(

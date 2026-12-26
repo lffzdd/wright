@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from uuid import uuid4
 
+from ...common.errors import coded
 from ...core.lazy_import import lazy_module
 from ...domain.model.attachment import (
     MAX_ATTACHMENTS_PER_TURN,
@@ -43,6 +44,15 @@ _FORMATS = {
 }
 
 
+def _too_large() -> AttachmentError:
+    return coded(AttachmentError("image exceeds 20 MiB limit"), "error.image_too_large", limit="20 MB")
+
+
+def _too_many_pixels() -> AttachmentError:
+    limit = MAX_IMAGE_PIXELS // 1_000_000
+    return coded(AttachmentError(f"image exceeds {limit} megapixel limit"), "error.image_pixels", limit=limit)
+
+
 @contextmanager
 def _decoding() -> Iterator[None]:
     try:
@@ -50,16 +60,16 @@ def _decoding() -> Iterator[None]:
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)  # the size is checked here
             yield
     except Image.DecompressionBombError as exc:
-        raise AttachmentError("image is unsafe to decode") from exc
+        raise _too_many_pixels() from exc
     except PIL.UnidentifiedImageError as exc:
-        raise AttachmentError("file is not a valid image") from exc
+        raise coded(AttachmentError("file is not a valid image"), "error.image_unreadable") from exc
     except (OSError, SyntaxError) as exc:
-        raise AttachmentError("image cannot be decoded") from exc
+        raise coded(AttachmentError("image cannot be decoded"), "error.image_unreadable") from exc
 
 
 def _check_size(image: Any) -> None:
     if image.width * image.height > MAX_IMAGE_PIXELS:
-        raise AttachmentError(f"image exceeds {MAX_IMAGE_PIXELS // 1_000_000} megapixel limit")
+        raise _too_many_pixels()
 
 
 def inspect_image(path: Path | BinaryIO) -> tuple[str, str, int, int]:
@@ -71,7 +81,7 @@ def inspect_image(path: Path | BinaryIO) -> tuple[str, str, int, int]:
         with Image.open(path) as image:
             image.load()
             if image.format not in _FORMATS:
-                raise AttachmentError("only PNG, JPEG, and WebP images are supported")
+                raise coded(AttachmentError("only PNG, JPEG, and WebP images are supported"), "error.image_unreadable")
             if getattr(image, "is_animated", False):
                 raise AttachmentError("animated images are not supported")
             media_type, suffix = _FORMATS[image.format]
@@ -90,7 +100,7 @@ def supported_image(data: bytes) -> bytes:
 def checked_image(data: bytes) -> bytes:
     """``data`` in a format that models read. Raises AttachmentError when it cannot be attached."""
     if len(data) > MAX_ATTACHMENT_BYTES:
-        raise AttachmentError("image exceeds 20 MiB limit")
+        raise _too_large()
     data = supported_image(data)
     inspect_image(BytesIO(data))
     return data
@@ -107,11 +117,13 @@ class AttachmentStore:
     def register_path(
         self, source: Path, records: dict[str, AttachmentRecord]
     ) -> AttachmentRecord:
-        source = source.expanduser().resolve(strict=True)
+        source = source.expanduser().resolve()
+        if not source.exists():
+            raise coded(AttachmentError(f"attachment does not exist: {source}"), "error.path_missing", path=source)
         if not source.is_file():
-            raise AttachmentError(f"attachment is not a file: {source}")
+            raise coded(AttachmentError(f"attachment is not a file: {source}"), "error.path_is_special", path=source)
         if source.stat().st_size > MAX_ATTACHMENT_BYTES:
-            raise AttachmentError("image exceeds 20 MiB limit")
+            raise _too_large()
         with source.open("rb") as handle:
             return self._register_stream(source.name, handle, records)
 
@@ -122,7 +134,7 @@ class AttachmentStore:
         records: dict[str, AttachmentRecord],
     ) -> AttachmentRecord:
         if len(data) > MAX_ATTACHMENT_BYTES:
-            raise AttachmentError("image exceeds 20 MiB limit")
+            raise _too_large()
         return self._register_stream(filename, BytesIO(data), records)
 
     def _register_stream(
@@ -133,7 +145,7 @@ class AttachmentStore:
     ) -> AttachmentRecord:
         data = source.read(MAX_ATTACHMENT_BYTES + 1)
         if len(data) > MAX_ATTACHMENT_BYTES:
-            raise AttachmentError("image exceeds 20 MiB limit")
+            raise _too_large()
         data = supported_image(data)
         media_type, suffix, width, height = inspect_image(BytesIO(data))
         size, checksum = len(data), hashlib.sha256(data).hexdigest()
@@ -254,11 +266,11 @@ class DraftAttachments:
 
     def attach_paths(self, paths: list[str]) -> list[AttachmentRecord]:
         if not paths:
-            raise AttachmentError("usage: /attach PATH...")
+            raise coded(AttachmentError("usage: /attach PATH..."), "notice.attach_usage")
         added: list[AttachmentRecord] = []
         for raw_path in paths:
             if len(self.ids) >= MAX_ATTACHMENTS_PER_TURN:
-                raise AttachmentError("a turn may include at most 10 images")
+                raise coded(AttachmentError("a turn may include at most 10 images"), "error.image_count", limit=MAX_ATTACHMENTS_PER_TURN)
             record = self.store.register_path(self._project() / Path(raw_path).expanduser(), self.records)
             self.records[record.id] = record
             if record.id not in self.ids:
@@ -276,11 +288,11 @@ class DraftAttachments:
             try:
                 indexes = [int(value) - 1]
             except ValueError as exc:
-                raise AttachmentError("usage: /detach INDEX|all") from exc
+                raise coded(AttachmentError("usage: /detach INDEX|all"), "notice.detach_usage") from exc
         removed: list[AttachmentRecord] = []
         for index in sorted(set(indexes), reverse=True):
             if not 0 <= index < len(self.ids):
-                raise AttachmentError("attachment index is out of range")
+                raise coded(AttachmentError("attachment index is out of range"), "notice.detach_unknown", index=index + 1)
             attachment_id = self.ids.pop(index)
             record = self.records.pop(attachment_id, None)
             if record is not None:

@@ -12,6 +12,7 @@ from wright.infrastructure.storage.attachments import (
     AttachmentStore,
     DraftAttachments,
 )
+from wright.interfaces.i18n import present, set_locale
 
 
 def _png_bytes(*, size: tuple[int, int] = (24, 12)) -> bytes:
@@ -73,6 +74,29 @@ def test_a_relative_path_starts_in_the_project_wherever_wright_was_started(tmp_p
     assert [record.filename for record in drafts.attach_paths(["shot.png"])] == ["shot.png"]
     drafts.detach("all")
     assert [record.filename for record in drafts.attach_paths([str(project / "shot.png")])] == ["shot.png"]
+
+
+def test_an_image_that_cannot_be_attached_says_why(tmp_path, monkeypatch):
+    set_locale("zh-CN")
+    drafts = DraftAttachments(AttachmentStore(tmp_path / "attachments", "session-a"), {})
+    said = []
+    rt = SimpleNamespace(draft_attachments=drafts, event_renderer=SimpleNamespace(
+        on_system_notice=lambda text, code="", params=None: said.append(present(code, params, fallback=text))))
+
+    def answer(command):
+        assert _dispatch_attachment_command(command, rt) == (True, None)
+        return said[-1]
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "notes.txt").write_text("text")
+    (tmp_path / "big.png").write_bytes(_png_bytes())
+    assert answer("/attach gone.png") == f"{tmp_path.resolve() / 'gone.png'} 不存在。"
+    assert answer("/attach notes.txt") == "这不是 Wright 能读取的图片。请用 PNG、JPEG 或 WebP。"
+    assert answer("/attach") == "用法：/attach 路径…"
+    assert answer("/detach 3") == "没有第 3 张图片。用 /attachments 查看。"
+    assert answer("/detach x") == "用法：/detach 编号，或 /detach all"
+    monkeypatch.setattr("wright.infrastructure.storage.attachments.MAX_ATTACHMENT_BYTES", 10)
+    assert answer("/attach big.png") == "图片超过 20 MB。"
 
 
 @posix_only

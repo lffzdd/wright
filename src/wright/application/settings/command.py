@@ -5,26 +5,27 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ...common.errors import coded
 from ...domain.model.settings import SPECS_BY_KEY, SettingsError
 from .service import SettingsService
 
 USAGE = "/settings [all | set [--project] KEY VALUE | unset [--project] KEY]"
 
 
-def run_settings_command(text: str, service: SettingsService) -> str:
-    """Run one ``/settings`` line and return the text to show."""
+def run_settings_command(text: str, service: SettingsService) -> tuple[str, str, dict[str, str]]:
+    """Run one ``/settings`` line. Answers with the text to show, its code and what the code is filled with."""
     words = text.strip().split()[1:]
     action, rest = words[0].lower(), words[1:]
     if action not in {"set", "unset"}:
-        raise SettingsError(f"Usage: {USAGE}")
+        raise coded(SettingsError(f"Usage: {USAGE}"), "notice.settings_usage")
     scope = "user"
     if rest and rest[0] == "--project":
         scope, rest = "project", rest[1:]
     if (action == "set" and len(rest) < 2) or (action == "unset" and len(rest) != 1):
-        raise SettingsError(f"Usage: {USAGE}")
+        raise coded(SettingsError(f"Usage: {USAGE}"), "notice.settings_usage")
     key = rest[0]
     if key not in SPECS_BY_KEY:
-        raise SettingsError(f"Unknown setting {key}; run /settings to list them")
+        raise coded(SettingsError(f"Unknown setting {key}; run /settings to list them"), "error.setting_unknown", key=key)
     value = " ".join(rest[1:]) if action == "set" else None
     service.update(scope, key, value)  # type: ignore[arg-type]
     view = service.describe()
@@ -37,7 +38,10 @@ def run_settings_command(text: str, service: SettingsService) -> str:
     lines.append(f"Effective: {_show(item['value'])} ({_source(item)}). New sessions use it.")
     if item["env_override"]:
         lines.append(f"Note: {' / '.join(item['env'])} is set and overrides the files.")
-    return "\n".join(lines)
+    code = "notice.setting_removed" if value is None else "notice.setting_saved"
+    return "\n".join(lines), f"{code}.env" if item["env_override"] else code, {
+        "key": key, "path": path, "value": _show(item["value"]), "source": _source(item), "env": " / ".join(item["env"]),
+    }
 
 
 def settings_rows(view: dict[str, Any], *, every: bool) -> str:

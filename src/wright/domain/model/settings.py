@@ -12,6 +12,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from typing import Any, Literal
 
+from ...common.errors import coded
+
 SettingScope = Literal["user", "project"]
 SettingSource = Literal["default", "user", "project", "env"]
 SettingKind = Literal["str", "int", "bool", "choice", "path", "list"]
@@ -56,16 +58,19 @@ class SettingSpec:
         if self.kind == "int":
             return self._coerce_int(raw)
         if not isinstance(raw, str):
-            raise SettingsError(f"{self.key} must be a string")
+            raise self._wrong("must be a string", "error.setting_text")
         text = raw.strip()
         if self.kind == "choice":
             for choice in self.choices:
                 if choice.lower() == text.lower():
                     return choice
-            raise SettingsError(f"{self.key} must be one of: {', '.join(self.choices)}")
+            raise self._wrong(f"must be one of: {', '.join(self.choices)}", "error.setting_choice", choices=", ".join(self.choices))
         if self.kind == "path" and not text:
-            raise SettingsError(f"{self.key} must not be empty")
+            raise self._wrong("must not be empty", "error.setting_empty")
         return text
+
+    def _wrong(self, why: str, code: str, **params: object) -> SettingsError:
+        return coded(SettingsError(f"{self.key} {why}"), code, key=self.key, **params)
 
     def _coerce_list(self, raw: object) -> tuple[str, ...]:
         if isinstance(raw, str):
@@ -73,9 +78,9 @@ class SettingSpec:
         elif isinstance(raw, list):
             items = raw
         else:
-            raise SettingsError(f"{self.key} must be a list of strings")
+            raise self._wrong("must be a list of strings", "error.setting_list")
         if not all(isinstance(item, str) for item in items):
-            raise SettingsError(f"{self.key} must be a list of strings")
+            raise self._wrong("must be a list of strings", "error.setting_list")
         cleaned = (str(item).strip() for item in items)
         return tuple(dict.fromkeys(item for item in cleaned if item))
 
@@ -88,19 +93,19 @@ class SettingSpec:
                 return True
             if text in _FALSE:
                 return False
-        raise SettingsError(f"{self.key} must be true or false")
+        raise self._wrong("must be true or false", "error.setting_bool")
 
     def _coerce_int(self, raw: object) -> int:
         if isinstance(raw, bool):
-            raise SettingsError(f"{self.key} must be an integer")
+            raise self._wrong("must be an integer", "error.setting_integer")
         if isinstance(raw, int):
             value = raw
         elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
             value = int(raw.strip())
         else:
-            raise SettingsError(f"{self.key} must be an integer")
+            raise self._wrong("must be an integer", "error.setting_integer")
         if self.minimum is not None and value < self.minimum:
-            raise SettingsError(f"{self.key} must be at least {self.minimum}")
+            raise self._wrong(f"must be at least {self.minimum}", "error.setting_minimum", minimum=self.minimum)
         return value
 
     def to_json(self, value: Any) -> Any:
