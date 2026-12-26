@@ -44,7 +44,7 @@ function splitLineSuffix(raw: string): FileReference {
       line: Number(hashMatch[1]),
     };
   }
-  const colonMatch = raw.match(/:(\d+)(?::\d+)?$/);
+  const colonMatch = raw.match(/:(\d+)(?::\d+|[-–]\d+)?$/);
   if (colonMatch) {
     return {
       path: raw.slice(0, colonMatch.index),
@@ -69,7 +69,7 @@ function looksLikeFilePath(path: string): boolean {
 
 /**
  * Pure syntactic parser for workspace file references (e.g. `src/app.ts:42`,
- * `src/app.ts#L10`, `file:///repo/a.py#L3`, or `App.tsx`). Existence and
+ * `src/app.ts:42-58`, `src/app.ts#L10`, `file:///repo/a.py#L3`, or `App.tsx`). Existence and
  * disambiguation are handled server-side by `/resolve-files`.
  */
 export function parseFileReference(raw: string): FileReference | null {

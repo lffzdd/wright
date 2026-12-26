@@ -226,6 +226,7 @@ it("parses workspace file references and ignores urls or version numbers", () =>
   expect(parseFileReference("file:///repo/src/main.py#L7")).toEqual({ path: "/repo/src/main.py", line: 7 });
   expect(parseFileReference("Markdown.tsx")).toEqual({ path: "Markdown.tsx" });
   expect(parseFileReference("App.tsx:116")).toEqual({ path: "App.tsx", line: 116 });
+  expect(parseFileReference("src/host.py:300-364")).toEqual({ path: "src/host.py", line: 300 });
   expect(parseFileReference("https://example.com/a.ts:116")).toBeNull();
   expect(parseFileReference("https://example.com/a.ts")).toBeNull();
   expect(parseFileReference("v1.2.3")).toBeNull();

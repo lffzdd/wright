@@ -26,7 +26,7 @@ _FENCED = re.compile(r"(^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\2[`~]*[ \t]*$|\Z))", r
 
 _FILE_LINK = re.compile(r"\]\(file://", re.IGNORECASE)
 _WEB_LINK = re.compile(r"[a-z][a-z0-9+.-]+:|#", re.IGNORECASE)
-_LINE = re.compile(r"(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?)$")
+_LINE = re.compile(r"(?::\d+(?::\d+|[-–]\d+)?|#L\d+(?:-L?\d+)?)$")
 
 # ``**`` around text without another ``**``, where code and escaped characters count as text.
 _STRONG = re.compile(r"\*\*(?![\s*])((?:\\[^\n]|`[^`]*`|\*(?!\*)|[^\\`*])*?[^\s*\\])\*\*(?!\*)")
