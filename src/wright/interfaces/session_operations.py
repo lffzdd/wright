@@ -33,6 +33,7 @@ from ..application.workspace.session_commands import (
     sandbox_action,
     session_grants,
 )
+from ..application.workspace.timeline import last_turn_changes, last_turn_patch
 from .run_report import report_run
 from .session_handle import RuntimeManagerError, session_handle
 
@@ -93,7 +94,7 @@ _OPERATIONS: dict[str, Callable[..., Any]] = {
     ),
     "attachment_thumbnail": _file("attachment_thumbnail_path", lambda _record: {"media_type": "image/webp"}),
     "artifact_file": _file("artifact_path", lambda ref: {"media_type": ref.media_type, "filename": ref.name}),
-    "changes": lambda handle, scope: list_changes(handle.runtime.project_context, scope),
+    "changes": lambda handle, scope, patches=False: list_changes(handle.runtime.project_context, scope, patches),
     "change_patch": lambda handle, path, scope: change_patch(handle.runtime.project_context, path, scope),
     "change_action": _on_service(git_action),
     "grants": _on_service(session_grants),
@@ -103,6 +104,8 @@ _OPERATIONS: dict[str, Callable[..., Any]] = {
     "sandbox": _on_service(sandbox_action),
     "review": _journal("projection"),
     "review_patch": _journal("patch"),
+    "turn_changes": lambda handle: last_turn_changes(handle.runtime.session_state),
+    "turn_patch": lambda handle, path: last_turn_patch(handle.runtime.session_state, path),
     "review_action": _on_service(review_action),
     "reject_command": _reject_command,
     "report_run": report_run,

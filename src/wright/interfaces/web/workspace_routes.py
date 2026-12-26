@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ...application.composition.memory_assembly import assemble_memory_service
-from ...application.composition.settings import skill_switches
+from ...application.composition.settings import open_in_editor, skill_switches
 from ...application.composition.stores import open_autonomy_store, skill_store
 from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session_runtime.errors import SessionServiceError
@@ -65,6 +65,7 @@ from ...application.workspace.skill_files import (
     save_skill,
 )
 from ...core.paths import project_id
+from ...domain.gateway.file_opener import FileOpenError
 from ...domain.model.workspace.project import ProjectContext
 from ..command_names import session_commands
 from ..session_operations import run_on_session
@@ -107,6 +108,12 @@ class PolicyBody(BaseModel):
 class ResolveFilesBody(BaseModel):
     candidates: list[str] = Field(default_factory=list)
     context_paths: list[str] = Field(default_factory=list)
+
+
+class OpenFileBody(BaseModel):
+    path: str = Field(min_length=1)
+    line: int | None = Field(default=None, ge=1)
+    project_id: str | None = None
 
 
 class StartPlanBody(BaseModel):
@@ -434,6 +441,19 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         root, _owner = _read_root(manager, session_id, project_id)
         return _files(root, path, listing=False)
 
+    @router.post("/sessions/{session_id}/file/open")
+    def open_session_file(session_id: str, body: OpenFileBody, request: Request) -> dict[str, Any]:
+        """Open a file of the project in the person's code editor, on the computer that runs Wright."""
+        require(request)
+        root, _owner = _read_root(manager, session_id, body.project_id)
+        try:
+            open_in_editor(root, body.path, body.line)
+        except PathRejected as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileOpenError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"opened": True}
+
     @router.get("/sessions/{session_id}/picture")
     def session_picture(session_id: str, request: Request, path: str, project_id: str | None = None) -> FileResponse:
         require(request)
@@ -546,18 +566,23 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.get("/sessions/{session_id}/review")
-    def review(session_id: str, request: Request) -> dict[str, Any]:
+    def review(
+        session_id: str, request: Request, scope: Literal["session", "turn"] = "session", patches: bool = False,
+    ) -> dict[str, Any]:
         require(request)
+        handle = _handle(manager, session_id)
         try:
-            return run_on_session(_handle(manager, session_id), "review")
+            return run_on_session(handle, "turn_changes") if scope == "turn" else run_on_session(handle, "review", patches)
         except (ChangeJournalError, OSError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.get("/sessions/{session_id}/review/patch")
-    def review_patch(session_id: str, path: str, request: Request) -> dict[str, Any]:
+    def review_patch(
+        session_id: str, path: str, request: Request, scope: Literal["session", "turn"] = "session",
+    ) -> dict[str, Any]:
         require(request)
         try:
-            return run_on_session(_handle(manager, session_id), "review_patch", path)
+            return run_on_session(_handle(manager, session_id), "turn_patch" if scope == "turn" else "review_patch", path)
         except (ChangeJournalError, OSError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 

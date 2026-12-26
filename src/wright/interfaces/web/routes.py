@@ -114,6 +114,8 @@ class PreferenceRequest(BaseModel):
 INSPECTOR_WIDTH_RANGE = (280, 800)
 SIDEBAR_WIDTH_RANGE = (180, 400)
 
+ChangeScope = Literal["working", "unstaged", "staged", "branch"]
+
 
 class ChangeActionRequest(BaseModel):
     action: Literal["stage", "unstage", "discard", "commit"]
@@ -581,10 +583,10 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         }
 
     @router.get("/sessions/{session_id}/changes")
-    def changes(session_id: str, request: Request, scope: Literal["working", "unstaged", "staged"] = "working") -> dict[str, Any]:
+    def changes(session_id: str, request: Request, scope: ChangeScope = "working", patches: bool = False) -> dict[str, Any]:
         _require_auth(request, auth)
         try:
-            return run_on_session(manager.get(session_id), "changes", scope)
+            return run_on_session(manager.get(session_id), "changes", scope, patches)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except DiffError as exc:
@@ -603,7 +605,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.get("/sessions/{session_id}/changes/{path:path}")
-    def change(session_id: str, path: str, request: Request, scope: Literal["working", "unstaged", "staged"] = "working") -> dict[str, Any]:
+    def change(session_id: str, path: str, request: Request, scope: ChangeScope = "working") -> dict[str, Any]:
         _require_auth(request, auth)
         try:
             return run_on_session(manager.get(session_id), "change_patch", path, scope)

@@ -67,6 +67,7 @@ from ..settings import SettingsService
 from ..settings.config_files import ConfigFiles
 from ..settings.secrets import SecretsService
 from ..skills.catalog import EnabledSkills
+from ..workspace.files import PathRejected, resolve_inside
 from ..workspace.mcp_config import McpConfigService
 from .knowledge import knowledge_status as inspect_knowledge
 from .knowledge import rebuild_knowledge, try_knowledge_search
@@ -151,6 +152,14 @@ def config_files(project_root: Path | None) -> ConfigFiles:
         "mcp": mcp.path("user"),
         "project_mcp": mcp.path("project"),
     }, SystemFileOpener())
+
+
+def open_in_editor(root: Path, relative: str, line: int | None = None) -> None:
+    """Open a file under ``root`` in the code editor that ``ui.file_editor`` names."""
+    path = resolve_inside(root, relative)
+    if not path.is_file():
+        raise PathRejected("path is not a file")
+    SystemFileOpener().open_at(path, folder=root.resolve(), line=line, editor=settings_service(None).load().ui.file_editor)
 
 
 def mcp_config_service(project_root: Path | None) -> McpConfigService:

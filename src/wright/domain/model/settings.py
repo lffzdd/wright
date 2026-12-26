@@ -259,6 +259,9 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec("ui.code_wrap", "bool", False, env=("WRIGHT_UI_CODE_WRAP",), description="Wrap long lines in Web code blocks."),
     SettingSpec("ui.terminal_dock", "choice", "right", env=("WRIGHT_UI_TERMINAL_DOCK",), choices=("right", "bottom"),
                 description="Location of the shell output panel."),
+    SettingSpec("ui.file_editor", "choice", "auto", env=("WRIGHT_UI_FILE_EDITOR",),
+                choices=("auto", "vscode", "cursor", "windsurf", "zed", "sublime"),
+                description="Code editor that Web opens files in. auto: the one in $VISUAL or $EDITOR, or else the first installed."),
     SettingSpec("ui.reduce_motion", "bool", False, env=("WRIGHT_UI_REDUCE_MOTION",), description="Reduce animation in the Web console."),
     SettingSpec("session.reply_language", "choice", "auto", env=("WRIGHT_SESSION_REPLY_LANGUAGE",), choices=("auto", "en", "zh-CN"),
                 description="Preferred language for Agent replies."),
@@ -425,6 +428,7 @@ class UiSettings:
     mono_font: str = "jetbrains"
     code_wrap: bool = False
     terminal_dock: str = "right"
+    file_editor: str = "auto"
     reduce_motion: bool = False
     shortcuts: tuple[str, ...] = ()
 

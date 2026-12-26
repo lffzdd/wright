@@ -185,6 +185,28 @@ def _run_changes(session: Any, runs: Iterable[Any]) -> dict[str, dict[str, Any]]
     return {run_id: _change_list(changes) for run_id, changes in found.items()}
 
 
+def _last_turn_calls(session: Any) -> set[str]:
+    runs = [
+        run for run in (getattr(session, "runs", {}) or {}).values()
+        if getattr(run, "source", "") in {"user_input", WAKE_SOURCE}
+    ]
+    if not runs:
+        return set()
+    return {
+        call_id for call_id, execution in (getattr(session, "tool_executions", None) or {}).items()
+        if execution.run_id == runs[-1].run_id
+    }
+
+
+def last_turn_changes(session: Any) -> dict[str, Any]:
+    """What the newest turn did to the files, in the shape of the session's own list."""
+    return {"scope": "turn", "changes": SessionChangeJournal(session).turn_changes(_last_turn_calls(session))}
+
+
+def last_turn_patch(session: Any, path: str) -> dict[str, Any]:
+    return SessionChangeJournal(session).turn_patch(path, _last_turn_calls(session))
+
+
 def _change_list(changes: list[dict[str, Any]]) -> dict[str, Any]:
     # A renamed file is one file, under its new name.
     kept = [change for change in changes if not change.get("new_path")]
@@ -489,7 +511,7 @@ def _text(message: dict[str, Any]) -> str:
     return content.strip() if isinstance(content, str) else ""
 
 
-__all__ = ["project_accessed_files", "project_subagent_timeline", "project_subagents", "project_timeline", "run_result_fields"]
+__all__ = ["last_turn_changes", "last_turn_patch", "project_accessed_files", "project_subagent_timeline", "project_subagents", "project_timeline", "run_result_fields"]
 
 
 def turn_request_ids(session: Any, ordinal: int) -> list[str]:

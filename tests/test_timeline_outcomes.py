@@ -13,7 +13,12 @@ from wright.application.session.dispatch import _publish_turn_terminal
 from wright.application.session.history_projection import project_history
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.application.workspace.journal import SessionChangeJournal
-from wright.application.workspace.timeline import project_timeline, run_result_fields
+from wright.application.workspace.timeline import (
+    last_turn_changes,
+    last_turn_patch,
+    project_timeline,
+    run_result_fields,
+)
 from wright.domain.model.attachment import AttachmentRecord
 from wright.domain.model.llm.usage import UsageRecord
 from wright.domain.model.session import Session
@@ -322,10 +327,17 @@ def test_a_turn_lists_what_it_left_changed_commands_included(tmp_path, monkeypat
     (root / "notes.db").write_bytes(b"\0new")
     (root / "made.txt").write_text("made\n")
     journal.commit_capture(held, call_id="c1", tool_name="shell")
+    # The newest turn's own list, for reading: a text file brings its diff.
+    listed = {row["path"]: row for row in last_turn_changes(session)["changes"]}
+    assert set(listed) == {"made.txt", "notes.db", "notes.txt"}
+    assert "+two" in listed["notes.txt"]["patch"] and "+three" not in listed["notes.txt"]["patch"]
+    assert "patch" not in listed["notes.db"]
+    assert last_turn_patch(session, "notes.txt")["patch"] == listed["notes.txt"]["patch"]
     session.mark_completed()
     session.begin_user_turn("second")
     session.append_user_message("second")
     session.record_assistant_turn("nothing to do", {"final_answer": "nothing to do"}, "final")
+    assert last_turn_changes(session)["changes"] == []
     session.mark_completed()
 
     stamped = [item for item in project_timeline(session) if "turn_elapsed_ms" in item]
