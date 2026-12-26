@@ -64,3 +64,15 @@ def test_a_quote_is_not_in_a_warning_colour():
     console = Console(file=io.StringIO(), width=40, force_terminal=True, color_system="truecolor")
     quote = [part for part in console.render(AnswerMarkdown("> careful")) if "careful" in part.text]
     assert quote and all(part.style.dim and part.style.color is None for part in quote)
+
+
+def test_bold_text_ends_at_chinese_punctuation():
+    def drawn(source):
+        parts = list(Console(width=100, force_terminal=True).render(AnswerMarkdown(source)))
+        return "".join(p.text for p in parts).strip(), [p.text for p in parts if p.style and p.style.bold]
+
+    assert drawn("**例外：**如果没有") == ("例外：如果没有", ["例外："])
+    assert drawn("改用**“新名字”**后重试") == ("改用“新名字”后重试", ["“新名字”"])
+    assert drawn("**结果（`a.py`）**已保存，**另外**也好")[0] == "结果（a.py）已保存，另外也好"
+    assert drawn("甲 ** 乙，** 丙")[0] == "甲 ** 乙，** 丙"
+    assert drawn("`**例外：**如果`")[0] == "**例外：**如果"

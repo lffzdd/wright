@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import PurePath
 from typing import Any, ClassVar
 from urllib.parse import quote, unquote
 
+from markdown_it import MarkdownIt
+from markdown_it.rules_inline import StateInline
 from markdown_it.token import Token
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.markdown import CodeBlock, Heading, ListItem, Markdown
@@ -24,6 +27,36 @@ _FENCED = re.compile(r"(^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\2[`~]*[ \t]*$|\Z))", r
 _FILE_LINK = re.compile(r"\]\(file://", re.IGNORECASE)
 _WEB_LINK = re.compile(r"[a-z][a-z0-9+.-]+:|#", re.IGNORECASE)
 _LINE = re.compile(r"(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?)$")
+
+# ``**`` around text without another ``**``, where code and escaped characters count as text.
+_STRONG = re.compile(r"\*\*(?![\s*])((?:\\[^\n]|`[^`]*`|\*(?!\*)|[^\\`*])*?[^\s*\\])\*\*(?!\*)")
+_CJK = re.compile(r"[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]")
+
+
+def _cjk_strong(state: StateInline, silent: bool) -> bool:
+    """Bold text that ends or begins with punctuation and touches a word: ``**注意：**先备份``.
+
+    Markdown tells an opening mark from a closing one by the spaces around it. Chinese and
+    Japanese put none there, so it would leave the asterisks in the text.
+    """
+    match = _STRONG.match(state.src, state.pos, state.posMax)
+    if not match or not any(unicodedata.category(match[1][at])[0] in "PS" for at in (0, -1)):
+        return False
+    if not _CJK.search(state.src, match.start(), match.end() + 1):
+        return False
+    if not silent:
+        end = state.posMax
+        state.push("strong_open", "strong", 1).markup = "**"
+        state.pos, state.posMax = match.start(1), match.end(1)
+        state.md.inline.tokenize(state)
+        state.posMax = end
+        state.push("strong_close", "strong", -1).markup = "**"
+    state.pos = match.end()
+    return True
+
+
+_PARSER = MarkdownIt().enable("strikethrough").enable("table")  # as Rich sets it up
+_PARSER.inline.ruler.before("emphasis", "cjk_strong", _cjk_strong)
 
 
 def _prepared(text: str) -> str:
@@ -102,7 +135,9 @@ class _Code(CodeBlock):
 
 class AnswerMarkdown(Markdown):
     def __init__(self, markup: str, **options: Any) -> None:
-        super().__init__(_prepared(markup), **options)
+        super().__init__("", **options)
+        self.markup = _prepared(markup)
+        self.parsed = _PARSER.parse(self.markup)
         _name_files(self.parsed)
 
     elements: ClassVar = {

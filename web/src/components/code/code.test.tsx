@@ -157,6 +157,16 @@ it("folds the latest plan once every step is done", () => {
   expect(container.querySelector(".plan-tool")?.classList.contains("open")).toBe(false);
 });
 
+it("ends bold text at Chinese punctuation, and leaves other asterisks", () => {
+  const html = (content: string) => render(<MarkdownContent content={content} />).container.querySelector("p")?.innerHTML;
+  expect(html("**例外：**如果没有")).toBe("<strong>例外：</strong>如果没有");
+  expect(html("改用**“新名字”**后重试")).toBe("改用<strong>“新名字”</strong>后重试");
+  expect(html("**结果（*快*）**已保存，**另外**也好"))
+    .toBe("<strong>结果（<em>快</em>）</strong>已保存，<strong>另外</strong>也好");
+  expect(html("甲 ** 乙，** 丙")).toBe("甲 ** 乙，** 丙");
+  expect(html("`**例外：**如果`")).toContain("**例外：**如果</code>");
+});
+
 it("links an address written as code", () => {
   const { container } = render(<MarkdownContent
     content={"Open `http://localhost:4173`, or [`https://a.example`](https://b.example) and `http://`."} />);

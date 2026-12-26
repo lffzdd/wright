@@ -2,6 +2,7 @@ import { ArrowBendDownLeft, Check, Copy } from "@phosphor-icons/react";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { cjkStrong } from "./cjkStrong";
 import { useCodeWrap } from "./codeWrap";
 import { headingSlug, isPicture, parseFileLink, parseFileReference, type FileReference } from "./fileRef";
 import { languageForFence, useHighlight } from "./highlight";
@@ -15,6 +16,7 @@ type MarkdownChunk =
 
 const HTML_CACHE_LIMIT = 500;
 const htmlCache = new Map<string, string>();
+marked.use({ extensions: [cjkStrong] });
 const baseRenderer = new marked.Renderer();
 const markdownRenderer = new marked.Renderer();
 
