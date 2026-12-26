@@ -131,6 +131,41 @@ async def test_the_chosen_entry_can_be_copied(monkeypatch):
         assert copied == ["$ make\nbuilt", "**Fixed** `a`"]
 
 
+@pytest.mark.anyio
+async def test_the_message_scrolled_past_stays_in_sight():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        long = "\n\n".join(f"line {n}" for n in range(40))
+        first, second = UserBlock("first question\nwith details"), UserBlock("second question")
+        transcript = await show(app, pilot, first, AssistantBlock(long), second, AssistantBlock(long))
+        pinned = app.query_one("#asked")
+        transcript.scroll_end(animate=False)
+        await pilot.pause()
+        assert pinned.display and "second question" in str(pinned.render())
+        transcript.scroll_to(y=second.virtual_region.y - 5, animate=False)
+        await pilot.pause()
+        assert "first question with details" in str(pinned.render())
+        await pilot.click(pinned)
+        await pilot.pause()
+        assert not pinned.display
+        assert first.region.y > pinned.region.y
+
+
+@pytest.mark.anyio
+async def test_the_message_is_pinned_when_the_output_grows():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        answer = AssistantBlock("one line")
+        transcript = await show(app, pilot, UserBlock("question"), answer)
+        transcript.anchor()
+        await pilot.pause()
+        assert not app.query_one("#asked").display
+        answer.set_draft("\n\n".join(f"line {n}" for n in range(60)))
+        await pilot.pause(0.1)
+        assert transcript.scroll_y > 0 and app.query_one("#asked").display
+        assert app.query_one("#asked").region.bottom <= transcript.content_region.y
+
+
 def plan_call(status="done", **more):
     return ToolView("p", "update_plan", {"steps": [{"id": "1", "title": "Look"}]}, status, **more)
 

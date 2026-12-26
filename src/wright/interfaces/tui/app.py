@@ -15,7 +15,7 @@ from uuid import uuid4
 from rich.text import Text
 from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Container, Horizontal, Vertical
 from textual.content import Content
 from textual.events import Key
 from textual.markup import escape
@@ -129,7 +129,7 @@ from .renderer import TUIRenderer
 from .session_control import available_models
 from .slash import SlashCompletion, menu_window, tui_help_text, tui_slash_commands
 from .styles import ANSI_COLORS, APP_CSS, GRAY
-from .transcript import GroupRow, Transcript
+from .transcript import Asked, GroupRow, Transcript
 from .view_models import ToolView
 from .welcome import Welcome, WelcomeRow
 
@@ -254,7 +254,9 @@ class WrightTUI(App):
             yield Static("", id="workspace", markup=False)
             yield Static("", id="status-meta", markup=False)
             yield Static("○", id="context")
-        yield Transcript(id="transcript")
+        with Container(id="conversation"):
+            yield Transcript(id="transcript")
+            yield Asked()
         with Vertical(id="composer-wrap"):
             yield PlanPane()
             yield Activity()
@@ -604,8 +606,7 @@ class WrightTUI(App):
         if not block.region.height:  # not laid out yet, so its place is unknown
             self.set_timer(0.02, lambda: self._read_from_top(block))
             return
-        transcript.release_anchor()
-        transcript.scroll_to_widget(block, top=True, animate=False)
+        transcript.bring_to_top(block)
 
     @_of_shown_session
     def on_agent_event_notice(self, event: AgentEventNotice) -> None:
@@ -1259,6 +1260,12 @@ class WrightTUI(App):
         elif isinstance(screen, AskUserModal):
             screen.dismiss(None)
         self._refresh_status()  # says that it is stopping; the end of the turn says that it stopped
+
+    def on_transcript_passed(self, event: Transcript.Passed) -> None:
+        self.query_one(Asked).show(event.message)
+
+    def on_asked_chosen(self, event: Asked.Chosen) -> None:
+        self._transcript().bring_to_top(event.message)
 
     def action_toggle_plan(self) -> None:
         if not self.query_one(PlanPane).toggle():

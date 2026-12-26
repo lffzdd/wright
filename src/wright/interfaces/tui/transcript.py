@@ -28,11 +28,35 @@ from .blocks import (
     fold_in_place,
 )
 from .format import row_title
-from .styles import RED
+from .styles import RED, SOFT
 
 # What only looks. The rest changes something or takes long, and keeps a row of its own.
 _LOOKS = ("read", "grep", "glob", "ls", "web_search", "web_fetch")
 _SMALLEST_GROUP = 2
+
+
+class Asked(Static):
+    """Pins the message that the visible output belongs to, once it has scrolled out at the top."""
+
+    class Chosen(Message):
+        def __init__(self, message: UserBlock) -> None:
+            super().__init__()
+            self.message = message
+
+    def __init__(self) -> None:
+        super().__init__("", id="asked", markup=False)
+        self.display = False
+        self._block: UserBlock | None = None
+
+    def show(self, block: UserBlock | None) -> None:
+        self._block = block
+        self.display = block is not None
+        if block is not None:
+            self.update(Content.assemble(("❯ ", SOFT), " ".join(block.copy_text().split())))
+
+    def on_click(self) -> None:
+        if self._block is not None:
+            self.post_message(self.Chosen(self._block))
 
 
 class GroupRow(Static):
@@ -103,6 +127,39 @@ class Transcript(VerticalScroll):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._chosen: Widget | None = None
+        self._passed: UserBlock | None = None
+
+    class Passed(Message):
+        """Another message of the person is now the last one above the view, or none is."""
+
+        def __init__(self, message: UserBlock | None) -> None:
+            super().__init__()
+            self.message = message
+
+    # scrolling --------------------------------------------------------
+
+    def on_mount(self) -> None:
+        # Following the output moves the view without telling the watchers of scroll_y.
+        self.screen.screen_layout_refresh_signal.subscribe(self, lambda _screen: self._look_above())
+
+    def watch_scroll_y(self, old_value: float, new_value: float) -> None:
+        super().watch_scroll_y(old_value, new_value)
+        self._look_above()
+
+    def _look_above(self) -> None:
+        above = None
+        for block in reversed(self.children):
+            if isinstance(block, UserBlock) and block.virtual_region.y < self.scroll_y:
+                # Its last row is empty, so the message is out of sight one row earlier.
+                above = block if block.virtual_region.bottom - 1 <= self.scroll_y else None
+                break
+        if above is not self._passed:
+            self._passed = above
+            self.post_message(self.Passed(above))
+
+    def bring_to_top(self, widget: Widget) -> None:
+        self.release_anchor()
+        self.scroll_to_widget(widget, top=True, animate=False)
 
     # choosing ---------------------------------------------------------
 
@@ -220,4 +277,4 @@ def _may_fold(block: Widget) -> bool:
     return isinstance(block, GroupRow) or (isinstance(block, ReasoningBlock) and block.ended)
 
 
-__all__ = ["GroupRow", "Transcript"]
+__all__ = ["Asked", "GroupRow", "Transcript"]

@@ -61,6 +61,27 @@ Screen {
     color: #e0af68;
 }
 
+#conversation {
+    height: 1fr;
+    layers: output pinned;
+}
+
+/* Lies in the empty row over the output, inset like the messages. */
+#asked {
+    layer: pinned;
+    dock: top;
+    height: 1;
+    margin: 0 3 0 2;
+    padding: 0 2;
+    background: #242424;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#asked:hover {
+    background: #2c2c2c;
+}
+
 #plan {
     height: auto;
     padding: 0 1 1 2;
@@ -69,6 +90,7 @@ Screen {
 }
 
 #transcript {
+    layer: output;
     height: 1fr;
     padding: 1 2;
     scrollbar-size: 1 1;
