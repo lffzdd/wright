@@ -120,7 +120,7 @@ export function CommandActivity({ calls, onFix, locate }: {
       return <div key={call.callId}>
         <ActivityRow tone={commandTone(call)} status={commandStatus(call, tr)} code title={call.command}
           expanded={open} onClick={() => setOpened(open ? null : call.callId)} onLocate={locate(call)}>
-          {call.command || tr("web.terminal.no_command")}</ActivityRow>
+          {call.command}</ActivityRow>
         {open && <CommandDetail call={call} onFix={onFix} />}
       </div>;
     })}

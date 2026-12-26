@@ -548,6 +548,14 @@ describe("Inspector overview activity", () => {
     expect(showMessage).toHaveBeenCalledWith({ callId: "call-3" });
   });
 
+  it("leaves out a call that came without a command, because nothing ran", () => {
+    const state = view();
+    const empty = { ...shell(2, 1), arguments: {}, result: {} };
+    state.timeline = [shell(1, 0), empty] as unknown as ViewState["timeline"];
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} />);
+    expect(names("Shell commands")).toEqual(["step 1"]);
+  });
+
   it("shows the agent's commands, and opens one in place with its output, its place in the chat and the fix", () => {
     const state = view();
     state.timeline = [shell(1, 0), shell(2, 3)] as unknown as ViewState["timeline"];

@@ -54,13 +54,12 @@ function CommandRow({ call, open, onToggle, ...actions }: Actions & {
   open: boolean;
   onToggle: () => void;
 }) {
-  const tr = useT();
   let state = callFailed(call) ? "err" : "ok";
   if (callRunning(call) || callWaiting(call)) state = "run";
   return <li className={`agent-command ${state}${open ? " open" : ""}`}>
     <button type="button" className="agent-command-title" aria-expanded={open} onClick={onToggle}>
       <span className="agent-command-status"><StatusIcon call={call} /></span>
-      <code className="agent-command-text" title={call.command}>{call.command || tr("web.terminal.no_command")}</code>
+      <code className="agent-command-text" title={call.command}>{call.command}</code>
       <Icon name="chevron" size={12} className="agent-command-chevron" />
     </button>
     <CommandMeta call={call} {...actions} />

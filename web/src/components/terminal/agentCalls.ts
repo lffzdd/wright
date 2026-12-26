@@ -17,7 +17,9 @@ export function callDuration({ durationMs: ms }: ShellCall): string {
 export function useAgentCalls(state: ViewState, onAsk?: (text: string) => void) {
   const tr = useT();
   const timeline = state.timeline;
-  const calls = useMemo(() => (timeline ?? []).filter(isShellItem).map(shellCallFromTimeline).reverse(), [timeline]);
+  // Without a command nothing ran: the model left it out, and the conversation shows that failure.
+  const calls = useMemo(() => (timeline ?? []).filter(isShellItem).map(shellCallFromTimeline)
+    .filter((call) => call.command).reverse(), [timeline]);
   const onFix = onAsk ? (call: ShellCall) => onAsk(tr("web.terminal.fix_prompt", {
     command: call.command, code: call.code ?? "?",
   })) : undefined;
