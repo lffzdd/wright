@@ -89,7 +89,7 @@ function updateSummary(plan: PlanView, args: Record<string, unknown> | undefined
 /**
  * A plan update as a tool card: folded, its header says what the update did and how far the
  * plan is; open, the checklist, and why the update was turned down when it was. The latest
- * applied update starts open, earlier ones folded.
+ * applied update starts open while steps are left; earlier ones, and a finished plan, start folded.
  */
 export function PlanToolCard({ name, phase, args, plan, rejection, body, focusId, attempted, enter, callId }: {
   name: string;
@@ -114,7 +114,8 @@ export function PlanToolCard({ name, phase, args, plan, rejection, body, focusId
   useEffect(() => {
     if (revealId && callId && revealId === callId) setToggled(true);
   }, [revealId, revealRequest, callId]);
-  const open = toggled ?? (!rejection && Boolean(callId) && callId === latest);
+  const finished = plan.steps.every((step) => step.status === "completed" || step.status === "skipped");
+  const open = toggled ?? (!rejection && !finished && Boolean(callId) && callId === latest);
   const done = plan.steps.filter((step) => step.status === "completed").length;
   const summary = updateSummary(plan, args);
   const status = cardStatus(phase, false);

@@ -148,6 +148,15 @@ it("opens only the latest applied plan update", () => {
   expect(cards.map((card) => card.classList.contains("open"))).toEqual([false, true]);
 });
 
+it("folds the latest plan once every step is done", () => {
+  const steps = [{ id: "1", title: "One", status: "completed" }, { id: "2", title: "Two", status: "skipped" }];
+  const { container } = render(<LatestPlanContext.Provider value="p">
+    {toolCardFromTimeline({ id: "p", call_id: "p", kind: "tool", name: "update_plan", phase: "succeeded",
+      arguments: {}, result: { ok: true, data: planAck, display: { objective: "Both", steps } } })}
+  </LatestPlanContext.Provider>);
+  expect(container.querySelector(".plan-tool")?.classList.contains("open")).toBe(false);
+});
+
 it("shows a turned-down plan update with no plan yet as one warning, not the error twice", () => {
   const err = "Unknown step id: step_1";
   const { container } = render(toolCardFromTimeline({ id: "p", kind: "tool", name: "update_plan", phase: "failed",
