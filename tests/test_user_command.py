@@ -182,3 +182,11 @@ def test_the_environment_is_the_persons_without_wrights_keys(monkeypatch):
     env = own_environment()
     assert "OPENAI_API_KEY" not in env
     assert (env["OTHER_KEY"], env["KUBECONFIG"], env["PAGER"]) == ("their own", "/etc/cluster", "cat")
+
+
+@posix_only
+def test_a_server_started_with_an_ampersand_runs_on(service):
+    done = _run(service, "sleep 30 & echo up")
+    assert done["status"] == "completed" and done["exit_code"] == 0 and "background" in done["note"]
+    (task,) = service.background_tasks()
+    assert service.stop_background(task["id"])["stopped"]

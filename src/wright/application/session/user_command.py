@@ -76,6 +76,7 @@ def run_user_command(rt: WrightRuntime, command: str, command_id: str) -> None:
             timeout=_NO_TIMEOUT,
             run_in_background=False,
             allow_background=False,
+            keep_leftovers=True,
             emit_output=live,
             is_cancelled=rt.cancellation_event.is_set,
             root_turn_id="",

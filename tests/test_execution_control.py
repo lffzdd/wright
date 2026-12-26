@@ -1,7 +1,10 @@
 """Contract tests for the three model-facing execution tool families."""
 
 import json
+import os
 import time
+
+import pytest
 
 from tests.runtime_helpers import posix_only
 from wright.application.command.execution import CommandExecution
@@ -22,12 +25,12 @@ from wright.infrastructure.persistence.autonomy_store import AutonomyStore
 from wright.infrastructure.tools.command import execute_command_tool
 
 
-def _executor(session, services=None):
+def _executor(session, services=None, **commands):
     store = services.durable_store if services is not None else None
     identity = bind_identity(session, store)
     resources = RuntimeResources(
         session.session_id,
-        commands=CommandExecution(session, identity),
+        commands=CommandExecution(session, identity, **commands),
         identity=identity,
     )
     session.authorization.set_modes(permission_mode="bypass", interaction_mode="agent")
@@ -91,6 +94,40 @@ def test_command_tools_follow_background_and_timeout_handoff(tmp_path):
     assert "command_id" in timed.data
     assert "shell_kill" in timed.data["message"]
     _call(executor, "shell_kill", command_id=timed.data["command_id"])
+
+
+@posix_only
+def test_a_command_that_leaves_something_running_returns_when_it_ends_itself(tmp_path):
+    (tmp_path / "sub").mkdir()
+    session = _session(tmp_path)
+    executor = _executor(session)
+    started = time.monotonic()
+    left = _call(executor, "shell", command="cd sub; sleep 30 & echo up", timeout=20)
+    assert time.monotonic() - started < 10
+    assert left.ok and left.data["returncode"] == 0 and "up" in left.data["output"] and left.data["left_running"]
+    assert "shell_kill" in left.data["message"] and str(session.cwd).endswith("sub")
+    command_id = left.data["command_id"]
+    assert _call(executor, "shell_output", command_id=command_id).data["status"] == "running"
+    assert _call(executor, "shell_kill", command_id=command_id).data["terminated"]
+
+    failed = _call(executor, "shell", command="sleep 30 & exit 3", timeout=20)
+    assert not failed.ok and failed.data["returncode"] == 3 and failed.data["left_running"]
+    _call(executor, "shell_kill", command_id=failed.data["command_id"])
+
+
+@posix_only
+def test_without_a_background_what_a_command_leaves_running_is_stopped(tmp_path):
+    executor = _executor(_session(tmp_path), allow_background=False)
+    done = _call(executor, "shell", command="sleep 30 & echo $!", timeout=20)
+    assert done.ok and done.data["returncode"] == 0 and "was stopped" in done.data["message"] and "command_id" not in done.data
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(done.data["output"]), 0)
+
+
+@posix_only
+def test_a_helper_that_ends_soon_after_the_command_is_waited_for(tmp_path):
+    done = _call(_executor(_session(tmp_path)), "shell", command="(sleep 0.4; echo late) & echo early", timeout=20)
+    assert "late" in done.data["output"] and "command_id" not in done.data
 
 
 @posix_only

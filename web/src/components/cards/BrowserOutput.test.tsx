@@ -89,6 +89,13 @@ it("links what a command serves and warns when the network can reach it", () => 
   expect(view.querySelector(".served-exposed")?.textContent).toContain("5173");
 });
 
+it("says that something runs on after a command that ended", () => {
+  const view = card("shell", { command: "npm start &" }, { command_id: "cmd_1", returncode: 0, left_running: true, output: "" });
+  expect(view.querySelector(".denied-pill")?.textContent).toBe("Moved to background");
+  const long = card("shell", { command: "npm run build" }, { command_id: "cmd_2", returncode: 0, truncated: true, output: "x" });
+  expect(long.querySelector(".denied-pill")).toBeNull();
+});
+
 it("tells a look at the phone layout from one at the desktop", () => {
   const url = "http://localhost:4173";
   expect(browserSubject("browser_open", { url, width: 390, height: 844 })).toBe(`${url} · 390×844`);

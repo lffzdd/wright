@@ -37,7 +37,7 @@ export function useAgentCalls(state: ViewState, onAsk?: (text: string) => void) 
     const codes = endedCommands(timeline);
     const over = (id: string) => codes.has(id) || active === false || (tasks && !tasks.some((task) => task.id === id));
     return calls.map((call) => (call.backgroundId && over(call.backgroundId)
-      ? { ...call, ended: true, code: codes.get(call.backgroundId) ?? null } : call));
+      ? { ...call, ended: true, code: codes.get(call.backgroundId) ?? call.code } : call));
   }, [calls, timeline, tasks, active]);
   const onFix = onAsk ? (call: ShellCall) => onAsk(tr("web.terminal.fix_prompt", {
     command: call.command, code: call.code ?? "?",

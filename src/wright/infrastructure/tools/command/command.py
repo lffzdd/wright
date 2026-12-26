@@ -70,7 +70,7 @@ def execute_command(
     created: list[str] = []
     if journal is not None and before is not None:
         data = outcome.data or {}
-        if "returncode" in data:
+        if "returncode" in data and not data.get("left_running"):
             created = _journaled(lambda: journal.commit_capture(
                 before, call_id=getattr(runtime, "tool_call_id", ""), tool_name="shell",
             )) or []
@@ -133,6 +133,7 @@ execute_command_tool = Tool(
         "To start a server that others should reach, such as a development server, name the ports it listens on in "
         "ports. The command then runs in the background, the call returns once the server answers, and its page can be "
         "opened with browser_open and its port reached by later commands. Tests that start their own servers need no ports. "
+        "What a command starts with & and leaves running goes on in the background too. "
         "Set run_in_background=true to background immediately and return a command_id. "
         "You are told when a background command ends, with its output, both while you work and after your reply, "
         "so do not poll it: go on with other work, or end your turn. "

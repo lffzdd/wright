@@ -64,6 +64,8 @@ _SERVES_CHECK_SECONDS = 1.0
 _NO_PORT_CHECK_SECONDS = 0.2
 # A command sent to the background that has a typo ends within this.
 _FAILS_AT_ONCE_SECONDS = 0.3
+# How long what a command started may outlive it before the call stops waiting: enough for helpers on their way out.
+_LEFTOVER_SECONDS = 1.0
 
 
 @dataclass
@@ -141,6 +143,7 @@ class CommandExecution:
         run_in_background: bool,
         execution,
         allow_background: bool,
+        keep_leftovers: bool = False,
         emit_output: Callable[[str], None] | None,
         is_cancelled: Callable[[], bool],
         root_turn_id: str,
@@ -233,7 +236,15 @@ class CommandExecution:
         started = time.monotonic()
         deadline = started + timeout
         for_message = False
+        shell_ended: float | None = None
         while not live.done.is_set():
+            if shell_ended is None and process.poll() is not None:
+                shell_ended = time.monotonic()
+            if shell_ended is not None and time.monotonic() - shell_ended >= _LEFTOVER_SECONDS and process.group_alive():
+                return self._ended_with_leftovers(
+                    record, live, execution, access_scope, set_cwd,
+                    keep=background_allowed or keep_leftovers, announce=background_allowed,
+                )
             if is_cancelled():
                 record.cancel_requested = True
                 record.cancel_reason = "shell cancelled"
@@ -291,6 +302,35 @@ class CommandExecution:
         else:
             self._drop_unpublished(command_id, live)
         return self._ended(record, live, execution, page)
+
+    def _ended_with_leftovers(
+        self, record: CommandRecord, live: _LiveCommand, execution, access_scope, set_cwd, *, keep: bool, announce: bool,
+    ) -> CommandOutcome:
+        """The command is over, as after ``server &``, and something it started runs on."""
+        if keep:
+            self._apply_cwd(live.process, execution, access_scope, set_cwd, record)
+            self._publish(record.command_id, record, live, announce=announce)
+            note = (
+                f"The command itself has ended. What it left running goes on in the background as command_id {record.command_id}. "
+                + ("You are told when it ends. " if announce else "")
+                + "Use shell_output to look at it, or shell_kill to stop it."
+            )
+        else:
+            record.cancel_requested = True
+            record.cancel_reason = "left running by a command without a background"
+            live.process.terminate()
+            live.done.wait(timeout=2)
+            note = "What the command left running was stopped: this Agent cannot use the background."
+        outcome = self._ended(record, live, execution, self._page(live, None, self._shown_bytes))
+        said = outcome.data.get("message")
+        data = {**outcome.data, "message": f"{said} {note}" if said else note}
+        if keep:
+            data |= {"command_id": record.command_id, "left_running": True}
+        elif not data.get("truncated"):
+            self._drop_unpublished(record.command_id, live)
+        else:
+            self._publish(record.command_id, record, live, announce=False)
+        return replace(outcome, data=data)
 
     def _ended(self, record: CommandRecord, live: _LiveCommand, execution, page: OutputSlice) -> CommandOutcome:
         """The result of a command that has ended."""

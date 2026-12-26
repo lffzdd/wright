@@ -276,7 +276,9 @@ export const isShellItem = (item: TimelineItem) => item.kind === "shell" || item
 /** The id of a command the call left running, or null when the command ended with the call. */
 function backgroundId(data: Record<string, unknown> | null | undefined): string | null {
   const id = data?.command_id;
-  return typeof id === "string" && data?.terminal !== true && exitCode(data, null) === null ? id : null;
+  if (typeof id !== "string" || data?.terminal === true) return null;
+  // `server &` ends with a code of its own while the server runs on.
+  return data?.left_running === true || exitCode(data, null) === null ? id : null;
 }
 
 export function shellCallFromTimeline(item: TimelineItem): ShellCall {
