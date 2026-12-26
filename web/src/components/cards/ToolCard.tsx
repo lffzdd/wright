@@ -161,7 +161,7 @@ export const ToolCard = memo(function ToolCard({
   const testFailed = family === "shell" && code !== null && code !== 0 && looksLikeTestFailure(body);
   const readRange = category === "reads" && phase !== "failed" && metricSource?.unchanged !== true
     ? lineRange(metricSource) : null;
-  const compact = referenceToolCompact(refKind) || (refKind === "tool" && (category === "web" || category === "directories"));
+  const compact = referenceToolCompact(refKind) || (refKind === "tool" && ["web", "browser", "directories"].includes(category));
   let status = stopped ? "cancelled" : cardStatus(phase, failed);
   if (unrun) status = approval === "abort" ? "cancelled" : "denied";
   const metaParts: ReactNode[] = [];

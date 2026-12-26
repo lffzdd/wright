@@ -59,7 +59,7 @@ export function toolFamily(name: string, kind?: string): "shell" | "edit" | "rea
   return "tool";
 }
 
-export type StepCategory = "directories" | "reads" | "searches" | "web" | "commands" | "edits" | "memory" | "plans" | "tools";
+export type StepCategory = "directories" | "reads" | "searches" | "web" | "browser" | "commands" | "edits" | "memory" | "plans" | "tools";
 
 /** What kind of work a tool call does, for its colour and the group summary. */
 export function toolCategory(name: string, kind?: string): StepCategory {
@@ -67,7 +67,9 @@ export function toolCategory(name: string, kind?: string): StepCategory {
   if (family === "shell") return "commands";
   if (family === "edit") return "edits";
   const lowered = name.toLowerCase();
-  if (lowered.startsWith("web_") || lowered.startsWith("http") || lowered.startsWith("browser_")) return "web";
+  if (lowered.startsWith("web_") || lowered.startsWith("http")) return "web";
+  // Most often a page of this computer, so it is not "the web".
+  if (lowered.startsWith("browser_")) return "browser";
   // Follow-ups on a background command: shell_output, shell_kill, list_commands (and older names).
   if (lowered.startsWith("shell_") || /_commands?$/.test(lowered)) return "commands";
   // Memory and knowledge lookups are recall, not code search, even when named "search_*".
@@ -90,7 +92,8 @@ export function toolIcon(name: string, category: StepCategory, refKind?: string)
   switch (category) {
     case "commands": return TerminalWindow;
     case "edits": return /^write/.test(lowered) ? FilePlus : PencilSimple;
-    case "web": return Globe;
+    case "web":
+    case "browser": return Globe;
     case "memory": return lowered.includes("knowledge") ? BookOpen : Brain;
     case "plans": return ListChecks;
     case "directories": return FolderSimple;
