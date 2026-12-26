@@ -43,6 +43,10 @@ def menu_window(items: Sequence[_Row], chosen: int, size: int = MENU_ROWS) -> li
     return [(index == chosen, item) for index, item in enumerate(items[start:start + size], start)]
 
 
+def needs_argument(command: SlashCommand) -> bool:
+    return any(not word.startswith("[") for word in command.usage.split()[1:2])
+
+
 @dataclass
 class SlashCompletion:
     """Tracks matches and selection without depending on Textual widgets."""
@@ -73,8 +77,7 @@ class SlashCompletion:
         command = self.selected
         if command is None or command.name == text.lower():
             return text, True
-        required = [word for word in command.usage.split()[1:2] if not word.startswith("[")]
-        return (f"{command.name} ", False) if required else (command.name, True)
+        return (f"{command.name} ", False) if needs_argument(command) else (command.name, True)
 
     @property
     def selected(self) -> SlashCommand | None:

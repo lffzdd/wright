@@ -15,6 +15,7 @@ from wright.interfaces.tui.blocks import (
 )
 from wright.interfaces.tui.format import _tool_body
 from wright.interfaces.tui.messages import ToolUpsert
+from wright.interfaces.tui.palette import PaletteModal
 from wright.interfaces.tui.plan import PlanPane, plan_rows
 from wright.interfaces.tui.renderer import ToolView, TUIRenderer
 from wright.interfaces.tui.transcript import GroupRow
@@ -371,3 +372,37 @@ def _plain(renderable):
     console = Console(file=io.StringIO(), width=200)
     console.print(renderable)
     return console.file.getvalue()
+
+
+@pytest.mark.anyio
+async def test_the_palette_finds_a_command_by_what_it_does():
+    sent = []
+
+    class App(ScrollTestApp):
+        def on_multiline_composer_submitted(self, event):
+            event.prevent_default()
+            sent.append(event.value)
+
+    app = App(make_app().rt)
+    async with app.run_test(size=(90, 30)) as pilot:
+        composer = app.query_one("#composer")
+        composer.set_text("half a message")
+        await pilot.press("ctrl+p", *"tokens cost")
+        assert isinstance(app.screen, PaletteModal)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert sent == ["/context"] and composer.text == "half a message"
+
+        await pilot.press("ctrl+p", *"rename", "enter")
+        await pilot.pause()
+        assert composer.text == "/rename " and composer.has_stash and len(sent) == 1
+
+        composer.set_text("")
+        composer.unstash()
+        await pilot.press("ctrl+p", *"aside", "enter")  # what only a key does
+        await pilot.pause()
+        assert composer.text == "" and composer.has_stash
+        await pilot.press("ctrl+p", *"zzz", "enter")
+        assert isinstance(app.screen, PaletteModal)
+        await pilot.press("ctrl+p")
+        assert not isinstance(app.screen, PaletteModal)

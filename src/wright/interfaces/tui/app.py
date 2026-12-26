@@ -124,10 +124,17 @@ from .modals import (
     RewindFilesModal,
     RewindModal,
 )
+from .palette import PaletteItem, PaletteModal, palette_items
 from .plan import PlanPane
 from .renderer import TUIRenderer
 from .session_control import available_models
-from .slash import SlashCompletion, menu_window, tui_help_text, tui_slash_commands
+from .slash import (
+    SlashCompletion,
+    menu_window,
+    needs_argument,
+    tui_help_text,
+    tui_slash_commands,
+)
 from .styles import ANSI_COLORS, APP_CSS, GRAY
 from .transcript import Asked, GroupRow, Transcript
 from .view_models import ToolView
@@ -176,6 +183,7 @@ class WrightTUI(App):
         Binding("ctrl+t", "toggle_plan", "Plan", show=False),
         Binding("ctrl+g", "edit_message", "Edit in your editor", show=False),
         Binding("ctrl+r", "search_history", "Search messages", show=False),
+        Binding("ctrl+p", "palette", "Commands", show=False),
         Binding("ctrl+l", "scroll_end", "Scroll to bottom", show=False),
     ]
 
@@ -1385,6 +1393,30 @@ class WrightTUI(App):
             composer.focus()
 
         self.push_screen(HistorySearchModal(past.entries() if past is not None else []), use)
+
+    def action_palette(self) -> None:
+        self._complete_command("/")  # the commands, with the skills and prompts of this session
+        items = palette_items(self._slash_completion.matches)
+        self._slash_completion.update("")
+
+        async def run(item: PaletteItem | None) -> None:
+            composer = self.query_one("#composer", MultilineComposer)
+            composer.focus()
+            if item is None:
+                return
+            if item.command is None:
+                await self.run_action(item.action)
+            elif needs_argument(item.command):
+                if composer.text.strip():
+                    composer.stash(comes_back=True)
+                composer.set_text(f"{item.command.name} ")
+            else:  # beside the message box, which may hold a message half written
+                composer.post_message(MultilineComposer.Submitted(item.command.name))
+
+        self.push_screen(PaletteModal(items), run)
+
+    def action_set_aside(self) -> None:
+        self.query_one("#composer", MultilineComposer).action_stash()
 
     def action_scroll_end(self) -> None:
         self._follow_output()

@@ -521,7 +521,7 @@ ChoiceButton.deny {
     margin: 1 0;
 }
 
-#history-list {
+#search-list {
     height: auto;
     max-height: 12;
     margin: 1 0;
@@ -531,14 +531,18 @@ ChoiceButton.deny {
     color: #c8c8c8;
     text-wrap: nowrap;
     text-overflow: ellipsis;
+    scrollbar-size: 1 1;
+    scrollbar-background: #1c1c1c;
+    scrollbar-color: #323237;
+    scrollbar-color-hover: #505058;
 }
 
-#history-list > .option-list--option-highlighted {
+#search-list > .option-list--option-highlighted {
     background: #363636;
     color: #e1e1e1;
 }
 
-#history-preview {
+#search-preview {
     max-height: 8;
     color: #787878;
 }
