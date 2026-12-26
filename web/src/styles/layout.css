@@ -145,8 +145,11 @@
 @container conversation (min-width: 640px) {
   .head-crumb, .conversation-head .branch-pill, .conversation-head .branch-pill .dirty { flex-shrink: 0; }
 }
+@container conversation (max-width: 959.9px) {
+  .head-crumb, .head-sep, .conversation-head .branch-pill .dirty { display: none; }
+}
 @container conversation (max-width: 639.9px) {
-  .head-crumb, .head-sep, .conversation-head .branch-pill { display: none; }
+  .conversation-head .branch-pill { display: none; }
 }
 
 /* ── .crumbs ── */

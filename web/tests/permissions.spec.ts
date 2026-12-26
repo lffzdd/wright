@@ -170,6 +170,11 @@ for (const width of [1040, 1100, 1280, 1440, 1920]) {
     const head = page.locator(".conversation-head");
     await expect(head.locator(".branch-pill")).toBeAttached();
     await expect(head.getByRole("status")).toHaveText("Permission required");
+    // Fonts of other systems are wider; and the panel has to be open, not opening.
+    await page.addStyleTag({ content: ".conversation-head { letter-spacing: 1.3px }" });
+    await page.evaluate(() => Promise.all(document.getAnimations()
+      .filter((animation) => animation instanceof CSSTransition)
+      .map((animation) => animation.finished.catch(() => null))));
     await expect.poll(async () => {
       const boxes = await head.locator(".head-crumb, .title, .branch-pill, .run-pill, button").evaluateAll((nodes) => nodes
         .map((node) => node.getBoundingClientRect()).filter((box) => box.width).map((box) => [box.left, box.right]));
