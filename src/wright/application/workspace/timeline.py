@@ -22,6 +22,7 @@ from ...domain.model.session import (
 )
 from ...domain.model.session.user_command import USER_COMMAND_SOURCE, parse_user_command
 from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
+from ..session_runtime.attachments import public_attachments
 from ..session_runtime.tool_projection import public_tool_result, tool_phase
 from ..session_runtime.wake import WAKE_SOURCE, saved_wake_fields
 from .journal import SessionChangeJournal
@@ -80,6 +81,8 @@ def project_timeline(
                 "text": _text(message),
                 "order": index,
             }
+            if images := public_attachments(session, message.get("attachments")):
+                item["attachments"] = images
             if source == USER_INTERJECTION_SOURCE:
                 # Sent while the turn ran; it belongs to that turn's Run.
                 item["interjection"] = True
@@ -180,6 +183,28 @@ def _run_changes(session: Any, runs: Iterable[Any]) -> dict[str, dict[str, Any]]
         logger.debug("no change record for the finished turns", exc_info=True)
         return {}
     return {run_id: _change_list(changes) for run_id, changes in found.items()}
+
+
+def _last_turn_calls(session: Any) -> set[str]:
+    runs = [
+        run for run in (getattr(session, "runs", {}) or {}).values()
+        if getattr(run, "source", "") in {"user_input", WAKE_SOURCE}
+    ]
+    if not runs:
+        return set()
+    return {
+        call_id for call_id, execution in (getattr(session, "tool_executions", None) or {}).items()
+        if execution.run_id == runs[-1].run_id
+    }
+
+
+def last_turn_changes(session: Any) -> dict[str, Any]:
+    """What the newest turn did to the files, in the shape of the session's own list."""
+    return {"scope": "turn", "changes": SessionChangeJournal(session).turn_changes(_last_turn_calls(session))}
+
+
+def last_turn_patch(session: Any, path: str) -> dict[str, Any]:
+    return SessionChangeJournal(session).turn_patch(path, _last_turn_calls(session))
 
 
 def _change_list(changes: list[dict[str, Any]]) -> dict[str, Any]:
@@ -486,7 +511,7 @@ def _text(message: dict[str, Any]) -> str:
     return content.strip() if isinstance(content, str) else ""
 
 
-__all__ = ["project_accessed_files", "project_subagent_timeline", "project_subagents", "project_timeline", "run_result_fields"]
+__all__ = ["last_turn_changes", "last_turn_patch", "project_accessed_files", "project_subagent_timeline", "project_subagents", "project_timeline", "run_result_fields"]
 
 
 def turn_request_ids(session: Any, ordinal: int) -> list[str]:

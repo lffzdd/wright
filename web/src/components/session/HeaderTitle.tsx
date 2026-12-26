@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { isImeComposing } from "../ui/keyboard";
 
 /** The session title in the top bar; click or Enter edits it in place. */
 export function HeaderTitle({ value, hint, onCommit, onBegin, editRef }: {
@@ -25,6 +26,7 @@ export function HeaderTitle({ value, hint, onCommit, onBegin, editRef }: {
     editing.current = true;
     armed.current = false;
     el.setAttribute("contenteditable", "true");
+    el.focus();
     const range = document.createRange();
     range.selectNodeContents(el);
     const sel = getSelection();
@@ -52,10 +54,25 @@ export function HeaderTitle({ value, hint, onCommit, onBegin, editRef }: {
     tabIndex={0}
     spellCheck={false}
     onClick={begin}
+    onPaste={(event) => {
+      if (!editing.current) return;
+      event.preventDefault();
+      const plain = event.clipboardData.getData("text/plain").replace(/[\r\n]+/g, " ");
+      const sel = getSelection();
+      if (!sel || !sel.rangeCount) return;
+      const range = sel.getRangeAt(0);
+      range.deleteContents();
+      const textNode = document.createTextNode(plain);
+      range.insertNode(textNode);
+      range.setStartAfter(textNode);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }}
     onKeyDown={(event) => {
-      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+      if (isImeComposing(event)) return;
       if (event.key === "Enter") { event.preventDefault(); if (editing.current) finish(true); else begin(); }
-      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(false); }
+      if (event.key === "Escape" && editing.current) { event.preventDefault(); event.stopPropagation(); finish(false); }
     }}
     onBlur={() => { if (armed.current) finish(true); }}
   >{value}</span>;

@@ -79,7 +79,7 @@ Wright 按常见位置识别凭据，放在别处的密钥会被当成普通文�
 
 ### 安装依赖
 
-在 macOS 和 Linux 上，沙箱里的命令可以直接从常用软件源下载，不再询问：PyPI、npm、Yarn、crates.io、Go、Maven、Gradle、RubyGems、Packagist、NuGet、conda 等，它们的常用国内镜像，以及 GitHub：Composer、Swift 和许多安装脚本都从那里下载文件。命令本身是否要批准，仍由所选模式决定。其他主机照常询问，包括私有软件源、其他代码托管站和容器仓库，除非[链接是你自己给的](#你给出的链接)。
+在 macOS 和 Linux 上，沙箱里的命令可以直接从常用软件源下载，不再询问：PyPI、npm、Yarn、crates.io、Go、Maven、Gradle、RubyGems、Packagist、NuGet、conda 等，它们的常用国内镜像，以及 GitHub：Composer、Swift 和许多安装脚本都从那里下载文件。命令本身是否要批准，仍由所选模式决定。在 `acceptEdits` 和 `bypass` 模式里，Wright 自己的网页工具读取这些地址也不询问，例如查一个包的最新版本。其他主机照常询问，包括私有软件源、其他代码托管站和容器仓库，除非[链接是你自己给的](#你给出的链接)。
 
 Wright 只能看到命令连接了哪个主机，看不到发送的内容。GitHub 和 npm 等软件源的上传和下载用同一个地址，恶意的包或命令如果自带账号，就可能把它读到的内容发布出去。除非你允许它读取凭据，否则它用不了你的账号。想让软件源也先询问，关闭**设置 → 权限 → 软件源**；只想挡住某一个，添加拒绝规则，例如 `network(github.com)`。
 

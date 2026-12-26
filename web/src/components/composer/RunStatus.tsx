@@ -57,7 +57,11 @@ export function runActivity(state: ViewState): RunActivity | null {
  * One line above the composer while a turn runs: what the agent is doing and
  * for how long, also when the page was opened in the middle of the turn.
  */
-export function RunStatus({ state, onStop }: { state: ViewState; onStop?: () => void }) {
+export function RunStatus({ state, hideWaiting = false, onStop }: {
+  state: ViewState;
+  hideWaiting?: boolean;
+  onStop?: () => void;
+}) {
   const tr = useT();
   const turn = state.active_turn;
   const turnKey = turn ? turn.turn_id || turn.run_id || "active" : "";
@@ -75,6 +79,7 @@ export function RunStatus({ state, onStop }: { state: ViewState; onStop?: () => 
   const activity = runActivity(state);
   if (!activity) return null;
   const lost = state.connection === "reconnecting";
+  if (hideWaiting && !lost && state.pending_interactions.length > 0) return null;
   const elapsed = formatElapsed(now - started.current.at);
   const tokens = state.usage?.request_total_tokens ?? state.usage?.total_tokens;
   const verb = tr(activity.key);

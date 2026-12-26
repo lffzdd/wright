@@ -13,6 +13,8 @@ type MenuAction = {
   hint?: string;
   danger?: boolean;
   disabled?: boolean;
+  /** At the end of the row, such as its shortcut. */
+  end?: ReactNode;
   /** Set for single-choice menus; renders a radio item. */
   checked?: boolean;
 };
@@ -71,7 +73,15 @@ export function MenuPopover({
     };
     const closeOnResize = () => onClose(false);
     const closeOnScroll = (event: Event) => {
-      if (!ref.current?.contains(event.target as Node)) onClose(false);
+      const target = event.target;
+      if (ref.current?.contains(target as Node)) return;
+      const anchorEl = anchorRef?.current;
+      if (target instanceof Node && target !== document) {
+        if (anchorEl && !target.contains(anchorEl)) return;
+        if (!anchorEl && target instanceof HTMLElement
+          && target.closest(".conversation-scroll, .terminal-panel, .subagent-detail")) return;
+      }
+      onClose(false);
     };
     window.addEventListener("pointerdown", closeOutside, true);
     window.addEventListener("resize", closeOnResize);
@@ -118,7 +128,7 @@ export function MenuPopover({
         return <div className="menu-separator menu-sep" role="separator" key={`separator-${index}`} />;
       }
       if ("section" in item) return <div className="menu-h" key={`section-${index}-${item.section}`}>{item.section}</div>;
-      return <MenuItem key={`${index}-${item.label}`} item={item}
+      return <MenuItem key={`${index}-${item.label}`} item={item} end={item.end}
         role={item.checked === undefined ? "menuitem" : "menuitemradio"}
         onClick={() => { onClose(true); item.onSelect(); }} />;
     })}
@@ -193,12 +203,16 @@ export function MenuButton({
 /** Right-click support: spread `onContextMenu` on the target and render `menu`. */
 export function useContextMenu(items: () => MenuEntry[], label?: string) {
   const [point, setPoint] = useState<Anchor | null>(null);
+  const targetRef = useRef<HTMLElement | null>(null);
   const close = useRef(() => setPoint(null)).current;
   return {
     onContextMenu: (event: MouseEvent) => {
       event.preventDefault();
+      targetRef.current = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
       setPoint({ left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY });
     },
-    menu: point ? <MenuPopover anchor={point} items={items()} onClose={close} label={label} align="start" /> : null,
+    menu: point
+      ? <MenuPopover anchor={point} anchorRef={targetRef} items={items()} onClose={close} label={label} align="start" />
+      : null,
   };
 }

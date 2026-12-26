@@ -35,7 +35,7 @@ export type PolicyRuleRow = {
  * full sentence stays in the row's tooltip. Kinds without a natural pattern
  * keep their sentence and are not set in monospace.
  */
-function grantPattern(grant: Grant): { text: string; mono: boolean } {
+function grantPattern(grant: Grant): { text: string; mono: boolean; isPath?: boolean } {
   const resource: PermissionResource = grant.resource ?? grant;
   if (grant.resource_kind === "command") {
     const argv = resource.argv ?? [];
@@ -52,9 +52,9 @@ function grantPattern(grant: Grant): { text: string; mono: boolean } {
   }
   if (grant.resource_kind === "shell") return { text: grant.target, mono: true };
   if (grant.resource_kind === "directory") {
-    return { text: grant.recursive ? `${grant.target.replace(/[\\/]+$/, "")}/**` : grant.target, mono: true };
+    return { text: grant.recursive ? `${grant.target.replace(/[\\/]+$/, "")}/**` : grant.target, mono: true, isPath: true };
   }
-  if (grant.resource_kind === "file") return { text: grant.target, mono: true };
+  if (grant.resource_kind === "file") return { text: grant.target, mono: true, isPath: true };
   if (grant.resource_kind === "network") {
     if (resource.tool_name === "*") return { text: grant.target, mono: true };
     return { text: `${((resource.methods ?? grant.http_methods) ?? ["GET"]).join(",")} ${grant.target}`, mono: true };
@@ -104,15 +104,15 @@ function ruleIcon(effect: RuleEffect): IconName {
   return "shield";
 }
 
-function RuleRow({ effect, pattern, mono, detail, title, locked, revoke, promote }: {
-  effect: RuleEffect; pattern: string; mono: boolean; detail: string; title?: string;
+function RuleRow({ effect, pattern, mono, isPath = false, detail, title, locked, revoke, promote }: {
+  effect: RuleEffect; pattern: string; mono: boolean; isPath?: boolean; detail: string; title?: string;
   locked?: boolean; revoke?: RuleAction; promote?: RuleAction;
 }) {
   const tr = useT();
   return <li className={`rule-row rule ${effect}`} title={title}>
     <Icon name={ruleIcon(effect)} size={13} />
     <span className="rule-row-body">
-      <span className={`rule-row-pattern${mono ? " mono" : ""}`}>{pattern}</span>
+      <span className={`rule-row-pattern${mono ? " mono" : ""}${isPath ? " is-path" : ""}`}>{pattern}</span>
       {detail ? <small>{detail}</small> : null}
     </span>
     <span className="rule-row-effect">{tr(`web.rule_effect.${effect}`)}</span>
@@ -254,7 +254,7 @@ export function PermissionGrants({
       {ordered.map((grant) => {
         const pattern = grantPattern(grant);
         return <RuleRow key={`${grant.source}:${grant.id}`} effect="allow" pattern={pattern.text} mono={pattern.mono}
-          detail={grantDetail(grant)} title={grantTitle(grant)}
+          isPath={pattern.isPath} detail={grantDetail(grant)} title={grantTitle(grant)}
           promote={grant.lifetime === "session" && grant.resource_kind !== "shell"
             ? { label: tr("web.permissions.promote"), busy, run: () => void promote(grant) } : undefined}
           revoke={grant.lifetime === "run" ? undefined : {

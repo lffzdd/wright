@@ -209,6 +209,7 @@ html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(
   /* A word or a number is never cut in two for want of room: the table scrolls instead. */
   overflow-wrap: normal;
 }
+.markdown-body :is(th, td):first-child { min-width: 5.5em; }
 .markdown-body :is(th, td) code:not(pre code) { white-space: nowrap; }
 .markdown-body th { white-space: nowrap; }
 /* Columns of numbers written as `---:` line up at their digits. */

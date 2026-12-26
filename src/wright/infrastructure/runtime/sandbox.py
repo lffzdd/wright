@@ -10,7 +10,7 @@ import socket
 import struct
 import subprocess
 import sys
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import lru_cache
@@ -129,9 +129,12 @@ def sandbox_status() -> dict:
 
 def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
                egress: tuple[Path, Path, Path] | None = None, listeners: tuple[tuple[int, int], ...] = (),
-               reachable: tuple[int, ...] = (), cache: Path | None = None) -> list[str]:
+               reachable: tuple[int, ...] = (), cache: Path | None = None,
+               watched: tuple[Path, int] | None = None) -> list[str]:
     """``egress`` is (proxy socket, seccomp program, launcher) when the proxy carries the network.
 
+    ``watched`` is (launcher, descriptor that tells the exit code of the shell): what the
+    command leaves running then goes on.
     ``listeners`` are (port, descriptor) pairs of host sockets the launcher relays to the
     command's own servers. ``reachable`` are ports of this computer that the
     launcher offers on the command's own localhost. ``cache`` is the project's
@@ -214,10 +217,16 @@ def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     argv += ["--chdir", grant.cwd.value]
     script = bash_launch_script(command, scratch, cwd_file)
     shell = ["/bin/bash", "--noprofile", "--norc", "-c", script]
+    bridge = []
     if egress is not None:
         socket_path, filter_path, launcher = egress
-        shell = [_interpreter(), "-I", "-S", str(launcher), str(NAMESPACE_EGRESS_PORT), str(socket_path),
-                 str(filter_path), *(f"{port}={descriptor}" for port, descriptor in listeners), *map(str, reachable), "--", *shell]
+        bridge = [str(NAMESPACE_EGRESS_PORT), str(socket_path), str(filter_path),
+                  *(f"{port}={descriptor}" for port, descriptor in listeners), *map(str, reachable)]
+    if watched is not None:
+        launcher, ended = watched
+        bridge = [f"ended={ended}", *bridge]
+    if bridge:
+        shell = [_interpreter(), "-I", "-S", str(launcher), *bridge, "--", *shell]
     return [*argv, "--", *shell]
 
 
@@ -438,6 +447,26 @@ def _spawn(argv, cwd, env, *, pass_fds=(), interactive=False):
         start_new_session=True, pass_fds=pass_fds).result()
 
 
+def _spawn_watched(argv_for: Callable[[tuple[Path, int]], list[str]], scratch: Path, cwd, env, *, pass_fds=()):
+    """Start a Linux command whose launcher stays for what the shell leaves running.
+
+    ``shell_ended`` of the process is a descriptor to read the shell's exit code from.
+    """
+    launcher = scratch / "launcher.py"
+    shutil.copyfile(Path(__file__).with_name("sandbox_launcher.py"), launcher)
+    reading, writing = os.pipe()
+    try:
+        os.set_blocking(reading, False)
+        process = _spawn(argv_for((launcher, writing)), cwd, env, pass_fds=(*pass_fds, writing))
+    except BaseException:
+        os.close(reading)
+        raise
+    finally:
+        os.close(writing)
+    process.shell_ended = reading
+    return process
+
+
 # Stand-ins for programs that macOS refuses in a sandbox: setuid ones, and those that start a sandbox of their own.
 _MACOS_SHIMS = Path(__file__).with_name("macos_shims")
 
@@ -487,18 +516,16 @@ def launch(
         return windows_launch(command, grant, scratch, cwd_file), None
     if egress_mode(egress_setting) == "proxy":
         return _launch_with_egress(command, grant, scratch, cwd_file, egress, local_servers, cache, home)
-    argv = (
-        macos_argv(command, grant, scratch, cwd_file, local_servers=local_servers, cache=cache)
-        if sys.platform == "darwin" else linux_argv(command, grant, scratch, cwd_file, cache=cache)
-    )
-    env = _sandbox_environment(scratch, grant.temporary, home)
     if sys.platform == "linux" and not grant.network_enabled:
-        filter_file = scratch / "socket-filter.bpf"
-        filter_file.write_bytes(offline_socket_filter())
-        with filter_file.open("rb") as descriptor:
-            argv[1:1] = ["--seccomp", str(descriptor.fileno())]
-            return _spawn(argv, grant.cwd.value, env, pass_fds=(descriptor.fileno(),)), None
-    return _spawn(argv, grant.cwd.value, env), None
+        return _spawn_offline(command, grant, scratch, cwd_file, cache, home), None
+    env = _sandbox_environment(scratch, grant.temporary, home)
+    if sys.platform == "darwin":
+        argv = macos_argv(command, grant, scratch, cwd_file, local_servers=local_servers, cache=cache)
+        return _spawn(argv, grant.cwd.value, env), None
+    return _spawn_watched(
+        lambda watched: linux_argv(command, grant, scratch, cwd_file, cache=cache, watched=watched),
+        scratch, grant.cwd.value, env,
+    ), None
 
 
 def _spawn_offline(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, cache: Path | None,
@@ -510,11 +537,15 @@ def _spawn_offline(command: str, grant: InvocationGrant, scratch: Path, cwd_file
     filter_path = scratch / "socket-filter.bpf"
     filter_path.write_bytes(offline_socket_filter())
     with filter_path.open("rb") as descriptor:
-        argv = linux_argv(command, grant, scratch, cwd_file, cache=cache)
-        if "--unshare-net" not in argv:
-            argv[1:1] = ["--unshare-net"]
-        argv[1:1] = ["--seccomp", str(descriptor.fileno())]
-        return _spawn(argv, grant.cwd.value, env, pass_fds=(descriptor.fileno(),), interactive=interactive)
+        number = descriptor.fileno()
+
+        def argv_for(watched: tuple[Path, int] | None) -> list[str]:
+            argv = linux_argv(command, grant, scratch, cwd_file, cache=cache, watched=watched)
+            return [argv[0], "--seccomp", str(number), *([] if "--unshare-net" in argv else ["--unshare-net"]), *argv[1:]]
+
+        if interactive:  # its user holds the process itself, and nothing goes on without it
+            return _spawn(argv_for(None), grant.cwd.value, env, pass_fds=(number,), interactive=True)
+        return _spawn_watched(argv_for, scratch, grant.cwd.value, env, pass_fds=(number,))
 
 
 def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
@@ -548,8 +579,6 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
         # A command that serves on a port takes it over inside its namespace.
         reachable = tuple(port for port in grant.reachable_ports if port not in (*grant.listen_ports, NAMESPACE_EGRESS_PORT))
         decider = _OwnServers(decider, frozenset(reachable)) if reachable else decider
-        launcher = bridge / "launcher.py"
-        shutil.copyfile(Path(__file__).with_name("sandbox_launcher.py"), launcher)
         lease = open_unix_lease(decider, bridge / "proxy.sock")
         env.update(egress_environment(NAMESPACE_EGRESS_PORT))
         # A socket keeps the namespace it was made in: these listen on the host, and
@@ -559,9 +588,13 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
                 raise SandboxUnavailable(f"Port {port} is taken inside the sandbox; use another one")
             listeners.append((port, listen_on_loopback(port)))
         descriptors = tuple((port, listener.fileno()) for port, listener in listeners)
-        argv = linux_argv(command, grant, scratch, cwd_file, egress=(bridge / "proxy.sock", filter_path, launcher),
-                          listeners=descriptors, reachable=reachable, cache=cache)
-        return _spawn(argv, grant.cwd.value, env, pass_fds=tuple(item[1] for item in descriptors)), lease
+        return _spawn_watched(
+            lambda watched: linux_argv(
+                command, grant, scratch, cwd_file, egress=(bridge / "proxy.sock", filter_path, watched[0]),
+                listeners=descriptors, reachable=reachable, cache=cache, watched=watched,
+            ),
+            scratch, grant.cwd.value, env, pass_fds=tuple(item[1] for item in descriptors),
+        ), lease
     except BaseException:
         if lease is not None:
             lease.close()

@@ -3,6 +3,7 @@ import subprocess
 import pytest
 
 from tests.runtime_helpers import posix_only
+from wright.application.workspace.changes import apply_action
 from wright.domain.model.workspace.project import ProjectContext
 from wright.interfaces.web.diff import DiffError, change_patch, list_changes
 
@@ -149,3 +150,54 @@ def test_batched_listing_keeps_per_file_stats_for_tricky_paths(tmp_path):
     assert rows["space name.txt"]["capabilities"]["hunk"] is False  # working scope never offers hunks
     for path in ("space name.txt", "naïve.txt", 'quote".txt', "new.txt"):
         assert change_patch(ProjectContext.local(root), path)["additions"] == stats[path][0]
+
+
+def test_the_branch_scope_shows_commits_and_open_work_since_the_main_branch(tmp_path):
+    root = _repo(tmp_path)
+    _git(root, "branch", "-M", "main")
+    _git(root, "switch", "-c", "feature")
+    (root / "committed.txt").write_text("one\n")
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", "feature work")
+    (root / "tracked.txt").write_text("edited\n")
+    (root / "new.txt").write_text("new\n")
+    _git(root, "switch", "main")
+    (root / "later.txt").write_text("main moved on\n")
+    _git(root, "add", "later.txt")
+    _git(root, "commit", "-m", "later on main")
+    _git(root, "switch", "feature")
+    context = ProjectContext.local(root)
+
+    view = list_changes(context, "branch", patches=True)
+    assert view["baseline"] == "main"
+    assert {row["path"] for row in view["changes"]} == {"committed.txt", "new.txt", "tracked.txt"}
+    assert all(row["capabilities"] == {} for row in view["changes"])
+    assert "+one" in next(row["patch"] for row in view["changes"] if row["path"] == "committed.txt")
+    assert "+one" in change_patch(context, "committed.txt", "branch")["patch"]
+    with pytest.raises(DiffError, match="reading only"):
+        apply_action(context, action="discard", scope="branch", paths=["committed.txt"],
+                     expected_revision=view["revision"], confirm=True)
+
+
+def test_on_the_main_branch_the_branch_scope_starts_at_what_was_pushed(tmp_path):
+    root = _repo(tmp_path)
+    _git(root, "branch", "-M", "main")
+    context = ProjectContext.local(root)
+    assert list_changes(context, "branch")["baseline"] == "HEAD"
+    _git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    (root / "committed.txt").write_text("one\n")
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", "not pushed")
+    view = list_changes(context, "branch")
+    assert view["baseline"] == "origin/main"
+    assert "committed.txt" in {row["path"] for row in view["changes"]}
+
+
+def test_a_listing_brings_short_diffs_and_leaves_long_ones_closed(tmp_path):
+    root = _repo(tmp_path)
+    (root / "short.txt").write_text("a\n")
+    (root / "long.txt").write_text("line\n" * 1000)
+    rows = {row["path"]: row for row in list_changes(ProjectContext.local(root), "unstaged", patches=True)["changes"]}
+    assert "+a" in rows["short.txt"]["patch"]
+    assert "patch" not in rows["long.txt"]
+    assert all("patch" not in row for row in list_changes(ProjectContext.local(root), "unstaged")["changes"])

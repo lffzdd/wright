@@ -1,4 +1,5 @@
 import { formatTokens } from "../../numbers";
+import { isImeComposing, trapTabKey } from "../ui/keyboard";
 import { ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Copy, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -206,7 +207,11 @@ export function ContextRequestDialog({
 
   return createPortal(<div className="ctx-request-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="ctx-request" role="dialog" aria-modal="true" aria-labelledby="ctx-request-title" ref={dialog} tabIndex={-1}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
+      onKeyDown={(event) => {
+        if (isImeComposing(event)) return;
+        trapTabKey(dialog.current, event);
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
+      }}>
       <header className="ctx-request-bar">
         <h2 id="ctx-request-title">{title ?? tr("web.context.full_request")}</h2>
         {data ? <span className="ctx-legend-tokens" title={`${exact.format(headline)} tok`}>{formatTokens(headline)}{data.limit ? ` / ${formatTokens(data.limit)}` : ""}</span> : null}

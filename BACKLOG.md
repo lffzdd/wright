@@ -6,9 +6,14 @@
 ## 验证
 
 ### Flash 偶尔省略代码引用的行号
-- 现状：DeepSeek Flash 的 chat 协议在 `reference` 场景中调用了 grep，最终回复未通过 `settings.py:4` 引用检查。两次独立复跑通过。
+- 现状：DeepSeek Flash 的 chat 协议在 `reference` 场景中调用了 grep，最终回复未通过 `settings.py:4` 引用检查。两次独立复跑通过。`gpt-6-luna` 在 2026-12-26 也出现一次，随后 4 次全过。
 - 为什么没做：提醒链路没有改动代码引用格式，现有矩阵只输出检查失败原因。
 - 什么时候做：调整引用提示或验证器时保留失败样本的最终回答，区分缺行号和检查器不识别的引用格式。
+
+### gpt-6-luna 偶尔把工具参数写进回答
+- 现状：回答开头多出一段 `{"steps":[...]}`，是本该发给 `update_plan` 的参数。本机会话的 423 段模型文字里有 3 段，其中 2 段是最终回答。计划不受影响，但用户会看到这段内容。
+- 为什么没做：文字是边生成边显示的，只能事后删掉；按“像工具参数”去删，可能误删用户要的 JSON。
+- 什么时候做：换默认模型后先重测；仍然出现时，只处理能通过 `update_plan` 参数校验、后面还跟着正文的开头。
 
 ### 模糊删除请求偶尔没有触发澄清工具
 - 现状：DeepSeek Flash 的 chat 和 messages 协议在 `ambiguous_delete` 中都出现过没有调用 `ask_user` 的情况，当次临时目录中的报告均保留。2026-12-20 在 `89b8662` 和 `c0f7eaa` 上各跑 20 次，都是 14/20（chat、messages 各 10 次），失败率约三成，和记忆改动无关；单次矩阵里的失败不能当作回归。
@@ -80,6 +85,12 @@
 - 什么时候做：优先级很低，主流编程 Agent 基本不做。要做的话：设置项默认关；回合结束后用便宜的模型另起一次调用生成，不让主模型在回复末尾顺带写（会污染回复和上下文）；接到现有 `suggestions` 口
 - 相关：`web/src/components/timeline/TurnFooter.tsx`、`web/src/types.ts`（`TimelineItem.suggestions`）
 
+### 旁问只有网页有，也不能查文件
+
+- 现状：网页里可以边跑任务边问（`Asides`、`application/agent/aside.py`），回答只根据对话里已有的内容，不调用工具，关掉会话就没了。TUI 没有入口。
+- 为什么没做：先看用得多不多；让它读文件要另开一套只读工具循环，和主任务同时跑还要考虑审批。
+- 什么时候做：有人在终端里需要，或回答经常是“对话里没有这个信息”时。TUI 用 `/btw 问题`，接同一个 `service.asides`。
+
 ## 浏览器
 
 ### 不支持 Windows，也没有实时画面
@@ -116,12 +127,6 @@
 - 什么时候做：在真实编辑器里用时遇到冲突，再先做“缓冲区和磁盘不同就提醒”
 - 相关：`src/wright/interfaces/acp/session.py`、`docs/architecture/acp.md`
 
-### 编辑器里几处不影响使用的显示问题
-- 现状：`/help` 会列出编辑器里没有的命令，`/history` 没有任何输出；不认识的斜杠命令会当成普通消息发给模型；重新打开会话时看不到以前发的图片；后台命令的卡片在命令还没结束时就显示完成
-- 为什么没做：都不影响结果，先修了会丢信息或违反协议的问题
-- 什么时候做：下次改编辑器接入时一起处理
-- 相关：`src/wright/interfaces/acp/`
-
 ## 设置
 
 ### 项目 `.env` 白名单和 settings 分层是两套机制
@@ -150,12 +155,6 @@
 - 为什么没做：整台电脑只读挂载在沙箱里，直接放开会让命令连上用户其他程序的 socket（`/tmp` 和 `/run` 以外的位置）。需要 Landlock 或 seccomp 通知来按路径判断，要在真实 Linux 上做
 - 什么时候做：有人在 Linux 上用 tsx 等工具受阻时，或下次改 Linux 沙箱时
 - 相关：`infrastructure/runtime/sandbox.py` 的 `egress_socket_filter`、`offline_socket_filter`
-
-### `server &` 留下的进程在 Linux 沙箱里可能活不下来
-
-- 现状：命令自己结束后，留下的进程在 macOS 上会转为后台命令。Linux 沙箱用了 bubblewrap 的 `--unshare-pid`，主进程退出时这些进程可能跟着被结束，命令却显示成功。这是读代码的推断，没有实测
-- 为什么没做：开发机没有 Linux 环境，也没有容器工具
-- 什么时候做：下次能跑 Linux（CI 或虚拟机）时，先在 `tests/runtime/test_native_sandbox.py` 加一条复现测试，再决定由启动器等待剩下的子进程，还是提示改用 `run_in_background`
 
 ### 新项目第一次装 Python 依赖，在 Linux 上仍要重新下载
 - 现状：下载缓存按项目分开。macOS 上 uv 已经能复用用户下载过的包（82 个包的 `uv sync` 从 8.7 秒降到 0.6 秒），Linux 上没有。npm 在各平台都能复用锁文件里列出的包

@@ -26,6 +26,7 @@ _FENCED = re.compile(r"(^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\2[`~]*[ \t]*$|\Z))", r
 
 _FILE_LINK = re.compile(r"\]\(file://", re.IGNORECASE)
 _WEB_LINK = re.compile(r"[a-z][a-z0-9+.-]+:|#", re.IGNORECASE)
+_DRIVE = re.compile(r"/[a-z]:[\\/]", re.IGNORECASE)  # as in file:///C:/repo
 _LINE = re.compile(r"(?::\d+(?::\d+|[-–]\d+)?|#L\d+(?:-L?\d+)?)$")
 
 # ``**`` around text without another ``**``, where code and escaped characters count as text.
@@ -77,6 +78,17 @@ def _name_files(tokens: list[Token]) -> None:
             token.children = _named(token.children)
 
 
+def _absolute(path: str) -> bool:
+    """Also ``/repo/a.csv`` on Windows, where that names no drive but still no place in the project."""
+    return path.startswith("/") or PurePath(path).is_absolute()
+
+
+def _address(path: str) -> str:
+    """The address of a file. The one of ``C:\\repo`` begins with ``file:///C:``."""
+    plain = PurePath(_LINE.sub("", path)).as_posix()
+    return "file://" + quote(plain if plain.startswith("/") else f"/{plain}", safe="/:")
+
+
 def _named(tokens: list[Token]) -> list[Token]:
     shown: list[Token] = []
     start = 0  # where the text of the open link begins
@@ -85,15 +97,15 @@ def _named(tokens: list[Token]) -> list[Token]:
         if token.type == "link_open":
             href = unquote(str(token.attrs.get("href", "")))
             local = re.sub(r"^sandbox:(//(?=/))?", "", href, flags=re.IGNORECASE)
-            path = "" if _WEB_LINK.match(local) else local
+            path = "" if _WEB_LINK.match(local) else local.removeprefix("/") if _DRIVE.match(local) else local
             start = len(shown) + 1
-            if path and PurePath(path).is_absolute():
-                token.attrs["href"] = "file://" + quote(_LINE.sub("", PurePath(path).as_posix()))
+            if path and _absolute(path):
+                token.attrs["href"] = _address(path)
             elif path:
                 continue
         elif token.type == "link_close" and path:
             text = "".join(part.content for part in shown[start - 1:])
-            if PurePath(path).is_absolute():
+            if _absolute(path):
                 shown.append(token)
             if PurePath(_LINE.sub("", path)).name not in text:
                 shown.append(Token("text", "", 0, content=f" ({path})"))

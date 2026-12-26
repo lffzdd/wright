@@ -131,7 +131,13 @@ def test_api_requires_cookie_origin_and_sets_security_headers(tmp_path):
     client, _auth = _authenticated_client(tmp_path / "other")
     response = client.get("/api/v1/project")
     assert response.status_code == 200
-    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+    policy = response.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in policy
+    # Only pages of this machine can be shown inside the console.
+    frames = next(part.split() for part in policy.split("; ") if part.startswith("frame-src"))
+    assert frames[1:] == [
+        "'self'", "http://localhost:*", "https://localhost:*", "http://127.0.0.1:*", "https://127.0.0.1:*",
+    ]
 
 
 def test_websocket_replays_events_after_authenticated_connect(tmp_path):
@@ -838,3 +844,21 @@ def test_two_consoles_on_one_host_do_not_sign_each_other_out(tmp_path):
         client.cookies.clear()
         client.cookies.update(jar)
         assert client.get("/api/v1/project").status_code == 200
+
+
+def test_a_project_file_opens_in_the_editor_and_nothing_outside_it(tmp_path, monkeypatch):
+    from wright.application.composition import settings as composition
+
+    opened = []
+    monkeypatch.setattr(composition.SystemFileOpener, "open_at", lambda self, path, **how: opened.append((path, how)))
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "a.py").write_text("x = 1\n")
+    (tmp_path / "secret.txt").write_text("no\n")
+
+    composition.open_in_editor(root, "a.py", 3)
+    assert opened == [((root / "a.py").resolve(), {"folder": root.resolve(), "line": 3, "editor": "auto"})]
+    for path in ("../secret.txt", "missing.py", "."):
+        with pytest.raises(ValueError):
+            composition.open_in_editor(root, path)
+    assert len(opened) == 1

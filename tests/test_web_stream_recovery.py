@@ -220,6 +220,7 @@ def test_a_reload_mid_turn_shows_what_the_open_page_shows():
         for item, fields in zip(actual, wanted, strict=True):
             _includes(item, fields)
     assert [notice["text"] for notice in view["notices"]] == expected["notices"]
+    assert view["asides"] == expected["asides"]
 
 
 def test_a_new_context_size_alone_keeps_the_usage_of_the_last_request():

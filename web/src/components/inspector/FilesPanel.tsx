@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useT } from "../../i18n";
 import { markRevealed } from "../ui/revealMark";
 import { SegmentedControl } from "../ui/SegmentedControl";
+import { isImeComposing } from "../ui/keyboard";
 import { FilePreview } from "./FilePreview";
 import { FilesSplit } from "./FilesSplit";
 import { FileSearchResults, type SearchResults } from "./FileSearchResults";
@@ -19,7 +20,6 @@ export { isWorkUse };
 type Branch = { status: "loading"; entries?: TreeEntry[] }
   | { status: "error"; error: string }
   | { status: "ready"; entries: TreeEntry[] };
-type FileMeta = { size?: number; additions?: number; deletions?: number };
 
 /** The refresh icon spins at least this long, so a fast reload still reads as one. */
 const MIN_SPIN_MS = 500;
@@ -37,18 +37,19 @@ const rowClass = (...parts: Array<string | false | undefined>) => ["tree-row fil
 
 export function FilesPanel({
   sessionKey, canReadFiles, historyOnly, accessedFiles, accessCounts, readTree, readFile, searchFiles, filePath,
-  focusLine, openFile, changes, openChanges, projectName, projectRoot, showCall, onReference,
+  focusLine, openFile, changes, openChanges, projectName, projectRoot, showCall, onReference, onKeep,
 }: {
   sessionKey: string;
   canReadFiles: boolean;
   historyOnly: boolean;
   accessedFiles: AccessedFile[];
   accessCounts: Record<string, number>;
-  fileMeta: (path: string) => FileMeta;
   readTree: (path: string) => Promise<{ entries: TreeEntry[] }>;
   readFile: (path: string) => Promise<{ content: string; binary?: boolean; picture?: string }>;
   searchFiles: (query: string) => Promise<Array<{ path: string }>>;
   filePath: string;
+  /** Gives a file a tab of its own; a double click on its row asks for it too. */
+  onKeep?: (path: string) => void;
   /** A line to scroll to and mark in the open file. */
   focusLine?: number;
   openFile: (path: string) => void;
@@ -104,11 +105,16 @@ export function FilesPanel({
     });
   }, [readTree]);
 
+  const prevSessionKey = useRef<string | null>(null);
   useEffect(() => {
     ++generation.current;
+    const switched = prevSessionKey.current !== sessionKey;
+    prevSessionKey.current = sessionKey;
     const saved = expandedBySession.get(sessionKey) ?? [];
-    setBranches({}); setExpanded(new Set(saved)); setQuery(""); setSearchOpen(false); setResults(null);
-    setRevealPath(null); setView("tree");
+    if (switched) {
+      setBranches({}); setExpanded(new Set(saved)); setQuery(""); setSearchOpen(false); setResults(null);
+      setRevealPath(null); setView("tree");
+    }
     if (canReadFiles) { load(""); for (const path of saved) load(path); }
   }, [sessionKey, canReadFiles, load]);
 
@@ -258,7 +264,7 @@ export function FilesPanel({
       const shared = { "data-path": entry.path, role: "treeitem", "aria-level": depth + 1, style: pad,
         title: absolutePath(entry.path, projectRoot) };
       const marks = [entry.ignored && "files-ignored",
-        filePath === entry.path && "active"];
+        filePath === entry.path && "sel"];
       if (entry.kind === "dir") {
         const open = expanded.has(entry.path);
         const changedCount = changedDirs.get(entry.path) ?? 0;
@@ -318,14 +324,17 @@ export function FilesPanel({
   // The open file sits beside the tree (or under it when narrow), so both stay in view.
   const file = filePath ? <FilePreview path={filePath} canRead={canReadFiles} readFile={readFile} focusLine={focusLine}
     status={changeStatus.get(filePath)} usage={accessedFiles.find((item) => item.path === filePath && item.access !== "list")}
-    showCall={showCall} onClose={() => openFile("")} openChanges={openChanges} onReference={onReference} /> : undefined;
+    showCall={showCall} onKeep={onKeep && (() => onKeep(filePath))} onClose={() => openFile("")} openChanges={openChanges} onReference={onReference} /> : undefined;
   const browser = <>
     {historyOnly && !canReadFiles && <p className="hint">{tr("web.inspector_history_files")}</p>}
     <div className={`pane-head files-project-head${searchVisible ? " searching" : ""}`}>
       {searchVisible ? <label className="files-filter">
         <MagnifyingGlass size={13} aria-hidden="true" />
         <input type="search" autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr("web.files.filter")} aria-label={tr("web.files.filter")}
-          onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeSearch(); } }}
+          onKeyDown={(event) => {
+            if (isImeComposing(event)) return;
+            if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeSearch(); }
+          }}
           onBlur={() => { if (!query) setSearchOpen(false); }} />
         <button type="button" className="files-filter-clear" onMouseDown={(event) => event.preventDefault()} onClick={closeSearch} aria-label={tr("web.files.clear_filter")} title={tr("web.files.clear_filter")}><X size={12} /></button>
       </label> : <>
@@ -351,7 +360,11 @@ export function FilesPanel({
     </div>
     {body()}
   </>;
-  return <div className={`files-panel${file ? " has-file" : ""}`} onKeyDown={onPanelKey}>
+  return <div className={`files-panel${file ? " has-file" : ""}`} onKeyDown={onPanelKey}
+    onDoubleClick={(event) => {
+      const row = (event.target as HTMLElement).closest<HTMLElement>("[data-path]:not([data-dir]):not(:disabled)");
+      if (row?.dataset.path) onKeep?.(row.dataset.path);
+    }}>
     <FilesSplit browser={browser} file={file} />
   </div>;
 }

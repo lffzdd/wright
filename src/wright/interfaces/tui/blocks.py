@@ -11,6 +11,7 @@ from typing import Any
 
 from rich.text import Text
 from textual.content import Content
+from textual.message import Message
 from textual.widgets import Collapsible, Static
 
 from ...domain.model.session.user_command import is_user_command_id
@@ -86,6 +87,12 @@ class UserBlock(Static):
     def copy_text(self) -> str:
         return self._text
 
+    def view_title(self) -> Content:
+        return row_title("done", t("tui.viewer.message"), "")
+
+    def view_body(self) -> Any:
+        return Text(self._text)
+
 
 class AssistantBlock(Static):
     def __init__(self, text: str = "", *, draft: bool = False) -> None:
@@ -106,6 +113,13 @@ class AssistantBlock(Static):
     def copy_text(self) -> str:
         return self._text
 
+    def view_title(self) -> Content:
+        return row_title("running" if self.has_class("draft") else "done", t("tui.viewer.answer"), "")
+
+    def view_body(self) -> Any:
+        return _format_assistant_text(self._text, draft=self.has_class("draft"))
+
+
 def fold_in_place(card: Collapsible, collapsed: bool) -> None:
     """Open or close a card without the scrolling that a reader's click on it causes."""
     card.set_reactive(Collapsible.collapsed, collapsed)
@@ -117,6 +131,13 @@ def fold_in_place(card: Collapsible, collapsed: bool) -> None:
 class Card(Collapsible):
     """One line that opens. The mark in its title stands for the state, so there is no arrow."""
 
+    class Clicked(Message):
+        """The title keeps a click to itself. Cards also open by themselves, which is no click."""
+
+        def __init__(self, card: Card) -> None:
+            super().__init__()
+            self.card = card
+
     def __init__(self, body: Static, title: Content, *, collapsed: bool, classes: str) -> None:
         super().__init__(
             body, title=title, collapsed=collapsed, collapsed_symbol="", expanded_symbol="", classes=classes,
@@ -126,6 +147,13 @@ class Card(Collapsible):
         # The conversation is walked entry by entry, so its titles are no stops of their own.
         for title in self.query("CollapsibleTitle"):
             title.can_focus = False
+
+    def on_collapsible_title_toggle(self) -> None:
+        self.post_message(self.Clicked(self))
+
+    def view_title(self) -> Content:
+        title = self.title
+        return title if isinstance(title, Content) else Content(str(title))
 
 
 class ReasoningBlock(Card):
@@ -162,6 +190,9 @@ class ReasoningBlock(Card):
     def copy_text(self) -> str:
         return self._text
 
+    def view_body(self) -> Any:
+        return Text(self._text)
+
     def refresh_language(self) -> None:
         self.title = self._heading()
 
@@ -195,6 +226,9 @@ class SubagentBlock(Card):
     def copy_text(self) -> str:
         return f"{self.title}\n\n{self._details(self._event)}"
 
+    def view_body(self) -> Any:
+        return self._details(self._event)
+
     def apply(self, event: dict[str, Any]) -> None:
         self._event = event
         self.title = self._heading(event)
@@ -210,6 +244,12 @@ class SystemBlock(Static):
 
     def copy_text(self) -> str:
         return self._text
+
+    def view_title(self) -> Content:
+        return row_title("error" if self.code == TURN_FAILED else "done", t("tui.viewer.notice"), "")
+
+    def view_body(self) -> Any:
+        return Text(self._text)
 
 class TaskUsageBlock(Static):
     """Ends a turn: how long it took and what it used."""
@@ -256,3 +296,6 @@ class ToolBlock(Card):
 
     def copy_text(self) -> str:
         return call_text(self.tool)
+
+    def view_body(self) -> Any:
+        return _tool_body(self.tool, whole=True)

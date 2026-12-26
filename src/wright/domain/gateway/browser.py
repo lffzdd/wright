@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, Protocol
 
 from .runtime_protocols import EgressDecider
@@ -32,4 +33,20 @@ class BrowserEngine(Protocol):
 
 BrowserEngineFactory = Callable[[EgressDecider], BrowserEngine]
 
-__all__ = ["BrowserEngine", "BrowserEngineFactory", "BrowserError"]
+
+class PageFiles(Protocol):
+    """Files of the project as pages, served to the browser only."""
+
+    @property
+    def port(self) -> int | None: ...
+
+    def find(self, named: str) -> Path | None:
+        """The file that ``named`` means, or None when it is an address or there is no such file."""
+        ...
+
+    def address(self, page: Path) -> str: ...
+
+    def close(self) -> None: ...
+
+
+__all__ = ["BrowserEngine", "BrowserEngineFactory", "BrowserError", "PageFiles"]

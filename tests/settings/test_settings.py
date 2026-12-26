@@ -60,6 +60,7 @@ _LEGACY = {
     "WRIGHT_UI_MONO_FONT": ("ui.mono_font", "system", "system"),
     "WRIGHT_UI_CODE_WRAP": ("ui.code_wrap", "1", True),
     "WRIGHT_UI_TERMINAL_DOCK": ("ui.terminal_dock", "bottom", "bottom"),
+    "WRIGHT_UI_FILE_EDITOR": ("ui.file_editor", "zed", "zed"),
     "WRIGHT_UI_REDUCE_MOTION": ("ui.reduce_motion", "1", True),
     "WRIGHT_UI_SHORTCUTS": ("ui.shortcuts", "settings=Mod+KeyG", ("settings=Mod+KeyG",)),
     "WRIGHT_SESSION_REPLY_LANGUAGE": ("session.reply_language", "en", "en"),

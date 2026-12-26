@@ -1,6 +1,7 @@
 import { ListBullets, X } from "@phosphor-icons/react";
 import { memo, useEffect, useRef, useState, type RefObject } from "react";
 import { useT } from "../../i18n";
+import { isImeComposing } from "../ui/keyboard";
 import type { TocItem } from "./toc";
 
 function useOutlineActiveScroll(activeId: string | null, listRef: RefObject<HTMLElement | null>) {
@@ -58,7 +59,12 @@ export const ConversationOutline = memo(function ConversationOutline({
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   useEffect(() => {
     if (!pinned) return;
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onPin(false); };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isImeComposing(event) || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onPin(false);
+    };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [pinned, onPin]);

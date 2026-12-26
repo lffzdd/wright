@@ -1,6 +1,5 @@
 """Commands that serve on a port: what the call reports about them."""
 
-import os
 import socket
 import subprocess
 import sys
@@ -149,13 +148,16 @@ def test_the_ports_of_a_process_group_are_found():
 
     script = "import socket, time\na = socket.create_server(('127.0.0.1', 0))\nprint(a.getsockname()[1], flush=True)\ntime.sleep(30)"
     server = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True, start_new_session=True)
+    other = subprocess.Popen(["sleep", "30"], start_new_session=True)
     try:
         port = int(server.stdout.readline())
         assert listening_ports(server.pid) == {port}
-        assert port not in listening_ports(os.getpid())
+        # Another command, as the test itself would count the server among its descendants.
+        assert listening_ports(other.pid) == frozenset()
     finally:
-        server.kill()
-        server.wait()
+        for process in (server, other):
+            process.kill()
+            process.wait()
         server.stdout.close()
 
 

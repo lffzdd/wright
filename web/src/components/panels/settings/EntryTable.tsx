@@ -1,4 +1,5 @@
 import { Icon } from "../../ui/Icon";
+import { isImeComposing } from "../../ui/keyboard";
 import { useEffect, useId, useRef, useState, type FocusEvent } from "react";
 import { useT } from "../../../i18n";
 
@@ -97,7 +98,10 @@ export function EntryTable({ label, format, stored, disabled, suggestions = [], 
           disabled={disabled}
           spellCheck={false}
           onChange={(event) => edit(row.id, index, event.target.value)}
-          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(rows); } }}
+          onKeyDown={(event) => {
+            if (isImeComposing(event)) return;
+            if (event.key === "Enter") { event.preventDefault(); commit(rows); }
+          }}
         />)}
         <button type="button" className="icon-button entry-remove" aria-label={tr("web.entries.remove", { row: rowIndex + 1 })} disabled={disabled}
           onClick={() => commit(rows.filter((item) => item.id !== row.id))}>

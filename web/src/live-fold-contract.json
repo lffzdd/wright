@@ -27,7 +27,10 @@
     {"at": "2026-12-06T10:00:10.600000+00:00", "type": "tool.finished", "payload": {"call_id": "k1", "name": "read", "ok": true, "agent_depth": 1, "agent_task_id": "task-1"}},
     {"at": "2026-12-06T10:00:10.700000+00:00", "type": "system.notice", "payload": {"text": "Only the child's business.", "agent_depth": 1, "agent_task_id": "task-1"}},
     {"at": "2026-12-06T10:00:11.000000+00:00", "type": "content.delta", "payload": {"piece": "Writing", "agent_depth": 1, "agent_task_id": "task-1"}},
-    {"at": "2026-12-06T10:00:12.000000+00:00", "type": "system.notice", "payload": {"text": "From this turn."}}
+    {"at": "2026-12-06T10:00:12.000000+00:00", "type": "system.notice", "payload": {"text": "From this turn."}},
+    {"at": "2026-12-06T10:00:09.500000+00:00", "type": "aside.updated", "payload": {"asides": [{"id": "q1", "question": "Why?", "answer": "", "status": "running"}]}},
+    {"at": "2026-12-06T10:00:09.600000+00:00", "type": "aside.delta", "payload": {"id": "q1", "piece": "Because "}},
+    {"at": "2026-12-06T10:00:09.700000+00:00", "type": "aside.delta", "payload": {"id": "q1", "piece": "it"}}
   ],
   "expected": {
     "started_at": "2026-12-06T10:00:00.000000+00:00",
@@ -51,6 +54,7 @@
       {"call_id": "k1", "phase": "succeeded"},
       {"call_id": "k2", "phase": "running", "approval": "allow"}
     ],
+    "asides": [{"id": "q1", "question": "Why?", "answer": "Because it", "status": "running"}],
     "notices": [
       "From the opening.",
       "From this turn."

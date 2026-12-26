@@ -83,6 +83,10 @@ class RewindRequest(BaseModel):
     files_revision: str | None = None
 
 
+class AsideRequest(BaseModel):
+    question: str
+
+
 class ForkRequest(BaseModel):
     # Omitted: copy the whole conversation.
     message_id: str | None = None
@@ -113,6 +117,8 @@ class PreferenceRequest(BaseModel):
 # Kept in step with web/src/components/inspector/inspectorWidth.ts.
 INSPECTOR_WIDTH_RANGE = (280, 800)
 SIDEBAR_WIDTH_RANGE = (180, 400)
+
+ChangeScope = Literal["working", "unstaged", "staged", "branch"]
 
 
 class ChangeActionRequest(BaseModel):
@@ -398,6 +404,32 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
+    @router.post("/sessions/{session_id}/asides")
+    def ask_aside(session_id: str, body: AsideRequest, request: Request) -> dict[str, Any]:
+        """Ask about the conversation without adding to it. The answer arrives as ``aside.*`` events."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).ask_aside(body.question)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/asides/stop")
+    def stop_aside(session_id: str, request: Request) -> dict[str, Any]:
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).stop_aside()
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.delete("/sessions/{session_id}/asides")
+    def clear_asides(session_id: str, request: Request) -> dict[str, Any]:
+        """Forget the side questions; one being answered stops."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).clear_asides()
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
     @router.post("/sessions/{session_id}/mcp/{name}")
     def set_mcp_server(session_id: str, name: str, body: McpServerRequest, request: Request) -> dict[str, Any]:
         """Turn one MCP server on or off for this conversation."""
@@ -581,10 +613,10 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         }
 
     @router.get("/sessions/{session_id}/changes")
-    def changes(session_id: str, request: Request, scope: Literal["working", "unstaged", "staged"] = "working") -> dict[str, Any]:
+    def changes(session_id: str, request: Request, scope: ChangeScope = "working", patches: bool = False) -> dict[str, Any]:
         _require_auth(request, auth)
         try:
-            return run_on_session(manager.get(session_id), "changes", scope)
+            return run_on_session(manager.get(session_id), "changes", scope, patches)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except DiffError as exc:
@@ -603,7 +635,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.get("/sessions/{session_id}/changes/{path:path}")
-    def change(session_id: str, path: str, request: Request, scope: Literal["working", "unstaged", "staged"] = "working") -> dict[str, Any]:
+    def change(session_id: str, path: str, request: Request, scope: ChangeScope = "working") -> dict[str, Any]:
         _require_auth(request, auth)
         try:
             return run_on_session(manager.get(session_id), "change_patch", path, scope)

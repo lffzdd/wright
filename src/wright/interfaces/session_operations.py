@@ -33,15 +33,16 @@ from ..application.workspace.session_commands import (
     sandbox_action,
     session_grants,
 )
+from ..application.workspace.timeline import last_turn_changes, last_turn_patch
 from .run_report import report_run
 from .session_handle import RuntimeManagerError, session_handle
 
 # Methods of SessionHandle whose arguments and results can cross as they are.
 _HANDLE_METHODS = (
-    "cancel", "cancel_all", "cancel_queued", "cancel_subagent", "command_status", "context_detail",
+    "ask_aside", "cancel", "cancel_all", "cancel_queued", "cancel_subagent", "clear_asides", "command_status", "context_detail",
     "context_request", "reconnect_mcp_server", "recorded_request", "remove_attachment", "respond", "rewind", "rewind_files",
     "set_effort", "set_execution_policy", "set_mcp_server", "set_model", "set_skill", "skills", "snapshot", "start_plan",
-    "stop_background", "subagent_timeline", "submit", "summary", "trust_mcp_server", "trust_project_hooks", "turn_requests", "upload_attachment", "upload_document",
+    "stop_aside", "stop_background", "subagent_timeline", "submit", "summary", "trust_mcp_server", "trust_project_hooks", "turn_requests", "upload_attachment", "upload_document",
 )
 
 
@@ -93,7 +94,7 @@ _OPERATIONS: dict[str, Callable[..., Any]] = {
     ),
     "attachment_thumbnail": _file("attachment_thumbnail_path", lambda _record: {"media_type": "image/webp"}),
     "artifact_file": _file("artifact_path", lambda ref: {"media_type": ref.media_type, "filename": ref.name}),
-    "changes": lambda handle, scope: list_changes(handle.runtime.project_context, scope),
+    "changes": lambda handle, scope, patches=False: list_changes(handle.runtime.project_context, scope, patches),
     "change_patch": lambda handle, path, scope: change_patch(handle.runtime.project_context, path, scope),
     "change_action": _on_service(git_action),
     "grants": _on_service(session_grants),
@@ -103,6 +104,8 @@ _OPERATIONS: dict[str, Callable[..., Any]] = {
     "sandbox": _on_service(sandbox_action),
     "review": _journal("projection"),
     "review_patch": _journal("patch"),
+    "turn_changes": lambda handle: last_turn_changes(handle.runtime.session_state),
+    "turn_patch": lambda handle, path: last_turn_patch(handle.runtime.session_state, path),
     "review_action": _on_service(review_action),
     "reject_command": _reject_command,
     "report_run": report_run,

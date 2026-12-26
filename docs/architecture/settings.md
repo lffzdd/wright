@@ -73,7 +73,7 @@ sessions.
 The schema lives in `domain/model/settings.py` (`SETTING_SPECS`); this table
 follows it. `skills.disabled` drops those skills from the catalog the model
 sees and makes `load_skill` refuse them; it is read on every request, so the
-Context tab's switches take effect on the next one. A body loaded before the
+Context panel's switches take effect on the next one. A body loaded before the
 switch stays in the conversation. The `memory.*` switches are described in [memory.md](memory.md#配置); a
 project file cannot set them, so a cloned repository cannot turn memory back
 on. `mcp.trust_project`, `sandbox.*` and `hooks.*` are about trust and
@@ -84,7 +84,9 @@ environment accept `1/true/yes/on` and `0/false/no/off`.
 
 Web preferences in `settings.json` use the `ui` section. The user layer holds
 `send_key`, `restore_session`, `notifications`, `approval_sound`, `accent`,
-`message_size`, `mono_font`, `code_wrap`, `terminal_dock`, `reduce_motion` and `shortcuts`.
+`message_size`, `mono_font`, `code_wrap`, `terminal_dock`, `file_editor`, `reduce_motion`
+and `shortcuts`. `file_editor` picks the code editor that Web opens files in; `auto` takes the one in
+`$VISUAL` or `$EDITOR` when it has a window, or else the first one installed.
 See `.env.example` for their environment overrides. `ui.terminal_notifications`
 (`auto`, `bell` or `off`) is for the CLI and TUI: how they call you when a turn ends or waits
 for you while the terminal is not in view. User-only

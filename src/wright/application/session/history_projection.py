@@ -18,19 +18,12 @@ from ...domain.model.session.user_command import (
     UserCommand,
     parse_user_command,
 )
+from ..session_runtime.attachments import public_attachments
 from ..session_runtime.tool_projection import tool_phase
 from ..session_runtime.wake import WAKE_SOURCE
 
 _USER_SOURCE = "user_input"
 _NO_MESSAGE: dict[str, Any] = {"text": "", "index": 0, "message_id": "", "attachment_ids": []}
-
-
-def public_attachment(record: Any) -> dict[str, Any]:
-    """Attachment fields a UI may show. Storage locations stay on the server."""
-
-    data = record.to_dict() if hasattr(record, "to_dict") else dict(record)
-    data.pop("storage_path", None)
-    return data
 
 
 def _without_storage(value: Any) -> Any:
@@ -117,7 +110,7 @@ def project_history(
         # A turn that an event started answers no message of its own.
         woken = getattr(getattr(session, "runs", {}).get(run_id), "source", "") == WAKE_SOURCE
         user_text = _NO_MESSAGE if woken else _user_text(records, position)
-        attachments = attachment_summaries(session, user_text["attachment_ids"])
+        attachments = public_attachments(session, user_text["attachment_ids"])
         item: dict[str, Any] = {
             "turn_id": identity,
             "run_id": run_id,
@@ -269,10 +262,3 @@ def _run_tools(session: Any, run_id: str) -> list[dict[str, Any]]:
             tool.update(_without_storage(execution.result.to_dict()))
         tools.append(tool)
     return tools
-
-
-def attachment_summaries(session: Any, attachment_ids: list[str]) -> list[dict[str, Any]]:
-    if not attachment_ids:
-        return []
-    records = session.attachment_records(attachment_ids)
-    return [public_attachment(record) for record in records]

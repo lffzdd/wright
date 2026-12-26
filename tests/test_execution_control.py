@@ -1,10 +1,7 @@
 """Contract tests for the three model-facing execution tool families."""
 
 import json
-import os
 import time
-
-import pytest
 
 from tests.runtime_helpers import posix_only
 from wright.application.command.execution import CommandExecution
@@ -118,10 +115,11 @@ def test_a_command_that_leaves_something_running_returns_when_it_ends_itself(tmp
 @posix_only
 def test_without_a_background_what_a_command_leaves_running_is_stopped(tmp_path):
     executor = _executor(_session(tmp_path), allow_background=False)
-    done = _call(executor, "shell", command="sleep 30 & echo $!", timeout=20)
+    done = _call(executor, "shell", command="while sleep 0.1; do echo on >> beat; done & sleep 0.3", timeout=20)
     assert done.ok and done.data["returncode"] == 0 and "was stopped" in done.data["message"] and "command_id" not in done.data
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(done.data["output"]), 0)
+    written = (tmp_path / "beat").read_text()
+    time.sleep(0.5)
+    assert written and (tmp_path / "beat").read_text() == written
 
 
 @posix_only

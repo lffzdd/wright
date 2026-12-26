@@ -418,7 +418,8 @@ export type ContextBreakdown = {
 
 export type ReviewChange = {
   path: string;
-  state: string;
+  /** Missing for the changes of one turn, which are for reading. */
+  state?: string;
   origin?: string;
   kind?: string;
   display_kind?: string;
@@ -433,12 +434,13 @@ export type ReviewChange = {
   can_revert?: boolean;
   reason?: string;
   committed?: boolean;
+  patch?: string;
   /** The tool calls that changed it, oldest first. */
   calls?: { tool_name?: string }[];
 };
 
-export type GitChangeScope = "working" | "unstaged" | "staged";
-export type ChangeScope = GitChangeScope | "session";
+export type GitChangeScope = "working" | "unstaged" | "staged" | "branch";
+export type ChangeScope = GitChangeScope | "session" | "turn";
 export type GitChange = {
   path: string;
   old_path?: string;
@@ -453,6 +455,8 @@ export type GitChange = {
   size?: number;
   reason?: string;
   capabilities?: { stage?: boolean; unstage?: boolean; discard?: boolean; hunk?: boolean };
+  /** The diff, when it is short enough to open with the list. */
+  patch?: string;
 };
 export type ChangesSummary = {
   scope?: GitChangeScope;
@@ -543,6 +547,12 @@ export type BackgroundTask = {
   command?: string;
 };
 
+/** A question asked beside the conversation; it is not part of it. */
+export type Aside = {
+  id: string; question: string; answer: string; status: "running" | "done" | "stopped" | "failed";
+  error?: string; error_code?: string; error_params?: Record<string, string>;
+};
+
 export type Snapshot = {
   stream_id: string;
   last_seq: number;
@@ -553,6 +563,7 @@ export type Snapshot = {
   plan: PlanView;
   pending_interactions: Interaction[];
   notices: Notice[];
+  asides?: Aside[];
   queued_commands: QueuedCommand[];
   queue_depth: number;
   timeline?: TimelineItem[];
@@ -583,7 +594,7 @@ export type Snapshot = {
     request_total_tokens: number | null;
     context_tokens: number | null;
     context_limit: number | null;
-    /** Session totals not sent by the server yet; the context tab shows "—" until they arrive. */
+    /** Session totals not sent by the server yet; the context panel shows "—" until they arrive. */
     cache_read_tokens?: number | null;
     cost_usd?: number | null;
   };

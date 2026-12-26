@@ -603,3 +603,19 @@ def test_discarding_in_a_subdirectory_follows_its_git_attributes(tmp_path, git_w
     (folder / "x.txt").write_bytes(b"one\r\n")
     git(folder, "add", ".")
     assert _source_state(folder, "unstaged", "x.txt")[0] == b"one\r\n"
+
+
+def test_the_review_brings_short_diffs_and_the_other_scopes_are_reachable(env):
+    before = (env.root / "a.txt").read_text()
+    (env.root / "a.txt").write_text("task\n")
+    env.journal.note_text(env.root / "a.txt", before=before, after="task\n", existed=True, call_id="c1", tool_name="edit")
+
+    def review(**params):
+        response = env.client.get(f"{env.base}/review", params=params)
+        assert response.status_code == 200, response.text
+        return {row["path"]: row for row in response.json()["changes"]}
+
+    assert "patch" not in review()["a.txt"]
+    assert "+task" in review(patches=True)["a.txt"]["patch"]
+    assert review(scope="turn") == {}  # no turn ran
+    assert view(env, "branch")["baseline"] == "origin/master"

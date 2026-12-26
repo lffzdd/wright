@@ -52,6 +52,21 @@ def test_handshake_and_streamed_answer(acp):
     assert client.messages[-1] == response
 
 
+def test_unknown_slash_command_is_rejected_instead_of_sent_to_model(acp):
+    client = acp.client()
+    client.start()
+    session = client.new_session()
+
+    error = client.error("session/prompt", sessionId=session, prompt=[{"type": "text", "text": "/not-a-command"}])
+    assert error["code"] == -32602
+    assert "Unknown command /not-a-command" in error["message"]
+
+    acp.script({"content": "valid prompt reached the model"})
+    response = client.prompt(session, "hello")
+    assert response["result"]["stopReason"] == "end_turn"
+    assert client.text() == "valid prompt reached the model"
+
+
 def test_login_is_offered_only_to_clients_that_can_run_a_terminal(acp):
     methods = acp.client().start(auth={"terminal": True})["authMethods"]
     assert [(method["type"], method["args"]) for method in methods] == [("terminal", ["--chatgpt-login"])]
@@ -196,6 +211,8 @@ def test_attached_context_reaches_the_model(acp):
     again.call("session/load", sessionId=session, cwd=str(acp.workspace), mcpServers=[])
     said = again.text("user_message_chunk")
     assert "look at @a.py" in said and "attached by the editor" not in said and "passwd" not in said
+    [picture] = again.pictures()
+    assert picture["mimeType"] == "image/png" and base64.b64decode(picture["data"]).startswith(b"\x89PNG")
 
 
 def test_modes_options_and_commands(acp):
@@ -210,12 +227,77 @@ def test_modes_options_and_commands(acp):
 
     changed = client.call("session/set_config_option", sessionId=session, configId="model", value="fake/other-model")
     assert changed["configOptions"][2]["currentValue"].endswith("other-model")
+    assert all(option["id"] != "effort" for option in changed["configOptions"])
     assert client.error("session/set_config_option", sessionId=session, configId="model", value="nope")["code"] == -32602
     assert client.error("session/set_mode", sessionId=session, modeId="yolo")["code"] == -32602
 
     before = client.text()
     assert client.prompt(session, "/status")["result"]["stopReason"] == "end_turn"
     assert session in client.text()[len(before):]
+
+
+def test_effort_config_option_is_only_offered_for_models_that_take_it(acp):
+    client = acp.client()
+    client.start()
+    opened = client.call("session/new", cwd=str(acp.workspace), mcpServers=[])
+    session = opened["sessionId"]
+    assert all(option["id"] != "effort" for option in opened["configOptions"])
+
+    changed = client.call("session/set_config_option", sessionId=session, configId="model", value="fake/gpt-5")
+    effort = next(option for option in changed["configOptions"] if option["id"] == "effort")
+    assert effort["category"] == "thought_level"
+    assert effort["currentValue"] == "default"
+    assert [item["value"] for item in effort["options"]] == ["default", "low", "medium", "high", "max"]
+
+    updated = client.call("session/set_config_option", sessionId=session, configId="effort", value="high")
+    assert next(option for option in updated["configOptions"] if option["id"] == "effort")["currentValue"] == "high"
+
+    client.prompt(session, "/effort low")
+    shown = client.updates("config_option_update")[-1]["configOptions"]
+    assert next(option for option in shown if option["id"] == "effort")["currentValue"] == "low"
+
+
+def test_help_lists_exactly_the_commands_the_editor_offers(acp):
+    client = acp.client()
+    client.start()
+    session = client.new_session()
+    offered = client.until(
+        lambda m: m.get("params", {}).get("update", {}).get("sessionUpdate") == "available_commands_update",
+    )["params"]["update"]["availableCommands"]
+    names = {command["name"] for command in offered}
+    assert {"help", "tasks", "context", "diff", "compact", "start"} <= names
+    assert not {"history", "copy", "resume", "attach", "quit"} & names
+
+    assert client.prompt(session, "/help")["result"] == {"stopReason": "end_turn"}
+    listed = {line.split()[0][1:] for line in client.text().splitlines() if line.strip().startswith("/")}
+    assert listed and listed <= names
+    assert not acp.requests.exists()  # answered without the model
+
+
+@pytest.mark.parametrize("command", ["/history", "/copy", "/resume"])
+def test_a_terminal_command_is_refused_instead_of_sent_to_the_model(acp, command):
+    client = acp.client()
+    client.start()
+    error = client.prompt(client.new_session(), command)["error"]
+    assert command in error["message"] and "editor" in error["message"]
+    assert not acp.requests.exists()
+
+
+@posix_only
+def test_a_command_in_the_background_can_be_seen_and_stopped(acp):
+    client = acp.client()
+    client.start()
+    session = client.new_session()
+    acp.script(tool("shell", command="echo started; sleep 60", run_in_background=True), {"content": "it runs"})
+    assert client.prompt(session, "serve")["result"] == {"stopReason": "end_turn"}
+    assert "/tasks" in json.dumps(client.call_state("call-1")["content"])
+
+    client.prompt(session, "/tasks")
+    assert "sleep 60" in client.text()
+    client.prompt(session, "/tasks stop 1")
+    assert "Stopped" in client.text()
+    assert client.prompt(session, "/tasks stop")["error"]["code"] == -32602
+    assert client.prompt(session, "/context")["result"] == {"stopReason": "end_turn"}
 
 
 def test_mcp_server_supplied_by_the_client(acp):

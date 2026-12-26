@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from ..rendering.permission import (
     boundary_text,
     private_memory_text,
 )
-from ..rendering.tool import shown_call
+from ..rendering.tool import left_running, shown_call
 
 MAX_TEXT = 20_000
 MAX_TITLE = 160
@@ -46,6 +47,12 @@ def text_block(text: str) -> Json:
     return {"type": "text", "text": text}
 
 
+def user_message(message_id: str, text: str, images: list[Json]) -> list[Json]:
+    """A message of the person: what they wrote, then the pictures that came with it."""
+    blocks = [*([text_block(text)] if text else []), *images]
+    return [{"sessionUpdate": "user_message_chunk", "messageId": message_id, "content": block} for block in blocks]
+
+
 def text_content(text: str) -> Json:
     return {"type": "content", "content": text_block(text)}
 
@@ -58,11 +65,11 @@ def clip(text: str, limit: int = MAX_TEXT) -> str:
     return f"{text[:half]}\n{t('acp.truncated', count=len(text) - 2 * half)}\n{text[-half:]}"
 
 
-def fenced(text: str) -> str:
+def fenced(text: str, language: str = "") -> str:
     """A Markdown code block whose fence the text cannot close."""
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
     fence = "`" * max(3, longest + 1)
-    return f"{fence}\n{text.rstrip()}\n{fence}"
+    return f"{fence}{language}\n{text.rstrip()}\n{fence}"
 
 
 def tool_title(name: str, arguments: Json) -> str:
@@ -178,10 +185,13 @@ def changed_places(arguments: Json, result: Json, cwd: Path) -> list[Json]:
     return places
 
 
-def result_content(name: str, arguments: Json, result: Json, cwd: Path, *, streamed: str = "") -> list[Json]:
+def result_content(
+    name: str, arguments: Json, result: Json, cwd: Path, *, streamed: str = "", live: bool = False,
+) -> list[Json]:
     """What a finished call shows: its diffs, its error, or its output.
 
     ``streamed`` is the output it showed while it ran, which a stopped command does not repeat.
+    ``live`` says it finished just now, so a command it left in the background is still there.
     """
     display = result.get("display")
     if isinstance(display, dict) and isinstance(display.get("diff"), str):
@@ -200,6 +210,8 @@ def result_content(name: str, arguments: Json, result: Json, cwd: Path, *, strea
     output = _output(data) or streamed
     if output:
         parts.append(text_content(fenced(clip(output))))
+    if live and isinstance(data, dict) and left_running(data):
+        parts.append(text_content(t("tool.in_background")))
     return parts
 
 
@@ -290,16 +302,15 @@ def permission_text(prompt: Json) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
-def history_updates(timeline: list[Json], cwd: Path) -> list[Json]:
-    """Session updates that show a saved conversation again."""
-    chunks = {"user": "user_message_chunk", "assistant": "agent_message_chunk"}
+def history_updates(timeline: list[Json], cwd: Path, pictures: Callable[[Json], list[Json]]) -> list[Json]:
+    """Session updates that show a saved conversation again. ``pictures`` reads the images of a message."""
     updates: list[Json] = []
     for item in timeline:
         text = str(item.get("text") or "")
-        if item.get("role") == "user":
-            text = user_words(text)[0]
-        if item["kind"] == "text" and item.get("role") in chunks and text:
-            updates.append({"sessionUpdate": chunks[item["role"]], "messageId": str(item["id"]), "content": text_block(text)})
+        if item["kind"] == "text" and item.get("role") == "user":
+            updates += user_message(str(item["id"]), user_words(text)[0], pictures(item))
+        elif item["kind"] == "text" and item.get("role") == "assistant" and text:
+            updates.append({"sessionUpdate": "agent_message_chunk", "messageId": str(item["id"]), "content": text_block(text)})
         elif item["kind"] == "reasoning" and text:
             updates.append({"sessionUpdate": "agent_thought_chunk", "messageId": str(item["id"]), "content": text_block(text)})
         elif item.get("call_id") and item["name"] != "update_plan":
@@ -329,4 +340,5 @@ __all__ = [
     "text_block",
     "text_content",
     "tool_call",
+    "user_message",
 ]

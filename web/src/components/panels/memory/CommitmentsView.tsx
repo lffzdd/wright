@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CalendarBlank, CaretDown, CaretRight, Check, DotsThree } from "@phosphor-icons/react";
 import { confirmDialog } from "../../ui/dialogs";
+import { isImeComposing } from "../../ui/keyboard";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { api } from "../../../api";
 import { useT } from "../../../i18n";
@@ -77,7 +78,12 @@ function CommitmentItem({ projectId, item, run }: { projectId: string; item: Com
           {!isOpen && <span>{statusLabel(tr, item.status)}</span>}
           <span className="mem-dim">{relativeTime(tr, isOpen ? item.created_at : item.updated_at)}</span>
         </div>
-        {rescheduling && <div className="mem-inline-form">
+        {rescheduling && <div className="mem-inline-form" onKeyDown={(event) => {
+          if (isImeComposing(event) || event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          setRescheduling(false);
+        }}>
           <input type="date" aria-label={tr("web.memory.commitment.due")} value={due} onChange={(event) => setDue(event.target.value)} autoFocus />
           <button type="button" className="button" onClick={() => setRescheduling(false)}>{tr("web.cancel")}</button>
           <button type="button" className="button" onClick={() => { patch({ due: "" }).then((ok) => { if (ok) setRescheduling(false); }).catch(() => undefined); }}>{tr("web.memory.commitment.clear_due")}</button>
@@ -99,9 +105,15 @@ function CommitmentComposer({ projectId, run, onClose }: { projectId: string; ru
     if (!content.trim()) return;
     if (await run(() => api.createCommitment(projectId, { content, due }))) onClose();
   };
-  return <form className="mem-composer" onSubmit={(event) => { event.preventDefault(); submit().catch(() => undefined); }}>
+  return <form className="mem-composer" onSubmit={(event) => { event.preventDefault(); submit().catch(() => undefined); }}
+    onKeyDown={(event) => {
+      if (isImeComposing(event) || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }}>
     <input aria-label={tr("web.memory.commitment.content")} placeholder={tr("web.memory.commitment.placeholder")} value={content} autoFocus
-      onChange={(event) => setContent(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} />
+      onChange={(event) => setContent(event.target.value)} />
     <div className="mem-composer-foot">
       <label className="mem-date">
         <CalendarBlank size={14} aria-hidden="true" />

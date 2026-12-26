@@ -4,6 +4,7 @@ import { api } from "../../api";
 import { setLocale } from "../../i18n";
 import type { ViewState } from "../../types";
 import { Inspector } from "./Inspector";
+import { openPanel, shownPanel } from "../../testing/inspectorPanel";
 
 const view = (sessionId = "a", active = true): ViewState => ({
   stream_id: "s", last_seq: 0, seen: [], connection: "connected",
@@ -14,6 +15,7 @@ const view = (sessionId = "a", active = true): ViewState => ({
 });
 const inspector = (state: ViewState) => <Inspector state={state} sessionId={state.session.session_id} open
   close={() => undefined} />;
+const tabNames = () => [...document.querySelectorAll(".panel-tab-label")].map((item) => item.textContent);
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => { resolve = done; });
@@ -35,12 +37,11 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); setLocale("en"); });
 
 describe("Inspector task tab", () => {
-  it("keeps the goal, the session glance and one hint while nothing has happened", () => {
+  it("keeps the goal, the changes, the files and one hint while nothing has happened", () => {
     render(inspector(view()));
-    const cards = [...document.querySelectorAll("#inspector-panel-task .goal-card")];
-    expect(cards).toHaveLength(2);
-    expect(document.querySelectorAll("#inspector-panel-task .overview-row")).toHaveLength(4);
     expect(screen.getByText("No goal set yet.").closest(".goal-card")).toBeTruthy();
+    expect([...document.querySelectorAll("#inspector-panel-task .activity-card h3")].map((item) => item.textContent))
+      .toEqual(["Changes", "Files", "Context", "Permissions"]);
     expect(document.querySelector("#inspector-panel-task .inspector-task-empty")).toBeTruthy();
     for (const text of ["No active plan for this turn.", "No files accessed in this session.", "No subagents"]) {
       expect(screen.queryByText(text)).toBeNull();
@@ -107,53 +108,74 @@ describe("Inspector nested subagent", () => {
   });
 });
 
-describe("Inspector overview and tab layout", () => {
-  it("opens each detail tab from its overview row", () => {
+describe("Inspector cards", () => {
+  it("opens each panel from its card, and goes back to the cards", () => {
     const state = view(); state.accessed_files = [{ path: "a.ts", access: "read" }];
     render(inspector(state));
-    fireEvent.click(screen.getByRole("button", { name: /Files accessed\s*1 file$/ }));
-    expect(screen.getByRole("tab", { name: /Files/ }).getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(screen.getByRole("tab", { name: /Overview/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Files\s*1 used in this session$/ }));
+    expect(shownPanel()).toBe("Files");
+    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+    expect(shownPanel()).toBe("Overview");
     fireEvent.click(screen.getByRole("button", { name: /^Permissions/ }));
-    expect(screen.getByRole("tab", { name: "Permissions" }).getAttribute("aria-selected")).toBe("true");
+    expect(shownPanel()).toBe("Permissions");
+    // Both stay open beside the overview, and the last one closed gives way to the one before it.
+    expect(tabNames()).toEqual(["Overview", "Files", "Permissions"]);
+    fireEvent.click(screen.getByRole("button", { name: "Close Permissions" }));
+    expect(tabNames()).toEqual(["Overview", "Files"]);
+    expect(shownPanel()).toBe("Overview");
+    expect(screen.queryByRole("button", { name: "Close Overview" })).toBeNull();
   });
 
-  it("does not say that nothing is in the context when it is only little", () => {
-    const state = view();
-    state.context_breakdown = { total: 144, used: 144, calibrated_used: 144, limit: 128000, categories: [] };
-    render(inspector(state));
-    expect(screen.getByRole("button", { name: /^Context\s*<1% used/ })).toBeTruthy();
-  });
-
-  it("gives the same context share as the Context tab, anchored on the provider's count", () => {
-    const state = view();
-    state.context_breakdown = { total: 98000, used: 66000, calibrated_used: 68000, limit: 272000, categories: [] };
-    render(inspector(state));
-    expect(screen.getByRole("button", { name: /^Context\s*25% used/ })).toBeTruthy();
-  });
-
-  it("shows an icon and label on every tab and flags waiting approvals", () => {
-    const asked = view();
-    asked.pending_interactions = [{ request_id: "q", kind: "ask_user" }] as ViewState["pending_interactions"];
-    const question = render(inspector(asked));
-    expect(screen.queryByText("1 waiting")).toBeNull();
-    question.unmount();
-    const state = view(); state.pending_interactions = [{ interaction_id: "i", kind: "permission" } as unknown as ViewState["pending_interactions"][number]];
-    render(inspector(state));
-    for (const name of ["Overview", "Changes", "Files", "Context", "Permissions"]) {
-      const item = screen.getByRole("tab", { name });
-      expect(item.classList.contains("icon-tab")).toBe(false);
-      expect(item.querySelector("svg")).toBeTruthy();
-      expect(item.textContent).toContain(name);
+  it("opens panels from the plus as well, and finds them again after a reload", () => {
+    const { unmount } = render(inspector(view()));
+    for (const name of ["Changes", "Context"]) {
+      fireEvent.click(screen.getByRole("button", { name: "Open in a tab" }));
+      fireEvent.click(screen.getByRole("menuitem", { name }));
     }
-    expect(screen.getByRole("tab", { name: "Permissions" }).querySelector(".tab-alert")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Permissions\s*1 waiting/ })).toBeTruthy();
+    expect(tabNames()).toEqual(["Overview", "Changes", "Context"]);
+    unmount();
+    const again = render(inspector(view()));
+    expect(tabNames()).toEqual(["Overview", "Changes", "Context"]);
+    expect(shownPanel()).toBe("Context");
+    again.unmount();
+    render(inspector(view("other")));
+    expect(tabNames()).toEqual(["Overview"]);
   });
 
-  it("switches to a tab another part of the window asks for", () => {
+  it("names the changed files and opens the one that is chosen", async () => {
+    vi.mocked(api.changes).mockImplementation(async (_id, scope) => ({ baseline: "HEAD", local_warning: false,
+      changes: scope === "staged" ? [] : Array.from({ length: 8 }, (_, index) => (
+        { path: `src/f${index}.ts`, status: "M", additions: 2, deletions: 1 })) }));
+    vi.spyOn(api, "patch").mockResolvedValue(patch("chosen"));
+    render(<Inspector state={view()} sessionId="a" open uncommitted={8} close={() => undefined} />);
+    const card = screen.getByRole("region", { name: "Changes" });
+    expect(await within(card).findByText("+16")).toBeTruthy();
+    expect(card.querySelectorAll(".card-file")).toHaveLength(7);
+    expect(within(card).getByRole("button", { name: "2 more" })).toBeTruthy();
+    fireEvent.click(within(card).getByTitle("src/f1.ts"));
+    expect(shownPanel()).toBe("Changes");
+    expect(await screen.findByRole("button", { name: /M src\/f1.ts/, pressed: true })).toBeTruthy();
+    expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(1);
+  });
+
+  it("is where it was left after it was closed", () => {
+    const at = (open: boolean) => <Inspector state={view()} sessionId="a" open={open} close={() => undefined} />;
+    const { rerender } = render(at(true));
+    openPanel("files");
+    rerender(at(false));
+    rerender(at(true));
+    expect(shownPanel()).toBe("Files");
+  });
+
+  it("does not read the changes while it is closed", () => {
+    render(<Inspector state={view()} sessionId="a" open={false} close={() => undefined} />);
+    expect(api.changes).not.toHaveBeenCalled();
+  });
+
+  it("switches to a panel another part of the window asks for", () => {
     const { rerender } = render(<Inspector state={view()} sessionId="a" open close={() => undefined} />);
     rerender(<Inspector state={view()} sessionId="a" open tabRequest={{ tab: "context", request: 1 }} close={() => undefined} />);
-    expect(screen.getByRole("tab", { name: "Context" }).getAttribute("aria-selected")).toBe("true");
+    expect(shownPanel()).toBe("Context");
   });
 });
 
@@ -163,7 +185,7 @@ describe("Inspector request and content state", () => {
     vi.spyOn(api, "patch").mockReturnValue(pending.promise);
     const state = view();
     const { rerender } = render(inspector(state));
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    openPanel("changes");
     fireEvent.click(await screen.findByRole("button", { name: /M\s*a.txt/ }));
     rerender(inspector({ ...state, session: { ...state.session, status: "running" } }));
     await act(async () => { pending.resolve(patch("selected patch")); });
@@ -174,7 +196,7 @@ describe("Inspector request and content state", () => {
     vi.mocked(api.changes).mockResolvedValue({ changes: [], baseline: "HEAD", local_warning: false });
     vi.mocked(api.review).mockResolvedValue({ changes: [{ path: "a.txt", state: "task", origin: "task", can_revert: true }], revision: "session-r1" });
     render(inspector(view()));
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    openPanel("changes");
     expect(await screen.findByText("No uncommitted changes.")).toBeTruthy();
     expect(api.review).not.toHaveBeenCalled();
     pickChangeScope("session");
@@ -186,28 +208,29 @@ describe("Inspector request and content state", () => {
   it("keeps the Changes panel and its scope when switching away and back", async () => {
     vi.mocked(api.changes).mockResolvedValue({ changes: [], baseline: "HEAD", local_warning: false });
     render(inspector(view()));
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    openPanel("changes");
     expect(await screen.findByText("No uncommitted changes.")).toBeTruthy();
     pickChangeScope("session");
-    fireEvent.click(screen.getByRole("tab", { name: /Overview/ }));
+    openPanel("task");
     expect((document.getElementById("inspector-panel-changes") as HTMLElement).hidden).toBe(true);
     const fetches = vi.mocked(api.changes).mock.calls.length;
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    openPanel("changes");
     expect(screen.getByRole("radio", { name: "This session" }).getAttribute("aria-checked")).toBe("true");
     expect(vi.mocked(api.changes).mock.calls.length).toBe(fetches);
   });
 
-  it("shows only the selected one of Files and Changes unless split is turned on", async () => {
+  it("shows one tab at a time unless another is put below it", async () => {
     render(inspector(view()));
     const files = () => document.getElementById("inspector-panel-files") as HTMLElement;
     const changes = () => document.getElementById("inspector-panel-changes") as HTMLElement;
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    openPanel("files");
+    openPanel("changes");
     expect(changes().hidden).toBe(false);
     expect(files().hidden).toBe(true);
     expect(document.querySelector(".inspector-split-bar")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show Files below" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show below" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Files" }));
     expect(files().hidden).toBe(false);
     expect(changes().hidden).toBe(false);
     expect(files().classList.contains("inspector-pane-secondary")).toBe(true);
@@ -215,37 +238,45 @@ describe("Inspector request and content state", () => {
 
     // Promoting the lower pane swaps the two; neither remounts.
     fireEvent.click(screen.getByTitle("Make Files the main pane"));
-    expect(screen.getByRole("tab", { name: /Files/ }).getAttribute("aria-selected")).toBe("true");
+    expect(shownPanel()).toBe("Files");
     expect(changes().classList.contains("inspector-pane-secondary")).toBe(true);
 
-    // Other tabs take the whole panel; the split comes back with Files or Changes.
-    fireEvent.click(screen.getByRole("tab", { name: /Context/ }));
+    // Another tab takes the upper half; the lower one stays.
+    openPanel("context");
     expect(files().hidden).toBe(true);
-    expect(changes().hidden).toBe(true);
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
     expect(changes().hidden).toBe(false);
 
     fireEvent.click(screen.getAllByRole("button", { name: "Close Changes pane" }).at(-1)!);
     expect(changes().hidden).toBe(true);
     expect(document.querySelector(".inspector-split-bar")).toBeNull();
+    expect(tabNames()).toContain("Changes");
   });
 
-  it("keeps a split slot on every tab so labels do not jump", () => {
+  it("keeps a file in a tab of its own on a double click, while single clicks replace one another", async () => {
+    vi.mocked(api.tree).mockResolvedValue({ path: "", entries: ["a.txt", "b.txt"].map((name) => (
+      { path: name, name, kind: "file" as const, size: 1 })) });
+    vi.spyOn(api, "file").mockImplementation(async (_id, path) => ({ path, content: `text of ${path}`, binary: false }));
     render(inspector(view()));
-    expect(document.querySelector(".inspector-split-slot")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Show Files below" })).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
-    expect(document.querySelector(".inspector-split-slot")).toBeNull();
-    expect(screen.getByRole("button", { name: "Show Files below" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: /Context/ }));
-    expect(document.querySelector(".inspector-split-slot")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /below/ })).toBeNull();
+    openPanel("files");
+    fireEvent.click(await screen.findByRole("treeitem", { name: /a.txt/ }));
+    fireEvent.click(screen.getByRole("treeitem", { name: /b.txt/ }));
+    expect(tabNames()).toEqual(["Overview", "b.txt"]);
+    expect(await screen.findByText("text of b.txt")).toBeTruthy();
+
+    fireEvent.doubleClick(screen.getByRole("treeitem", { name: /b.txt/ }));
+    expect(tabNames()).toEqual(["Overview", "Files", "b.txt"]);
+    expect(shownPanel()).toBe("b.txt");
+    openPanel("files");
+    fireEvent.click(screen.getByRole("treeitem", { name: /a.txt/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep in its own tab" }));
+    expect(tabNames()).toEqual(["Overview", "Files", "b.txt", "a.txt"]);
+    expect(await screen.findByText("text of a.txt")).toBeTruthy();
   });
 
   it("keeps the scope explanation in a tooltip and a screen-reader description", async () => {
     vi.mocked(api.changes).mockResolvedValue({ changes: [], baseline: "HEAD", local_warning: false });
     render(inspector(view()));
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    openPanel("changes");
     const scope = await screen.findByLabelText("Change scope");
     const help = document.getElementById(scope.getAttribute("aria-describedby") ?? "");
     expect(help?.textContent).toMatch(/not committed/);
@@ -253,18 +284,10 @@ describe("Inspector request and content state", () => {
     expect(document.querySelector(".changes-scope-info")?.getAttribute("title")).toBe(help?.textContent);
   });
 
-  it("switches tabs on press", () => {
-    render(inspector(view()));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /Context/ }), { button: 0 });
-    expect(screen.getByRole("tab", { name: /Context/ }).getAttribute("aria-selected")).toBe("true");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /Overview/ }), { button: 2 });
-    expect(screen.getByRole("tab", { name: /Context/ }).getAttribute("aria-selected")).toBe("true");
-  });
-
   it("only enables session undo when the server says it is safe", async () => {
     vi.mocked(api.review).mockResolvedValue({ changes: [{ path: "a.txt", state: "conflict", origin: "task", can_revert: false }], revision: "session-r1" });
     render(inspector(view()));
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    openPanel("changes");
     pickChangeScope("session");
     const undo = await screen.findByRole("button", { name: /Undo \d+ available changes/ }) as HTMLButtonElement;
     expect(undo.disabled).toBe(true);
@@ -274,7 +297,7 @@ describe("Inspector request and content state", () => {
     const pending = deferred<Awaited<ReturnType<typeof api.tree>>>();
     vi.mocked(api.tree).mockReturnValue(pending.promise);
     const { rerender } = render(inspector(view()));
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    openPanel("files");
     // The project tree loads as soon as the tab opens; no extra click.
     expect(screen.getByRole("status").textContent).toBe("Loading…");
     expect(screen.queryByText("This directory is empty.")).toBeNull();
@@ -295,7 +318,7 @@ describe("Inspector request and content state", () => {
     });
     const state = view(); state.accessed_files = [{ path: "/project/src/empty.ts", access: "read" }];
     render(inspector(state));
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    openPanel("files");
     fireEvent.click(await screen.findByRole("treeitem", { name: /src/ }));
     fireEvent.click(await screen.findByRole("treeitem", { name: /empty.ts/ }));
     expect(await screen.findByText("This file is empty.")).toBeTruthy();
@@ -307,7 +330,7 @@ describe("Inspector request and content state", () => {
     const state = view(); state.accessed_files = [{ path: "web/src", access: "list", tool: "ls" }];
     render(inspector(state));
     // A bare listing is not counted as a used file.
-    fireEvent.click(screen.getByRole("tab", { name: /Files$/ }));
+    openPanel("files");
     expect(screen.queryByRole("treeitem", { name: /web\/src/ })).toBeNull();
     expect(file).not.toHaveBeenCalled();
   });
@@ -318,8 +341,8 @@ describe("Inspector request and content state", () => {
       { path: "/project/f0.ts", access: "write" },
     ];
     render(<Inspector state={state} sessionId="a" open uncommitted={1} close={() => undefined} />);
-    fireEvent.click(screen.getByRole("tab", { name: /Files\s*10$/ }));
-    expect(screen.getByRole("tab", { name: /Changes\s*1$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Files\s*10 used in this session$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Changes\s*1 uncommitted/ })).toBeTruthy();
   });
 
   it("shows the header's uncommitted count whichever view the Changes panel is in, and never 0 when it is unknown", async () => {
@@ -327,14 +350,14 @@ describe("Inspector request and content state", () => {
     const shown = (uncommitted: number | null) => <Inspector state={view()} sessionId="a" open
       uncommitted={uncommitted} close={() => undefined} />;
     const { rerender } = render(shown(1));
-    expect(screen.getByRole("button", { name: /^Uncommitted changes\s*1 file$/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    expect(screen.getByRole("button", { name: /^Changes\s*1 uncommitted/ })).toBeTruthy();
+    openPanel("changes");
     pickChangeScope("session");
     expect(await screen.findByText("3 files")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Changes\s*1$/ })).toBeTruthy();
+    expect(document.querySelector(".inspector-head .cnt")?.textContent).toBe("1");
     rerender(shown(null));
-    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
-    expect(screen.getByRole("button", { name: /^Uncommitted changes\s*—$/ })).toBeTruthy();
+    openPanel("task");
+    expect(screen.getByRole("button", { name: /^Changes\s*—/ })).toBeTruthy();
   });
 
   it("does not write a review action result into a different session", async () => {
@@ -343,7 +366,7 @@ describe("Inspector request and content state", () => {
     vi.mocked(api.review).mockResolvedValue({ changes: [{ path: "a.txt", state: "task", origin: "task", can_revert: true }], revision: "session-r1" });
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const { rerender } = render(inspector(view()));
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    openPanel("changes");
     pickChangeScope("session");
     fireEvent.click(await screen.findByRole("button", { name: /Undo \d+ available changes/ }));
     await waitFor(() => expect(api.reviewAction).toHaveBeenCalled());
@@ -365,15 +388,15 @@ describe("Inspector historical sessions", () => {
     const checkout = [vi.spyOn(api, "workspaceTree"), vi.spyOn(api, "workspaceFile")];
     const saved = view("saved", false); saved.session.project_id = "project";
     render(inspector(saved));
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    openPanel("files");
     fireEvent.click(await screen.findByRole("treeitem", { name: /a.txt/ }));
     expect(await screen.findByText("current workspace bytes")).toBeTruthy();
     expect(tree).toHaveBeenCalledWith("saved", "", "project");
     expect(file).toHaveBeenCalledWith("saved", "a.txt", "project");
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    openPanel("changes");
     expect(screen.getByText(/Resume this session to inspect its working tree/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Accept ready" })).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: /Permissions/ }));
+    openPanel("permissions");
     expect(screen.getByText("Permissions are available after this session is resumed.")).toBeTruthy();
     expect(screen.queryByRole("radio")).toBeNull();
     for (const call of [api.changes, api.review, ...checkout, grants]) {
@@ -386,7 +409,7 @@ describe("Inspector historical sessions", () => {
     vi.spyOn(api, "tree").mockResolvedValue({ path: "", entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 10 }, { path: "b.txt", name: "b.txt", kind: "file", size: 10 }] });
     const status = vi.spyOn(api, "workspaceChanges").mockResolvedValue({ changes: [{ path: "a.txt", status: "M" }], baseline: "HEAD", local_warning: false });
     render(inspector(view("saved", false)));
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    openPanel("files");
     const row = await screen.findByRole("treeitem", { name: /a.txt/ });
     await waitFor(() => expect(row.classList.contains("mod")).toBe(true));
     expect(row.querySelector(".st")?.textContent).toBe("M");
@@ -416,12 +439,12 @@ describe("Inspector historical sessions", () => {
     const state = view("saved", false); state.session.execution_root = "/worktrees/saved";
     state.session.recoverable = false;
     render(inspector(state));
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    openPanel("files");
     await waitFor(() => expect(api.workspaces).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: "Filter files in this project" }).hasAttribute("disabled")).toBe(true);
     expect(screen.queryByRole("tree")).toBeNull();
     expect(screen.getByText(/Resume this session to browse/)).toBeTruthy(); expect(file).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("tab", { name: /Context/ }));
+    openPanel("context");
     expect(screen.getByText("This saved session has no context usage statistics.")).toBeTruthy();
     expect(screen.queryByText(/unknown \/ unknown/)).toBeNull();
   });
@@ -432,7 +455,7 @@ describe("Inspector files, context and visibility", () => {
     vi.spyOn(api, "search").mockResolvedValue({ kind: "file", results: [{ path: "src/deep/app.ts", name: "app.ts", kind: "file" }] });
     vi.spyOn(api, "file").mockResolvedValue({ path: "src/deep/app.ts", content: "one\ntwo", binary: false });
     render(inspector(view()));
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    openPanel("files");
     fireEvent.click(screen.getByRole("button", { name: "Filter files in this project" }));
     fireEvent.change(screen.getByRole("searchbox", { name: "Filter files in this project" }), { target: { value: "app" } });
     fireEvent.click(await screen.findByRole("button", { name: /app.ts/ }));
@@ -445,9 +468,9 @@ describe("Inspector files, context and visibility", () => {
     vi.spyOn(api, "tree").mockResolvedValue({ path: "", entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 3 }] });
     vi.spyOn(api, "file").mockResolvedValue({ path: "a.txt", content: "workspace bytes", binary: false });
     render(inspector(view()));
-    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    openPanel("changes");
     fireEvent.click(await screen.findByRole("button", { name: "View file" }));
-    expect(screen.getByRole("tab", { name: /Files/ }).getAttribute("aria-selected")).toBe("true");
+    expect(shownPanel()).toBe("a.txt");
     expect(await screen.findByText("workspace bytes")).toBeTruthy();
   });
 
@@ -456,10 +479,10 @@ describe("Inspector files, context and visibility", () => {
     vi.spyOn(api, "file").mockResolvedValue({ path: "a.txt", content: "new", binary: false });
     vi.spyOn(api, "patch").mockResolvedValue(patch("new"));
     render(inspector(view()));
-    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    openPanel("files");
     fireEvent.click(await screen.findByRole("treeitem", { name: /a.txt/ }));
     fireEvent.click(await screen.findByRole("button", { name: "View diff" }));
-    expect(screen.getByRole("tab", { name: /Changes/ }).getAttribute("aria-selected")).toBe("true");
+    expect(shownPanel()).toBe("Changes");
     expect(await screen.findByRole("region", { name: "Selected file" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /M a.txt/ }).getAttribute("aria-pressed")).toBe("true");
   });
@@ -471,7 +494,7 @@ describe("Inspector files, context and visibility", () => {
       { id: "output_reserve", tokens: 16000, share: 0.67 }, { id: "plan", tokens: 0, share: 0 },
     ] };
     render(inspector(state));
-    fireEvent.click(screen.getByRole("tab", { name: /Context/ }));
+    openPanel("context");
     // The reply reserve is room kept free, so the gauge counts only the 8K the request takes.
     expect(screen.getByRole("img", { name: "6% of the context window used" })).toBeTruthy();
     // The short label carries the full meaning in its tooltip.
@@ -491,7 +514,7 @@ describe("Inspector files, context and visibility", () => {
     const state = view();
     state.context_breakdown = { total: 120000, limit: 128000, categories: [{ id: "history", tokens: 120000, share: 1 }] };
     render(inspector(state));
-    fireEvent.click(screen.getByRole("tab", { name: /Context/ }));
+    openPanel("context");
     expect(document.querySelector(".ctx-hero")?.classList.contains("danger")).toBe(true);
     expect(screen.getByText(/Close to the limit/)).toBeTruthy();
   });
@@ -501,7 +524,7 @@ describe("Inspector files, context and visibility", () => {
     const panel = document.getElementById("workspace-inspector")!;
     expect(panel.classList.contains("is-closed")).toBe(true);
     expect(panel.hasAttribute("inert")).toBe(true);
-    expect(screen.queryByRole("tab", { name: "Task" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Overview" })).toBeNull();
   });
 });
 

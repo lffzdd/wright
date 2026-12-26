@@ -65,7 +65,7 @@ from ..cli.startup import (
     still_running_elsewhere,
 )
 from ..command_names import mcp_prompt_commands
-from ..commands import control_text, mode_name, waiting_text
+from ..commands import control_text, mode_name, other_sessions, waiting_text
 from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
@@ -124,13 +124,21 @@ from .modals import (
     RewindFilesModal,
     RewindModal,
 )
+from .palette import PaletteItem, PaletteModal, palette_items
 from .plan import PlanPane
 from .renderer import TUIRenderer
 from .session_control import available_models
-from .slash import SlashCompletion, menu_window, tui_help_text, tui_slash_commands
+from .slash import (
+    SlashCompletion,
+    menu_window,
+    needs_argument,
+    tui_help_text,
+    tui_slash_commands,
+)
 from .styles import ANSI_COLORS, APP_CSS, GRAY
 from .transcript import Asked, GroupRow, Transcript
 from .view_models import ToolView
+from .viewer import EntryViewer
 from .welcome import Welcome, WelcomeRow
 
 logger = get_logger(__name__)
@@ -175,6 +183,7 @@ class WrightTUI(App):
         Binding("ctrl+t", "toggle_plan", "Plan", show=False),
         Binding("ctrl+g", "edit_message", "Edit in your editor", show=False),
         Binding("ctrl+r", "search_history", "Search messages", show=False),
+        Binding("ctrl+p", "palette", "Commands", show=False),
         Binding("ctrl+l", "scroll_end", "Scroll to bottom", show=False),
     ]
 
@@ -779,7 +788,7 @@ class WrightTUI(App):
                                              *(command.name for command in self._mcp_prompts())])
             if unknown:
                 self.renderer.on_system_notice(t("tui.command.unknown", command=unknown))
-                composer.set_text(value)
+                composer.give_back(value)
                 return
         if show_joined_history(self.renderer, self.service, value):
             return
@@ -832,9 +841,7 @@ class WrightTUI(App):
         self.renderer.on_system_notice(error_text(exc))
         self._documents = [*documents, *self._documents]
         block.remove()
-        composer = self.query_one("#composer", MultilineComposer)
-        if not composer.text.strip():
-            composer.set_text(value)
+        self.query_one("#composer", MultilineComposer).give_back(value)
 
     def _run_control(self, action: ControlAction) -> None:
         assert self.service is not None
@@ -1020,7 +1027,7 @@ class WrightTUI(App):
         if self.service is None:
             self.renderer.on_system_notice(t("tui.no_sessions"))
             return
-        sessions = self.service.list_saved_sessions(limit=12)
+        sessions = other_sessions(self.service)
         if not sessions:
             self.renderer.on_system_notice(t("tui.no_sessions"))
             return
@@ -1282,6 +1289,9 @@ class WrightTUI(App):
         self.copy_to_clipboard(event.text)
         self.notify(t("tui.copied"), timeout=_QUIT_SECONDS)
 
+    def on_transcript_viewed(self, event: Transcript.Viewed) -> None:
+        self.push_screen(EntryViewer(event.entry))
+
     def on_multiline_composer_page_turned(self, event: MultilineComposer.PageTurned) -> None:
         transcript = self._transcript()
         transcript.scroll_page_up(animate=False) if event.step < 0 else transcript.scroll_page_down(animate=False)
@@ -1313,7 +1323,7 @@ class WrightTUI(App):
         self._escape_until = 0.0
         if written:
             composer.remember(composer.text)
-            composer.clear()
+            composer.stash(comes_back=False)
         elif self.service is not None:
             self.run_worker(self._rewind(ControlAction("rewind")), group="session-control", exit_on_error=False)
 
@@ -1383,6 +1393,30 @@ class WrightTUI(App):
             composer.focus()
 
         self.push_screen(HistorySearchModal(past.entries() if past is not None else []), use)
+
+    def action_palette(self) -> None:
+        self._complete_command("/")  # the commands, with the skills and prompts of this session
+        items = palette_items(self._slash_completion.matches)
+        self._slash_completion.update("")
+
+        async def run(item: PaletteItem | None) -> None:
+            composer = self.query_one("#composer", MultilineComposer)
+            composer.focus()
+            if item is None:
+                return
+            if item.command is None:
+                await self.run_action(item.action)
+            elif needs_argument(item.command):
+                if composer.text.strip():
+                    composer.stash(comes_back=True)
+                composer.set_text(f"{item.command.name} ")
+            else:  # beside the message box, which may hold a message half written
+                composer.post_message(MultilineComposer.Submitted(item.command.name))
+
+        self.push_screen(PaletteModal(items), run)
+
+    def action_set_aside(self) -> None:
+        self.query_one("#composer", MultilineComposer).action_stash()
 
     def action_scroll_end(self) -> None:
         self._follow_output()
@@ -1471,7 +1505,8 @@ class WrightTUI(App):
             box = self.query_one("#composer-box")
             # The box parses its captions as markup, and neither is ours.
             box.border_subtitle = escape(" · ".join(part for part in (model, *modes) if part))
-            box.border_title = escape(self._session_title())
+            stashed = t("tui.stashed") if composer.has_stash else ""
+            box.border_title = escape(" · ".join(part for part in (stashed, self._session_title()) if part))
             box.set_class(planning, "plan")
             folder = Path(ws_dir) if ws_dir else Path.cwd()
             branch = head_branch(folder) or ""

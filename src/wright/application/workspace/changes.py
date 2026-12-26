@@ -18,9 +18,12 @@ from ...core.git import git_command, reading_config_once
 from ...core.temp_files import temp_base
 from ...domain.model.workspace.project import ProjectContext
 from .change_lock import change_operation, workspace_change_lock
+from .opened_diffs import OpenedDiffs
 
 MAX_PATCH_BYTES = 1024 * 1024
-SCOPES = {"working", "unstaged", "staged"}
+SCOPES = {"working", "unstaged", "staged", "branch"}
+# The branch that work usually starts from, when the remote does not say which one that is.
+_MAIN_BRANCHES = ("main", "master")
 
 
 class DiffError(ValueError):
@@ -85,6 +88,33 @@ def _base(root: Path) -> str:
         _head(root)
         or _run(root, "hash-object", "-t", "tree", "--stdin", data=b"").decode().strip()
     )
+
+
+def _branch_base(root: Path) -> tuple[str, str]:
+    """The commit where this branch left the main one, and what that one is called.
+
+    On the main branch itself this is its copy on the remote, so the changes are the
+    ones not pushed yet. Without any such branch only uncommitted changes are left.
+    """
+    current = _run(root, "symbolic-ref", "--quiet", "--short", "HEAD", allowed=(0, 1, 128)).decode().strip()
+    remote = _run(
+        root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", allowed=(0, 1, 128)
+    ).decode().strip()
+    remotes = [remote] if remote else [f"origin/{name}" for name in _MAIN_BRANCHES]
+    locals_ = [remote.partition("/")[2]] if remote else list(_MAIN_BRANCHES)
+    nearest: tuple[int, str, str] | None = None
+    for name, ref in [
+        *((name, f"refs/remotes/{name}") for name in remotes),
+        *((name, f"refs/heads/{name}") for name in locals_ if name != current),
+    ]:
+        base = _run(root, "merge-base", "HEAD", ref, allowed=(0, 1, 128)).decode().strip()
+        if not base:
+            continue
+        # A copy on the remote may be older than the local branch this one was cut from.
+        ahead = int(_run(root, "rev-list", "--count", f"{base}..HEAD").decode().strip() or 0)
+        if nearest is None or ahead < nearest[0]:
+            nearest = (ahead, base, name)
+    return (nearest[1], nearest[2]) if nearest else (_base(root), "HEAD")
 
 
 def _safe(root: Path, path: str) -> Path:
@@ -157,7 +187,7 @@ def _diff_args(root: Path, scope: str, base: str | None = None) -> list[str]:
     ]
     if scope == "staged":
         args += ["--cached", base or _base(root)]
-    elif scope == "working":
+    elif scope in {"working", "branch"}:
         args += [base or _base(root)]
     return args
 
@@ -437,12 +467,15 @@ def _patch_data(root: Path, row: dict, scope: str, batch: _Batch) -> dict:
     }
 
 
-def list_changes(context: ProjectContext, scope: str = "working") -> dict[str, Any]:
+def list_changes(context: ProjectContext, scope: str = "working", patches: bool = False) -> dict[str, Any]:
+    """The changed files. ``patches`` adds the diff to each file that is not too long to show at once."""
     with reading_config_once():
-        return _listing(context, scope)[0]
+        return _listing(context, scope, patches=patches)[0]
 
 
-def _listing(context: ProjectContext, scope: str, wanted: str | None = None) -> tuple[dict[str, Any], str | None]:
+def _listing(
+    context: ProjectContext, scope: str, wanted: str | None = None, *, patches: bool = False,
+) -> tuple[dict[str, Any], str | None]:
     """The changes, and the patch of the ``wanted`` path. Then the files must hold still while it is read."""
     scope = _scope(scope)
     root = context.execution_root
@@ -458,8 +491,8 @@ def _listing(context: ProjectContext, scope: str, wanted: str | None = None) -> 
             "revision": "",
         }, None
     status = _status_rows(root, prefix)
-    before = _fingerprint(root, status) if wanted is not None else ""
-    base = _base(root)
+    before = _fingerprint(root, status) if wanted is not None or patches else ""
+    base, compared = _branch_base(root) if scope == "branch" else (_base(root), "index" if scope == "unstaged" else "HEAD")
     rows = _diff_rows(root, scope, base)
     status_map = {row["path"]: row for row in status}
     if scope != "staged":
@@ -482,6 +515,8 @@ def _listing(context: ProjectContext, scope: str, wanted: str | None = None) -> 
     batch.diffs = _combined_diffs(root, scope, batch.base, diffable)
     changes = []
     wanted_patch = None
+    opened = OpenedDiffs()
+    shown: dict[str, str] = {}
     for row in merged:
         try:
             metadata = _patch_data(root, row, scope, batch)
@@ -501,6 +536,8 @@ def _listing(context: ProjectContext, scope: str, wanted: str | None = None) -> 
             if error:
                 raise DiffError(error)
             wanted_patch = patch
+        if patches and opened.takes(patch, metadata["additions"] + metadata["deletions"]):
+            shown[row["path"]] = patch
         target = root / row["path"]
         if not error and target.is_file() and target.stat().st_nlink > 1:
             error = "Hard-linked files do not support safe changes from this view."
@@ -521,7 +558,8 @@ def _listing(context: ProjectContext, scope: str, wanted: str | None = None) -> 
             if row.get("conflicted")
             else ""
         )
-        row["capabilities"] = {
+        # A branch holds commits next to the files on disk; only the other scopes change anything.
+        row["capabilities"] = {} if scope == "branch" else {
             "stage": scope != "staged" and not bool(special),
             "unstage": scope != "unstaged"
             and bool(row.get("staged"))
@@ -537,6 +575,10 @@ def _listing(context: ProjectContext, scope: str, wanted: str | None = None) -> 
     after = _fingerprint(root, status)
     if wanted is not None and before != after:
         raise ChangeConflict("files changed while loading the diff; refresh and retry")
+    if before == after:
+        for row in changes:
+            if row["path"] in shown:
+                row["patch"] = shown[row["path"]]
     revision = hashlib.sha256(
         (scope + after + json.dumps(rows, sort_keys=True)).encode(
             "utf-8", "surrogateescape"
@@ -545,7 +587,7 @@ def _listing(context: ProjectContext, scope: str, wanted: str | None = None) -> 
     return {
         "scope": scope,
         "environment": context.environment,
-        "baseline": "index" if scope == "unstaged" else "HEAD",
+        "baseline": compared,
         "local_warning": context.environment == "local",
         "git": True,
         "changes": changes,
@@ -670,6 +712,8 @@ def apply_action(
     root = context.execution_root
     if action not in {"stage", "unstage", "discard", "commit"}:
         raise DiffError("unknown change action")
+    if scope == "branch":
+        raise DiffError("the changes of a whole branch are for reading only")
     if not expected_revision:
         raise ChangeConflict("refresh changes before applying an action")
     if action in {"discard", "commit"} and not confirm:

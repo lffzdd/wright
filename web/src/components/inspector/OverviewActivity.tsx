@@ -10,7 +10,7 @@ import { subagentTitle, type SubagentInfo } from "../timeline/subagentIndex";
 import {
   subagentElapsed, subagentProgress, subagentStatus, subagentSteps, subagentTone, type SubagentTone,
 } from "../timeline/subagentText";
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { useNow } from "../ui/useNow";
 
 /** One subagent or command: its state as a mark, what it is, how it went; on hover, the way to it in the chat. */
@@ -39,14 +39,14 @@ function ActivityRow({ tone, status, title, code = false, expanded, children, on
 }
 
 /** Everything of one kind, in a card whose list scrolls under its heading; the cards share the panel's height. */
-export function ActivityCard({ label, count, running, scroll, children }: {
-  label: string; count: number; running: number; scroll?: RefObject<number>; children: ReactNode;
+export function ActivityCard({ icon, label, count, running, scroll, children }: {
+  icon: IconName; label: string; count: number; running: number; scroll?: RefObject<number>; children: ReactNode;
 }) {
   const tr = useT();
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (box.current && scroll) box.current.scrollTop = scroll.current; }, [scroll]);
   return <section className="activity-card" aria-label={label} style={{ "--rows": count } as CSSProperties}>
-    <header><h3>{label}</h3><small>{count}</small>
+    <header><Icon name={icon} size={15} /><h3>{label}</h3><small>{count}</small>
       {running > 0 && <span>{tr("web.subagent.group.running", { count: running })}</span>}</header>
     <div ref={box} className="activity-list"
       onScroll={(event) => { if (scroll) scroll.current = event.currentTarget.scrollTop; }}>{children}</div>
@@ -68,7 +68,8 @@ export function SubagentActivity({ agents, scroll, onOpen, locate }: {
   const tr = useT();
   const running = agents.filter(agentRunning).length;
   const now = useNow(running > 0);
-  return <ActivityCard label={tr("web.subagents")} count={agents.length} running={running} scroll={scroll}>
+  return <ActivityCard icon="agents" label={tr("web.subagents")} count={agents.length} running={running}
+    scroll={scroll}>
     {runningFirst(agents, agentRunning).map((agent) => {
       const tone = subagentTone(agent);
       const state = tr(`web.subagent.status.${subagentStatus(agent)}`);
@@ -115,7 +116,8 @@ export function CommandActivity({ calls, onFix, locate }: {
 }) {
   const tr = useT();
   const [opened, setOpened] = useState<string | null>(null);
-  return <ActivityCard label={tr("web.overview.commands")} count={calls.length} running={calls.filter(callRunning).length}>
+  return <ActivityCard icon="terminal" label={tr("web.overview.commands")} count={calls.length}
+    running={calls.filter(callRunning).length}>
     {runningFirst(calls, (call) => callWaiting(call) || callRunning(call)).map((call) => {
       const open = opened === call.callId;
       return <div key={call.callId}>

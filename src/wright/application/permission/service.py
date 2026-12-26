@@ -112,6 +112,10 @@ class PermissionService:
         service.temporary_roots = self.temporary_roots
         return service
 
+    def commands_reach_registries(self) -> bool:
+        """Whether sandboxed commands connect to package registries without a question."""
+        return self.sandbox_package_registries() and self.sandbox_network_policy() != "deny"
+
     def sessionless_scope(self, workspace: Path) -> AccessScope:
         return AccessScope(
             workspace, protected=tuple(Path(path) for path in self._repository.protected_paths()), extensions=self._extensions(),

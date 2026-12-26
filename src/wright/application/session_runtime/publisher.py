@@ -98,6 +98,8 @@ class DisplayFold:
         self.context_tokens: int | None = None
         self.context_limit: int | None = None
         self.notices: list[dict[str, Any]] = []
+        # Questions asked beside the conversation; they outlive turns and are not part of any.
+        self.asides: list[dict[str, Any]] = []
         self._pending: dict[str, dict[str, Any]] = {}
         self.published_turns: set[str] = set()
         self.published_runs: set[str] = set()
@@ -117,6 +119,9 @@ class DisplayFold:
             self._resolve_interaction(event)
         elif depth > 0 or task_id:
             self._apply_agent(event, task_id or "child", depth)
+            return
+        if event.type.startswith("aside."):
+            self._fold_aside(event.type, payload)
             return
         if event.type.startswith("user_command."):
             self._fold_user_command(event.type, payload)
@@ -169,6 +174,14 @@ class DisplayFold:
 
         if self.root is not None:
             self._fold_timeline(event)
+
+    def _fold_aside(self, event_type: str, payload: dict[str, Any]) -> None:
+        if event_type == "aside.updated":
+            self.asides = [dict(item) for item in payload.get("asides") or ()]
+            return
+        for item in self.asides:
+            if item["id"] == payload.get("id"):
+                item["answer"] += str(payload.get("piece") or "")
 
     def _fold_user_command(self, event_type: str, payload: dict[str, Any]) -> None:
         """The command the person is running. Once it ends, the session's records have it."""
@@ -389,6 +402,7 @@ class DisplayFold:
             "user_command": deepcopy(self.user_command),
             "agents": agents,
             "notices": deepcopy(self.notices),
+            "asides": deepcopy(self.asides),
             "request_usage": self.request_usage,
             "task_usage": self.task_usage,
             "context_tokens": self.context_tokens,

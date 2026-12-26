@@ -115,7 +115,7 @@ def test_one_session_rule_covers_repeated_edits(stack, console):
     assert "Both edits done." in console.timeline()
     assert console.page.query_selector(".approval-card") is None
     assert (stack.workspace / "src" / "calc.py").read_text().strip().endswith("b + a")
-    console.page.get_by_text("Permissions", exact=True).first.click()
+    console.page.locator('#workspace-inspector [data-panel="permissions"]').click()
     console.page.wait_for_timeout(1500)
     # The one click left exactly one saved rule: the project, reads and edits, this session only.
     rules = console.page.locator(".rule-row.allow")
@@ -124,6 +124,7 @@ def test_one_session_rule_covers_repeated_edits(stack, console):
     assert row.locator(".rule-row-pattern").inner_text().endswith("/ws/**")
     assert "This session" in row.inner_text() and "Write" in row.inner_text()
     assert "Edit anything in" in row.get_attribute("title")
+    console.page.get_by_role("tab", name="Overview").click()
 
 
 def test_reading_outside_the_project_makes_no_failing_requests(stack, console):
@@ -142,11 +143,10 @@ def test_reading_outside_the_project_makes_no_failing_requests(stack, console):
         ])
         console.send("read a system file", wait_ms=3500)
         assert console.page.locator(".approval-card").count() == 0
-        # The overview tab reads the session's files and changes.
+        # The cards read the session's files and changes.
         inspector = console.page.locator("#workspace-inspector")
-        inspector.get_by_role("tab", name="Overview", exact=True).click()
         console.page.wait_for_timeout(2500)
-        assert "Files accessed" in inspector.inner_text()
+        assert "Browse the project" in inspector.inner_text()
         assert "read it" in console.timeline()
     finally:
         console.page.remove_listener("response", record)
@@ -198,7 +198,8 @@ def test_the_composer_fits_a_narrow_page(stack, console, width):
         console.page.wait_for_timeout(500)
         inside, outside = console.page.evaluate("""() => {
             const box = document.querySelector('.composer').getBoundingClientRect();
-            const edges = [...document.querySelectorAll('.composer .cbar > *')].map((item) => item.getBoundingClientRect());
+            const shown = [...document.querySelectorAll('.composer .cbar > *')].filter((item) => item.checkVisibility());
+            const edges = shown.map((item) => item.getBoundingClientRect());
             return [edges.every((edge) => edge.left >= box.left && edge.right <= box.right), box.right > innerWidth];
         }""")
         assert inside and not outside
@@ -206,3 +207,35 @@ def test_the_composer_fits_a_narrow_page(stack, console, width):
         assert console.page.get_by_role("button", name="Permission mode").is_visible()
     finally:
         console.page.set_viewport_size(size)
+
+
+def test_a_side_question_is_answered_while_the_task_runs(stack, console):
+    page = console.page
+    console.new_task()
+    stack.script([
+        {"content": "Working on it, slowly.", "hold": "release-task", "finish_reason": "stop"},
+        {"content": "I am still **working**.", "finish_reason": "stop"},
+    ])
+    console.send("a long task")
+    stop = page.get_by_role("button", name="Stop", exact=False).first
+    stop.wait_for()
+    try:
+        page.get_by_role("button", name="Open in a tab").click()
+        page.get_by_role("menuitem", name="Side question").click()
+        page.get_by_role("textbox", name="Ask on the side").fill("What are you doing?")
+        page.keyboard.press("Enter")
+        page.locator(".aside-answer").get_by_text("I am still working.").wait_for()
+        assert stop.is_visible()
+    finally:
+        stack.release("release-task")
+    page.locator(".timeline").get_by_text("Working on it, slowly.").wait_for()
+    # It stays beside the conversation, also after a reload, and never becomes part of it.
+    page.reload()
+    page.locator(".timeline").get_by_text("Working on it, slowly.").wait_for()
+    assert "What are you doing?" not in console.timeline()
+    if not page.locator("#workspace-inspector").is_visible():
+        page.get_by_role("button", name="Open inspector").click()
+    page.locator(".aside-question").get_by_text("What are you doing?").wait_for()
+    page.get_by_role("button", name="Clear", exact=True).click()
+    page.locator(".aside-intro").wait_for()
+    page.get_by_role("tab", name="Overview").click()

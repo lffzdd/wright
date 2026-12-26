@@ -3,20 +3,11 @@ import { useState, type ReactNode } from "react";
 import { ReplyActions } from "../cards/Messages";
 import { useOpenFile } from "../code/openFile";
 import { CacheRate } from "../ui/CacheRate";
+import { Icon } from "../ui/Icon";
 import { useT } from "../../i18n";
-import { formatElapsed } from "../../numbers";
+import { formatElapsed, formatTokens } from "../../numbers";
 import { TurnPictures } from "./TurnPictures";
 import type { TurnFileChange, TurnSummary } from "./turnSummary";
-
-/** Stroke icons from original Loom `I` / `icon()` in agent-harness-ui. */
-const ICONS: Record<string, ReactNode> = {
-  check: <path d="M20 6 9 17l-5-5" />,
-  alert: <><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></>,
-  diff: <><path d="M12 3v8M8 7h8M8 17h8" /><rect x="3" y="3" width="18" height="18" rx="3" /></>,
-  file: <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></>,
-  filePlus: <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M12 12v6M9 15h6" /></>,
-  chevron: <path d="m9 18 6-6-6-6" />,
-};
 
 /**
  * Original Loom end of turn: optional .sum file card, then
@@ -70,7 +61,7 @@ function FileSummary({ files, count, additions, deletions, reply, onViewChanges 
   const titleKey = count === 1 ? "web.turn.modified_files.one" : "web.turn.modified_files";
   return <div className="sum">
     <div className="sum-head">
-      <FootIcon name="diff" size={14} />
+      <Icon name="diff" size={14} />
       {tr(titleKey, { count })}
       {additions + deletions > 0 && <span className="nums">
         <span className="add-n">+{additions}</span> <span className="del-n">−{deletions}</span>
@@ -78,7 +69,7 @@ function FileSummary({ files, count, additions, deletions, reply, onViewChanges 
       <span className="spacer" />
       <button type="button" className="text-button" onClick={onViewChanges} disabled={!onViewChanges}>
         {tr("web.turn.view_changes")}
-        <FootIcon name="chevron" size={13} />
+        <Icon name="chevron" size={13} />
       </button>
     </div>
     {shown.map((file) => <FileRow key={file.path} file={file} />)}
@@ -94,7 +85,7 @@ function FileRow({ file }: { file: TurnFileChange }) {
   const openFile = useOpenFile();
   return <button type="button" className={`sum-row${file.deleted ? " deleted" : ""}`} disabled={file.deleted}
     onClick={() => openFile?.(file.path)}>
-    <FootIcon name={file.isNew ? "filePlus" : "file"} size={14} />
+    <Icon name={file.isNew ? "filePlus" : "file"} size={14} />
     <span>{file.path}</span>{" "}
     {file.isNew && <span className="tag-new">{tr("web.file_new")}</span>}
     <FileLines file={file} />
@@ -124,7 +115,7 @@ function TurnResult({ summary }: { summary: TurnSummary }) {
     {showElapsed && <>{showOutcome && <span className="sep">·</span>}<span>{formatElapsed(Math.round(summary.elapsedMs! / 1000) * 1000)}</span></>}
     {showTokens && <>
       {(showOutcome || showElapsed) && <span className="sep">·</span>}
-      <span>{tr("web.turn.tokens", { count: fmtK(tokens) })}</span>
+      <span>{tr("web.turn.tokens", { count: formatTokens(tokens) })}</span>
     </>}
     {summary.cacheReadTokens ? <Meta>
       <CacheRate cached={summary.cacheReadTokens} input={summary.inputTokens ?? 0} requests={rounds ?? 2} />
@@ -141,20 +132,9 @@ function Meta({ children }: { children: ReactNode }) {
 function Outcome({ ended }: { ended: TurnSummary["ended"] }) {
   const tr = useT();
   if (ended === "done") {
-    return <><span className="ok"><FootIcon name="check" size={13} stroke={2.4} /></span><span>{tr("web.turn.done")}</span></>;
+    return <><span className="ok"><Icon name="check" size={13} strokeWidth={2.4} /></span><span>{tr("web.turn.done")}</span></>;
   }
-  return <><span className="warn"><FootIcon name="alert" size={13} /></span><span>{tr(`web.turn_${ended}`)}</span></>;
-}
-
-function FootIcon({ name, size = 16, stroke = 1.8 }: { name: keyof typeof ICONS; size?: number; stroke?: number }) {
-  return <svg className="ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {ICONS[name]}
-  </svg>;
-}
-
-function fmtK(n: number): string {
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k`;
-  return String(Math.round(n));
+  return <><span className="warn"><Icon name="alert" size={13} /></span><span>{tr(`web.turn_${ended}`)}</span></>;
 }
 
 function fmtCost(n: number): string {

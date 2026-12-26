@@ -17,27 +17,29 @@ import { LOCAL_DRAFT, useDrafts } from "./app/useDrafts";
 import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
 import { useGitStatus } from "./app/useGitStatus";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
+import { useOpenInEditor } from "./app/useOpenInEditor";
+import { useReviewLayout } from "./app/useReviewLayout";
 import { useServerLatency } from "./app/useServerLatency";
 import { useSessionActions } from "./app/useSessionActions";
 import { useSessionList } from "./app/useSessionList";
 import { useSessionStream } from "./app/useSessionStream";
 import { useSettingsDialog } from "./app/useSettingsDialog";
+import { useToast } from "./app/useToast";
 import { useTurnCancel } from "./app/useTurnCancel";
 import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
-import { withFileReference } from "./components/composer/draft";
+import { hasDraftContent, withFileReference } from "./components/composer/draft";
 import { ComposerBars } from "./components/composer/ComposerBars";
 import { Composer } from "./components/composer/Composer";
+import { CapabilityTopbar } from "./components/panels/CapabilityTopbar";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
-import { ResizeHandle } from "./components/ui/ResizeHandle";
+import { SidebarResizeHandle } from "./components/session/SidebarResizeHandle";
 import type { SectionId } from "./components/panels/settings/entries";
-import { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "./components/session/sidebarWidth";
 import { BranchChip, ConversationHeader } from "./components/session/ConversationHeader";
 import { WelcomePane } from "./components/session/WelcomePane";
 import { SessionTerminal } from "./components/terminal/SessionTerminal";
-import { TerminalToggle } from "./components/terminal/TerminalToggle";
 import { useShellsBusy } from "./components/terminal/useShellsBusy";
-import { useTerminalPanel } from "./app/useTerminalPanel";
+import { terminalHost, useTerminalPanel } from "./app/useTerminalPanel";
 import { ContextRing } from "./components/session/ContextRing";
 import { ArchivedSessions } from "./components/session/ArchivedSessions";
 import { SessionRail } from "./components/session/SessionRail";
@@ -47,7 +49,7 @@ import { confirmDialog, DialogHost } from "./components/ui/dialogs";
 import { Icon } from "./components/ui/Icon";
 import { SidebarIcon } from "./components/ui/chromeIcons";
 import { InteractionDock, Timeline } from "./components/timeline/Timeline";
-import { OpenFileContext } from "./components/code/openFile";
+import { OpenEditorContext, OpenFileContext } from "./components/code/openFile";
 import { OpenSubagentContext } from "./components/timeline/subagentIndex";
 
 type Panel = null | "search";
@@ -66,8 +68,7 @@ export default function App() {
   const fail = (error: unknown) => setFatal(String(error));
   const layout = useWorkspaceLayout();
   const {
-    railOpen, setRailOpen, sidebarOpen, sidebarWidth, setSidebarWidth, commitSidebarWidth, toggleRail,
-    inspectorOpen, inspectorWidth, setInspectorWidth, commitInspectorWidth,
+    railOpen, setRailOpen, sidebarWidth, setSidebarWidth, commitSidebarWidth, inspectorOpen, inspectorView,
     narrowInspector, setNarrowInspector, compactViewport, openInspector, closeInspector, toggleInspector,
   } = layout;
   const appearance = useAppearance();
@@ -81,6 +82,7 @@ export default function App() {
   };
   const [renaming, setRenaming] = useState<string | null>(null);
   const [addingWorkspace, setAddingWorkspace] = useState(false);
+  const [toast, setToast] = useToast();
   const drafts = useDrafts();
   const { updateDraft } = drafts;
   const workspaces = useWorkspaces(setFatal);
@@ -96,25 +98,31 @@ export default function App() {
   usePartsAhead(booted, selected !== null);
   const ui = consoleSettings(settingsView);
   const defaultModel = useDefaultModel(project, settingsView);
-  const terminal = useTerminalPanel(ui.terminalDock, compactViewport, { open: openInspector, close: closeInspector });
   useDocumentStyle(ui);
   useConsoleNotifications(sessions, ui.notifications, ui.approvalSound);
   const serverLatency = useServerLatency(booted);
   const selectedProjectId = String(workspaceId.current || project?.project_id || "");
-  const capabilityCounts = useCapabilityCounts(selectedProjectId, page !== null);
+  const { counts: capabilityCounts, refresh: refreshCounts } = useCapabilityCounts(selectedProjectId, page !== null);
   const focus = useFocusRequests(selected);
 
   const { state, setState, epoch, sendCommand, respondToInteraction } = useSessionStream({
     selected, browsing, setBrowsing: list.setBrowsing, sessions, workspaceId, refreshSessions,
     draftsRef: drafts.draftsRef, updateDraft, setFatal,
   });
+  const {
+    sidebarOpen, toggleRail, inspectorWidth, inspectorMax, setInspectorWidth, commitInspectorWidth,
+  } = useReviewLayout(layout, Boolean(!page && state && selected));
+  const { openFileAt, openSubagent, showInspectorTab } = useInspectorLinks(selected, focus, openInspector);
+  const inspectorShown = compactViewport ? inspectorOpen && narrowInspector : inspectorOpen;
+  const terminal = useTerminalPanel(ui.terminalDock, compactViewport, terminalHost(
+    { open: inspectorShown && !page, tab: inspectorView.tab, close: closeInspector }, showInspectorTab));
   const shellsBusy = useShellsBusy(selectedProjectId || null, Boolean(state) && !terminal.open);
   const git = useGitStatus({ state, projectId: booted ? selectedProjectId || null : null, shellsBusy,
     launchBranch: workspaceId.current === workspaces.launchId.current ? project?.branch : null });
   const actions = useSessionActions({ list, workspaces, state, setState, epoch, drafts, setFatal });
   const cancelTurn = useTurnCancel(sendCommand);
 
-  const { openFileAt, openSubagent, showInspectorTab } = useInspectorLinks(selected, focus, openInspector);
+  const openInEditor = useOpenInEditor(selected, state?.session.project_id, setFatal);
   const startDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
 
   useGlobalShortcuts({
@@ -127,6 +135,7 @@ export default function App() {
     toggleSidebar: toggleRail,
     toggleInspector,
     toggleTerminal: terminal.toggle,
+    openAside: () => { if (state && !page) showInspectorTab("aside"); },
     escapeSteps: [
       () => closeIf(panel !== null, () => setPanel(null)),
       () => closeIf(page !== null, () => setPage(null)),
@@ -183,7 +192,6 @@ export default function App() {
   const headerTitle = state ? sessionTitle(listed?.user_goal ? { ...state.session, user_goal: listed.user_goal } : state.session, tr) : "";
   const railExpanded = compactViewport ? railOpen : sidebarOpen;
   const railToggle = <button type="button" className={`icon-button rail-toggle${railExpanded && !compactViewport ? " on" : ""}`} onClick={toggleRail} aria-label={tr(railExpanded ? "web.close_sessions" : "web.open_sessions")} aria-expanded={railExpanded} title={tr("web.toggle_sessions_title")}><SidebarIcon /></button>;
-  const inspectorShown = compactViewport ? inspectorOpen && narrowInspector : inspectorOpen;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
   const branchChip = <BranchChip branch={git.branch} uncommitted={git.uncommitted} />;
@@ -201,17 +209,16 @@ export default function App() {
   const appendPrompt = (text: string) => toComposer((current) => ({
     ...current, prompt: `${current.prompt.trimEnd()}${current.prompt.trim() ? "\n\n" : ""}${text}`,
   }));
+  const setDraftCommand = (command: string) => toComposer((current) => ({ ...current, command }));
   const showMessage = (target: Parameters<typeof focus.revealCall>[1]) => {
     if (!selected) return;
     focus.revealCall(selected, target);
     // On narrow screens the inspector covers the conversation.
     if (compactViewport) closeInspector();
   };
-  const terminalNode = state && selected && terminal.open ? <SessionTerminal panel={terminal} state={state}
+  const terminalNode = selected && state && terminal.placement === "bottom" && terminal.open ? <SessionTerminal panel={terminal} state={state}
     projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt}
     onCommandEnd={git.refresh} /> : null;
-  const terminalToggle = state && <TerminalToggle state={state} open={terminal.open} shellBusy={shellsBusy}
-    onToggle={terminal.toggle} />;
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
     draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName}
     railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
@@ -270,6 +277,7 @@ export default function App() {
         onRenameStart={(session) => setRenaming(session.session_id)}
         onRenameCancel={() => setRenaming(null)}
         onRenameSubmit={renameSession}
+        onCopyId={() => setToast(tr("web.copied_session_id"))}
         onArchive={(session) => actions.archiveSession(session.session_id).catch(fail)}
         onDelete={(session) => { actions.deleteSession(session).catch(fail); }}
         archived={<ArchivedSessions
@@ -279,31 +287,20 @@ export default function App() {
       >
         {!workspaces.workspaces.length && <p className="empty-small">{tr("web.launch_project")}</p>}
       </SessionRail>
-      {sidebarOpen && !compactViewport ? <ResizeHandle
-        width={sidebarWidth}
-        min={SIDEBAR_WIDTH_MIN}
-        max={SIDEBAR_WIDTH_MAX}
-        edge="end"
-        className="sidebar-resize-handle"
-        resizingClass="sidebar-resizing"
-        label={tr("web.resize_sessions")}
-        hint={tr("web.resize_inspector_hint")}
-        clamp={(next) => clampSidebarWidth(next)}
-        reset={() => SIDEBAR_WIDTH_DEFAULT}
-        onWidthChange={setSidebarWidth}
-        onCommit={commitSidebarWidth}
-      /> : null}
+      {sidebarOpen && !compactViewport ? (
+        <SidebarResizeHandle width={sidebarWidth} onWidthChange={setSidebarWidth} onCommit={commitSidebarWidth} />
+      ) : null}
       {page ? <main className="conversation capability-main">
-        <div className="capability-rail">{railToggle}</div>
-        {page === "memory" && <MemoryPage projectId={selectedProjectId || null} />}
-        {page === "skills" && <SkillsPage projectId={selectedProjectId || null} />}
-        {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} openSession={openSession} />}
+        <CapabilityTopbar railToggle={railToggle} sessionTitle={state ? headerTitle : undefined}
+          onBack={() => setPage(null)} />
+        {page === "memory" && <MemoryPage projectId={selectedProjectId || null} onChanged={refreshCounts} />}
+        {page === "skills" && <SkillsPage projectId={selectedProjectId || null} onChanged={refreshCounts} />}
+        {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} openSession={openSession} onChanged={refreshCounts} />}
       </main> : <main className="conversation">
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}
             onRename={(title) => renameSession(state.session, title)}
-            terminalToggle={terminalToggle}
             inspector={selected ? { shown: inspectorShown, toggle: toggleInspector } : undefined} />
           <OpenFileContext.Provider value={openFileAt}><OpenSubagentContext.Provider value={openSubagent}>
           <Timeline
@@ -321,14 +318,16 @@ export default function App() {
           {cardWaits && <>{jump}
             <InteractionDock
               sessionId={state.session.session_id} root={state.session.execution_root}
-              pending={state.pending_interactions}
+              pending={state.pending_interactions} sendWithModifier={ui.sendWithModifier}
               respond={(requestId, answer) => respondToInteraction(requestId, answer)}
             /></>}
           <div className="composer-wrap">
             <div className="composer-inner">
             {!cardWaits && jump}
             <ComposerBars state={state} live={browsing === "live"} busy={Boolean(running || directoryQueued)}
-              onOpenSubagents={() => showInspectorTab("task")} onStop={() => { cancelTurn().catch(() => undefined); }}
+              hideWaitingStatus={cardWaits}
+              onOpenSubagents={() => showInspectorTab("task")}
+              onStop={hasDraftContent(draft) ? () => { cancelTurn().catch(() => undefined); } : undefined}
               onCancelQueued={(target) => {
                 sendCommand({ type: "turn.cancel_queued", command_id: crypto.randomUUID(), target_command_id: target }).catch(() => undefined);
               }} onStartPlan={actions.startPlan} onError={fail} />
@@ -336,7 +335,7 @@ export default function App() {
               key={state.session.session_id}
               sendWithModifier={ui.sendWithModifier}
               sessionId={state.session.session_id}
-              context={typeof breakdown?.total === "number" && <ContextRing total={breakdown.used ?? breakdown.total} limit={breakdown.limit} onClick={() => showInspectorTab("context")} />}
+              context={typeof breakdown?.total === "number" && <ContextRing total={breakdown.calibrated_used ?? breakdown.used ?? breakdown.total} limit={breakdown.limit} onClick={() => showInspectorTab("context")} />}
               projectId={projectKey() || null} mcpServers={state.mcp_servers}
               deferUploads={browsing === "preview"}
               connection={composerConnection(state, browsing === "preview")}
@@ -352,6 +351,7 @@ export default function App() {
               permissionMode={state.session.permission_mode ?? "default"}
               executionMode={state.session.execution_mode ?? "sandbox"}
               onPolicy={actions.updatePolicy}
+              onPermissionPanel={() => showInspectorTab("permissions")}
               submit={(commandId, prompt, attachmentIds, documentIds, references) => browsing === "live"
                 ? sendCommand({ type: "turn.submit", command_id: commandId, prompt, attachment_ids: attachmentIds, document_ids: documentIds ?? [], references: references ?? [] })
                 : actions.beginTurn(
@@ -367,31 +367,31 @@ export default function App() {
           </>}
           </Timeline>
           </OpenSubagentContext.Provider></OpenFileContext.Provider>
-          {terminal.placement === "bottom" && terminalNode}
+          {terminalNode}
         </> : emptyPane}
       </main>}
       {!page && state && selected && inspectorOpen && !compactViewport ? (
-        <InspectorResizeHandle width={inspectorWidth}
+        <InspectorResizeHandle width={inspectorWidth} max={inspectorMax}
           onWidthChange={setInspectorWidth} onCommit={commitInspectorWidth} />
       ) : null}
-      {!page && state && selected ? <OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
+      {!page && state && selected ? <OpenEditorContext value={openInEditor}><OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
         respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected}
-        open={inspectorShown} narrow={compactViewport && narrowInspector} close={closeInspector}
+        open={inspectorShown} narrow={compactViewport && narrowInspector} close={closeInspector} view={inspectorView}
         focusPath={focus.fileFocus?.path} focusLine={focus.fileFocus?.line} focusRequest={focus.fileFocus?.request}
         uncommitted={git.uncommitted} onFilesChanged={git.refreshNow} tabRequest={focus.tabRequest}
         subagentRequest={focus.subagentFocus} showCall={(callId) => showMessage({ callId })}
-        showMessage={showMessage} terminal={terminal.placement === "inspector" ? terminalNode : null} terminalToggle={terminalToggle}
-        onResume={actions.resumeSelected} onFeedback={appendPrompt}
+        showMessage={showMessage} onTerminal={terminal.show} shortcuts={ui.shortcuts}
+        terminal={terminal.placement === "inspector" ? { projectId: selectedProjectId || null, onCommandEnd: git.refresh, onMoveOut: terminal.switchDock } : null}
+        onResume={actions.resumeSelected} onFeedback={appendPrompt} onCommand={setDraftCommand}
         onReference={(path) => toComposer((current) => withFileReference(current, path, selectedProjectId))}
-      /></OpenFileContext.Provider> : null}
+      /></OpenFileContext.Provider></OpenEditorContext> : null}
     </div>
     {railOpen && <button className="sidebar-backdrop" aria-label={tr("web.close_sessions")} onClick={() => setRailOpen(false)} />}
     {state && selected && inspectorOpen && narrowInspector && compactViewport && <button className="inspector-backdrop" aria-label={tr("web.close_inspector")} onClick={closeInspector} tabIndex={-1} />}
     {fatal && project && <div className="toast" role="alert"><Warning size={16} /><span>{fatal}</span><button className="icon-button" onClick={() => setFatal("")} aria-label={tr("web.dismiss")}><X size={14} /></button></div>}
-    {panel === "search" && <SearchDialog sessionId={selected} projectId={state?.session.project_id || workspaceId.current || launchProject || null} previewFiles={!selected} close={() => setPanel(null)} openFile={(path) => {
-      if (!selected) return;
-      focus.focusFile(selected, path); setPanel(null); openInspector();
-    }} openSession={openSession} openSettings={openSettings}
+    {toast && !fatal && <div className="toast" role="status"><span>{toast}</span></div>}
+    {panel === "search" && <SearchDialog sessionId={selected} projectId={state?.session.project_id || workspaceId.current || launchProject || null} previewFiles={!selected} close={() => setPanel(null)}
+      openFile={(path) => { setPanel(null); openFileAt(path); }} openSession={openSession} openSettings={openSettings}
       sessions={sessions} newSession={() => { setPanel(null); startDraft(); list.remember(null); }} />}
     {settings.mounted && <SettingsPage key={settings.generation} theme={appearance.themeChoice}
       onRuntimeSaved={runtimeSaved}

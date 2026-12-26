@@ -80,12 +80,19 @@ _OTHER_PROCESS = re.compile(
 )
 
 
-def other_process_message(output: str, grant, running: list[tuple[str, str]]) -> str:
-    """What to do when the command reached for a process it did not start; empty when the output does not say so.
+# These say nothing at all about a process they cannot see, as if it did not run.
+_ASKS_FOR_PROCESSES = re.compile(r"(?:^|[;&|(`]|\$\()\s*(?:ps|pgrep|pkill|killall|lsof)\s", re.MULTILINE)
+
+
+def other_process_message(output: str, grant, running: list[tuple[str, str]], command: str = "") -> str:
+    """What to do when the command reached for a process it did not start; empty when nothing points to that.
 
     ``running`` holds the id and text of the session's commands in the background.
     """
-    if grant is None or getattr(grant, "execution_mode", "") != "sandbox" or not _OTHER_PROCESS.search(output):
+    if grant is None or getattr(grant, "execution_mode", "") != "sandbox":
+        return ""
+    silent = not output.strip() and _ASKS_FOR_PROCESSES.search(command)
+    if not silent and not _OTHER_PROCESS.search(output):
         return ""
     text = "In the sandbox a command can inspect and signal only the processes it started itself. "
     if running:

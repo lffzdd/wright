@@ -1,6 +1,6 @@
 """Final-answer completion gate.
 
-Structural and deterministic: unfinished plans and in-flight tools. It runs after
+Structural and deterministic: plan steps never started and in-flight tools. It runs after
 the model has already streamed a candidate answer, and only decides whether the
 agent loop may stop. A rejection is fed back so the agent can keep using its own
 tools. A written file that is gone again is not checked: scratch files are removed.
@@ -101,15 +101,17 @@ class Verifier:
         # blocked 表示计划在等外部条件，可以结束本轮去汇报或提问。
         # 从上一轮带过来、本轮没动过的计划不约束本轮回答，例如用户插了一句提问。
         # 计划模式里写好计划就是答完了，没做的步骤留给用户批准后执行。
+        # 正在做的步骤不拦：答完就是做完了，只是没打勾，由回合收尾时补上。为它退回只会让模型把答案再说一遍。
         planning = "plan" in session.authorization.effective_modes("default")
-        if plan.has_plan and not plan.carried and not planning and plan.status not in {"completed", "blocked"}:
+        waiting = [step.title for step in plan.steps if step.status == "pending"]
+        if waiting and not plan.carried and not planning and plan.status != "blocked":
             issues.append(VerificationIssue(
                 "plan_incomplete",
                 (
-                    f"The plan status is {plan.status}. Finish or skip the remaining "
-                    "steps, or mark the step that cannot continue as blocked, before the final answer"
+                    f"The plan has steps that were not started: {'; '.join(waiting)}. Finish or skip them, "
+                    "or mark the step that cannot continue as blocked, before the final answer"
                 ),
-                {"status": str(plan.status)},
+                {"steps": "; ".join(waiting)},
             ))
 
         unfinished = [

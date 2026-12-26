@@ -27,6 +27,7 @@ from ..execution.directory import (
     reset_directory_work,
     wait_fields,
 )
+from ..session_runtime.attachments import public_attachment
 from ..session_runtime.events import session_status
 from ..session_runtime.loops import (
     SessionLoopRegistry,
@@ -38,11 +39,7 @@ from ..settings.command import USAGE as SETTINGS_USAGE
 from ..settings.command import run_settings_command, settings_rows
 from ..workspace.modes import plan_ready
 from ..workspace.timeline import run_result_fields, turn_message_ids
-from .history_projection import (
-    current_run_id,
-    latest_turn_history_id,
-    public_attachment,
-)
+from .history_projection import current_run_id, latest_turn_history_id
 from .notices import completion_notice, end_already_read
 from .user_command import run_user_command
 

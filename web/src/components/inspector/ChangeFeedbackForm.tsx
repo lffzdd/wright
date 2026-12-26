@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useT } from "../../i18n";
 import type { DiffFeedbackLine } from "../code/DiffViewer";
+import { isImeComposing } from "../ui/keyboard";
 
 const lineNumberOf = (line?: DiffFeedbackLine) => line?.side === "old" ? line.oldLine : line?.newLine;
 
@@ -31,7 +32,12 @@ export function ChangeFeedbackForm({ path, line, scope, onSubmit, onCancel }: {
     {line && <small>{tr("web.changes.feedback_line", { side: tr(`web.changes.${line.side}`), line: lineNumber ?? "" })}</small>}
     {line && <pre>{line.content}</pre>}
     <textarea autoFocus aria-label={tr("web.changes.feedback")} placeholder={tr("web.changes.feedback_placeholder")}
-      value={text} onChange={(event) => setText(event.target.value)} rows={3} />
+      value={text} onChange={(event) => setText(event.target.value)} rows={3}
+      onKeyDown={(event) => {
+        if (isImeComposing(event)) return;
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); }
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); }
+      }} />
     <div className="changes-actions">
       <button type="submit" className="button" disabled={!text.trim()}>{tr("web.changes.add_feedback")}</button>
       <button type="button" className="text-button" onClick={onCancel}>{tr("web.changes.feedback_cancel")}</button>

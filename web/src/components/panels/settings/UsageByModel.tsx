@@ -1,6 +1,6 @@
 import { formatTokens } from "../../../numbers";
 import { useT } from "../../../i18n";
-import type { ModelUsageRow } from "../../../types";
+import type { ModelUsageRow, ProviderStatus } from "../../../types";
 import { ProviderMark } from "../../models/modelGroups";
 import { CacheRate } from "../../ui/CacheRate";
 
@@ -17,9 +17,14 @@ function Cost({ row, currency }: { row: ModelUsageRow; currency: Intl.NumberForm
  * This month's usage per model: which model took the tokens, how much of its input the
  * provider's cache served, how much output went to reasoning, and how each one is billed.
  */
-export function UsageByModel({ rows, currency }: { rows: ModelUsageRow[]; currency: Intl.NumberFormat }) {
+export function UsageByModel({ rows, currency, providers }: {
+  rows: ModelUsageRow[];
+  currency: Intl.NumberFormat;
+  providers?: ProviderStatus[];
+}) {
   const tr = useT();
   if (!rows.length) return null;
+  const providerNames = new Map((providers ?? []).map((item) => [item.id, item.name]));
   return <div className="usage-models">
     <h4 className="usage-models-h">{tr("web.usage.by_model")}</h4>
     <table>
@@ -35,7 +40,7 @@ export function UsageByModel({ rows, currency }: { rows: ModelUsageRow[]; curren
         return <tr key={`${row.provider}/${row.model}/${row.billing}`}>
           <th scope="row">
             <span className="usage-model">
-              <ProviderMark providerId={row.provider} providerName={row.provider} />
+              <ProviderMark providerId={row.provider} providerName={providerNames.get(row.provider) ?? row.provider} />
               <span className="usage-model-name">{row.model || tr("web.usage.unrecorded")}</span>
               {billing && <span className="usage-billing" data-billing={row.billing}>{tr(billing)}</span>}
             </span>

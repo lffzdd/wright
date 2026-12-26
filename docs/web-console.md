@@ -9,9 +9,19 @@ Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free
 1. Choose **New session**, confirm the project and [working directory](worktrees.md), then send a request.
 2. For a large review, try *“Ask two sub-agents to review error handling and test coverage separately. Summarize the findings without editing files.”* Inspect the individual results before acting on the summary.
 3. Review [approval prompts](permissions.md) during the task. After a reply, use **View model requests** to step through calls and search for a file name or saved rule. Context estimates can differ from provider usage.
-4. Open **Changes** to review files. Closing a session keeps its directory and saved progress. A history preview shows files as they exist now.
+4. Open **Changes** to review files. It takes half the window, and the session list comes back when you leave it. You can also look at the last turn alone or at the whole branch, and open a file in your code editor (**Settings → Appearance → Code editor**). Closing a session keeps its directory and saved progress. A history preview shows files as they exist now.
+5. To ask something without interrupting the task, press `⌘;`, or choose **Side question** from the **+** menu of the side panel. It answers from what the conversation already holds, runs no tools, and is not written to the conversation. It is gone when the session closes.
 
 To run a command yourself, start the message with `!`, for example `!git status`. It runs in your own shell without approval or sandbox. The agent sees the output with your next message.
+
+## The side panel
+
+**Overview** is always there. Everything else is a tab, opened from a card on the overview, a link in the conversation or the **+** menu. Each session keeps its tabs across a reload.
+
+- One click in the file tree shows the file in the **Files** tab, where the next one replaces it (its title is in italics). Double-click it, or choose the pin, to give it a tab of its own.
+- Every terminal has a tab, up to eight; closing the tab ends its shell. **Agent commands** lists what the agent ran. Right-click a terminal's tab to move the terminal under the conversation.
+- **Page preview** shows a page that runs on this machine, such as `localhost:5173`, beside the conversation. A click on a local link in the conversation opens it here; hold `⌘` (or `Ctrl`) to use the browser as usual. Other sites, and pages that forbid being embedded, open in the browser.
+- **Show below** puts a second tab under the current one, for example Changes above a terminal.
 
 ## Plan first
 

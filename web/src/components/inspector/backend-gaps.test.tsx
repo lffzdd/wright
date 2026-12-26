@@ -8,6 +8,7 @@ import type { EffectivePolicy, Grants, UiEvent, ViewState } from "../../types";
 import { InteractionCard } from "../cards/InteractionCard";
 import { toolCardFromState, toolCardFromTimeline } from "../cards/ToolCard";
 import { Inspector } from "./Inspector";
+import { openPanel } from "../../testing/inspectorPanel";
 
 const view = (): ViewState => ({
   stream_id: "stream", last_seq: 0, seen: [], connection: "connected",
@@ -168,7 +169,7 @@ describe("backend data in workspace panels", () => {
     const request = vi.spyOn(api, "grants").mockResolvedValue(grants);
     const state = view();
     const { rerender } = render(inspector(state));
-    fireEvent.click(screen.getByRole("tab", { name: /Permissions/ }));
+    openPanel("permissions");
     await waitFor(() => expect(request).toHaveBeenCalled());
     fireEvent.click(await screen.findByText("How each decision is made"));
     expect(await screen.findByText("File write")).toBeTruthy();

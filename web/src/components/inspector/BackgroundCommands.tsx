@@ -39,7 +39,7 @@ export function BackgroundCommands({ sessionId, tasks, locate }: {
 }) {
   const tr = useT();
   const now = useNow(true);
-  return <ActivityCard label={tr("web.overview.background")} count={tasks.length} running={0}>
+  return <ActivityCard icon="clock" label={tr("web.overview.background")} count={tasks.length} running={0}>
     {tasks.map((task) => <BackgroundRow key={task.id} sessionId={sessionId} task={task} now={now}
       onLocate={locate?.(task)} />)}
   </ActivityCard>;

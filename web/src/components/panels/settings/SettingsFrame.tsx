@@ -1,4 +1,5 @@
 import { Icon } from "../../ui/Icon";
+import { isImeComposing } from "../../ui/keyboard";
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useT } from "../../../i18n";
 import { PanelNotice, type Notice } from "../shared";
@@ -36,7 +37,7 @@ export function SettingsFrame({
   }, [section]);
   // Saving a key removes the field that had the focus, which leaves it on the page; Escape still closes the window.
   const strayEscape = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || document.activeElement !== document.body) return;
+    if (isImeComposing(event) || event.key !== "Escape" || event.defaultPrevented || document.activeElement !== document.body) return;
     event.preventDefault();
     onEscape?.();
   });
@@ -47,6 +48,7 @@ export function SettingsFrame({
     return () => document.removeEventListener("keydown", listen);
   }, [shown]);
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (isImeComposing(event)) return;
     if (event.key === "Escape" && !event.defaultPrevented && onEscape) {
       event.preventDefault();
       event.stopPropagation();

@@ -31,7 +31,7 @@ from wright.interfaces.rendering.attach import attach_renderer, rejoin_renderer
 from wright.interfaces.tui import modals
 from wright.interfaces.tui.app import WrightTUI
 from wright.interfaces.tui.messages import StreamRefresh, SystemNotice, TaskUsage
-from wright.interfaces.tui.modals import AskUserModal
+from wright.interfaces.tui.modals import AskUserModal, ResumeModal
 from wright.interfaces.tui.renderer import TUIRenderer
 
 
@@ -257,6 +257,23 @@ async def test_resuming_the_session_in_view_says_so_and_documents_stay_with_thei
 
 
 @pytest.mark.anyio
+async def test_the_list_to_resume_leaves_out_the_session_in_view(tui):
+    async with tui.run_test(size=(100, 40)) as pilot:
+        first = tui.service.session_id
+        await _say(pilot, "hello")
+        await _until(pilot, lambda: _count(tui, "answer to hello") and tui.rt.agent_idle.is_set())
+        await _say(pilot, "/resume")
+        assert "No other saved sessions" in tui.renderer.notices[-1]
+        await _say(pilot, "/new")
+        await _say(pilot, "earlier")
+        await _until(pilot, lambda: _count(tui, "answer to earlier") and tui.rt.agent_idle.is_set())
+        await _say(pilot, "/resume")
+        await _until(pilot, lambda: isinstance(tui.screen, ResumeModal), "the list")
+        assert [item["session_id"] for item in tui.screen.sessions] == [first]
+        await pilot.press("escape")
+
+
+@pytest.mark.anyio
 async def test_closing_returns_to_the_session_still_working(tui):
     async with tui.run_test(size=(100, 40)) as pilot:
         first = tui.service.session_id
@@ -351,6 +368,17 @@ class Terminal:
 @pytest.fixture
 def terminal(directory):
     return Terminal(directory)
+
+
+def test_the_console_offers_only_other_sessions(terminal):
+    offered = []
+    terminal.controller._resume_chooser = lambda recent: offered.append(recent) or recent[0]["session_id"]
+    terminal.controller.start()
+    terminal.opened.service.persist()
+    terminal.lines.put("/resume")
+    terminal.wait(lambda: "No other saved sessions" in terminal.output.getvalue(), "the notice")
+    assert offered == []
+    terminal.lines.put("/exit")
 
 
 def test_the_console_goes_back_to_a_running_session(terminal, model):

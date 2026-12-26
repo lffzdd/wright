@@ -183,5 +183,16 @@ def test_reaching_for_another_commands_process_points_at_shell_kill(tmp_path, ou
     assert not other_process_message(output, grant(tmp_path, "host"), [])
 
 
+@pytest.mark.parametrize(("command", "told"), [
+    ("ps -Ao pid,command | grep '[n]ode'", True), ("pkill -f 'node server.js'", True), ("sleep 1 && lsof -ti tcp:3000", True),
+    ("grep -r ps src", False), ("test -f lsof.txt", False), ("false", False),
+])
+def test_a_search_for_processes_that_finds_nothing_says_why(tmp_path, command, told):
+    running = [("cmd_1", "node server.js")]
+    assert ("shell_kill" in other_process_message("", grant(tmp_path), running, command)) is told
+    assert not other_process_message("something else failed", grant(tmp_path), running, command)
+    assert not other_process_message("", grant(tmp_path, "host"), running, command)
+
+
 def test_a_blocked_file_is_not_taken_for_a_process(tmp_path):
     assert not other_process_message("cat: /x/kill: Operation not permitted", grant(tmp_path), [])

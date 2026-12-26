@@ -80,13 +80,16 @@ export function useStickyScroll(
       pin();
       return;
     }
-    const near = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+    const left = node.scrollHeight - node.scrollTop - node.clientHeight;
+    const near = left < 48;
     // Content can grow between a programmatic scroll and its event; only an
-    // upward move means the reader left the bottom.
-    const movedUp = node.scrollTop < lastTop.current - 1;
+    // upward move means the reader left the bottom. Check movedUp before near so
+    // gentle trackpad scrolls away from the bottom are never yanked back.
+    // Still at the very end, it was the content that got shorter, as when a fold closes frame by frame.
+    const movedUp = node.scrollTop < lastTop.current - 1 && left > 1;
     lastTop.current = node.scrollTop;
-    if (near) stick.current = true;
-    else if (movedUp) stick.current = false;
+    if (movedUp) stick.current = false;
+    else if (near) stick.current = true;
     setStuck(stick.current || nearEnd(node));
     if (restore) {
       try { sessionStorage.setItem(scrollKey, near ? "bottom" : String(node.scrollTop)); } catch { /* Optional. */ }
@@ -125,12 +128,13 @@ export function useStickyScroll(
   useLayoutEffect(() => {
     if (stick.current) pin();
   }, [pin, history, content, reasoning, tools, timeline]);
+  const unpin = useCallback(() => { stick.current = false; }, []);
   const toBottom = () => {
     stick.current = true;
     setStuck(true);
     pin();
   };
-  return { stuck, onScroll, toBottom };
+  return { stuck, onScroll, toBottom, unpin };
 }
 
 /** How long a miss notice stays up. */

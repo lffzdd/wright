@@ -30,6 +30,7 @@ from ..tool_execution.capabilities import (
     CapabilityAssembly,
     assemble_tool_capabilities,
 )
+from .aside import answer_aside
 from .components import AgentComponents, PreparedTools, ToolSource
 from .context import ContextBudgetExceeded
 from .interjections import InterjectionInbox, deliver_interjections
@@ -217,6 +218,15 @@ class Agent:
 
     def request_context(self) -> dict:
         return self._model_turn.request_context()
+
+    def answer_aside(
+        self, question: str, earlier: Sequence[tuple[str, str]] = (), *,
+        running: bool, on_piece: Callable[[str], None], is_cancelled: Callable[[], bool],
+    ) -> str:
+        """Answer beside the conversation, from any thread; see ``aside.answer_aside``."""
+        return answer_aside(
+            self._model_turn, question, earlier, running=running, on_piece=on_piece, is_cancelled=is_cancelled,
+        )
 
     @property
     def _tool_names(self) -> dict[str, str]:

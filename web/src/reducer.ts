@@ -7,6 +7,7 @@ import { toolTiming } from "./reducerTiming";
 import { eventOutput, knownNumber, mayChangeFiles, toolPhase, toolResult, upsertTool } from "./reducerTools";
 import { applyAgent, applyAgentTask, childIdentity } from "./reducerAgents";
 import { applyOwnCommand } from "./reducerOwnCommand";
+import { applyAside } from "./reducerAsides";
 
 function turnKey(state: ViewState, event: UiEvent): string {
   return state.active_turn?.turn_id || event.turn_id || event.event_id;
@@ -311,6 +312,8 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     next = addNotice(next, event);
   } else if (["system.notice", "system.checkpoint_error", "task.updated"].includes(event.type)) {
     next = addNotice(next, event);
+  } else if (event.type.startsWith("aside.")) {
+    next = applyAside(next, event);
   } else if (event.type === "session.hooks_updated") {
     next.project_hooks = event.payload.project_hooks as ViewState["project_hooks"];
   } else if (event.type === "session.mcp_updated") {

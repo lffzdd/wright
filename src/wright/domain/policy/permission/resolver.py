@@ -19,6 +19,7 @@ from .auto_review import STOCK_ASK_RULES, is_sensitive_file, reviewable_question
 from .documentation import is_documentation
 from .hosts import ip_literal, is_loopback, normalize_host
 from .limits import ASK_OPERATIONS, PLAN_OPERATIONS
+from .package_registries import is_package_registry
 from .read_only import read_only_program
 from .sandboxed_caution import sandbox_settles
 from .scope import AccessScope, PathClass, is_under, path_module
@@ -266,6 +267,15 @@ def _local_service(call: _Call) -> _Outcome | None:
     return None
 
 
+def _package_registry(call: _Call) -> _Outcome | None:
+    """Reading what a registry offers, such as the newest version, where a command may do it without a question."""
+    if call.context is None or not call.context.package_registry or call.effective.operations != frozenset({"network_read"}):
+        return None
+    if call.mode not in {"acceptEdits", "bypass"}:
+        return None
+    return "allow", "Commands may reach package registries in this mode", "mode", "permission.package_registry", {}
+
+
 def _read_only_command(call: _Call) -> _Outcome | None:
     """A sandboxed, offline command made only of known readers needs no prompt.
 
@@ -408,8 +418,8 @@ def _default(call: _Call) -> _Outcome:
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
 _STAGES = (_ceiling, _restrictions, _hook_asks, _publication, _git_control, _sandbox_network, _unknown_effects,
-           _allow_rules, _hook_allows, _named_link, _documentation, _local_service, _read_only_command, _open_read, _session_temp,
-           _mode_fallback, _bypass_network)
+           _allow_rules, _hook_allows, _named_link, _documentation, _local_service, _package_registry, _read_only_command,
+           _open_read, _session_temp, _mode_fallback, _bypass_network)
 
 
 class PermissionPolicy:
@@ -637,7 +647,8 @@ class PermissionResolver:
         if subject.name == WEB_FETCH:
             context = replace(context, documentation=is_documentation(context.url))
         if access.operations <= _NETWORK:
-            context = replace(context, local_service=self._local_service(context, subject))
+            context = replace(context, local_service=self._local_service(context, subject),
+                              package_registry=self._package_registry(context, subject))
         if not in_scope and access.operations == {"file_read"} and self.execution_mode == "sandbox":
             context = replace(context, open_read=_commands_read(resolved, backend))
         if "shell" in access.operations and self.execution_mode == "sandbox":
@@ -705,6 +716,11 @@ class PermissionResolver:
         if destination[1] in getattr(subject, "served_ports", frozenset)():
             return "session"
         return "commands" if self.execution_mode == "sandbox" and getattr(subject, "commands_reach_local_servers", bool)() else ""
+
+    def _package_registry(self, context: MatchContext, subject: PermissionSubject) -> bool:
+        destination = network_destination(context)
+        return (destination is not None and context.url.lower().startswith("https:") and is_package_registry(*destination[:2])
+                and self.execution_mode == "sandbox" and getattr(subject, "commands_reach_registries", bool)())
 
     def _resolve_targets(
         self,

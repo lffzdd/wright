@@ -30,6 +30,7 @@ from ...core.paths import session_dir
 from ...domain.model.workspace.review import ChangeHead, disposition, preflight
 from . import known_files
 from .change_lock import workspace_change_lock
+from .opened_diffs import OpenedDiffs
 
 MAX_BLOB_BYTES = 1_000_000
 MAX_PATCH_BYTES = 1024 * 1024
@@ -193,7 +194,8 @@ class SessionChangeJournal:
             state["version"] = 2
             self._save(state)
 
-    def projection(self) -> dict[str, Any]:
+    def projection(self, patches: bool = False) -> dict[str, Any]:
+        """Every file this session changed. ``patches`` adds the diff to each that is not too long to show at once."""
         with self._lock:
             self.ensure_baseline()
             state = self._load()
@@ -205,6 +207,7 @@ class SessionChangeJournal:
             current = {path: self._read_path(path) for path in set(heads) | set(preexisting)}
             git_head = self._git_head()
             changes: list[dict[str, Any]] = []
+            diffs: dict[str, str] = {}
             for path, raw in sorted(heads.items()):
                 if _back_as_it_was(raw):
                     continue
@@ -214,6 +217,7 @@ class SessionChangeJournal:
                 if raw.get("ownership_conflict") or (raw.get("after_mode") is not None and info.get("mode") != raw["after_mode"]):
                     live = "conflict"
                 details = self._patch_details(path, raw)
+                diffs[path] = details["patch"]
                 committed = self._committed(path, raw, info, git_head)
                 contains_committed = bool(raw.get("contains_committed_edits") or self._crosses_commit(path, raw, git_head))
                 unknown_commit_base = "commit_base" not in raw and "recorded_head" not in raw
@@ -242,6 +246,8 @@ class SessionChangeJournal:
                     "reason": reason,
                 })
             _annotate_renames(changes)
+            if patches:
+                _bring_diffs(changes, diffs)
             # Keep diagnostics for older journals without counting untouched
             # preexisting/external files as session-owned changes.
             unowned = []
@@ -268,6 +274,27 @@ class SessionChangeJournal:
         """
         with self._lock:
             return self._changes_of(self._load()["heads"], call_ids, since or {})
+
+    def turn_changes(self, call_ids: Container[str]) -> list[dict[str, Any]]:
+        """``changes_by`` for reading: short diffs come along, ``turn_patch`` has the others."""
+        with self._lock:
+            changes = self._changes_of(self._load()["heads"], call_ids, {})
+            _bring_diffs(changes, {row["path"]: self._patch_details(row["path"], row)["patch"] for row in changes})
+        # Undo works on the whole session: later turns may build on what this one did.
+        kept = ("path", "kind", "origin", "additions", "deletions", "binary", "truncated",
+                "display_kind", "rename_with", "patch")
+        return [{key: row[key] for key in kept if key in row} for row in changes]
+
+    def turn_patch(self, path: str, call_ids: Container[str]) -> dict[str, Any]:
+        _relative_parts(path)
+        with self._lock:
+            row = next((row for row in self._changes_of(self._load()["heads"], call_ids, {}) if row["path"] == path), None)
+            if row is None:
+                raise ChangeJournalError("path is not a recorded change of this turn")
+            if row.get("old_path"):
+                patch = f"diff --git a/{row['old_path']} b/{path}\nsimilarity index 100%\nrename from {row['old_path']}\nrename to {path}\n"
+                return {"path": path, "binary": False, "truncated": False, "patch": patch}
+            return {"path": path, **self._patch_details(path, row)}
 
     def changes_by_group(self, groups: Mapping[str, Container[str]]) -> dict[str, list[dict[str, Any]]]:
         """``changes_by`` for several groups of calls, reading the journal once. A group it knows nothing of is left out."""
@@ -1000,6 +1027,13 @@ def _back_as_it_was(raw: dict[str, Any]) -> bool:
         raw.get("before_sha256") == raw.get("after_sha256") and raw.get("before_mode") == raw.get("after_mode")
         and not raw.get("uncertain") and not raw.get("ownership_conflict")
     )
+
+
+def _bring_diffs(changes: list[dict[str, Any]], diffs: Mapping[str, str]) -> None:
+    opened = OpenedDiffs()
+    for row in changes:
+        if row.get("display_kind") != "rename" and opened.takes(diffs.get(row["path"], ""), row["additions"] + row["deletions"]):
+            row["patch"] = diffs[row["path"]]
 
 
 def _annotate_renames(changes: list[dict[str, Any]]) -> None:

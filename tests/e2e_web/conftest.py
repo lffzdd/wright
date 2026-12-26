@@ -45,7 +45,9 @@ class WebServer:
             "--web-port", str(self.port), "--workspace", str(workspace),
         ]
         self.env = {**os.environ, "FAKE_API_KEY": "sk-e2e", "OPENAI_MODEL": "fake-model",
-                    "WRIGHT_HOME": str(root / "home")}
+                    "WRIGHT_HOME": str(root / "home"),
+                    # The console's terminals start this one: a personal zsh theme can take seconds to be ready.
+                    "SHELL": "/bin/sh"}
         self.process: subprocess.Popen | None = None
 
     def start(self) -> str:

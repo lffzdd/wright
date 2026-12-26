@@ -4,7 +4,10 @@ import { useT } from "../../i18n";
 import type { RuntimeSetting, RuntimeSettingsView } from "../../types";
 import type { ThoughtStyle } from "../../thoughtStyle";
 import type { TurnSteps } from "../../turnSteps";
-import { grouped, SECTIONS, SECTION_ICONS, settingTerms, type Entry, type PreferencePatch, type SectionContext, type SectionId } from "./settings/entries";
+import {
+  grouped, SECTION_GROUPS, SECTION_ICONS, SECTIONS, settingTerms,
+  type Entry, type PreferencePatch, type SectionContext, type SectionId,
+} from "./settings/entries";
 import { SettingRow, useSettingText } from "./settings/fields";
 import { contextEntries, modelsEntries } from "./settings/ModelsSection";
 import { advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries } from "./settings/OtherSections";
@@ -159,15 +162,18 @@ export function SettingsPage({
       go(SECTIONS[next]);
       tabs[next].focus();
     }}>
-      {SECTIONS.map((id) => {
-        const count = visible.find((group) => group.id === id)?.items.length;
-        return <button key={id} type="button" role="tab" id={`settings-tab-${id}`} aria-controls={`settings-section-${id}`}
-          aria-selected={section === id} tabIndex={section === id ? 0 : -1} onClick={() => go(id)}
-          className={`set-tab${section === id ? " on" : ""}${needle && !count ? " nomatch" : ""}`}>
-          <Icon name={SECTION_ICONS[id]} size={15} /><span>{tr(`web.settings.section.${id}`)}</span>
-          {needle && Boolean(count) && <span className="cnt">{count}</span>}
-        </button>;
-      })}
+      {SECTION_GROUPS.map((group) => <div key={group.id} className="set-nav-group-block" role="presentation">
+        <div className="set-nav-group" role="presentation">{tr(`web.settings.nav.${group.id}`)}</div>
+        {group.sections.map((id) => {
+          const count = visible.find((entry) => entry.id === id)?.items.length;
+          return <button key={id} type="button" role="tab" id={`settings-tab-${id}`} aria-controls={`settings-section-${id}`}
+            aria-selected={section === id} tabIndex={section === id ? 0 : -1} onClick={() => go(id)}
+            className={`set-tab${section === id ? " on" : ""}${needle && !count ? " nomatch" : ""}`}>
+            <Icon name={SECTION_ICONS[id]} size={15} /><span>{tr(`web.settings.section.${id}`)}</span>
+            {needle && Boolean(count) && <span className="cnt">{count}</span>}
+          </button>;
+        })}
+      </div>)}
     </div>}
   >
     <div ref={body} className="settings-content set-body">

@@ -52,6 +52,7 @@ from ..workspace.references import (
 )
 from ..workspace.session_commands import close_path, open_path, opened_paths
 from ..workspace.timeline import project_subagent_timeline
+from .aside import Asides
 from .history_projection import project_history, seed_ids
 from .notices import EndedMeanwhile
 from .runner import RuntimeShutdown, SessionRunner
@@ -281,6 +282,7 @@ class SessionService:
             agent.on_run_started = persist_run_id
             agent.interjection_inbox = self
             agent.ended_meanwhile = EndedMeanwhile(runtime)
+        self.asides = Asides(runtime, self._require_accepting_input)
         self.runner = SessionRunner(runtime, self._consume, shutdown=shutdown)
 
     @property
@@ -1697,6 +1699,7 @@ class SessionService:
         if agent is not None and not self.runtime.cancellation_event.is_set():
             agent.closing = True
         self.runtime.cancellation_event.set()
+        self.asides.stop()
         self._cancel_interactions(close=True)
         # A close is not a request to run the rest of a now-detached queue.
         # Events remain in FIFO order, but are rejected by _consume before they

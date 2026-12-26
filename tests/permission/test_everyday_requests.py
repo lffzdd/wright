@@ -32,10 +32,11 @@ def ask(tmp_path):
     service = PermissionService(FilePermissionRepository(tmp_path), execution_factory=AuthorizedExecution)
     backend = LocalExecutionBackend(tmp_path, session.get_cwd)
 
-    def ask(tool, url, *, mode="default", interaction="agent", served=(), reach=False, **arguments):
+    def ask(tool, url, *, mode="default", interaction="agent", served=(), reach=False, registries=False, **arguments):
         session.authorization.set_modes(permission_mode=mode, interaction_mode=interaction)
         subject = replace(PermissionSubject(tool.name, False, tool.describe_access, lambda _: None),
-                          served_ports=lambda: frozenset(served), commands_reach_local_servers=lambda: reach)
+                          served_ports=lambda: frozenset(served), commands_reach_local_servers=lambda: reach,
+                          commands_reach_registries=lambda: registries)
         found = service.authorize(session, ToolCall(tool.name, {"url": url, **arguments}, "call"), subject,
                                   backend=backend, workflow=AuthorizationWorkflow()).resolution
         return found.decision, found.reason_code
@@ -75,6 +76,25 @@ def test_other_servers_here_are_reached_where_commands_reach_them(ask):
         assert ask(http_request_tool, url, mode="acceptEdits", reach=True, served={80, 443})[0] == "deny"
 
 
+def test_registries_are_read_where_commands_reach_them(ask):
+    newest = "https://pypi.org/pypi/ruff/json"
+    for tool in (http_request_tool, web_fetch_tool):
+        for mode in ("acceptEdits", "bypass"):
+            assert ask(tool, newest, mode=mode, registries=True) == ("allow", "permission.package_registry")
+        assert ask(tool, newest, mode="acceptEdits")[0] == "deny"
+        assert ask(tool, newest, registries=True)[0] == "deny"
+    assert ask(http_request_tool, newest, mode="acceptEdits", registries=True, method="POST")[0] == "deny"
+    for url in ("http://pypi.org/pypi/ruff/json", "https://pypi.org:8443/", "https://pypi.org.example.com/", "https://upload.pypi.org/"):
+        assert ask(http_request_tool, url, mode="acceptEdits", registries=True)[0] == "deny"
+
+
+def test_registries_are_closed_with_the_settings_of_the_sandbox():
+    service = PermissionService.__new__(PermissionService)
+    for registries, policy, reached in ((True, "ask", True), (True, "deny", False), (False, "ask", False)):
+        service.sandbox_package_registries, service.sandbox_network_policy = (lambda on=registries: on), (lambda is_=policy: is_)
+        assert service.commands_reach_registries() is reached
+
+
 def test_ask_mode_still_refuses_to_change_anything(ask):
     assert ask(http_request_tool, HERE, interaction="ask", served={8931}, method="POST")[0] == "deny"
 
@@ -82,7 +102,7 @@ def test_ask_mode_still_refuses_to_change_anything(ask):
 @pytest.mark.parametrize("effect", ["deny", "ask"])
 def test_rules_of_the_user_come_first(effect):
     settings = PermissionSettings(**{effect: (PermissionRule("web_fetch"), PermissionRule("http_request"))})
-    context = MatchContext(url=DOCS, documentation=True, local_service="session")
+    context = MatchContext(url=DOCS, documentation=True, local_service="session", package_registry=True)
     for tool, arguments in ((web_fetch_tool, {"url": DOCS}), (http_request_tool, {"url": HERE})):
         found = PermissionPolicy(settings).apply(
             tool.describe_access(arguments), tool_name=tool.name, subject=arguments["url"], in_scope=True, context=context)

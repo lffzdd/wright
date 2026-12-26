@@ -4,6 +4,7 @@ import type { PermissionRuleRow } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
 import { Icon, type IconName } from "../../ui/Icon";
 import { SegmentedControl } from "../../ui/SegmentedControl";
+import { permissionModeIconName } from "../../permissions/permissionModes";
 import { Switch, Tag } from "../capability";
 import { present, type Entry, type SectionContext } from "./entries";
 import { EntryTable, type EntryFormat } from "./EntryTable";
@@ -92,9 +93,9 @@ function DefaultModeRow({ permissions }: { permissions: PermissionDefaultsState 
     {permissions.error && <p className="settings-problem" role="alert">{permissions.error}</p>}
     {view && <div className="opts" role="radiogroup" aria-label={tr("web.permissions.mode")}>
       {view.modes.map((mode) => {
-        const icon = MODE_ICONS[mode] ?? "shield";
+        const icon = permissionModeIconName(mode);
         return <button key={mode} type="button" role="radio" aria-checked={view.mode === mode}
-          className="opt" onClick={() => { if (mode !== view.mode) void change(mode); }}>
+          className={`opt${mode === "bypass" ? " opt-danger" : ""}`} onClick={() => { if (mode !== view.mode) void change(mode); }}>
           <span className="opt-ic"><Icon name={icon} size={16} /></span>
           <span className="opt-main"><b>{tr(`web.permissions.mode.${mode}`)}</b>
             <small>{tr(`web.permissions.mode.${mode}.hint`)}</small></span>
@@ -120,10 +121,6 @@ function ReadOnlyCommandsRow({ permissions }: { permissions: PermissionDefaultsS
       onChange={(next) => { permissions.setReadOnlyCommands(next).catch(() => undefined); }} />
   </div>;
 }
-
-const MODE_ICONS: Record<string, IconName> = {
-  default: "shield", acceptEdits: "edit", auto: "eye", plan: "compass", bypass: "shieldCheck",
-};
 
 const effectIcon = (effect: string): IconName => {
   if (effect === "allow") return "shieldCheck";

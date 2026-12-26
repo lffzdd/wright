@@ -45,13 +45,20 @@ html.light .diff-header {
 .changes-panel .diff-file-head .chev { width: 14px; height: 14px; flex: none; color: var(--text-3); transition: transform var(--dur); transform: rotate(90deg); }
 .changes-panel .diff-file.is-collapsed .chev { transform: none; }
 .changes-panel .diff-file-head .path, .changes-panel .diff-file-head .changes-file-path {
-  display: block; font: 12.5px var(--font-mono); flex: 1; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
+  display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0;
+  font: 12.5px var(--font-mono); white-space: nowrap;
 }
-.changes-panel .diff-file-head .path b { font-weight: 600; color: var(--text); }
-.changes-panel .diff-file-head .path span, .changes-panel .diff-file-head .changes-file-dir { display: inline; color: var(--text-3); font: inherit; }
+.changes-panel .diff-file-head .path b {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 600; color: var(--text);
+}
+.changes-panel .diff-file-head .path span, .changes-panel .diff-file-head .changes-file-dir {
+  flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  direction: rtl; text-align: left; color: var(--text-3); font-size: 11.5px;
+}
+.changes-panel .diff-file-head .changes-file-dir:empty { display: none; }
 .changes-panel .diff-file-head .changes-file-meta { flex: none; display: inline-flex; gap: 6px; font-size: 11.5px; color: var(--text-3); }
-.changes-panel .badge, .files-preview .badge, .files-panel .badge { font: 600 10px var(--font-mono); width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; flex: none; }
+.changes-panel .badge, .panel-card .badge, .files-preview .badge, .files-panel .badge { font: 600 10px var(--font-mono); width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; flex: none; }
 .changes-panel .diff-actions { display: flex; gap: 6px; flex: none; }
 .changes-panel .changes-detail, .changes-panel .changes-file-item > .changes-detail { margin: 0; padding: 0; border: 0; animation: none; }
 .changes-panel .diff-table-wrap { max-height: none; overflow-x: auto; }
@@ -139,7 +146,8 @@ html.light .diff-header {
 .changes-commit {
   position: sticky; bottom: 0; z-index: 2;
   display: flex; align-items: flex-end; gap: 8px; min-width: 0;
-  margin-top: 8px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--bg-sunken);
+  margin-top: 10px; padding: 10px 12px; border-top: 1px solid var(--border); background: var(--bg-sunken);
+  box-shadow: 0 -8px 18px -14px rgba(0, 0, 0, .28);
 }
 .changes-commit textarea {
   flex: 1; min-width: 0; box-sizing: border-box; resize: none; field-sizing: content;
@@ -205,9 +213,9 @@ html.light .diff-header {
 }
 .changes-fold > summary { padding-top: 5px; padding-bottom: 5px; }
 
-.changes-panel .badge.M, .files-preview .badge.M, .files-panel .badge.M { background: var(--amber-soft); color: var(--amber); }
+.changes-panel .badge.M, .panel-card .badge.M, .files-preview .badge.M, .files-panel .badge.M { background: var(--amber-soft); color: var(--amber); }
 
-.changes-panel .badge.A, .files-preview .badge.A { background: var(--green-soft); color: var(--green); }
+.changes-panel .badge.A, .panel-card .badge.A, .files-preview .badge.A { background: var(--green-soft); color: var(--green); }
 
 .changes-panel .changes-feedback { margin: 0; padding: 10px 12px 12px; border-top: 1px solid var(--border); }
 
@@ -262,9 +270,9 @@ html.light .diff-header {
 
 .changes-feedback > small { font-size: var(--text-sm); color: var(--text-muted); }
 
-.changes-panel .badge.D, .files-preview .badge.D { background: var(--red-soft); color: var(--red); }
+.changes-panel .badge.D, .panel-card .badge.D, .files-preview .badge.D { background: var(--red-soft); color: var(--red); }
 
-.changes-panel .badge.R, .files-preview .badge.R { background: var(--accent-soft); color: var(--accent); }
+.changes-panel .badge.R, .panel-card .badge.R, .files-preview .badge.R { background: var(--accent-soft); color: var(--accent); }
 
 .changes-panel .diff-stat .add { color: var(--green); }
 
@@ -297,3 +305,4 @@ html.light .diff-header {
 .changes-panel .diff-file-head .changes-file-meta small { padding: 0; border: 0; border-radius: 0; background: none; color: var(--text-3); font: 11.5px var(--font-mono); }
 
 .changes-panel .hint, .changes-panel .empty-small, .changes-panel .form-error, .changes-panel .changes-note { margin: 0; padding: 10px 12px; }
+.changes-baseline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }

@@ -184,7 +184,7 @@ async def test_tui_finds_an_earlier_message_of_the_project(app, tmp_path):
         await pilot.press("d", "ctrl+r", *"docs", "ctrl+r")
         await pilot.pause()
         assert isinstance(app.screen, HistorySearchModal)
-        assert "and its docs" in str(app.screen.query_one("#history-preview").render())
+        assert "and its docs" in str(app.screen.query_one("#search-preview").render())
         await pilot.press("enter")
         await pilot.pause()
         assert composer.text == "fix the login test\nand its docs"

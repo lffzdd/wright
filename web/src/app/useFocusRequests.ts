@@ -1,12 +1,15 @@
 import { useCallback, useState } from "react";
-import type { InspectorTab } from "../components/inspector/Inspector";
+import { useLocalPageLinks } from "../components/inspector/localPage";
+import type { InspectorTab } from "../components/inspector/panelTabs";
 
 export type CallFocus = {
   sessionId: string; callId?: string; contextId?: string; tocId?: string; agentTaskId?: string; request: number;
 };
 export type FileFocus = { sessionId: string; path: string; line?: number; request: number };
 export type SubagentFocus = { sessionId: string; taskId: string; request: number };
-export type TabRequest = { tab: InspectorTab; request: number };
+/** "terminal" is the last shell, or a new one; "leave-terminal" goes back to what was shown before it. */
+export type RequestedTab = InspectorTab | `page:${string}` | "terminal" | "leave-terminal";
+export type TabRequest = { tab: RequestedTab; request: number };
 
 const next = (previous: { request: number } | null | undefined) => (previous?.request ?? 0) + 1;
 
@@ -37,7 +40,7 @@ export function useFocusRequests(selected: string | null) {
     setFileFocus((previous) => ({ sessionId, path, line, request: next(previous) }));
   }, []);
   const clearFileFocus = useCallback(() => setFileFocus(null), []);
-  const showTab = useCallback((tab: InspectorTab) => {
+  const showTab = useCallback((tab: RequestedTab) => {
     setTabRequest((previous) => ({ tab, request: next(previous) }));
   }, []);
   const focusSubagent = useCallback((sessionId: string, taskId: string) => {
@@ -69,9 +72,11 @@ export function useInspectorLinks(
     focusSubagent(selected, taskId);
     openInspector();
   }, [selected, focusSubagent, openInspector]);
-  const showInspectorTab = useCallback((tab: "task" | "changes" | "context") => {
+  const showInspectorTab = useCallback((tab: Exclude<RequestedTab, "files">) => {
     showTab(tab);
     openInspector();
   }, [showTab, openInspector]);
+  const openPage = useCallback((url: string) => showInspectorTab(`page:${url}`), [showInspectorTab]);
+  useLocalPageLinks(selected ? openPage : null);
   return { openFileAt, openSubagent, showInspectorTab };
 }

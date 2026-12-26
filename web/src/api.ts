@@ -228,7 +228,12 @@ export const api = {
   attachmentUrl: (id: string, attachmentId: string) => `/api/v1/sessions/${id}/attachments/${attachmentId}`,
   attachmentThumbnailUrl: (id: string, attachmentId: string) => `/api/v1/sessions/${id}/attachments/${attachmentId}/thumbnail`,
   artifactUrl: (id: string, artifactId: string) => `/api/v1/sessions/${id}/artifacts/${artifactId}`,
-  changes: (id: string, scope: GitChangeScope = "working") => json<ChangesSummary>(`/api/v1/sessions/${id}/changes${scope === "working" ? "" : `?scope=${scope}`}`),
+  changes: (id: string, scope: GitChangeScope = "working", patches = false) =>
+    json<ChangesSummary>(`/api/v1/sessions/${id}/changes${scope === "working" ? "" : `?scope=${scope}`}${patches ? "&patches=true" : ""}`),
+  /** Opens a project file in the person's code editor, on the computer that runs Wright. */
+  openFile: (id: string, path: string, line?: number, projectId?: string | null) =>
+    json<{ opened: boolean }>(`/api/v1/sessions/${id}/file/open`,
+      { method: "POST", body: JSON.stringify({ path, line, project_id: projectId }) }),
   patch: (id: string, path: string, scope: GitChangeScope = "working") => json<ChangePatch>(`/api/v1/sessions/${id}/changes/${path.split("/").map(encodeURIComponent).join("/")}${scope === "working" ? "" : `?scope=${scope}`}`),
   changeAction: (id: string, body: { action: ChangeAction; scope: GitChangeScope; paths: string[]; expected_revision: string; hunk?: number; message?: string; confirm?: boolean }) => json<ChangeActionResult>(`/api/v1/sessions/${id}/changes/actions`, { method: "POST", body: JSON.stringify(body) }),
   workspaces: () => json<{ selected_project_id: string | null; projects: Array<{ project_id: string; name: string; root: string; selected?: boolean; exists?: boolean }> }>("/api/v1/workspaces"),
@@ -282,6 +287,13 @@ export const api = {
   recordedRequest: (sessionId: string, requestId: string) => json<RecordedRequest>(`/api/v1/sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`),
   skills: (sessionId: string) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills`),
   setSkill: (sessionId: string, skillId: string, enabled: boolean) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills/${encodeURIComponent(skillId)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
+  /** Asks beside the conversation; the answer arrives as `aside.*` events. */
+  askAside: (sessionId: string, question: string) => json<Record<string, unknown>>(
+    `/api/v1/sessions/${sessionId}/asides`, { method: "POST", body: JSON.stringify({ question }) }),
+  stopAside: (sessionId: string) => json<Record<string, unknown>>(
+    `/api/v1/sessions/${sessionId}/asides/stop`, { method: "POST" }),
+  clearAsides: (sessionId: string) => json<Record<string, unknown>>(
+    `/api/v1/sessions/${sessionId}/asides`, { method: "DELETE" }),
   setMcpServer: (sessionId: string, name: string, enabled: boolean) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
   trustMcpServer: (sessionId: string, name: string, approved: boolean) => json<Record<string, unknown>>(
     `/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}/trust`,
@@ -301,8 +313,10 @@ export const api = {
       method: "POST", body: JSON.stringify({ expected_version, confirm: true }),
     }),
   sandbox: (sessionId: string, action: "setup" | "cleanup") => json<SandboxStatus>(`/api/v1/sessions/${sessionId}/sandbox`, { method: "POST", body: JSON.stringify({ action }) }),
-  review: (sessionId: string) => json<ReviewSummary>(`/api/v1/sessions/${sessionId}/review`),
-  reviewPatch: (sessionId: string, path: string) => json<ChangePatch>(`/api/v1/sessions/${sessionId}/review/patch?path=${encodeURIComponent(path)}`),
+  review: (sessionId: string, { scope, patches }: { scope: "session" | "turn"; patches: boolean }) =>
+    json<ReviewSummary>(`/api/v1/sessions/${sessionId}/review?scope=${scope}&patches=${patches}`),
+  reviewPatch: (sessionId: string, path: string, scope: "session" | "turn" = "session") =>
+    json<ChangePatch>(`/api/v1/sessions/${sessionId}/review/patch?path=${encodeURIComponent(path)}&scope=${scope}`),
   reviewAction: (sessionId: string, action: "accept" | "revert", paths: string[], expectedRevision?: string) => json<ChangeActionResult>(`/api/v1/sessions/${sessionId}/review/${action}`, { method: "POST", body: JSON.stringify({ confirm: true, paths, expected_revision: expectedRevision }) }),
   memory: (projectId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory`),
   createFact: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts`, { method: "POST", body: JSON.stringify(body) }),
@@ -323,6 +337,8 @@ export const api = {
     method: "PUT", body: JSON.stringify(body),
   }),
   deleteSkillFile: (projectId: string, skillId: string, scope: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(skillId)}`, { method: "DELETE", body: JSON.stringify({ confirm: true, scope }) }),
+  /** Whether a page of this machine answers and lets itself be shown in the console. */
+  localPage: (url: string) => json<{ state: "ok" | "unreachable" | "refused" }>(`/api/v1/local-page?url=${encodeURIComponent(url)}`),
   terminals: (projectId: string) => json<UserTerminalsView>(`/api/v1/workspaces/${projectId}/terminals`),
   openTerminal: (projectId: string, size: { cols: number; rows: number }) => json<UserTerminal>(`/api/v1/workspaces/${projectId}/terminals`, { method: "POST", body: JSON.stringify(size) }),
   renameTerminal: (terminalId: string, title: string) => json<UserTerminal>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "PATCH", body: JSON.stringify({ title }) }),

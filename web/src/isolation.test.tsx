@@ -5,6 +5,7 @@ import { Composer } from "./components/composer/Composer";
 import type { Draft } from "./components/composer/draft";
 import { Inspector } from "./components/inspector/Inspector";
 import type { ViewState } from "./types";
+import { openPanel } from "./testing/inspectorPanel";
 
 afterEach(() => {
   cleanup();
@@ -52,7 +53,7 @@ describe("session isolation", () => {
       return jsonResponse({ changes: [], local_warning: false });
     }));
     render(<Inspector state={view("session-a")} sessionId="session-a" open close={() => undefined} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    openPanel("files");
     const folder = await screen.findByRole("treeitem", { name: /web/ });
     expect(folder.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(folder);
@@ -70,7 +71,7 @@ describe("session isolation", () => {
   it("does not show a failed changes request as a clean worktree", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ detail: "diff failed" }, false)));
     render(<Inspector state={view("session-a")} sessionId="session-a" open close={() => undefined} />);
-    fireEvent.click(screen.getByRole("tab", { name: /changes/i }));
+    openPanel("changes");
     expect((await screen.findByRole("alert")).textContent).toContain("diff failed");
     expect(screen.queryByText(/Working tree is clean/)).toBeNull();
   });
@@ -84,7 +85,7 @@ describe("session isolation", () => {
     }));
     const { rerender } = render(<Inspector state={view("session-a")} sessionId="session-a" open close={() => undefined} />);
     rerender(<Inspector state={view("session-b")} sessionId="session-b" open close={() => undefined} />);
-    fireEvent.click(screen.getByRole("tab", { name: /changes/i }));
+    openPanel("changes");
     expect(await screen.findByText("b.txt")).toBeDefined();
     releaseA(jsonResponse({ local_warning: false, baseline: "head", changes: [{ path: "a.txt", status: "M" }] }));
     await Promise.resolve();

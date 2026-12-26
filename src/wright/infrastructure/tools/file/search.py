@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ....domain.gateway.runtime_types import (
@@ -33,6 +33,9 @@ MAX_GREP_CHARS = 20_000
 MAX_CONTEXT = 20
 # What a search may take. After that it returns what it has found.
 SEARCH_SECONDS = 20
+# A result that is full still names the files with more matches: how long that may take, and its characters.
+REST_SECONDS = 2
+MAX_REST_CHARS = 2_000
 
 
 def _count(number: int, one: str, many: str) -> str:
@@ -178,6 +181,25 @@ def glob_files(
         return ToolResult.fail(str(e), data={"matches": []})
 
 
+def _within(places: list[tuple[str, int]], room: int) -> str:
+    """The files and their number of lines. What does not fit is summed up by folder, and at last cut."""
+    files = "\n".join(f"{name}: {count}" for name, count in places)
+    if len(files) <= room:
+        return files
+    folders: dict[str, list[int]] = {}
+    for name, count in places:
+        folders.setdefault(str(PurePosixPath(name).parent), []).append(count)
+    lines: list[str] = []
+    for folder, counts in folders.items():
+        line = f"{folder}/: {sum(counts)} in {_count(len(counts), 'file', 'files')}"
+        room -= len(line) + 1
+        if room < 0:
+            lines.append(f"and {_count(len(folders) - len(lines), 'more folder', 'more folders')}")
+            break
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def grep_files(
     pattern: str,
     path: str = ".",
@@ -201,21 +223,31 @@ def grep_files(
         max_results = max(1, min(int(max_results), 2_000))
         context = 0 if files_only else max(0, min(int(context), MAX_CONTEXT))
         room = result_room(runtime, MAX_GREP_CHARS)
+        rest_room = min(MAX_REST_CHARS, room // 8)
+        room -= rest_room
         found: list[SearchMatch] = []
         in_files: dict[ExecutionPath, set[int]] = {}
         hits = 0
         limit = ""
+        rest: dict[ExecutionPath, set[int]] = {}  # lines with matches that are not shown, once the result is full
+        rest_until = 0.0
         incomplete = False
         total_chars = 0
         shown_from = 0  # the column the last excerpt was cut around
         skips = SearchSkips()
         backend = _backend(runtime)
         deadline = time.monotonic() + SEARCH_SECONDS
+
+        def cancelled() -> bool:
+            if limit and time.monotonic() >= rest_until:
+                raise TimeoutError
+            return runtime.is_cancelled()
+
         candidates = backend.iter_search_candidates(
             target,
             glob=glob,
             deadline=deadline,
-            cancellation_check=runtime.is_cancelled,
+            cancellation_check=cancelled,
             skips=skips,
         )
         search = backend.search_files(
@@ -225,9 +257,10 @@ def grep_files(
             fixed_string=fixed_string,
             context=context,
             deadline=deadline,
-            cancellation_check=runtime.is_cancelled,
+            cancellation_check=cancelled,
             skips=skips,
         )
+        rest_known = True
         try:
             for match in search:
                 runtime.raise_if_cancelled()
@@ -236,11 +269,20 @@ def grep_files(
                     if time.monotonic() >= deadline:
                         raise TimeoutError
                     continue
+                if limit:
+                    if match.is_match and not (found and (match.path, match.line) == (found[-1].path, found[-1].line)):
+                        rest.setdefault(match.path, set()).add(match.line)
+                    if time.monotonic() >= rest_until:
+                        raise TimeoutError
+                    continue
                 # The last match is still followed by its own lines, but not by those before the next one.
                 last = found[-1] if found else None
                 if hits >= max_results and (match.is_match or last is None or match.path != last.path or match.line != last.line + 1):
-                    limit = f"Stopped after the first {_count(hits, 'match', 'matches')}"
-                    break
+                    limit = f"Only the first {_count(hits, 'match is', 'matches are')} shown"
+                    rest_until = time.monotonic() + REST_SECONDS
+                    if match.is_match:
+                        rest[match.path] = {match.line}
+                    continue
                 if (
                     last is not None and match.is_match and last.is_match and (match.path, match.line) == (last.path, last.line)
                     and match.column < shown_from + MAX_GREP_LINE_CHARS // 2
@@ -250,17 +292,24 @@ def grep_files(
                     text, shown_from = around(match.text, match.column, MAX_GREP_LINE_CHARS), match.column
                 total_chars += len(text)
                 if total_chars > room:
-                    limit = f"Stopped after {_count(hits, 'match', 'matches')}, at the limit of {room:,} characters"
-                    break
+                    limit = f"Only the first {_count(hits, 'match is', 'matches are')} shown, at the limit of {room:,} characters"
+                    rest_until = time.monotonic() + REST_SECONDS
+                    if match.is_match:
+                        rest[match.path] = {match.line}
+                    continue
                 found.append(replace(match, text=text))
                 hits += match.is_match
                 if hits >= max_results and not context:
-                    limit = f"Stopped after the first {_count(hits, 'match', 'matches')}"
-                    break
+                    limit = f"Only the first {_count(hits, 'match is', 'matches are')} shown"
+                    rest_until = time.monotonic() + REST_SECONDS
+                    continue
                 if time.monotonic() >= deadline:
                     raise TimeoutError
+            if limit and not files_only and not rest:
+                limit = ""  # it was full with the last match there is
         except TimeoutError:
-            incomplete = True
+            incomplete = not limit
+            rest_known = False
         finally:
             close = getattr(search, "close", None)
             if callable(close):
@@ -284,6 +333,7 @@ def grep_files(
                 limit = f"{len(matches):,} files match; only the first {fitting:,} are listed"
                 matches = matches[:fitting]
             as_text = {"matches": files_with_counts(matches)} if matches else {}
+            limit = f"{limit}; there may be more. Narrow it with pattern, path or glob." if limit else ""
         else:
             named = [
                 (match, name) for match, name in
@@ -294,13 +344,22 @@ def grep_files(
                 for match, name in named if match.is_match
             ]
             as_text = {"matches": lines_by_file((name, match.line, match.text, match.is_match) for match, name in named)} if named else {}
+            if limit:
+                paths = sorted(rest, key=lambda path: path.value)
+                places = [
+                    (name, len(rest[path])) for path, name in zip(paths, backend.display_paths(paths), strict=True)
+                    if name is not None
+                ]
+                limit += "." if rest_known else "; there may be more than what is listed here."
+                if places:
+                    limit += f" More lines match in:\n{_within(places, rest_room)}"
         data = {
             "matches": matches,
             **_outcome(
                 f"The search was not finished: it was stopped after {SEARCH_SECONDS} s with "
                 f"{_count(len(matches), 'match', 'matches') if matches else 'no match'} so far, and not every file was searched. "
                 "Narrow it with path or glob." if incomplete else "",
-                f"{limit}; there may be more. Narrow it with pattern, path or glob." if limit else "",
+                limit,
                 "" if matches or incomplete or limit or now.kind != "directory" else _nothing_below(target, backend.display_path(target)),
                 truncated=bool(limit), incomplete=incomplete, skips=skips,
             ),

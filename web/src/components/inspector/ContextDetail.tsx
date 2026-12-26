@@ -5,6 +5,7 @@ import { useT } from "../../i18n";
 import type { ContextCategory, ContextDetail, ContextDetailQuery, ContextItem, ContextTurn } from "../../types";
 import { useHighlight } from "../code/highlight";
 import { SegmentedControl } from "../ui/SegmentedControl";
+import { isImeComposing } from "../ui/keyboard";
 
 export const exact = new Intl.NumberFormat();
 
@@ -108,7 +109,10 @@ export function ContextDetailView({
   const byTool = (head?.by_tool ?? []).filter((tool) => tool.count > 1);
   const itemKey = (item: ContextItem, index: number) => item.id ?? `${item.label}-${index}`;
 
-  return <div className="ctx-detail" ref={root} tabIndex={-1} onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); onBack(); } }}>
+  return <div className="ctx-detail" ref={root} tabIndex={-1} onKeyDown={(event) => {
+    if (isImeComposing(event)) return;
+    if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); onBack(); }
+  }}>
     <button type="button" className="ctx-back" onClick={onBack}><CaretLeft size={12} weight="bold" aria-hidden="true" />{tr("web.context.back")}</button>
     <header className="ctx-detail-head">
       {head ? <span className={`ctx-dot ctx-c-${head.id}`} aria-hidden="true" /> : null}

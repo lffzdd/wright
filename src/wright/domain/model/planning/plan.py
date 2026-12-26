@@ -115,6 +115,18 @@ class PlanManager:
                 self.carried = True
                 self.revision += 1
 
+    def finish_active(self) -> bool:
+        """Complete the steps in progress, once the answer they led to is given."""
+        with self._lock:
+            active = [step for step in self.steps if step.status == "in_progress"]
+            if self.carried or not active:
+                return False
+            now = time.time()
+            for step in active:
+                self._transition(step, "completed", now)
+            self.revision += 1
+            return True
+
     def apply_steps(self, steps: list[dict], *, objective: str | None = None) -> dict:
         """Apply a submitted step list atomically.
 

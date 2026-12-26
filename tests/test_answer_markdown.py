@@ -1,6 +1,7 @@
 """An answer in the terminal keeps the marks of a list and starts its headings at the left."""
 
 import io
+import os
 
 from rich.console import Console
 
@@ -30,6 +31,8 @@ def test_a_link_to_a_file_says_where_the_file_is():
     for scheme in ("sandbox:", "file://", ""):
         assert text(f"[clean.csv]({scheme}/repo/clean.csv)") == "clean.csv"
         assert links(f"[clean.csv]({scheme}/repo/my%20data/clean.csv)") == {"file:///repo/my%20data/clean.csv"}
+    for address in ("file:///C:/repo/a%20b.csv:3", "sandbox:C:/repo/a%20b.csv#L3"):
+        assert links(f"[a b.csv]({address})") == ({"file:///C:/repo/a%20b.csv"} if os.name == "nt" else set())
     assert (text("[docs](https://example.com/a)"), links("[docs](https://example.com/a)")) == ("docs", {"https://example.com/a"})
     assert "[a](file:///x)" in text("```\n[a](file:///x)\n```")
 

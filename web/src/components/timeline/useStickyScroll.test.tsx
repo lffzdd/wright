@@ -96,3 +96,25 @@ it("keeps following when a card is laid out anew before the browser tells about 
   expect(box.node.dataset.stuck).toBe("true");
   expect(box.top()).toBe(1100);
 });
+
+it("unpins immediately on a gentle upward scroll even within 48px of the bottom", () => {
+  const box = setup();
+  // Gently scroll up 16px (still within 48px of bottom): streaming must not yank back.
+  box.move(584);
+  fireEvent.scroll(box.node);
+  box.resize(1300);
+  expect(box.top()).toBe(584);
+});
+
+it("keeps following while a fold closes frame by frame", () => {
+  const box = setup();
+  // Each frame is a little shorter, and its scroll event comes before the observer's report.
+  for (const height of [990, 985, 982]) {
+    box.height(height);
+    box.move(box.top());
+    fireEvent.scroll(box.node);
+  }
+  box.resize(1500);
+  expect(box.top()).toBe(1100);
+  expect(box.node.dataset.stuck).toBe("true");
+});

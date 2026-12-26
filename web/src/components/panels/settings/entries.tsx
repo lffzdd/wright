@@ -14,7 +14,13 @@ export const SECTION_ICONS = {
   context: "gauge", memory: "sparkle", knowledge: "search", advanced: "wrench", about: "info",
 } as const satisfies Record<string, IconName>;
 export type SectionId = keyof typeof SECTION_ICONS;
-export const SECTIONS = Object.keys(SECTION_ICONS) as SectionId[];
+export const SECTION_GROUPS: ReadonlyArray<{ id: string; sections: readonly SectionId[] }> = [
+  { id: "preferences", sections: ["general", "appearance", "shortcuts"] },
+  { id: "models_capabilities", sections: ["models", "context", "tools", "mcp", "plugins", "memory", "knowledge"] },
+  { id: "safety", sections: ["permissions"] },
+  { id: "system", sections: ["usage", "advanced", "about"] },
+];
+export const SECTIONS: SectionId[] = SECTION_GROUPS.flatMap((group) => [...group.sections]);
 
 /**
  * One row of the page. ``group`` names the card it sits in; entries of one

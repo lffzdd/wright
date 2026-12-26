@@ -28,7 +28,7 @@ function shellsStub(overrides: Partial<UserShells> = {}): UserShells {
 }
 
 function panelState(overrides: Partial<ReturnType<typeof useTerminalPanel>> = {}) {
-  const { result } = renderHook(() => useTerminalPanel("right", false));
+  const { result } = renderHook(() => useTerminalPanel("bottom", false));
   return { ...result.current, ...overrides };
 }
 
@@ -94,7 +94,7 @@ describe("TerminalPanel", () => {
     expect(shells.rename).toHaveBeenCalledWith("term-1", "server");
 
     fireEvent.click(screen.getByRole("button", { name: "Close zsh 1" }));
-    expect(shells.close).toHaveBeenCalledWith("term-1");
+    await waitFor(() => expect(shells.close).toHaveBeenCalledWith("term-1"));
   });
 
   it("pulses a shell's dot while a command runs in it", () => {
@@ -123,7 +123,7 @@ describe("TerminalPanel", () => {
     render(<TerminalPanel panel={panel} shells={shellsStub()} calls={[]} />);
     const controls = within(screen.getByTestId("terminal"));
 
-    fireEvent.click(controls.getByRole("button", { name: "Move under the conversation" }));
+    fireEvent.click(controls.getByRole("button", { name: "Move into the inspector" }));
     fireEvent.click(controls.getByRole("button", { name: "Maximize terminal" }));
     fireEvent.click(controls.getByRole("button", { name: "Collapse terminal" }));
     fireEvent.click(controls.getByRole("button", { name: "Close" }));
@@ -153,29 +153,42 @@ describe("useTerminalPanel", () => {
     expect(result.current.canDock).toBe(false);
   });
 
-  it("opens the inspector when the terminal moves into it", () => {
-    const openInspector = vi.fn();
-    const { result } = renderHook(() => useTerminalPanel("bottom", false, { open: openInspector, close: vi.fn() }));
+  const host = (showing = false) => ({ showing, show: vi.fn(), leave: vi.fn(), close: vi.fn() });
+
+  it("shows the terminal where it moves to", () => {
+    const side = host();
+    const { result } = renderHook(() => useTerminalPanel("bottom", false, side));
     act(() => result.current.switchDock());
     expect(result.current.placement).toBe("inspector");
-    expect(openInspector).toHaveBeenCalledTimes(1);
+    expect(side.show).toHaveBeenCalledTimes(1);
     act(() => result.current.switchDock());
-    expect(openInspector).toHaveBeenCalledTimes(1);
+    expect([result.current.placement, result.current.open]).toEqual(["bottom", true]);
   });
 
-  it("shows where it opens: the inspector, or on narrow screens the page the inspector covers", () => {
-    const inspector = { open: vi.fn(), close: vi.fn() };
-    const wide = renderHook(() => useTerminalPanel("right", false, inspector));
-    act(() => wide.result.current.toggle());
-    expect(wide.result.current.open).toBe(true);
-    expect(inspector.open).toHaveBeenCalledTimes(1);
-    act(() => wide.result.current.toggle());
-    expect(inspector.open).toHaveBeenCalledTimes(1);
+  it("in the side panel goes to a terminal tab, and from there back to what was shown", () => {
+    const away = host();
+    const closed = renderHook(() => useTerminalPanel("right", false, away));
+    act(() => closed.result.current.toggle());
+    expect(away.show).toHaveBeenCalledTimes(1);
+    const shown = host(true);
+    const { result } = renderHook(() => useTerminalPanel("right", false, shown));
+    expect(result.current.open).toBe(true);
+    act(() => result.current.toggle());
+    expect(shown.leave).toHaveBeenCalledTimes(1);
+  });
 
-    const narrow = renderHook(() => useTerminalPanel("right", true, inspector));
-    act(() => narrow.result.current.toggle());
-    expect(inspector.close).toHaveBeenCalledTimes(1);
-    expect(inspector.open).toHaveBeenCalledTimes(1);
+  it("on narrow screens opens at the bottom and closes the side panel that would cover it", () => {
+    const side = host();
+    const { result } = renderHook(() => useTerminalPanel("right", true, side));
+    act(() => result.current.toggle());
+    expect(result.current.open).toBe(true);
+    expect(side.close).toHaveBeenCalledTimes(1);
+    expect(side.show).not.toHaveBeenCalled();
+    // Asked for again from the side panel's menu it stays; only the shortcut closes it.
+    act(() => result.current.show());
+    expect(result.current.open).toBe(true);
+    act(() => result.current.toggle());
+    expect(result.current.open).toBe(false);
   });
 
   it("offers no dock button where the terminal can only sit at the bottom", () => {
@@ -184,10 +197,10 @@ describe("useTerminalPanel", () => {
   });
 
   it("remembers the size between visits", () => {
-    const { result } = renderHook(() => useTerminalPanel("right", false));
-    act(() => result.current.setRatio(0.6));
-    const again = renderHook(() => useTerminalPanel("right", false));
-    expect(again.result.current.ratio).toBe(0.6);
+    const { result } = renderHook(() => useTerminalPanel("bottom", false));
+    act(() => result.current.setHeight(333));
+    const again = renderHook(() => useTerminalPanel("bottom", false));
+    expect(again.result.current.height).toBe(333);
   });
 });
 

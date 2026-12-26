@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ViewState } from "../../types";
 import { ConversationHeader } from "./ConversationHeader";
-import { ConversationMenu } from "./ConversationMenu";
+import { TakeConversation } from "./TakeConversation";
 
 afterEach(cleanup);
 
@@ -12,7 +12,7 @@ function pill(execution: string, agentStatus: string, asks: string[] = [], conne
     session: { session_id: "s", status: execution, execution, agent_status: agentStatus },
   } as unknown as ViewState;
   render(<ConversationHeader state={state} title="Task" projectName="shop" railToggle={null} branchChip={null}
-    onBeginRename={() => undefined} onRename={() => undefined} terminalToggle={null} />);
+    onBeginRename={() => undefined} onRename={() => undefined} />);
   return screen.queryByRole("status")?.className ?? "";
 }
 
@@ -38,22 +38,18 @@ describe("the state in the top bar", () => {
 });
 
 describe("taking the conversation along", () => {
-  const open = () => fireEvent.click(screen.getByRole("button", { name: "Copy or download the conversation" }));
-
   it("copies it as Markdown and says so", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
-    render(<ConversationMenu title="Task" timeline={[{ kind: "text", role: "user", text: "hello" } as never]} />);
-    open();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Copy conversation as Markdown" }));
+    render(<TakeConversation title="Task" timeline={[{ kind: "text", role: "user", text: "hello" } as never]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy conversation as Markdown" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy());
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining("hello"));
     vi.unstubAllGlobals();
   });
 
   it("offers nothing to take from an empty one", () => {
-    render(<ConversationMenu title="Task" timeline={[]} />);
-    open();
-    expect(screen.getAllByRole("menuitem").every((item) => (item as HTMLButtonElement).disabled)).toBe(true);
+    render(<TakeConversation title="Task" timeline={[]} />);
+    expect(screen.getAllByRole("button").every((item) => (item as HTMLButtonElement).disabled)).toBe(true);
   });
 });

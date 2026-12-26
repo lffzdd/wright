@@ -45,7 +45,7 @@ function ChangeItem({ projectId, change, run }: { projectId: string; change: Cha
   const sentence = tr("web.memory.changes.sentence", {
     actor: label(tr, "web.memory.actor", change.actor),
     action: label(tr, "web.memory.action", change.action),
-    target: label(tr, "web.memory.target", change.target_type),
+    target: label(tr, "web.memory.target_article", change.target_type),
   });
   return <li className={`mem-log-item${change.reverted ? " reverted" : ""}`}>
     <span className={`mem-actor ${change.actor}`} aria-hidden="true">{ACTOR_ICONS[change.actor] ?? ACTOR_ICONS.agent}</span>

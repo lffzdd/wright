@@ -166,7 +166,7 @@ test("isolates sessions and completes a structured permission flow", async ({ pa
     const id = route.request().url().match(/sessions\/([^/]+)\/snapshot/)?.[1] ?? "";
     await route.fulfill({ json: snapshots.get(id) });
   });
-  await page.route("**/api/v1/sessions/*/changes", (route) => route.fulfill({
+  await page.route("**/api/v1/sessions/*/changes*", (route) => route.fulfill({
     json: { local_warning: false, baseline: "HEAD", changes: [] },
   }));
   await page.route("**/api/v1/sessions/*/turns", async (route) => {
@@ -227,7 +227,7 @@ test("isolates sessions and completes a structured permission flow", async ({ pa
   await page.getByRole("radio", { name: /result\.txt/i }).check();
   await page.getByRole("button", { name: "Save and allow" }).click();
   await expect(page.getByText("Web smoke passed.", { exact: true })).toHaveCount(1);
-  const permissionsTab = page.getByRole("tab", { name: "Permissions" });
+  const permissionsTab = page.locator('[data-panel="permissions"]');
   const openInspector = page.getByRole("button", { name: /^Open inspector/ });
   await expect(permissionsTab.or(openInspector).first()).toBeVisible();
   if (!(await permissionsTab.isVisible())) await openInspector.click();
@@ -238,17 +238,16 @@ test("isolates sessions and completes a structured permission flow", async ({ pa
   await page.getByRole("button", { name: /^Revoke authorization for / }).click();
   await expect(page.getByRole("button", { name: /^Revoke authorization for / })).toHaveCount(0);
   expect(revokeAttempts).toBe(2);
+  // The panel is where it was left, on a narrow page and after a reload too.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: /^Open inspector/ }).click();
-  await permissionsTab.click();
-  await page.getByRole("tabpanel").locator("summary.grant-add-summary").click();
+  await page.locator("#inspector-panel-permissions").locator("summary.grant-add-summary").click();
   await expect(page.getByRole("textbox", { name: "Resource path", exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/permissions-narrow-en.png", fullPage: true });
   await page.route("**/api/v1/preferences", (route) => route.fulfill({ json: { theme: "dark", interface_language: "zh-CN", inspector_open: true } }));
   await page.reload();
   await page.getByRole("button", { name: /^打开检查器/ }).click();
-  await page.getByRole("tab", { name: "权限", exact: true }).click();
-  await page.getByRole("tabpanel").locator("summary.grant-add-summary").click();
+  await page.locator("#inspector-panel-permissions").locator("summary.grant-add-summary").click();
   await expect(page.getByRole("textbox", { name: "资源路径", exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/permissions-narrow-zh.png", fullPage: true });
 });
@@ -341,7 +340,7 @@ test("switching sessions only changes the view subscription", async ({ page }) =
     const id = route.request().url().match(/sessions\/([^/]+)\/snapshot/)?.[1] ?? "";
     await route.fulfill({ json: snapshots.get(id) });
   });
-  await page.route("**/api/v1/sessions/*/changes", (route) => route.fulfill({
+  await page.route("**/api/v1/sessions/*/changes*", (route) => route.fulfill({
     json: { local_warning: false, baseline: "HEAD", changes: [] },
   }));
   await page.route("**/api/v1/sessions/*/close", (route) => route.fulfill({

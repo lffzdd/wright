@@ -11,6 +11,7 @@
 @import "./styles/composer.css";
 @import "./styles/inspector/frame.css";
 @import "./styles/inspector/task.css";
+@import "./styles/inspector/aside.css";
 @import "./styles/inspector/context.css";
 @import "./styles/inspector/files.css";
 @import "./styles/inspector/changes.css";

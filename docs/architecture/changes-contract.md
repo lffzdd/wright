@@ -2,12 +2,18 @@
 
 ## User behavior
 
-- The panel has two views. The default Git view lists uncommitted changes in
+- The panel has four views. The default Git view lists uncommitted changes in
   two groups: `staged` (index compared with HEAD) and `unstaged` (disk compared
   with the index, plus untracked files). A partially staged file appears in
   both groups, each showing and acting on its own part. The `session` view
   compares recorded task writes to their first before snapshot and is never
-  mixed with Git changes.
+  mixed with Git changes. The `turn` view holds only what the newest turn did,
+  and the `branch` view compares the files on disk, open work included, with the
+  commit where the branch left the main one. On the main branch itself that is
+  what was not pushed. Both are for reading: they offer no actions.
+- Files open by themselves when the listing brought their diff. A long diff, a
+  binary file, and files after 3000 changed lines stay closed until asked for.
+  A file the user closed stays closed when the list is read again.
 - Each group reads its scope separately and keeps that scope's revision. A
   file's selected diff and actions use the group it was selected from: the
   staged group unstages and commits; the unstaged group stages and discards
@@ -60,14 +66,17 @@ dialog lists the files those turns changed and offers to restore them.
 
 ## Git API
 
-`GET /sessions/{id}/changes?scope=working|unstaged|staged`
+`GET /sessions/{id}/changes?scope=working|unstaged|staged|branch&patches=true`
+
+`patches` adds `patch` to each file that is short enough to open at once
+(`workspace/opened_diffs.py`). `baseline` names what the files are compared with.
 
 Returns `{scope, baseline, environment, local_warning, git, revision, changes}`.
 Each change has `{path, old_path?, status, untracked, staged, unstaged,
 additions, deletions, binary, truncated, size}`. `revision` is an opaque token
 covering the actual current Git/index/file state of this scope.
 
-`GET /sessions/{id}/changes/{path}?scope=working|unstaged|staged`
+`GET /sessions/{id}/changes/{path}?scope=working|unstaged|staged|branch`
 
 Returns the same file fields plus `{patch, revision}`. Patch paths are relative.
 
@@ -86,6 +95,7 @@ file-hunk combinations must fail safely rather than approximate.
 Keep `GET /sessions/{id}/review` and `POST /review/revert`. Add
 `GET /sessions/{id}/review/patch?path=...` (place before generic/competing routes).
 
+Both take `scope=turn` for the newest turn alone, and the list takes `patches`.
 Review returns `{changes, revision, ...}` with existing fields plus
 `additions`, `deletions`, `binary`, `truncated`, and `can_revert`/`reason`.
 Current file hashes must be read for journal-known paths even when Git is clean.
@@ -114,3 +124,9 @@ external changes, committed history, and legacy records without a verifiable
 Git baseline cannot use session undo. Git hunk actions require a supported text
 diff; file actions never approximate a failed hunk. Scope validation and version
 checks reject stale operations. No push or external publication is performed.
+
+## Opening a file in an editor
+
+`POST /sessions/{id}/file/open` with `{path, line?}` opens a file of the project
+in a code editor on the computer that runs Wright. `ui.file_editor` picks the
+editor. A file is never handed to the system by its type, which could run it.
