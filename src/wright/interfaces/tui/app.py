@@ -206,6 +206,7 @@ class WrightTUI(App):
         self._draining = False
         self._active_request: InteractionRequest | None = None
         self._slash_completion = SlashCompletion()
+        self._completed_text = ""  # what the menu was made for
         self._mentions: list[dict[str, Any]] = []
         self._mention_index = 0
         self._documents: list[str] = []
@@ -1047,9 +1048,15 @@ class WrightTUI(App):
             self._render_mention_suggestions()
             return
         self._mentions = []
-        typing_command = event.text.startswith("/") and self.service is not None
-        self._slash_completion.update(event.text, self.service.skills() if typing_command else (), self._mcp_prompts() if typing_command else ())
+        self._complete_command(event.text)
         self._render_slash_suggestions()
+
+    def _complete_command(self, text: str) -> None:
+        self._completed_text = text
+        typing_command = text.startswith("/") and self.service is not None
+        self._slash_completion.update(
+            text, self.service.skills() if typing_command else (), self._mcp_prompts() if typing_command else (),
+        )
 
     def on_multiline_composer_slash_navigate(
         self, event: MultilineComposer.SlashNavigate,
@@ -1102,6 +1109,9 @@ class WrightTUI(App):
             self.on_multiline_composer_slash_complete(event)
             return
         composer = self.query_one("#composer", MultilineComposer)
+        if composer.text != self._completed_text:
+            # Enter came before the menu had followed the last keys.
+            self._complete_command(composer.text)
         text, runs = self._slash_completion.accept(composer.text)
         composer.set_text(text)
         if runs:
@@ -1112,6 +1122,7 @@ class WrightTUI(App):
     ) -> None:
         self._mentions = []
         self._slash_completion.update("")
+        self._completed_text = self.query_one("#composer", MultilineComposer).text
         self._render_slash_suggestions()
 
     def _render_mention_suggestions(self) -> None:

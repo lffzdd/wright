@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from rich.console import Console
+from textual import events
 from textual.app import App
 
 from wright import main as entry
@@ -439,6 +440,20 @@ async def test_enter_in_the_command_menu_uses_the_highlighted_command(tui):
         assert "only reads" in app.renderer.notices[-1]
         assert str(app.query_one("#status-meta").render()) == "Plan"
         assert service.submitted == []
+
+
+@pytest.mark.anyio
+async def test_enter_right_after_the_last_key_runs_what_was_typed(tui):
+    """Keys that arrive together, before the menu has followed them."""
+    app, _service = tui
+    async with app.run_test() as pilot:
+        await pilot.press("slash")
+        await pilot.pause()
+        for key in (*"mode", "enter"):
+            app.post_message(events.Key(key, key if len(key) == 1 else "\r"))
+        await _until(pilot, lambda: not app.query_one(MultilineComposer).text)
+        await _until(pilot, lambda: isinstance(app.screen, PickModal))
+        assert app.renderer.notices == []  # /help stands first in the menu of "/"
 
 
 @pytest.mark.anyio
