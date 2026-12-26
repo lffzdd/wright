@@ -93,7 +93,9 @@ def _journaled(record: Callable[[], _T]) -> _T | None:
 
 
 def _project(outcome: CommandOutcome, created: Sequence[str] = ()) -> ToolResult:
-    result = ToolResult.success(outcome.data or {}) if outcome.ok else ToolResult.fail(outcome.error, data=outcome.data)
+    result = ToolResult.success(outcome.data or {}) if outcome.ok else ToolResult.fail(
+        outcome.error, data=outcome.data, code="error.command_stopped" if outcome.cancelled else "",
+    )
     return replace(result, model_data=_for_model(outcome.data, created)) if outcome.data else result
 
 
