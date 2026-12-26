@@ -41,7 +41,7 @@ export function ShellView({ shell, active, takesFocus = true, input, onEnded, on
   const busyChanged = useEffectEvent((busy: boolean) => onBusy?.(busy));
   const exitNote = useEffectEvent((code: number | null) => tr("web.terminal.exited", { code: code ?? "?" }));
   const lostNote = useEffectEvent(() => setProblem(tr("web.terminal.disconnected")));
-  // Typed text waits here until the socket is open.
+  // What is typed, or sent here to be run, waits until the socket is open.
   const queued = useRef<string[]>([]);
   const flush = useEffectEvent(() => {
     const ws = socket.current;
@@ -104,7 +104,7 @@ export function ShellView({ shell, active, takesFocus = true, input, onEnded, on
         }
       };
       ws.onerror = () => lostNote();
-      const typing = term.onData((data) => send({ type: "input", data }));
+      const typing = term.onData((data) => { queued.current.push(data); flush(); });
       const observer = new ResizeObserver(() => resize());
       observer.observe(node);
       // The theme follows the page's light/dark class and accent.
