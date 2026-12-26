@@ -115,7 +115,9 @@ def _for_model(data: dict[str, Any], created: Sequence[str] = ()) -> dict[str, A
 execute_command_tool = Tool(
     name="shell",
     roles=ALL_ROLES,
-    approval_details=lambda args, cwd: {"command": str(args.get("command", ""))},
+    approval_details=lambda args, cwd: {
+        "command": str(args.get("command", "")), "command_note": str(args.get("description") or ""),
+    },
     description=(
         "Execute a shell command in the workspace, isolated by default. "
         "On macOS and Linux the sandbox reaches the network only through Wright's egress proxy "

@@ -211,6 +211,8 @@ export type Interaction = {
   http_method?: string;
   http_target?: string;
   shell_note?: string;
+  /** What the agent says the command does. */
+  command_note?: string;
   execution_mode?: ExecutionMode;
   sandbox_readable?: string[];
   sandbox_writable?: string[];

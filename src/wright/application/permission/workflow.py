@@ -636,6 +636,7 @@ class AuthorizationWorkflow:
             preview=preview,
             cwd=cwd.value,
             command=command,
+            command_note=" ".join(str((details or {}).get("command_note", "")).split())[:200],
             http_method=http_method,
             http_target=http_target,
             shell_note=shell_note,

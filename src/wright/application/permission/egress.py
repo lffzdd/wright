@@ -194,6 +194,7 @@ class ShellEgressPolicy:
             grant_summary=f"Connections from this command to {authority}",
             cwd=self._grant.cwd.value,
             command=command,
+            command_note=" ".join(str(self._tool_call.arguments.get("description") or "").split())[:200],
             shell_note="Wright sees only the host and port. HTTPS content, methods and paths stay encrypted.",
             execution_mode="sandbox",
             reason_code=decision.reason_code,

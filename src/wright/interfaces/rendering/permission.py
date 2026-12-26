@@ -207,6 +207,7 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
     rows = [
         ("permission.reason", private_memory_text(payload)),
         ("permission.subject", subject if subject != command else ""),
+        ("permission.command_note", text.get("command_note", "")),
         ("permission.command", command),
         ("tui.permission.http", f"{text.get('http_method', '')} {text.get('http_target', '')}".strip()),
         ("permission.preview", preview),

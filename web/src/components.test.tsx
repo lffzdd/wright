@@ -215,6 +215,15 @@ describe("InteractionCard", () => {
     ],
   };
 
+  it("puts the agent's account of a script above it, named as the agent's", () => {
+    const { container } = render(<InteractionCard sessionId="s" interaction={{
+      ...interaction, tool_name: "shell", operation: "shell", preview: "", command: "python3 - <<'PY'\nprint(1)\nPY",
+      command_note: "Count the rows",
+    }} respond={() => true} />);
+    expect(container.querySelector(".approval-note")?.textContent).toBe("The agent says: Count the rows");
+    expect(container.querySelector(".perm-target")?.textContent).toContain("print(1)");
+  });
+
   it("shows the reason, grant and preview as text and ignores a second click", () => {
     const respond = vi.fn(() => new Promise<boolean>(() => undefined));
     const { container } = render(<InteractionCard sessionId="s" interaction={interaction} respond={respond} />);

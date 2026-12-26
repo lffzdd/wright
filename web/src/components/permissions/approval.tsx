@@ -213,6 +213,9 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
         {batch && <p className="hint">{tr("web.approval.first_of_batch")}</p>}
         {!batch && delegation && delegationTitle && <strong className="approval-delegation">{delegationTitle}</strong>}
         {interaction.publication && <PublicationSummary publication={interaction.publication} />}
+        {interaction.command_note && <p className="approval-note">
+          {tr("web.approval.command_note", { note: interaction.command_note })}
+        </p>}
         {!batch && !interaction.publication && <div className={`approval-target perm-cmd ${action === "shell" ? "is-command" : ""}`}>
           {action === "shell" && <span className="approval-prompt pr" aria-hidden="true">$ </span>}
           <code className="perm-target" title={target}>{shownTarget}</code>

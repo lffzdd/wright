@@ -67,7 +67,9 @@ def fenced(text: str) -> str:
 
 def tool_title(name: str, arguments: Json) -> str:
     if name == "shell":
-        title = " ".join(str(arguments.get("command") or name).split())
+        command, note = str(arguments.get("command") or name), str(arguments.get("description") or "")
+        # The first words of a script say nothing about it.
+        title = " ".join((note if note and "\n" in command.strip() else command).split())
     else:
         subject = next((str(arguments[key]) for key in _SUBJECT_ARGUMENTS if arguments.get(key)), "")
         title = " ".join(f"{name} {subject}".split())
@@ -272,6 +274,8 @@ def permission_text(prompt: Json) -> str:
     reason = present(str(prompt.get("reason_code") or ""), prompt.get("reason_params") or {}, fallback=str(prompt.get("reason") or ""))
     parts = [private_memory_text(prompt), reason]
     subject = str(prompt.get("command") or prompt.get("http_target") or prompt.get("subject") or "")
+    if prompt.get("command_note"):
+        parts.append(t("acp.command_note", note=prompt["command_note"]))
     if subject:
         parts.append(fenced(" ".join(filter(None, (str(prompt.get("http_method") or ""), subject)))))
     if prompt.get("cwd"):

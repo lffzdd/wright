@@ -182,6 +182,8 @@ class PermissionPrompt:
     preview: str = ""
     cwd: str = ""
     command: str = ""
+    # What the agent says the command does: its claim, shown as such and never judged by.
+    command_note: str = ""
     http_method: str = ""
     http_target: str = ""
     shell_note: str = ""
@@ -230,6 +232,8 @@ class PermissionPrompt:
             "sandbox_writable": list(self.sandbox_writable),
             "sandbox_reads_openly": self.sandbox_reads_openly,
         }
+        if self.command_note:
+            payload["command_note"] = self.command_note
         if self.publication is not None:
             payload["publication"] = dict(self.publication)
         if self.change is not None:
