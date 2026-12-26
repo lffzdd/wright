@@ -15,7 +15,8 @@ import {
   exitCode, isDirectoryTool, referenceToolCompact, referenceToolKind, toolCategory, toolFamily, toolIcon, toolLabel,
   withoutExitLine,
 } from "./toolKinds";
-import { arg, asRecord, failureText, formatDuration, textOf } from "./values";
+import { arg, asRecord, failureText, textOf } from "./values";
+import { formatDuration } from "../../numbers";
 
 /** Prefer ToolResult.display.diff, then data.diff for older sessions. */
 function editDiffSource(

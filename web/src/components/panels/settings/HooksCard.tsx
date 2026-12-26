@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../../../api";
 import { getLocale, present, useT } from "../../../i18n";
 import type { HookRun, HooksView } from "../../../types";
-import { formatDuration } from "../../cards/values";
+import { formatDuration } from "../../../numbers";
 import { Icon } from "../../ui/Icon";
 import { Tag } from "../capability";
 import { relativeTime } from "../memory/labels";

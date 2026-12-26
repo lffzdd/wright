@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { BackgroundTask } from "../../types";
-import { formatElapsed } from "../composer/RunStatus";
+import { formatElapsed } from "../../numbers";
 import { Icon } from "../ui/Icon";
 import { useNow } from "../ui/useNow";
 import { ActivityCard } from "./OverviewActivity";

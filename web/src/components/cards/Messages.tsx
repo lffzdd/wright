@@ -10,7 +10,7 @@ import { MessageImages } from "./MessageImages";
 import { MessageEditor } from "./MessageEditor";
 import { useMessageEdit } from "./messageEdit";
 import { SentText } from "./SentText";
-import { formatDuration } from "./values";
+import { formatDuration } from "../../numbers";
 
 export const UserMessage = memo(function UserMessage({
   text, userLabel, timestamp, tocId, enter, interjection, images, sessionId, onEdit,

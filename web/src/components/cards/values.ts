@@ -22,10 +22,6 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-export function formatDuration(duration: number): string {
-  return duration >= 1000 ? `${(duration / 1000).toFixed(1)}s` : `${duration}ms`;
-}
-
 export function formatSize(size: number): string {
   if (size < 1024) return `${size} B`;
   // Just under a megabyte would round to 1024.0 KB.

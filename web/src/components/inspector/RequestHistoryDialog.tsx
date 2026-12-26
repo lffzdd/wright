@@ -1,4 +1,4 @@
-import { formatTokens } from "../../numbers";
+import { formatDuration, formatTokens } from "../../numbers";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
@@ -29,7 +29,7 @@ function RequestUsage({ usage }: { usage: Usage }) {
 function Reply({ response, model }: { response: NonNullable<RecordedRequest["response"]>; model?: string }) {
   const tr = useT();
   const calls = response.tool_calls ?? [];
-  const seconds = response.duration_ms != null ? `${(response.duration_ms / 1000).toFixed(1)}s` : "";
+  const seconds = response.duration_ms != null ? formatDuration(response.duration_ms) : "";
   return <section className="req-reply" aria-label={tr("web.requests.reply")}>
     <header className="req-reply-head">
       <h3>{tr("web.requests.reply")}</h3>

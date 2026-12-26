@@ -4,6 +4,7 @@ import { ReplyActions } from "../cards/Messages";
 import { useOpenFile } from "../code/openFile";
 import { CacheRate } from "../ui/CacheRate";
 import { useT } from "../../i18n";
+import { formatElapsed } from "../../numbers";
 import { TurnPictures } from "./TurnPictures";
 import type { TurnFileChange, TurnSummary } from "./turnSummary";
 
@@ -120,7 +121,7 @@ function TurnResult({ summary }: { summary: TurnSummary }) {
   const showElapsed = typeof summary.elapsedMs === "number";
   return <>
     {showOutcome && <Outcome ended={summary.ended} />}
-    {showElapsed && <>{showOutcome && <span className="sep">·</span>}<span>{fmtDur(summary.elapsedMs!)}</span></>}
+    {showElapsed && <>{showOutcome && <span className="sep">·</span>}<span>{formatElapsed(Math.round(summary.elapsedMs! / 1000) * 1000)}</span></>}
     {showTokens && <>
       {(showOutcome || showElapsed) && <span className="sep">·</span>}
       <span>{tr("web.turn.tokens", { count: fmtK(tokens) })}</span>
@@ -154,12 +155,6 @@ function FootIcon({ name, size = 16, stroke = 1.8 }: { name: keyof typeof ICONS;
 function fmtK(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k`;
   return String(Math.round(n));
-}
-
-function fmtDur(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }
 
 function fmtCost(n: number): string {

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "../../i18n";
 import type { ActiveTurn, Interaction, ToolState, ViewState } from "../../types";
 import { tabTitle } from "../../app/browser";
-import { RunStatus, formatElapsed, runActivity } from "./RunStatus";
+import { RunStatus, runActivity } from "./RunStatus";
+import { formatElapsed } from "../../numbers";
 
 const view = (turn: Partial<ActiveTurn> | null, pending: Interaction[] = []): ViewState => ({
   stream_id: "s", last_seq: 0, seen: [], connection: "connected",

@@ -2,7 +2,7 @@ import { CaretRight, Check } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { getLocale, useT } from "../../i18n";
 import type { PlanStep, ViewState, WaitReason } from "../../types";
-import { formatElapsed } from "../composer/RunStatus";
+import { formatElapsed } from "../../numbers";
 import { givenGoal } from "../session/session";
 import type { InspectorTab } from "./InspectorTabs";
 
