@@ -112,7 +112,10 @@ class Client:
         return [update for update in updates if not kind or update["sessionUpdate"] == kind]
 
     def text(self, kind: str = "agent_message_chunk") -> str:
-        return "".join(update["content"]["text"] for update in self.updates(kind))
+        return "".join(update["content"].get("text", "") for update in self.updates(kind))
+
+    def pictures(self) -> list[dict]:
+        return [u["content"] for u in self.updates("user_message_chunk") if u["content"]["type"] == "image"]
 
     def asked(self, method: str = "session/request_permission") -> list[dict]:
         with self._changed:

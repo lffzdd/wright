@@ -117,7 +117,7 @@ def outcome(name: str, data: Any, display: Any = None) -> Outcome:
         return _agent(data)
     if name == "ask_user" and isinstance(data.get("answer"), str):
         return Outcome(shortened(" ".join(data["answer"].split()), 60), Text(data["answer"]), quiet=True)
-    known = _command(data) if name in {"shell", "shell_output"} and ("output" in data or _left_running(data)) else _listing(data) or _read(data)
+    known = _command(data) if name in {"shell", "shell_output"} and ("output" in data or left_running(data)) else _listing(data) or _read(data)
     if known is not None:
         return known
     if isinstance(data.get("content"), str) and data["content"].strip():
@@ -176,7 +176,7 @@ def running_steps(result: Any) -> list[str]:
     return [_step_line(step) for step in _steps(result) if step.get("status") == "in_progress"]
 
 
-def _left_running(data: dict[str, Any]) -> bool:
+def left_running(data: dict[str, Any]) -> bool:
     """Whether the call returned while its command runs on. Its message then tells the agent what to do next."""
     return bool(data.get("command_id")) and "timed_out" in data and "returncode" not in data and not data.get("terminal")
 
@@ -187,7 +187,7 @@ def printed_text(output: str) -> Text:
 
 
 def _command(data: dict[str, Any]) -> Outcome:
-    if _left_running(data):
+    if left_running(data):
         printed = str(data.get("output") or data.get("output_so_far") or "").rstrip("\n")
         return Outcome(detail=Text("\n".join(filter(None, (printed, t("tool.in_background"))))), from_end=True)
     parts = [str(data[key]).rstrip("\n") for key in ("output", "message") if data.get(key)]

@@ -10,7 +10,7 @@ from rich.cells import cell_len, set_cell_size
 from rich.text import Text
 
 from ..application.session.controls import ControlAction, restorable_files
-from ..application.session.dispatch import SlashCommand, slash_command_matches
+from ..application.session.dispatch import SlashCommand
 from .command_names import COMMAND_GROUPS, mcp_prompt_commands
 from .i18n import effort_notice, failure_text, queue_text, t
 from .rendering.activity import duration_text
@@ -23,16 +23,17 @@ def other_sessions(service: Any, limit: int = 12) -> list[dict[str, Any]]:
     return [item for item in saved if item["session_id"] != service.session_id][:limit]
 
 
-def help_text(commands: Iterable[SlashCommand]) -> str:
-    """Every command under the heading it belongs to."""
-    known = {command.name: command for command in slash_command_matches("/", tuple(commands))}
+def help_text(commands: Iterable[SlashCommand], *, own_commands: bool = True) -> str:
+    """Every command under the heading it belongs to. ``own_commands``: whether ``!command`` works here."""
+    known = {command.name: command for command in commands}
     known.pop("/quit", None)  # another name of /exit
     lines = []
     for group, names in COMMAND_GROUPS:
         rows = [(command.usage, command.description) for name in names if (command := known.pop(name, None))]
-        if group == "message":
+        if group == "message" and own_commands:
             rows.append((t("tui.command.own_usage"), t("tui.command.own")))
-        lines += _help_rows(group, rows)
+        if rows:
+            lines += _help_rows(group, rows)
     lines += _help_rows("other", [(command.usage, command.description) for command in known.values()])
     return "\n".join(lines).strip()
 

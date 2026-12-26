@@ -7,15 +7,16 @@ events, and events take the lock.
 
 from __future__ import annotations
 
+import base64
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from ...application.session.controls import interpret_control
-from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session.service import SessionServiceError
 from ...application.session_runtime.events import (
     model_turn_started,
@@ -25,9 +26,11 @@ from ...application.session_runtime.events import (
 from ...core.logger import get_logger
 from ...domain.model.session.user_text import user_words
 from ..cli.startup import joined_text
-from ..command_names import mcp_prompt_commands, unknown_session_command
+from ..command_names import mcp_prompt_commands, skill_commands
 from ..i18n import error_text, failure_text, present, t
-from ..skill_text import localized_skills
+from ..session_handle import RuntimeManagerError, session_handle
+from ..session_operations import AttachedHandle, run_on_session
+from .commands import answer_to, editor_commands, refusal
 from .connection import INTERNAL_ERROR, INVALID_REQUEST, Connection, RpcError
 from .requests import chosen_option, form_answer, invalid, question_form
 from .updates import (
@@ -44,6 +47,7 @@ from .updates import (
     text_block,
     text_content,
     tool_call,
+    user_message,
 )
 
 logger = get_logger(__name__)
@@ -169,27 +173,15 @@ class AcpSession:
             if self._own_servers:
                 self._notice(t("acp.mcp_not_joined", names=", ".join(self._own_servers)))
         self._ask_pending()
+        own = editor_commands()
         commands = [
             {
                 "name": command.name[1:], "description": command.description,
                 **({"input": {"hint": command.usage.partition(" ")[2]}} if " " in command.usage else {}),
             }
-            for command in SLASH_COMMANDS.values()
-            if command.handler is not None and command.name != "/history"
-        ]
-        commands.append({
-            "name": "start", "description": t("tui.command.start"), "input": {"hint": "[acceptEdits|auto|bypass]"},
-        })
-        commands += [
-            {"name": skill["id"], "description": str(skill.get("description") or skill["id"])}
-            for skill in localized_skills(self.service.skills()) if skill.get("enabled")
-        ]
-        commands += [
-            {
-                "name": command.name[1:], "description": command.description,
-                **({"input": {"hint": command.usage.partition(" ")[2]}} if " " in command.usage else {}),
-            }
-            for command in mcp_prompt_commands(self.service.mcp_servers())
+            for command in (
+                *own, *skill_commands(self.service.skills(), own), *mcp_prompt_commands(self.service.mcp_servers()),
+            )
         ]
         self._send({"sessionUpdate": "available_commands_update", "availableCommands": commands})
         self._show_plan(self._state.plan_manager.snapshot())
@@ -235,7 +227,7 @@ class AcpSession:
         if starts and isinstance(starts[0], int):
             start = max(starts[0], activity.get("active_turn_start") or 0)
             items = [item for item in items if item.get("order", 0) < start]
-        for update in history_updates(items, self._cwd()):
+        for update in history_updates(items, self._cwd(), self._pictures):
             self._send(update)
 
     def _show_running(self, timeline: list[Json]) -> None:
@@ -250,12 +242,31 @@ class AcpSession:
                 if item.get("result") is not None:
                     self._on_tool("tool.finished", {**item["result"], **call, "ok": item.get("phase") == "succeeded"}, False)
             elif item["kind"] == "text" and item.get("role") == "user":
-                self._send({"sessionUpdate": "user_message_chunk", "messageId": str(item["id"]), "content": text_block(user_words(text)[0])})
+                self._show_message(str(item["id"]), text, item)
             elif item["kind"] in {"text", "reasoning"}:
                 if after_tool:
                     self._begin_message()
                 self._say(item["kind"] == "reasoning", text)
             after_tool = bool(item.get("call_id")) or (after_tool and item["kind"] not in {"text", "reasoning"})
+
+    def _show_message(self, message_id: str, text: str, item: Json) -> None:
+        for update in user_message(message_id, user_words(text)[0], self._pictures(item)):
+            self._send(update)
+
+    def _pictures(self, item: Json) -> list[Json]:
+        """The images of a message of the person. One that cannot be read is named instead."""
+        blocks: list[Json] = []
+        for image in item.get("attachments") or ():
+            try:
+                handle = AttachedHandle(self.opened) if self.opened.attached else session_handle(self.opened)
+                file = run_on_session(handle, "attachment_file", image["id"])
+                data = base64.b64encode(Path(file["path"]).read_bytes()).decode("ascii")
+            except (RuntimeManagerError, SessionServiceError, OSError) as exc:
+                logger.warning("could not show an image of session %s: %s", self.session_id, exc)
+                blocks.append(text_block(f"🖼 {image.get('filename') or 'image'}"))
+            else:
+                blocks.append({"type": "image", "mimeType": file["media_type"], "data": data})
+        return blocks
 
     def _release(self) -> None:
         """Pass on what arrived meanwhile, in order, then everything as it comes."""
@@ -282,14 +293,18 @@ class AcpSession:
     def prompt(self, request_id: Any, text: str, images: list[tuple[str, bytes]]) -> None:
         """Submit a prompt. A thread of its own answers the request when the turn has ended."""
         self._following.wait(10)  # a quick client prompts while ``announce`` is starting
-        unknown = unknown_session_command(text, self.service)
-        if unknown:
-            raise invalid(t("cli.command.unknown", command=unknown))
+        if refused := refusal(text, self.service):
+            raise invalid(refused)
         prompt = _Prompt(request_id, uuid4().hex)
         with self._lock:
             if self._prompt is not None:
                 raise RpcError(INVALID_REQUEST, "a prompt is already running in this session")
             self._prompt = prompt
+        if answer := answer_to(text, self.service):
+            threading.Thread(
+                target=self._answer_command, args=(prompt, answer), name=f"acp-command-{self.session_id}", daemon=True,
+            ).start()
+            return
         self._apply_wanted()
         try:
             attachments = [
@@ -308,6 +323,26 @@ class AcpSession:
             self._prompt = None
             raise
         threading.Thread(target=self._finish, args=(prompt,), name=f"acp-prompt-{self.session_id}", daemon=True).start()
+
+    def _answer_command(self, prompt: _Prompt, answer: Callable[[], str]) -> None:
+        """A command that needs no turn. It may take a while, as connecting an MCP server does."""
+        result: Any = {"stopReason": "end_turn"}
+        try:
+            self._send_text(answer())
+        except (SessionServiceError, RuntimeManagerError, ValueError, OSError) as exc:
+            result = invalid(error_text(exc))
+        except Exception as exc:
+            logger.exception("a command of session %s failed", self.session_id)
+            result = RpcError(INTERNAL_ERROR, error_text(exc))
+        self._show_title()
+        with self._lock:
+            self._prompt = None
+        if prompt.cancelled:
+            result = {"stopReason": "cancelled"}
+        if isinstance(result, RpcError):
+            self._connection.respond_error(prompt.request_id, result)
+        else:
+            self._connection.respond(prompt.request_id, result)
 
     def cancel(self, request_id: Any = None) -> bool:
         """Stop the turn, and whatever was queued. With ``request_id``, only if that prompt is running."""
@@ -584,10 +619,7 @@ class AcpSession:
             mine = self._prompt is not None and payload.get("command_id") == self._prompt.command_id
         if payload.get("command") != "turn.submit" or mine or payload.get("duplicate"):
             return
-        self._send({
-            "sessionUpdate": "user_message_chunk", "messageId": str(payload.get("command_id")),
-            "content": text_block(user_words(str(payload.get("prompt") or ""))[0]),
-        })
+        self._show_message(str(payload.get("command_id")), str(payload.get("prompt") or ""), payload)
 
     def _on_reload(self) -> None:
         """The view was replaced as a whole. An editor cannot take messages back, but open questions must be asked."""
@@ -622,9 +654,12 @@ class AcpSession:
         if self._features.notices and not in_answer:
             self._send({"sessionUpdate": "notice", "severity": "error" if error else "info", "title": text})
             return
+        self._send_text(fenced(text) if "\n" in text else text)
+
+    def _send_text(self, text: str) -> None:
+        """A message that is not the model's."""
         self._send({
-            "sessionUpdate": "agent_message_chunk", "messageId": uuid4().hex,
-            "content": text_block(f"{fenced(text)}\n\n" if "\n" in text else f"{text}\n\n"),
+            "sessionUpdate": "agent_message_chunk", "messageId": uuid4().hex, "content": text_block(f"{text}\n\n"),
         })
 
     # Tool calls
@@ -649,7 +684,7 @@ class AcpSession:
                 self._send({
                     "sessionUpdate": "tool_call_update", "toolCallId": call_id,
                     "status": "completed" if payload.get("ok") else "failed",
-                    "content": result_content(call.name, call.arguments, payload, self._cwd(), streamed=call.output),
+                    "content": result_content(call.name, call.arguments, payload, self._cwd(), streamed=call.output, live=True),
                     **({"locations": places} if places else {}),
                 })
             return
