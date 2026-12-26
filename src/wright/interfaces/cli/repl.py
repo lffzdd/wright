@@ -80,11 +80,7 @@ class Repl:
         #   输入线程空闲才画「你的指令」，忙碌只响应 InteractionHub。
         #   loop 只在 set()（空闲）时投递 LOOP_DUE。
         if joined is None and rt.resumed:
-            print(t(
-                "cli.resumed",
-                session_id=session_state.session_id,
-                status=session_state.current_run_status(),
-            ))
+            print(t("history.resumed", session=session_state.session_id))
             self.renderer.render_session_history(session_state)
         self.service.start()
         controller = CliInputController(

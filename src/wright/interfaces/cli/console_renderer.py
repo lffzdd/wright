@@ -42,7 +42,7 @@ from ..rendering.agents import (
 )
 from ..rendering.answer_markdown import AnswerMarkdown
 from ..rendering.contracts import Renderer
-from ..rendering.history import collect_history_entries
+from ..rendering.history import collect_history_entries, shortened
 from ..rendering.permission import (
     answer_text,
     arrange_choices,
@@ -592,7 +592,7 @@ class ConsoleRenderer(Renderer):
     ) -> None:
         """Resume 时展示历史对话摘要；/history all 时以 pager 全量展示。
 
-        pager=False（默认）：最近 max_turns 轮，回答截 300 字符，直接打终端。
+        pager=False（默认）：最近 max_turns 轮，最后一条回答完整，更早的只留开头，直接打终端。
         pager=True：全量不截断，用 Rich pager（less 风格）包住，
                    用户可 j/k 滚动、/ 搜索、q 退出。
         """
@@ -629,7 +629,7 @@ class ConsoleRenderer(Renderer):
                 )
             )
 
-            for user_text, reply, attachments in entries:
+            for position, (user_text, reply, attachments) in enumerate(entries, 1):
                 con.print()
                 if user_text:
                     if pager:
@@ -648,15 +648,11 @@ class ConsoleRenderer(Renderer):
                         style="dim cyan",
                     ))
 
-                # 回答：pager 模式不截断；摘要模式截 300 字符
-                display_answer = reply
-                truncated = False
-                if not pager and len(display_answer) > 300:
-                    display_answer = display_answer[:297] + "..."
-                    truncated = True
+                # 接着聊要看的是最后一条回答，所以它总是完整的
+                display_answer = reply if pager or position == shown else shortened(reply)
                 con.print()
                 con.print(_Answer(display_answer))
-                if truncated:
+                if display_answer != reply:
                     con.print(t("history.truncated"), style="dim italic")
 
             con.print()
