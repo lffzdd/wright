@@ -3,7 +3,7 @@
 import http.client
 import json
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -47,8 +47,9 @@ def get(address, path=None, host=None):
 def test_a_file_is_a_page_with_the_files_around_it(pages, project):
     address = pages.address(pages.find("chart one.svg"))
     assert get(address) == (200, "image/svg+xml", "<svg/>")
+    assert pages.find((project / "chart one.svg").as_uri()) == (project / "chart one.svg").resolve()
     assert get(address, "/data.csv")[2] == "a,b"
-    assert pages.find(str(project / "report.html")) == pages.find("file://" + quote(str(project / "report.html"))) == (project / "report.html").resolve()
+    assert pages.find(str(project / "report.html")) == pages.find((project / "report.html").as_uri()) == (project / "report.html").resolve()
 
 
 def test_a_built_site_finds_what_it_asks_from_its_top(pages):

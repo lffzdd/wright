@@ -17,6 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
+from ...core.file_urls import path_of
+
 MAX_FILE_BYTES = 50_000_000
 # What the system's own table may have wrong or not at all; a module of another type does not run.
 _TYPES = {
@@ -52,7 +54,7 @@ class FolderPages:
             parts = urlsplit(named)
             if parts.netloc not in {"", "localhost"}:
                 return None
-            named = unquote(parts.path)
+            named = path_of(parts.path)
         elif "://" in named or not named.strip():
             return None
         try:

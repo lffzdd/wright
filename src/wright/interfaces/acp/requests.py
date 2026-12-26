@@ -8,12 +8,11 @@ from __future__ import annotations
 
 import base64
 import binascii
-import os
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
-from urllib.request import url2pathname
+from urllib.parse import urlsplit
 
+from ...core.file_urls import path_of
 from ...domain.model.session.user_text import ATTACHED_CONTENT_HEADER
 from ..i18n import t
 from .connection import INVALID_PARAMS, RpcError
@@ -92,7 +91,7 @@ def _mention(uri: str, root: Path) -> str:
     parts = urlsplit(uri)
     if parts.scheme != "file":
         return uri
-    path = url2pathname(unquote(parts.path) if os.name == "nt" else parts.path)
+    path = path_of(parts.path)
     try:
         path = Path(path).resolve().relative_to(root).as_posix()
     except (OSError, ValueError):
