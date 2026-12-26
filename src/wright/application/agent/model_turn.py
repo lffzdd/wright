@@ -42,7 +42,7 @@ from .context import (
     since_last_summary,
     view_from_request,
 )
-from .parse import reply_was_cut
+from .parse import reply_was_cut, unwrap_calls
 from .prompt import AgentPromptManager
 from .reminders import PlacedReminder, place_reminders
 from .reply_draft import ReplyDraft
@@ -197,6 +197,7 @@ class ModelTurnRunner:
         if request_id:
             response = replace(response, request_id=request_id)
             self._log_response(request_id, response, usage_record, started)
+        response = unwrap_calls(response, self._tool_names)
         self.last_request = LastRequest(view.shown_calls, self._result_room(view, len(response.tool_calls)))
         point = history_entry(breakdown, usage_record.prompt_tokens if usage_record else None)
         if point is not None:

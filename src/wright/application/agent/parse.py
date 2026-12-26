@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from collections.abc import Collection
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from ...domain.model.llm.events import ContentDone
 from ...domain.model.llm.wire import assistant_message
+from ...domain.model.mcp import MCP_TOOL_PREFIX
 from ...domain.model.tool import ToolCall
 
 
@@ -95,6 +97,78 @@ def parse_turn(response: ContentDone, *, silence_ends: bool = False) -> ParsedTu
     return ParsedTurn("final", parsed, message, final_answer=response.content)
 
 
+def _wrapped(function: dict, names: Collection[str]) -> list[tuple[str, str]]:
+    """The calls, as name and arguments, that a model put inside this one; empty when it is an ordinary call."""
+    try:
+        arguments = json.loads(function["arguments"])
+    except (KeyError, TypeError, ValueError):
+        return []
+    if not isinstance(arguments, dict) or set(arguments) != {"tool_uses"} or not isinstance(arguments["tool_uses"], list):
+        return []
+    if str(function.get("name")).startswith(MCP_TOOL_PREFIX):
+        return []  # Wright does not know what its arguments mean
+    inner = []
+    for use in arguments["tool_uses"]:
+        if not isinstance(use, dict) or not isinstance(use.get("parameters"), dict):
+            return []
+        name = str(use.get("recipient_name") or "").removeprefix("functions.")
+        if name not in names:
+            return []
+        inner.append((name, json.dumps(use["parameters"], ensure_ascii=False)))
+    return inner
+
+
+def unwrap_calls(response: ContentDone, names: Collection[str]) -> ContentDone:
+    """Make a call that holds several calls into those calls, wherever the reply is kept or sent again.
+
+    OpenAI models know a tool that runs others at the same time and sometimes write its
+    arguments, ``{"tool_uses": [...]}``, under the name of a tool they do have. ``names`` are
+    the tools of this request; a call that holds anything else is left for validation to refuse.
+    """
+    split: dict[str, list[tuple[str, str, str]]] = {}
+    calls: list[dict] = []
+    for item in response.tool_calls:
+        function = item.get("function") if isinstance(item, dict) else None
+        inner = _wrapped(function, names) if isinstance(function, dict) and item.get("id") else []
+        if not inner:
+            calls.append(item)
+            continue
+        first = item["id"]
+        split[first] = [
+            (first if number == 1 else f"{first}_{number}", name, arguments)
+            for number, (name, arguments) in enumerate(inner, 1)
+        ]
+        calls += [
+            {"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}
+            for call_id, name, arguments in split[first]
+        ]
+    if not split:
+        return response
+    state = {
+        key: [part for item in value for part in _split_item(item, split)] if isinstance(value, list) else value
+        for key, value in response.provider_state.items()
+    }
+    return replace(response, tool_calls=calls, provider_state=state)
+
+
+def _split_item(item: object, split: dict[str, list[tuple[str, str, str]]]) -> list:
+    """One item of a provider's own reply; ``call_id`` names the call in Responses, ``id`` in Messages."""
+    if not isinstance(item, dict) or "name" not in item:
+        return [item]
+    if item.get("call_id") in split:
+        rest = {key: value for key, value in item.items() if key != "id"}  # an item id is used once
+        return [
+            {**(item if number == 0 else rest), "call_id": call_id, "name": name, "arguments": arguments}
+            for number, (call_id, name, arguments) in enumerate(split[item["call_id"]])
+        ]
+    if item.get("id") in split:
+        return [
+            {**item, "id": call_id, "name": name, "input": json.loads(arguments)}
+            for call_id, name, arguments in split[item["id"]]
+        ]
+    return [item]
+
+
 def rename_call(turn: ParsedTurn, call: ToolCall, name: str, wire_name: str) -> None:
     """Make a reply say that it called another tool, wherever it is kept or sent again.
 
@@ -125,4 +199,4 @@ def rename_call(turn: ParsedTurn, call: ToolCall, name: str, wire_name: str) -> 
         }
 
 
-__all__ = ["EmptyReply", "ParsedTurn", "TurnAbort", "parse_turn", "rename_call", "reply_was_cut"]
+__all__ = ["EmptyReply", "ParsedTurn", "TurnAbort", "parse_turn", "rename_call", "reply_was_cut", "unwrap_calls"]
