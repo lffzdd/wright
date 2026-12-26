@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
+import { isPicture } from "../code/fileRef";
 import { normalizeRoot, projectRelative } from "./filesModel";
 
 type HistoryWorkspace = { sessionId: string; root: string; projectId: string };
@@ -45,7 +46,9 @@ export function useWorkspaceFiles(
   const readFile = useCallback((path: string) => {
     const relative = projectRelative(path, root ?? undefined);
     if (relative === null) return Promise.reject(new Error(tr("web.file_outside_workspace")));
-    return api.file(sessionId, relative, owner);
+    return api.file(sessionId, relative, owner).then((file) => (
+      isPicture(relative) ? { ...file, picture: api.pictureUrl(sessionId, relative, owner) } : file
+    ));
   }, [sessionId, owner, root, tr]);
   const searchFiles = useCallback(async (query: string) => {
     const result = await api.search(sessionId, query, "file", owner);

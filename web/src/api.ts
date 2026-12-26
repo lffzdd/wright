@@ -258,6 +258,7 @@ export const api = {
   tree: (sessionId: string, path = "", projectId?: string) => json<{
     path: string; entries: Array<{ name: string; path: string; kind: string; size: number | null; ignored?: boolean }>;
   }>(sessionRead(sessionId, `tree?path=${encodeURIComponent(path)}`, projectId)),
+  pictureUrl: (sessionId: string, path: string, projectId?: string) => sessionRead(sessionId, `picture?path=${encodeURIComponent(path)}`, projectId),
   file: (sessionId: string, path: string, projectId?: string) => json<{
     path: string; content: string; binary: boolean; line_count?: number;
   }>(sessionRead(sessionId, `file?path=${encodeURIComponent(path)}`, projectId)),

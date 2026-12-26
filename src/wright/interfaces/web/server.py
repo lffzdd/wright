@@ -72,11 +72,11 @@ def create_app(
             if origin != _origin_for(request):
                 return Response("invalid origin", status_code=403)
         response = await call_next(request)
-        response.headers["Content-Security-Policy"] = (
+        response.headers.setdefault("Content-Security-Policy", (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
             "img-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; "
             "font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
-        )
+        ))
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         return response

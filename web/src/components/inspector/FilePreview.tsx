@@ -10,7 +10,15 @@ import { toolSummary, treeLetter, usageCallId, type AccessedFile } from "./files
 /** Lines past this are cut from the preview to keep the panel responsive. */
 const PREVIEW_LINES = 4000;
 
-type Preview = { text?: string; binary?: boolean; error?: string };
+type Preview = { text?: string; binary?: boolean; error?: string; picture?: string };
+
+function PictureFile({ path, url }: { path: string; url: string }) {
+  const tr = useT();
+  const [broken, setBroken] = useState(false);
+  if (broken) return <p className="hint">{tr("web.files.picture_unreadable")}</p>;
+  return <a className="file-picture" href={url} target="_blank" rel="noopener noreferrer" title={tr("web.tool.image_open")}>
+    <img src={url} alt={path} onError={() => setBroken(true)} /></a>;
+}
 
 /** The file view's own switches, remembered; until the wrap one is used the view follows the setting. */
 const WRAP_KEY = "wright.files.wrap";
@@ -36,6 +44,9 @@ function PreviewBody({ path, preview, focusLine, wrap, asDocument }: {
   const tr = useT();
   if (preview.error) return <p className="form-error" role="alert">{preview.error}</p>;
   if (preview.text === undefined) return <p className="hint" role="status">{tr("web.inspector_loading")}</p>;
+  if (preview.picture && (asDocument || preview.binary)) {
+    return <PictureFile key={path} path={path} url={preview.picture} />;
+  }
   if (preview.binary) return <p className="hint">{tr("web.binary_file")}</p>;
   if (!preview.text) return <p className="empty-small">{tr("web.empty_file")}</p>;
   if (asDocument) return <MarkdownFile text={preview.text} label={path} />;
@@ -55,7 +66,7 @@ export function FilePreview({
 }: {
   path: string;
   canRead: boolean;
-  readFile: (path: string) => Promise<{ content: string; binary?: boolean }>;
+  readFile: (path: string) => Promise<{ content: string; binary?: boolean; picture?: string }>;
   focusLine?: number;
   /** Its working-tree git status, if it changed. */
   status?: string;
@@ -74,15 +85,19 @@ export function FilePreview({
   const [ownWrap, setWrap] = useStoredSwitch(WRAP_KEY);
   const wrap = ownWrap ?? setting;
   const [source = false, setSource] = useStoredSwitch(SOURCE_KEY);
-  const markdown = isMarkdown(path);
+  // Both are written as text and meant to be looked at.
+  const drawn = isMarkdown(path) || /\.svg$/i.test(path);
   // A line to go to only exists in the source.
-  const asDocument = markdown && !source && focusLine === undefined;
+  const asDocument = drawn && !source && focusLine === undefined;
   useEffect(() => {
     let current = true;
     setPreview({ path });
     if (canRead) {
       readFile(path)
-        .then((file) => { if (current) setPreview({ path, text: file.binary ? "" : file.content, binary: !!file.binary }); })
+        .then((file) => {
+          if (!current) return;
+          setPreview({ path, text: file.binary ? "" : file.content, binary: !!file.binary, picture: file.picture });
+        })
         .catch((error) => {
           if (current) setPreview({ path, error: error instanceof Error ? error.message : String(error) });
         });
@@ -105,10 +120,10 @@ export function FilePreview({
         aria-label={tr("web.files.view_diff")} title={tr("web.files.view_diff")}><GitDiff size={14} /></button>}
       {onReference && <button type="button" className="icon-button" onClick={() => onReference(path)}
         aria-label={tr("web.cite")} title={tr("web.cite")}><At size={14} aria-hidden="true" /></button>}
-      {markdown && focusLine === undefined && <button type="button" className={`icon-button sm${source ? " on" : ""}`}
+      {drawn && focusLine === undefined && <button type="button" className={`icon-button sm${source ? " on" : ""}`}
         onClick={() => setSource(!source)} aria-pressed={source} aria-label={tr("web.files.source")}
         title={tr("web.files.source")}><Code size={14} aria-hidden="true" /></button>}
-      {!asDocument && <button type="button" className={`icon-button sm${wrap ? " on" : ""}`} onClick={() => setWrap(!wrap)}
+      {!asDocument && !preview.binary && <button type="button" className={`icon-button sm${wrap ? " on" : ""}`} onClick={() => setWrap(!wrap)}
         aria-pressed={wrap} aria-label={tr("web.code.wrap")} title={tr("web.code.wrap")}>
         <ArrowBendDownLeft size={14} aria-hidden="true" /></button>}
       <button type="button" className="icon-button sm" onClick={onClose} aria-label={tr("web.files.close_file")}

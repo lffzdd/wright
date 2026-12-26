@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ...application.composition.memory_assembly import assemble_memory_service
@@ -21,7 +22,12 @@ from ...application.session_runtime.errors import SessionServiceError
 from ...application.workspace.catalog import WorkspaceCatalogError
 from ...application.workspace.changes import DiffError, list_changes
 from ...application.workspace.documents import DocumentError
-from ...application.workspace.files import PathRejected, list_directory, read_text
+from ...application.workspace.files import (
+    PathRejected,
+    list_directory,
+    picture,
+    read_text,
+)
 from ...application.workspace.folders import FolderBrowseError, browse_folders
 from ...application.workspace.git_status import summarize_git
 from ...application.workspace.journal import ChangeJournalError
@@ -427,6 +433,20 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         require(request)
         root, _owner = _read_root(manager, session_id, project_id)
         return _files(root, path, listing=False)
+
+    @router.get("/sessions/{session_id}/picture")
+    def session_picture(session_id: str, request: Request, path: str, project_id: str | None = None) -> FileResponse:
+        require(request)
+        root, _owner = _read_root(manager, session_id, project_id)
+        try:
+            found, media_type = picture(root, path)
+        except PathRejected as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        # The agent may draw it again. A drawing opened by its address must not run what it contains.
+        return FileResponse(found, media_type=media_type, headers={
+            "Cache-Control": "no-cache",
+            "Content-Security-Policy": "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox",
+        })
 
     @router.get("/sessions/{session_id}/search")
     def session_search(

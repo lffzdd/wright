@@ -1152,6 +1152,16 @@ def test_saved_session_reads_its_files_without_starting_a_runtime(offline_manage
     assert resolved.json()["resolved"] == {"App.tsx": "web/App.tsx"}
     owner = runtime_module.project_id(manager.project_root)
     assert client.get(f"{base}/file?path=web/App.tsx&project_id={owner}").status_code == 200
+    png = b"\x89PNG\r\n\x1a\n" + bytes(20)
+    (manager.project_root / "web" / "chart.png").write_bytes(png)
+    (manager.project_root / "drawing.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>")
+    shown = client.get(f"{base}/picture?path=web/chart.png&project_id={owner}")
+    assert (shown.content, shown.headers["content-type"], shown.headers["cache-control"]) == (png, "image/png", "no-cache")
+    drawing = client.get(f"{base}/picture?path=drawing.svg")
+    assert drawing.headers["content-type"].startswith("image/svg+xml")
+    assert "sandbox" in drawing.headers["content-security-policy"] and "script-src" not in drawing.headers["content-security-policy"]
+    for path in ("web/App.tsx", "gone.png", "../outside.png"):
+        assert client.get(f"{base}/picture?path={path}").status_code == 404
     with pytest.raises(RuntimeManagerError):
         manager.get(session_id)
     assert calls == []

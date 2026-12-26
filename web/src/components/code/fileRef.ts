@@ -83,3 +83,6 @@ export function parseFileReference(raw: string): FileReference | null {
   if (!looksLikeFilePath(path)) return null;
   return line && line > 0 ? { path, line } : { path };
 }
+
+/** Whether the page can draw this file itself. */
+export const isPicture = (path: string) => /\.(?:png|jpe?g|gif|webp|svg)$/i.test(path);
