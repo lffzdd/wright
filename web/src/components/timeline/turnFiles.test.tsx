@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
+import { FileContext } from "../code/openFile";
 import type { TimelineItem, TurnChanges } from "../../types";
 import { TurnFooter } from "./TurnFooter";
 import { summarizeTurns } from "./turnSummary";
@@ -44,4 +45,20 @@ it("says what happened to a file without lines, and folds a long list", () => {
   expect(container.querySelectorAll(".sum-row:not(.sum-more)")).toHaveLength(6);
   fireEvent.click(screen.getByRole("button", { name: "Show 4 more files" }));
   expect(container.querySelectorAll(".sum-row")).toHaveLength(10);
+});
+
+it("shows the pictures a turn made, unless the reply already draws them", () => {
+  const files = [file("out/sales chart.png", { kind: "add", additions: 0, binary: true })];
+  const summary = only(turn([], { count: 1, additions: 0, deletions: 0, files }));
+  const footer = (reply: string) => <FileContext.Provider value={{ resolve: () => null, pictureUrl: (path) => `/p/${path}` }}>
+    <TurnFooter summary={summary} reply={reply} />
+  </FileContext.Provider>;
+  const { container, rerender } = render(footer("Saved."));
+  expect(container.querySelector(".sum-pictures img")?.getAttribute("src")).toBe("/p/out/sales chart.png");
+  expect(container.querySelector(".sum-head")?.textContent).not.toContain("+0");
+  rerender(footer("![Sales](out/sales%20chart.png)"));
+  expect(container.querySelector(".sum-pictures")).toBeNull();
+  rerender(footer("Saved."));
+  fireEvent.error(container.querySelector(".sum-pictures img")!);
+  expect(container.querySelector(".sum-pictures")).toBeNull();
 });

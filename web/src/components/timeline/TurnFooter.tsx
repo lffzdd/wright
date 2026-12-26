@@ -4,6 +4,7 @@ import { ReplyActions } from "../cards/Messages";
 import { useOpenFile } from "../code/openFile";
 import { CacheRate } from "../ui/CacheRate";
 import { useT } from "../../i18n";
+import { TurnPictures } from "./TurnPictures";
 import type { TurnFileChange, TurnSummary } from "./turnSummary";
 
 /** Stroke icons from original Loom `I` / `icon()` in agent-harness-ui. */
@@ -39,7 +40,7 @@ export function TurnFooter({
   const suggestions = summary.ended === "interrupted" && latest ? [tr("web.turn.continue")] : summary.suggestions;
   return <div className={`turn-footer-block${latest ? " latest" : ""}${enter ? " enter" : ""}`}>
     {summary.fileChanges && <FileSummary files={summary.fileChanges} count={summary.files}
-      additions={summary.additions} deletions={summary.deletions} onViewChanges={onViewChanges} />}
+      additions={summary.additions} deletions={summary.deletions} reply={reply} onViewChanges={onViewChanges} />}
     {Boolean(suggestions?.length) && onSuggest && <div className="followups">
       {suggestions!.slice(0, 4).map((text) => <button type="button" key={text} className="fu" onClick={() => onSuggest(text)}>
         <Sparkle className="ic" size={13} aria-hidden="true" />{text}
@@ -57,8 +58,9 @@ export function TurnFooter({
 /** With more files than this the list starts folded, so it does not push the answer away. */
 const FILES_SHOWN = 6;
 
-function FileSummary({ files, count, additions, deletions, onViewChanges }: {
-  files: TurnFileChange[]; count: number; additions: number; deletions: number; onViewChanges?: () => void;
+function FileSummary({ files, count, additions, deletions, reply, onViewChanges }: {
+  files: TurnFileChange[]; count: number; additions: number; deletions: number; reply?: string;
+  onViewChanges?: () => void;
 }) {
   const tr = useT();
   const [all, setAll] = useState(false);
@@ -69,7 +71,9 @@ function FileSummary({ files, count, additions, deletions, onViewChanges }: {
     <div className="sum-head">
       <FootIcon name="diff" size={14} />
       {tr(titleKey, { count })}
-      <span className="nums"><span className="add-n">+{additions}</span> <span className="del-n">−{deletions}</span></span>
+      {additions + deletions > 0 && <span className="nums">
+        <span className="add-n">+{additions}</span> <span className="del-n">−{deletions}</span>
+      </span>}
       <span className="spacer" />
       <button type="button" className="text-button" onClick={onViewChanges} disabled={!onViewChanges}>
         {tr("web.turn.view_changes")}
@@ -80,6 +84,7 @@ function FileSummary({ files, count, additions, deletions, onViewChanges }: {
     {shown.length < files.length && <button type="button" className="sum-row sum-more" onClick={() => setAll(true)}>
       {tr("web.turn.more_files", { count: files.length - shown.length })}
     </button>}
+    <TurnPictures files={files} reply={reply} />
   </div>;
 }
 

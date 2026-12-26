@@ -475,6 +475,13 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .sum-more { color: var(--text-2); font-family: var(--font-sans); }
 .timeline .sum-row .ic { color: var(--text-3); }
 .timeline .sum-row .fs { margin-left: auto; font-size: 12px; }
+.timeline .sum-pictures { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px 14px; border-top: 1px solid var(--border); }
+.timeline .sum-pictures button {
+  display: block; max-width: 100%; padding: 0; border: 1px solid var(--border); border-radius: 8px;
+  background: none; overflow: hidden; cursor: zoom-in;
+}
+.timeline .sum-pictures img { display: block; max-width: 100%; max-height: 140px; }
+.timeline .sum-pictures.single img { max-height: 320px; }
 
 /* ── .turn-foot ── original Loom endTurn. */
 .timeline .turn-foot {
