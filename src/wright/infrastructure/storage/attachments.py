@@ -12,7 +12,7 @@ import os
 import shutil
 import tempfile
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from io import BytesIO
@@ -243,8 +243,12 @@ class AttachmentStore:
 class DraftAttachments:
     """Host-local attachment chips that are consumed by the next user turn."""
 
-    def __init__(self, store: AttachmentStore, records: dict[str, AttachmentRecord]) -> None:
+    def __init__(
+        self, store: AttachmentStore, records: dict[str, AttachmentRecord], project: Callable[[], Path] = Path.cwd,
+    ) -> None:
+        """``project`` is where a relative path starts, wherever Wright itself was started."""
         self.store = store
+        self._project = project
         self.records = records
         self.ids: list[str] = []
 
@@ -255,7 +259,7 @@ class DraftAttachments:
         for raw_path in paths:
             if len(self.ids) >= MAX_ATTACHMENTS_PER_TURN:
                 raise AttachmentError("a turn may include at most 10 images")
-            record = self.store.register_path(Path(raw_path), self.records)
+            record = self.store.register_path(self._project() / Path(raw_path).expanduser(), self.records)
             self.records[record.id] = record
             if record.id not in self.ids:
                 self.ids.append(record.id)

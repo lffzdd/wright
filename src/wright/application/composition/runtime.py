@@ -701,7 +701,9 @@ def assemble_runtime(
     except ModelRouteError as exc:
         raise RuntimeAssemblyError(str(exc)) from exc
     llm_client.session_attachments = session_state.attachments
-    draft_attachments = DraftAttachments(attachment_store, session_state.attachments)
+    draft_attachments = DraftAttachments(
+        attachment_store, session_state.attachments, project=lambda: Path(session_state.workspace_dir),
+    )
     runtime_resources = None  # created after the event queue exists
 
     opened = _OpenedRuntime(application_host)

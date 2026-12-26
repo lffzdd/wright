@@ -63,6 +63,18 @@ def test_draft_detach_removes_unsubmitted_attachment(tmp_path):
     assert not store.session_root.exists()
 
 
+def test_a_relative_path_starts_in_the_project_wherever_wright_was_started(tmp_path, monkeypatch):
+    project, elsewhere = tmp_path / "project", tmp_path / "elsewhere"
+    project.mkdir()
+    elsewhere.mkdir()
+    (project / "shot.png").write_bytes(_png_bytes())
+    monkeypatch.chdir(elsewhere)
+    drafts = DraftAttachments(AttachmentStore(tmp_path / "attachments", "session-a"), {}, project=lambda: project)
+    assert [record.filename for record in drafts.attach_paths(["shot.png"])] == ["shot.png"]
+    drafts.detach("all")
+    assert [record.filename for record in drafts.attach_paths([str(project / "shot.png")])] == ["shot.png"]
+
+
 @posix_only
 def test_terminal_attachment_commands_accept_shell_escaped_paths(tmp_path):
     class Renderer:
