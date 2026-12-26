@@ -6,6 +6,7 @@ from wright.domain.model.tool import ToolAccess, ToolResult
 from wright.domain.model.tool_definition import Tool
 from wright.domain.policy.verifier import Verifier
 from wright.infrastructure.tools.plan_tools import update_plan_tool
+from wright.interfaces.i18n import format_issues
 
 
 def _final(answer):
@@ -55,6 +56,51 @@ def test_incomplete_plan_blocks_final_and_returns_to_agent_loop(tmp_path):
         "verification_feedback" in str(message.get("content", ""))
         for message in llm.messages[1]
     )
+
+
+def test_a_step_at_work_is_done_when_the_answer_is_given(tmp_path):
+    """Sending it back only made the model tick the step and say the same answer again."""
+    session = Session.create("goal", tmp_path)
+    llm = ScriptLLM([
+        _tool("update_plan", {"objective": "deliver", "steps": [
+            {"title": "implement", "status": "completed"}, {"title": "test", "status": "in_progress"},
+        ]}),
+        _final("all of it works"),
+    ])
+    agent = create_agent(llm, [update_plan_tool], session, verifier=Verifier())
+
+    assert agent.run("finish it", max_steps=4) == "all of it works"
+    assert len(llm.messages) == 2
+    assert [step.status for step in session.plan_manager.steps] == ["completed", "completed"]
+    assert session.plan_manager.steps[1].ended_at is not None
+
+
+def test_a_step_at_work_beside_one_never_started_is_sent_back(tmp_path):
+    session = Session.create("goal", tmp_path)
+    session.plan_manager.apply_steps(
+        [{"title": "implement", "status": "in_progress"}, {"title": "test", "status": "pending"}], objective="deliver",
+    )
+
+    found = Verifier().verify(session, "done")
+
+    assert not found.approved and found.issues[0].params == {"steps": "test"}
+    assert "test" in format_issues(found.issues)
+
+
+def test_a_step_that_waits_for_a_subagent_stays_open(tmp_path):
+    session = Session.create("goal", tmp_path)
+    session.begin_user_turn("goal")
+    session.control_plane.begin_task(
+        root_turn_id=session.agent_root_turn_id, parent_id=None, tool_call_id="call_agent", depth=1, task="look", requested_steps=5,
+    )
+    llm = ScriptLLM([
+        _tool("update_plan", {"objective": "look", "steps": [{"title": "review", "status": "in_progress"}]}),
+        _final("the review runs, I report when it ends"),
+    ])
+    agent = create_agent(llm, [update_plan_tool], session, verifier=Verifier())
+
+    assert agent.run("review it", max_steps=4)
+    assert session.plan_manager.status == "in_progress"
 
 
 def test_structural_verifier_does_not_add_llm_turns_on_chat(tmp_path):
@@ -145,7 +191,9 @@ def test_plan_carried_from_an_earlier_turn_does_not_block_until_updated(tmp_path
     from wright.domain.policy.verifier import Verifier
 
     session = Session.create("goal", tmp_path)
-    session.plan_manager.apply_steps([{"title": "implement", "status": "in_progress"}], objective="deliver")
+    session.plan_manager.apply_steps(
+        [{"title": "implement", "status": "in_progress"}, {"title": "test", "status": "pending"}], objective="deliver",
+    )
     session.plan_manager.begin_turn()
 
     assert Verifier().verify(session, "answered a side question").approved

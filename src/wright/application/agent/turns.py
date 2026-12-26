@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from ...domain.model.agent.control import TERMINAL_AGENT_TASK_STATUSES
 from ...domain.model.llm import UsageRecord
 from ...domain.model.llm.events import ContentDone
 from ...domain.model.llm.wire import assistant_message
@@ -53,6 +54,15 @@ class TurnControl:
     emit_agent_stop: Callable[..., Any]
     finalize_memory: Callable[..., None]
     terminate: Callable[..., None]
+
+
+def _finish_worked_steps(session: Session) -> None:
+    """The answer ends the steps at work. One that waits for a subagent goes on, and so does a plan to approve."""
+    if "plan" in session.authorization.effective_modes("default"):
+        return
+    if any(task["status"] not in TERMINAL_AGENT_TASK_STATUSES for task in session.control_plane.snapshot()["tasks"]):
+        return
+    session.plan_manager.finish_active()
 
 
 def handle_final_turn(
@@ -115,6 +125,7 @@ def handle_final_turn(
             return None, "retry"
         counters.verifier = 0
 
+    _finish_worked_steps(control.session)
     # Persist the terminal state before advertising completion.
     control.session.mark_completed()
     control.checkpoint()
