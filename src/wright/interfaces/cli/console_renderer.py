@@ -147,6 +147,8 @@ class ConsoleRenderer(Renderer):
         self._turn_started: float | None = None
         self._stopping = False
         self._stopped_usage = ""
+        # What was printed already in this turn: changes the person was asked about.
+        self._asked_changes: list[str] = []
 
     @contextmanager
     def _change(self) -> Iterator[None]:
@@ -230,13 +232,20 @@ class ConsoleRenderer(Renderer):
         elif result.detail.plain.strip() and not result.quiet:
             changed = isinstance(block.result.get("display"), dict) and "diff" in block.result["display"]
             limit = _OWN_OUTPUT_LINES if block.own else _CHANGE_LINES if changed else _OUTPUT_LINES
-            shown = shorten(result.detail, limit, from_end=result.from_end)
+            detail = self._not_shown_yet(result.detail) if changed else result.detail
+            shown = shorten(detail, limit, from_end=result.from_end)
             if not block.own and not changed:
                 shown.stylize("dim")
-            parts.append(_Under(shown))
+            if shown.plain.strip():
+                parts.append(_Under(shown))
         if done and not ok:
             parts.append(_Under(Text(_tool_error(block.result), style="red")))
         return Group(*parts)
+
+    def _not_shown_yet(self, change: Text) -> Text:
+        """What the approval of this change did not show. Printed lines stay, so one copy is enough."""
+        asked = next((text for text in self._asked_changes if change.plain.startswith(text)), "")
+        return change[len(asked):] if asked else change
 
     def _finished(self, tools: list[_LiveTool]) -> Any:
         parts: list[Any] = []
@@ -288,6 +297,7 @@ class ConsoleRenderer(Renderer):
         with self._change():
             self._settle()
             self._tools = []
+            self._asked_changes = []
             self._turn_started = None
             self._stopping = False
 
@@ -334,6 +344,7 @@ class ConsoleRenderer(Renderer):
     def on_turn_started(self) -> None:
         with self._change():
             self._turn_started = time.monotonic()
+            self._asked_changes = []
             self._stopping = False
 
     def on_turn_ended(self, outcome: str) -> None:
@@ -504,6 +515,8 @@ class ConsoleRenderer(Renderer):
                 info.append(f"\n{name}  ", style="bold")
                 if isinstance(value, Text):
                     info.append("\n")
+                    if value.plain.strip():
+                        self._asked_changes.append(value.plain.rstrip())
                     value = shorten(value, _CHANGE_LINES)
                 info.append(value)
             self._console.print()

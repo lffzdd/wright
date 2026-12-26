@@ -113,6 +113,24 @@ def test_a_plan_is_a_list():
     assert said.split("\n") == ["✓ update_plan · 1 of 2 done", "    ✓ Look", "    ▸ Fix (now)"]
 
 
+def test_a_change_the_person_just_approved_is_not_printed_again():
+    renderer = ConsoleRenderer()
+    renderer._console = Console(file=io.StringIO(), width=100, color_system=None)
+
+    def said(patch, **data):
+        renderer._console.file = io.StringIO()
+        result = ToolResult.success(data or None, display={"diff": patch, "additions": 1, "deletions": 1})
+        renderer.on_tool_result(ToolCall("edit", {"file": "a.py"}, "c"), result)
+        return renderer._console.file.getvalue().strip("\n").split("\n")
+
+    patch = "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-old\n+new\n"
+    renderer.on_turn_started()
+    renderer.present_permission({"tool_name": "edit", "subject": "a.py", "change": {"diff": patch}}, answers=False)
+    assert "+new" in renderer._console.file.getvalue()
+    assert said(patch) == ["✓ edit · a.py · +1 −1"]
+    assert "    +other" in said(patch.replace("+new", "+other"))
+
+
 def test_unknown_results_are_named_values_without_the_empty_ones():
     said = _console("mcp__x__status", {"id": "7"}, ToolResult.success({"state": "open", "owner": None, "tags": ["a", "b"], "nested": {"k": 1}}))
     assert said.split("\n") == ["✓ mcp__x__status · 7", "    state: open", "    tags: a, b", '    nested: {"k": 1}']
