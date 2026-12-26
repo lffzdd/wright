@@ -548,6 +548,22 @@ describe("Inspector overview activity", () => {
     expect(showMessage).toHaveBeenCalledWith({ callId: "call-3" });
   });
 
+  it("says that a command left running has ended, and how when it failed", () => {
+    const state = view();
+    const left = (index: number, id: string) => ({ ...shell(index, 0), result: { data: { command_id: id, output: "" } } });
+    const follow = (index: number, data: object) => ({
+      id: `f${index}`, kind: "tool", name: "shell_output", call_id: `f${index}`, phase: "succeeded", result: { ok: true, data },
+    });
+    state.timeline = [left(1, "cmd_1"), left(2, "cmd_2"), left(3, "cmd_3"),
+      follow(1, { command_id: "cmd_1", terminal: true, status: "cancelled", returncode: -15 }),
+      follow(2, { command_id: "cmd_2", terminal: true, status: "failed", returncode: 3 }),
+    ] as unknown as ViewState["timeline"];
+    state.background_tasks = [];
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} />);
+    const rows = [...document.querySelectorAll(".activity-status")].map((node) => node.textContent);
+    expect(rows).toEqual(["Ended", "exit code 3", "Ended"]);
+  });
+
   it("leaves out a call that came without a command, because nothing ran", () => {
     const state = view();
     const empty = { ...shell(2, 1), arguments: {}, result: {} };

@@ -262,6 +262,15 @@ function timelineTool(item: TimelineItem): ToolState {
 }
 
 /** What the terminal's Agent tab and the overview show for one shell call in the transcript. */
+export type ShellCall = {
+  callId: string; command: string; phase: string; code: number | null; output: string; durationMs: number | null;
+  refused: boolean;
+  /** Set when the call left the command running. */
+  backgroundId: string | null;
+  /** The command it left running is over. */
+  ended?: boolean;
+};
+
 export const isShellItem = (item: TimelineItem) => item.kind === "shell" || item.name === "shell";
 
 /** The id of a command the call left running, or null when the command ended with the call. */
@@ -270,7 +279,7 @@ function backgroundId(data: Record<string, unknown> | null | undefined): string 
   return typeof id === "string" && data?.terminal !== true && exitCode(data, null) === null ? id : null;
 }
 
-export function shellCallFromTimeline(item: TimelineItem) {
+export function shellCallFromTimeline(item: TimelineItem): ShellCall {
   const tool = timelineTool(item);
   const data = tool.data && typeof tool.data === "object" ? tool.data as Record<string, unknown> : null;
   const command = item.arguments?.command ?? item.arguments?.cmd;
@@ -280,7 +289,6 @@ export function shellCallFromTimeline(item: TimelineItem) {
     refused: Boolean(refusalOf(item.phase, tool.data)), backgroundId: backgroundId(data),
   };
 }
-export type ShellCall = ReturnType<typeof shellCallFromTimeline>;
 
 export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, enter?: boolean, live?: boolean) {
   const tool = timelineTool(item);

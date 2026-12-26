@@ -28,7 +28,7 @@ export function CommandMeta({ call, onShow, onRun, onFix }: Actions & { call: Sh
     {call.refused && <span className="agent-command-code err">{tr("web.tool_denied")}</span>}
     {call.code !== null && <span className={`agent-command-code ${call.code === 0 ? "ok" : "err"}`}>
       {tr("web.exit_code", { code: call.code })}</span>}
-    {call.backgroundId && <span>{tr("web.command.background")}</span>}
+    {call.backgroundId && <span>{tr(call.ended ? "web.command.ended" : "web.command.background")}</span>}
     {call.durationMs !== null && !call.backgroundId && <span>{callDuration(call)}</span>}
     <span className="agent-command-actions">
       {call.command && <button type="button" className="icon-button" aria-label={tr("web.terminal.copy_command")}

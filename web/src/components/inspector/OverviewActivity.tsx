@@ -91,7 +91,8 @@ function commandStatus(call: ShellCall, tr: ReturnType<typeof useT>): string {
   if (callWaiting(call)) return tr("web.subagent.status.waiting");
   if (callRunning(call)) return tr("web.status.running");
   if (call.refused) return tr("web.tool_denied");
-  if (call.backgroundId) return tr("web.command.background");
+  if (call.ended && !callFailed(call)) return tr("web.command.ended");
+  if (call.backgroundId && !call.ended) return tr("web.command.background");
   if (!callFailed(call)) return callDuration(call) || tr("web.status.completed");
   return call.code === null ? tr("web.status.failed") : tr("web.exit_code", { code: call.code });
 }
