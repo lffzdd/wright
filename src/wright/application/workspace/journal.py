@@ -35,6 +35,8 @@ MAX_BLOB_BYTES = 1_000_000
 MAX_PATCH_BYTES = 1024 * 1024
 _LOCKS_GUARD = threading.Lock()
 _LOCKS: dict[str, _JournalLock] = {}
+_LINE_COUNTS: dict[tuple[Any, ...], dict[str, Any]] = {}
+_LINE_COUNTS_KEPT = 5000
 
 
 class ChangeJournalError(ValueError):
@@ -264,27 +266,53 @@ class SessionChangeJournal:
         ``since`` is an earlier ``recorded_calls``. It leaves out older calls of the
         same id: some providers number calls per reply.
         """
-        since = since or {}
-        changes: list[dict[str, Any]] = []
         with self._lock:
-            for path, raw in sorted((self._load().get("heads") or {}).items()):
-                calls = [
-                    call for call in (raw.get("calls") or [])[since.get(path, 0):]
-                    if call.get("call_id") in call_ids and "before_exists" in call
-                ]
-                if not calls or _call_token(calls[0], "before") == _call_token(calls[-1], "after"):
-                    continue
-                first, last = calls[0], calls[-1]
-                row = {
-                    **raw, "path": path, "calls": calls,
-                    "kind": "add" if not first["before_exists"] else "delete" if not last["after_exists"] else "modify",
-                    **{f"before_{key}": first.get(f"before_{key}") for key in ("sha256", "mode", "exists")},
-                    **{f"after_{key}": last.get(f"after_{key}") for key in ("sha256", "mode", "exists")},
-                }
-                details = self._patch_details(path, row)
-                changes.append({**row, "additions": details["additions"], "deletions": details["deletions"]})
+            return self._changes_of(self._load()["heads"], call_ids, since or {})
+
+    def changes_by_group(self, groups: Mapping[str, Container[str]]) -> dict[str, list[dict[str, Any]]]:
+        """``changes_by`` for several groups of calls, reading the journal once. A group it knows nothing of is left out."""
+        with self._lock:
+            heads = self._load()["heads"]
+            recorded = {call.get("call_id") for raw in heads.values() for call in raw.get("calls") or []}
+            return {
+                name: self._changes_of(heads, call_ids, {}) for name, call_ids in groups.items()
+                if any(call_id in call_ids for call_id in recorded)
+            }
+
+    def _changes_of(
+        self, heads: Mapping[str, Any], call_ids: Container[str], since: Mapping[str, int],
+    ) -> list[dict[str, Any]]:
+        changes: list[dict[str, Any]] = []
+        for path, raw in sorted(heads.items()):
+            calls = [
+                call for call in (raw.get("calls") or [])[since.get(path, 0):]
+                if call.get("call_id") in call_ids and "before_exists" in call
+            ]
+            if not calls or _call_token(calls[0], "before") == _call_token(calls[-1], "after"):
+                continue
+            first, last = calls[0], calls[-1]
+            row = {
+                **raw, "path": path, "calls": calls,
+                "kind": "add" if not first["before_exists"] else "delete" if not last["after_exists"] else "modify",
+                **{f"before_{key}": first.get(f"before_{key}") for key in ("sha256", "mode", "exists")},
+                **{f"after_{key}": last.get(f"after_{key}") for key in ("sha256", "mode", "exists")},
+            }
+            changes.append({**row, **self._line_counts(path, row)})
         _annotate_renames(changes)
         return changes
+
+    def _line_counts(self, path: str, row: dict[str, Any]) -> dict[str, Any]:
+        """Lines added and removed. Kept, because a page asks again for every turn and stored bytes never change."""
+        key = (str(self.directory), row.get("before_sha256"), row.get("after_sha256"),
+               bool(row.get("binary")), bool(row.get("truncated")))
+        counts = _LINE_COUNTS.get(key)
+        if counts is None:
+            details = self._patch_details(path, row)
+            counts = {name: details[name] for name in ("additions", "deletions", "binary")}
+            if len(_LINE_COUNTS) >= _LINE_COUNTS_KEPT:
+                _LINE_COUNTS.clear()
+            _LINE_COUNTS[key] = counts
+        return counts
 
     def patch(self, path: str) -> dict[str, Any]:
         # The diff reads immutable journal blobs, so a later symlink or missing

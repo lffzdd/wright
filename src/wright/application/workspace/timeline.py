@@ -7,8 +7,10 @@ does not by itself mark a sub-agent or a tool as finished.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable, Mapping
 from typing import Any
 
+from ...core.logger import get_logger
 from ...domain.model.agent.control import result_preview
 from ...domain.model.session import (
     COMPACT_SUMMARY_SOURCE,
@@ -22,6 +24,9 @@ from ...domain.model.session.user_command import USER_COMMAND_SOURCE, parse_user
 from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ..session_runtime.tool_projection import public_tool_result, tool_phase
 from ..session_runtime.wake import WAKE_SOURCE, saved_wake_fields
+from .journal import SessionChangeJournal
+
+logger = get_logger(__name__)
 
 _SHELL = frozenset({"shell"})
 # Directory-level tools: their target is a folder, not a file to preview.
@@ -157,10 +162,53 @@ def _rounds_by_run(session: Any) -> Counter[str]:
     return Counter(str(getattr(turn, "run_id", "") or "") for turn in getattr(session, "turns", None) or [])
 
 
-def run_result_fields(run: Any, session: Any, rounds_by_run: Counter[str] | None = None) -> dict[str, Any]:
-    """Elapsed, usage and model-round count for a finished run's result row.
+_FILES_LISTED = 100
 
-    Pass ``rounds_by_run`` when asking about many runs, so the steps are counted once.
+
+def _run_changes(session: Any, runs: Iterable[Any]) -> dict[str, dict[str, Any]]:
+    """What each run did to the files, its commands and subagents included; a run that left no record is absent."""
+    calls: dict[str, set[str]] = {str(getattr(run, "run_id", "") or ""): set() for run in runs}
+    for call_id, execution in (getattr(session, "tool_executions", None) or {}).items():
+        # What a subagent changes is recorded under the call that started it.
+        if (run_id := str(getattr(execution, "run_id", "") or "")) in calls:
+            calls[run_id].add(call_id)
+    if not any(calls.values()):
+        return {}
+    try:
+        found = SessionChangeJournal(session).changes_by_group(calls)
+    except (AttributeError, OSError, ValueError):  # the turn itself is worth more than this list
+        logger.debug("no change record for the finished turns", exc_info=True)
+        return {}
+    return {run_id: _change_list(changes) for run_id, changes in found.items()}
+
+
+def _change_list(changes: list[dict[str, Any]]) -> dict[str, Any]:
+    # A renamed file is one file, under its new name.
+    kept = [change for change in changes if not change.get("new_path")]
+    return {
+        "count": len(kept),
+        "additions": sum(change["additions"] for change in kept),
+        "deletions": sum(change["deletions"] for change in kept),
+        "files": [
+            {
+                "path": change["path"], "kind": change["kind"],
+                "additions": change["additions"], "deletions": change["deletions"],
+                **({"binary": True} if change["binary"] else {}),
+                **({"renamed_from": change["old_path"]} if change.get("old_path") else {}),
+            }
+            for change in kept[:_FILES_LISTED]
+        ],
+    }
+
+
+def run_result_fields(
+    run: Any, session: Any, rounds_by_run: Counter[str] | None = None,
+    changes_by_run: Mapping[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Elapsed, usage, model-round count and changed files for a finished run's result row.
+
+    Pass ``rounds_by_run`` and ``changes_by_run`` when asking about many runs, so the
+    steps are counted and the change journal is read once.
     """
     fields: dict[str, Any] = {}
     started = getattr(run, "started_at", None)
@@ -188,6 +236,9 @@ def run_result_fields(run: Any, session: Any, rounds_by_run: Counter[str] | None
     rounds = (_rounds_by_run(session) if rounds_by_run is None else rounds_by_run)[run_id]
     if rounds:
         fields["model_turns"] = rounds
+    changes = (_run_changes(session, [run]) if changes_by_run is None else changes_by_run).get(run_id)
+    if changes is not None:
+        fields["turn_changes"] = changes
     return fields
 
 
@@ -266,14 +317,14 @@ def _with_run_outcomes(
         pairs = list(zip(reversed(turn_positions), reversed(runs), strict=False))
         boundaries = [_turn_end(items, end) for end in (*turn_positions[1:], len(items))]
         end_of = dict(zip(turn_positions, boundaries, strict=True))
-    rounds = _rounds_by_run(session)
+    rounds, changes = _rounds_by_run(session), _run_changes(session, runs)
     for position, run in pairs:
         if str(getattr(run, "status", "")) not in TERMINAL_RUN_STATUSES:
             continue
         end = end_of[position]
         if end <= 0:
             continue
-        items[end - 1].update(run_result_fields(run, session, rounds))
+        items[end - 1].update(run_result_fields(run, session, rounds, changes))
     return items
 
 

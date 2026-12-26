@@ -87,6 +87,9 @@ function stampTurnResult(items: TimelineItem[], turnId: string | undefined, payl
   const fields: Partial<TimelineItem> = {};
   if (typeof payload.turn_elapsed_ms === "number") fields.turn_elapsed_ms = payload.turn_elapsed_ms;
   if (usage && typeof usage === "object") fields.turn_usage = usage as TimelineItem["turn_usage"];
+  if (payload.turn_changes && typeof payload.turn_changes === "object") {
+    fields.turn_changes = payload.turn_changes as TimelineItem["turn_changes"];
+  }
   if (typeof payload.model_turns === "number") fields.model_turns = payload.model_turns;
   if (!Object.keys(fields).length) return items;
   let last = items.length - 1;

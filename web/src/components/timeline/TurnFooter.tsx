@@ -1,5 +1,5 @@
 import { Sparkle } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ReplyActions } from "../cards/Messages";
 import { useOpenFile } from "../code/openFile";
 import { CacheRate } from "../ui/CacheRate";
@@ -38,7 +38,7 @@ export function TurnFooter({
   const tr = useT();
   const suggestions = summary.ended === "interrupted" && latest ? [tr("web.turn.continue")] : summary.suggestions;
   return <div className={`turn-footer-block${latest ? " latest" : ""}${enter ? " enter" : ""}`}>
-    {summary.fileChanges && <FileSummary files={summary.fileChanges}
+    {summary.fileChanges && <FileSummary files={summary.fileChanges} count={summary.files}
       additions={summary.additions} deletions={summary.deletions} onViewChanges={onViewChanges} />}
     {Boolean(suggestions?.length) && onSuggest && <div className="followups">
       {suggestions!.slice(0, 4).map((text) => <button type="button" key={text} className="fu" onClick={() => onSuggest(text)}>
@@ -54,16 +54,21 @@ export function TurnFooter({
   </div>;
 }
 
-function FileSummary({ files, additions, deletions, onViewChanges }: {
-  files: TurnFileChange[]; additions: number; deletions: number; onViewChanges?: () => void;
+/** With more files than this the list starts folded, so it does not push the answer away. */
+const FILES_SHOWN = 6;
+
+function FileSummary({ files, count, additions, deletions, onViewChanges }: {
+  files: TurnFileChange[]; count: number; additions: number; deletions: number; onViewChanges?: () => void;
 }) {
   const tr = useT();
-  const openFile = useOpenFile();
-  const titleKey = files.length === 1 ? "web.turn.modified_files.one" : "web.turn.modified_files";
+  const [all, setAll] = useState(false);
+  // Folding away a single row would save nothing.
+  const shown = all || files.length <= FILES_SHOWN + 1 ? files : files.slice(0, FILES_SHOWN);
+  const titleKey = count === 1 ? "web.turn.modified_files.one" : "web.turn.modified_files";
   return <div className="sum">
     <div className="sum-head">
       <FootIcon name="diff" size={14} />
-      {tr(titleKey, { count: files.length })}
+      {tr(titleKey, { count })}
       <span className="nums"><span className="add-n">+{additions}</span> <span className="del-n">−{deletions}</span></span>
       <span className="spacer" />
       <button type="button" className="text-button" onClick={onViewChanges} disabled={!onViewChanges}>
@@ -71,13 +76,32 @@ function FileSummary({ files, additions, deletions, onViewChanges }: {
         <FootIcon name="chevron" size={13} />
       </button>
     </div>
-    {files.map((file) => <button type="button" key={file.path} className="sum-row" onClick={() => openFile?.(file.path)}>
-      <FootIcon name={file.isNew ? "filePlus" : "file"} size={14} />
-      <span>{file.path}</span>
-      {file.isNew && <span className="tag-new">{tr("web.file_new")}</span>}
-      <span className="fs"><span className="add-n">+{file.additions}</span> <span className="del-n">−{file.deletions}</span></span>
-    </button>)}
+    {shown.map((file) => <FileRow key={file.path} file={file} />)}
+    {shown.length < files.length && <button type="button" className="sum-row sum-more" onClick={() => setAll(true)}>
+      {tr("web.turn.more_files", { count: files.length - shown.length })}
+    </button>}
   </div>;
+}
+
+function FileRow({ file }: { file: TurnFileChange }) {
+  const tr = useT();
+  const openFile = useOpenFile();
+  return <button type="button" className={`sum-row${file.deleted ? " deleted" : ""}`} disabled={file.deleted}
+    onClick={() => openFile?.(file.path)}>
+    <FootIcon name={file.isNew ? "filePlus" : "file"} size={14} />
+    <span>{file.path}</span>{" "}
+    {file.isNew && <span className="tag-new">{tr("web.file_new")}</span>}
+    <FileLines file={file} />
+  </button>;
+}
+
+function FileLines({ file }: { file: TurnFileChange }) {
+  const tr = useT();
+  if (file.deleted) return <span className="fs sum-note">{tr("web.turn.file_deleted")}</span>;
+  if (file.binary) return <span className="fs sum-note">{tr("web.turn.file_binary")}</span>;
+  return <span className="fs">
+    <span className="add-n">+{file.additions}</span> <span className="del-n">−{file.deletions}</span>
+  </span>;
 }
 
 function TurnResult({ summary }: { summary: TurnSummary }) {

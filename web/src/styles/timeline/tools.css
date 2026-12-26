@@ -466,7 +466,10 @@ a.web-hit-title:hover { color: var(--accent); }
   border: 0; background: none; color: inherit; text-align: inherit;
   font-family: var(--font-mono); font-size: 12.5px; transition: background .12s;
 }
-.timeline .sum-row:hover { background: var(--bg-hover); }
+.timeline .sum-row:hover:not(:disabled) { background: var(--bg-hover); }
+.timeline .sum-row.deleted > span:first-of-type { text-decoration: line-through; color: var(--text-3); }
+.timeline .sum-note { color: var(--text-3); font-family: var(--font-sans); }
+.timeline .sum-more { color: var(--text-2); font-family: var(--font-sans); }
 .timeline .sum-row .ic { color: var(--text-3); }
 .timeline .sum-row .fs { margin-left: auto; font-size: 12px; }
 

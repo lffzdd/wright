@@ -285,8 +285,20 @@ export type TimelineItem = {
     cache_write_tokens?: number | null; reasoning_tokens?: number | null; cost_usd?: number | null;
   } | null;
   model_turns?: number | null;
+  /** What the turn left changed in the project, its commands and subagents included; absent without a record. */
+  turn_changes?: TurnChanges | null;
   /** Follow-up prompts the agent suggests after a turn; not sent by the server yet. */
   suggestions?: string[];
+};
+
+export type TurnChanges = {
+  count: number;
+  additions: number;
+  deletions: number;
+  /** The first hundred of `count`. */
+  files: Array<{
+    path: string; kind: string; additions: number; deletions: number; binary?: boolean; renamed_from?: string;
+  }>;
 };
 
 /** One thing inside a context category, e.g. a single tool result or one MCP server's tools. */
