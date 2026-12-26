@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import re
+from pathlib import PurePath
 from typing import Any, ClassVar
+from urllib.parse import quote, unquote
 
+from markdown_it.token import Token
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.markdown import CodeBlock, Heading, ListItem, Markdown
 from rich.segment import Segment
@@ -18,12 +21,53 @@ _TASK = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s)", re.MULTILINE)
 _FENCED = re.compile(r"(^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\2[`~]*[ \t]*$|\Z))", re.MULTILINE | re.DOTALL)
 
 
-def _with_boxes(text: str) -> str:
-    """``- [x]`` as a ticked box, which Rich would leave as it is written. Code keeps its brackets."""
+_FILE_LINK = re.compile(r"\]\(file://", re.IGNORECASE)
+_WEB_LINK = re.compile(r"[a-z][a-z0-9+.-]+:|#", re.IGNORECASE)
+_LINE = re.compile(r"(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?)$")
+
+
+def _prepared(text: str) -> str:
+    """``- [x]`` as a ticked box, which Rich would leave as it is written, and ``file:`` links in the form
+    the parser lets through. Code keeps both."""
     parts = _FENCED.split(text)  # text, block, its fence, text, ...
-    parts[::3] = [_TASK.sub(lambda m: f"{m[1]}{'☐' if m[2] == ' ' else '☑'}", part) for part in parts[::3]]
+    parts[::3] = [
+        _FILE_LINK.sub("](sandbox:", _TASK.sub(lambda m: f"{m[1]}{'☐' if m[2] == ' ' else '☑'}", part)) for part in parts[::3]
+    ]
     del parts[2::3]
     return "".join(parts)
+
+
+def _name_files(tokens: list[Token]) -> None:
+    """Write out where a link to a file leads. A terminal opens only whole addresses and shows none of them."""
+    for token in tokens:
+        if token.children:
+            token.children = _named(token.children)
+
+
+def _named(tokens: list[Token]) -> list[Token]:
+    shown: list[Token] = []
+    start = 0  # where the text of the open link begins
+    path = ""
+    for token in tokens:
+        if token.type == "link_open":
+            href = unquote(str(token.attrs.get("href", "")))
+            local = re.sub(r"^sandbox:(//(?=/))?", "", href, flags=re.IGNORECASE)
+            path = "" if _WEB_LINK.match(local) else local
+            start = len(shown) + 1
+            if path and PurePath(path).is_absolute():
+                token.attrs["href"] = "file://" + quote(_LINE.sub("", PurePath(path).as_posix()))
+            elif path:
+                continue
+        elif token.type == "link_close" and path:
+            text = "".join(part.content for part in shown[start - 1:])
+            if PurePath(path).is_absolute():
+                shown.append(token)
+            if PurePath(_LINE.sub("", path)).name not in text:
+                shown.append(Token("text", "", 0, content=f" ({path})"))
+            path = ""
+            continue
+        shown.append(token)
+    return shown
 
 
 class _Item(ListItem):
@@ -58,7 +102,8 @@ class _Code(CodeBlock):
 
 class AnswerMarkdown(Markdown):
     def __init__(self, markup: str, **options: Any) -> None:
-        super().__init__(_with_boxes(markup), **options)
+        super().__init__(_prepared(markup), **options)
+        _name_files(self.parsed)
 
     elements: ClassVar = {
         **Markdown.elements, "list_item_open": _Item, "heading_open": _Heading, "fence": _Code, "code_block": _Code}

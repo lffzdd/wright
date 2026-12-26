@@ -13,6 +13,27 @@ def _shown(text: str) -> list[str]:
     return [line.rstrip() for line in console.file.getvalue().splitlines() if line.strip()]
 
 
+def test_a_link_to_a_file_says_where_the_file_is():
+    def drawn(text):
+        return list(Console(width=100, force_terminal=True).render(AnswerMarkdown(text)))
+
+    def text(source):
+        return "".join(part.text for part in drawn(source)).strip()
+
+    def links(source):
+        return {part.style.link for part in drawn(source) if part.style and part.style.link}
+
+    assert text("See [the entry](src/main.py:12).") == "See the entry (src/main.py:12)."
+    assert text("[main.py](src/main.py)") == "main.py"
+    assert links("[the entry](src/main.py)") == set()
+    # Models of OpenAI write the links of their own sandbox.
+    for scheme in ("sandbox:", "file://", ""):
+        assert text(f"[clean.csv]({scheme}/repo/clean.csv)") == "clean.csv"
+        assert links(f"[clean.csv]({scheme}/repo/my%20data/clean.csv)") == {"file:///repo/my%20data/clean.csv"}
+    assert (text("[docs](https://example.com/a)"), links("[docs](https://example.com/a)")) == ("docs", {"https://example.com/a"})
+    assert "[a](file:///x)" in text("```\n[a](file:///x)\n```")
+
+
 def test_numbered_lists_keep_their_dots_and_line_up():
     lines = _shown("9. nine\n   - inside\n10. ten, which goes on for longer than one line has room\n")
     assert lines == ["  9. nine", "      • inside", " 10. ten, which goes on for longer than", "     one line has room"]
@@ -36,7 +57,7 @@ def test_code_keeps_the_background_of_the_terminal():
 def test_a_task_list_shows_boxes_and_code_keeps_its_brackets():
     text = "- [x] done\n- [ ] open\n1. [X] first\n- [x](a.md) link\n\n```md\n- [x] example\n```\n\n- [ ] after\n"
     shown = [line.strip() for line in _shown(text)]
-    assert shown == ["• ☑ done", "• ☐ open", "1. ☑ first", "• x link", "- [x] example", "• ☐ after"]
+    assert shown == ["• ☑ done", "• ☐ open", "1. ☑ first", "• x (a.md) link", "- [x] example", "• ☐ after"]
 
 
 def test_a_quote_is_not_in_a_warning_colour():
