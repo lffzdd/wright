@@ -356,7 +356,7 @@ class CommandExecution:
         if process.returncode == 0:
             return CommandOutcome(True, data=data)
         grant = getattr(execution, "grant", None)
-        if process_hint := other_process_message(page.text, grant, self._left_running()):
+        if process_hint := other_process_message(page.text, grant, self._left_running(), record.command):
             data["message"] = process_hint
         elif (denial := describe_sandbox_denial(page.text, grant)) is not None:
             data["sandbox_denial"] = denial
