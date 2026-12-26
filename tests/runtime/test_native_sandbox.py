@@ -641,7 +641,9 @@ for pid in forwarders:
     code, output, _ = run_script(sandbox, body, egress=AllowHosts())
     assert code == 0, output
     assert "unix blocked" in output and "netlink blocked" in output, output
-    assert "forwarders 1" in output.splitlines() and "ptrace -1" in output and "mem blocked" in output, output
+    lines = output.splitlines()
+    # The relay, and the two that wait for the command and for what it leaves running.
+    assert "forwarders 3" in lines and lines.count("ptrace -1") == lines.count("mem blocked") == 3, output
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX temporary folders")
