@@ -349,9 +349,9 @@ a.web-hit-title:hover { color: var(--accent); }
 /* Folded rows keep their place in the turn's grid; hidden ones take no space. */
 .timeline .process-fold-item { display: contents; }
 .timeline .process-fold-item[hidden] { display: none; }
-/* Opened, the work ends in a row or a card of its own: the answer needs room to start. */
+/* The work ends in a row or a card of its own: the answer needs room to start. */
 .timeline .process-fold-item:not([hidden]) + .msg-row.assistant-msg:not(.narration) > *,
-.timeline .process-keep-item.open + .msg-row.assistant-msg:not(.narration) > * { margin-top: 14px; }
+.timeline .process-keep-item ~ .msg-row.assistant-msg:not(.narration) > * { margin-top: 14px; }
 .timeline .process-fold-item > * { grid-column: 2; }
 /*
  * Inside the process: a rail under the fold's chevron holds the steps together, every step is a
