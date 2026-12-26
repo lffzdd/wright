@@ -180,3 +180,10 @@ def test_memory_guidance_links_overrides_and_clarifies_language_defaults_once():
 def test_a_missing_check_tool_is_fetched_only_where_commands_run():
     assert "not installed, get it without changing the project" in build_system_prompt([_tool("edit"), _tool("shell")])
     assert "not installed" not in build_system_prompt([_tool("edit"), _tool("read")])
+
+
+def test_a_requested_merge_is_finished_with_its_commit():
+    rule = "Asking for a merge, rebase, cherry-pick or revert is asking for its commit too"
+    with_shell = build_system_prompt([_tool("shell")])
+    assert "Commit or push only when the user asks. " + rule in with_shell
+    assert rule not in build_system_prompt([_tool("read")])

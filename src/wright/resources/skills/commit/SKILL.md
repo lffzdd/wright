@@ -9,7 +9,8 @@ Turn the finished work into a commit. The command is the go-ahead: do not stop t
 
 - Run `git status --short --branch`, `git diff HEAD` and `git log -8 --format=medium`, each on its own: plain read-only commands need no approval, combined ones may. Read untracked files that may belong.
 - Read what the project says about commits, for instance in `AGENTS.md` or `CONTRIBUTING.md`.
-- If there is nothing to commit, files are in conflict, or a merge or rebase is under way, say so and stop.
+- If there is nothing to commit, files are in conflict, or a merge or rebase is under way that the user did not ask you for, say so and stop.
+- When the user asked for the merge and every conflict is resolved, the commit finishes it: stage the resolved files and run `git commit --no-edit`, which keeps Git's own message. Leave it open only if the user wants to look first.
 
 ## 2. Choose the files
 

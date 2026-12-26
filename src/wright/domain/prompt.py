@@ -145,11 +145,18 @@ def build_system_prompt(
                     "with read before you call it done: text that is cut off, overlaps or shows as "
                     "empty boxes because the font lacks the characters gives no error."
                 )
-    paragraphs.append(
+    careful = (
         "Ask before actions that are hard to undo or reach beyond this workspace, "
         "such as deleting files or data, force-pushing, rewriting git history, or "
         "publishing or sending anything. Commit or push only when the user asks."
     )
+    if "shell" in names:
+        careful += (
+            " Asking for a merge, rebase, cherry-pick or revert is asking for its commit too: once "
+            "conflicts are resolved and the checks pass, finish it, such as with git commit "
+            "--no-edit. One left open is not done."
+        )
+    paragraphs.append(careful)
     paragraphs.append(
         "When a request is ambiguous and the choice matters, ask one short question; "
         "otherwise state the assumption you made and go on."
