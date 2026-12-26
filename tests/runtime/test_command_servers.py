@@ -129,7 +129,7 @@ def test_a_background_command_that_listens_without_saying_so_counts(commands):
     execution = SimpleNamespace(grant=SimpleNamespace(listen_ports=()), cwd=lambda: ".", display_path=str,
                                 start_shell=lambda _command, **_: process)
     outcome = commands.execute(
-        command="serve", timeout=5, run_in_background=True, execution=execution, allow_background=True,
+        command="serve", description="Start the\nsite", timeout=5, run_in_background=True, execution=execution, allow_background=True,
         emit_output=None, is_cancelled=lambda: False, root_turn_id="", run_id="", access_scope=None, set_cwd=None,
     )
     until = time.monotonic() + 5
@@ -137,6 +137,8 @@ def test_a_background_command_that_listens_without_saying_so_counts(commands):
         assert time.monotonic() < until
         time.sleep(0.05)
     assert commands.served_ports() == {8123} and commands.in_background()[0]["ports"] == [8123]
+    [listed] = commands.in_background()
+    assert (listed["name"], listed["command"]) == ("Start the site", "serve")
     commands.terminate(outcome.data["command_id"])
     assert commands.served_ports() == frozenset()
 

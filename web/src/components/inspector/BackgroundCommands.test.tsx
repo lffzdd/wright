@@ -27,3 +27,8 @@ it("can be asked again when the command did not end", async () => {
   expect(button.disabled).toBe(true);
   await waitFor(() => expect(button.disabled).toBe(false));
 });
+
+it("names a command in the agent's words and keeps the command at hand", () => {
+  render(<BackgroundCommands sessionId="s" tasks={[{ ...server, name: "Start the site", command: "npm run dev" }]} />);
+  expect(screen.getByText("Start the site").getAttribute("title")).toBe("npm run dev");
+});

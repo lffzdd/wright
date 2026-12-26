@@ -23,6 +23,8 @@ STOPPED_BY_USER = "stopped by the user"
 class CommandRecord:
     command_id: str
     command: str
+    # What the agent said it does, for whoever watches.
+    description: str = ""
     root_turn_id: str = ""
     run_id: str = ""
     created_at: float = 0.0

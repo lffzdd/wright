@@ -146,6 +146,7 @@ class CommandExecution:
         keep_leftovers: bool = False,
         emit_output: Callable[[str], None] | None,
         is_cancelled: Callable[[], bool],
+        description: str = "",
         root_turn_id: str,
         run_id: str,
         access_scope: AccessScope | None,
@@ -186,6 +187,7 @@ class CommandExecution:
         record = CommandRecord(
             command_id=command_id,
             command=command,
+            description=" ".join(description.split()),
             root_turn_id=root_turn_id,
             run_id=run_id,
         )
@@ -641,7 +643,10 @@ class CommandExecution:
                 (command_id, live) for command_id, live in self._live.items() if live.background and not live.done.is_set()
             ]
         return [
-            {"id": command_id, "name": record.command, "started_at": record.started_at, "ports": sorted({*live.ports, *self._found_ports(live)})}
+            {
+                "id": command_id, "name": record.description or record.command, "command": record.command,
+                "started_at": record.started_at, "ports": sorted({*live.ports, *self._found_ports(live)}),
+            }
             for command_id, live in running if (record := self._session.get_command(command_id)) is not None
         ]
 

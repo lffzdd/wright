@@ -19,7 +19,8 @@ function BackgroundRow({ sessionId, task, now, onLocate }: {
     api.stopBackground(sessionId, task.id).then(({ stopped }) => setAsked(stopped), () => setAsked(false));
   };
   return <div className="background-item">
-    <span className="activity-name mono" title={task.name}>{task.name}</span>
+    <span className={task.command && task.command !== task.name ? "activity-name" : "activity-name mono"}
+      title={task.command ?? task.name}>{task.name}</span>
     {task.ports.map((port) => <a key={port} href={`http://localhost:${port}`} target="_blank" rel="noreferrer">
       {`localhost:${port}`}</a>)}
     {task.started_at !== null && <small>{formatElapsed(Math.max(0, now - task.started_at * 1000))}</small>}

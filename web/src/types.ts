@@ -539,6 +539,8 @@ export type SessionPanels = Omit<Snapshot, "history" | "timeline" | "active_turn
 
 export type BackgroundTask = {
   number: number; kind: "command" | "agent"; id: string; name: string; started_at: number | null; ports: number[];
+  /** What a command runs; ``name`` may be the agent's own words for it. */
+  command?: string;
 };
 
 export type Snapshot = {

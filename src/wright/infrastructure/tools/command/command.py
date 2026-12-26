@@ -39,8 +39,8 @@ def execute_command(
     """执行 shell 命令。启动、输出、后台转换和清理由命令运行时负责。"""
     if not command.strip():
         return ToolResult.fail("command is empty; nothing was run")
-    # The immutable grant alone controls isolation and networking; the description is for whoever watches.
-    del network, ports, outside_sandbox, description
+    # The immutable grant alone controls isolation and networking.
+    del network, ports, outside_sandbox
     capabilities = runtime.capabilities if runtime is not None else None
     commands = capabilities.commands if capabilities is not None else None
     if runtime is None or commands is None or capabilities is None:
@@ -57,6 +57,7 @@ def execute_command(
     before = _journaled(lambda: journal.capture()) if journal is not None else None
     outcome = commands.execute(
         command=command,
+        description=description,
         timeout=timeout,
         run_in_background=run_in_background,
         execution=runtime.execution,
