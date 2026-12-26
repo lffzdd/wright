@@ -157,9 +157,15 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .expandable-body {
   max-height: min(280px, 46vh);
 }
+/* A long script leaves room for its output, which is what the card was opened for. */
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .term-cmd .expandable-body { max-height: 140px; }
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .expandable.open .expandable-body {
   max-height: none;
 }
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .term-cmd .expandable.open .expandable-body {
+  max-height: none;
+}
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body > .term .expandable-toggle { margin: 2px 0 0 -6px; }
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .expandable-toggle {
   margin: 4px 14px 8px;
   font-size: 11.5px;
@@ -271,6 +277,7 @@ a.web-hit-title:hover { color: var(--accent); }
 .expandable .term-body, .expandable .cv-card { overflow: visible; }
 .expandable .cv-card { overflow-x: auto; }
 .expandable.clipped .expandable-body { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
+.expandable.from-end.clipped .expandable-body { -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to top, #000 calc(100% - 40px), transparent); }
 .expandable-body { overflow: hidden; }
 
 /* ── .expandable-toggle ── */
@@ -657,6 +664,7 @@ a.web-hit-title:hover { color: var(--accent); }
   overflow: auto;
   background: transparent;
 }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-body:has(> .term) { max-height: 540px; }
 
 .command, .path { font-size: var(--text-xs); }
 

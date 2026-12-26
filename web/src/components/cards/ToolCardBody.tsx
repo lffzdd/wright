@@ -125,7 +125,9 @@ function ResultView({ view }: { view: ToolView }) {
 function ShellBody({ view }: { view: ToolView }) {
   const { command, body } = view;
   return <div className="term">
-    {command && <div className="term-cmd"><span className="term-prompt">$ </span>{command}</div>}
+    {command && <div className="term-cmd">
+      <Expandable><span className="term-prompt">$ </span>{command}</Expandable>
+    </div>}
     {view.rejected && body && <p className="plan-rejection">{body}</p>}
     {body && <TextOutput view={view} structured={false} />}
     <ServedPorts data={view.metricSource} />

@@ -97,6 +97,13 @@ it("names an inline script in the agent's words, with the command behind them", 
   expect(view.querySelector(".term-cmd")?.textContent).toContain("import sqlite3");
 });
 
+it("starts at the end of a failed command's output, where the error is", () => {
+  const failed = card("shell", { command: "python3 x.py" }, { returncode: 1, output: "rows\nTypeError: no" });
+  expect(failed.querySelector(".from-end")?.textContent).toContain("TypeError: no");
+  const passed = card("shell", { command: "python3 x.py" }, { returncode: 0, output: "rows" });
+  expect(passed.querySelector(".from-end")).toBeNull();
+});
+
 it("says that something runs on after a command that ended", () => {
   const view = card("shell", { command: "npm start &" }, { command_id: "cmd_1", returncode: 0, left_running: true, output: "" });
   expect(view.querySelector(".denied-pill")?.textContent).toBe("Moved to background");

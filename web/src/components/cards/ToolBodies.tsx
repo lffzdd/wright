@@ -312,7 +312,7 @@ export function PlainOutput({ body, failed, structured, live }: {
   const json = structured && !failed ? parseJsonOutput(body) : undefined;
   if (json !== undefined) return <StructuredOutput value={json} />;
   const text = <pre className={`term-body ${failed ? "failed" : ""}`}>{body}</pre>;
-  return live ? text : <Expandable>{text}</Expandable>;
+  return live ? text : <Expandable end={failed}>{text}</Expandable>;
 }
 
 export type SandboxDenial = {
