@@ -98,19 +98,47 @@ def test_a_finished_search_has_no_note(tmp_path, runtime, search):
     assert not {"note", "incomplete"} & set(result.data)
 
 
-def test_a_grep_that_reached_its_limit_says_there_may_be_more(tmp_path, runtime, engine):
+def test_a_grep_that_reached_its_limit_names_the_other_files(tmp_path, runtime, engine):
     for number in range(5):
         (tmp_path / f"{number}.txt").write_text("needle\n")
     result = grep_files("needle", max_results=2, runtime=runtime)
     assert len(result.data["matches"]) == 2 and result.data["truncated"] is True
-    assert "first 2 matches" in result.data["note"] and "may be more" in result.data["note"]
+    said, _, rest = result.data["note"].partition("\n")
+    assert said == "Only the first 2 matches are shown. More lines match in:"
+    shown = {match["path"] for match in result.data["matches"]}
+    assert {line.removesuffix(": 1") for line in rest.split("\n")} == {f"{number}.txt" for number in range(5)} - shown
+
+
+def test_a_grep_that_shows_the_last_match_there_is_was_not_cut(tmp_path, runtime, engine):
+    (tmp_path / "a.txt").write_text("needle\nneedle\n")
+    result = grep_files("needle", max_results=2, runtime=runtime)
+    assert result.data["truncated"] is False and "note" not in result.data
+
+
+def test_many_other_files_are_summed_up_by_folder(tmp_path, runtime, engine):
+    for folder in ("one", "two"):
+        (tmp_path / folder).mkdir()
+        for number in range(100):
+            (tmp_path / folder / f"a_name_that_takes_some_room_{number}.txt").write_text("needle\n")
+    note = grep_files("needle", max_results=1, runtime=runtime).data["note"]
+    assert "in 100 files" in note and "in 99 files" in note and len(note) < 300
+
+
+def test_looking_for_the_other_files_does_not_take_long(tmp_path, runtime, engine, monkeypatch):
+    monkeypatch.setattr(search_module, "REST_SECONDS", 0)
+    for number in range(5):
+        (tmp_path / f"{number}.txt").write_text("needle\n")
+    result = grep_files("needle", max_results=2, runtime=runtime)
+    assert len(result.data["matches"]) == 2 and "incomplete" not in result.data
+    assert "there may be more than what is listed" in result.data["note"]
 
 
 def test_a_grep_with_too_much_text_says_so(tmp_path, runtime, engine, monkeypatch):
     monkeypatch.setattr(search_module, "MAX_GREP_CHARS", 1_000)
     (tmp_path / "a.txt").write_text(("needle " + "x" * 300 + "\n") * 20)
     result = grep_files("needle", runtime=runtime)
-    assert 0 < len(result.data["matches"]) < 20 and "may be more" in result.data["note"]
+    assert 0 < len(result.data["matches"]) < 20
+    assert result.data["note"].endswith(f"a.txt: {20 - len(result.data['matches'])}")
 
 
 @not_root
