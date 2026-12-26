@@ -73,7 +73,7 @@ def test_a_file_a_command_leaves_behind_is_named_in_its_result(runtime):
 def test_a_command_cancelled_in_the_foreground_leaves_its_output_and_its_changes(runtime):
     path = runtime.file_journal.execution_root / "late.txt"
     stopped = replace(runtime, cancellation_check=path.exists)
-    result = execute_command("echo step 1; echo hi > late.txt; sleep 30", runtime=stopped)
+    result = execute_command("echo 'step 1'; echo hi > late.txt; sleep 30", runtime=stopped)
     assert not result.ok and "cancelled" in result.err
     assert "step 1" in result.to_model_dict()["data"]["output"]
     assert changed(runtime) == ["late.txt"]

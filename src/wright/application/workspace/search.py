@@ -256,7 +256,8 @@ def resolve_file_references(
             resolved[raw] = None
             continue
         # An address from the top, unlike a name in passing, which several files may have.
-        if raw.startswith(("./", "/", "file://")) and (root_resolved / norm).is_file() and "/" not in norm:
+        from_the_top = raw.startswith(("./", "/", "file://")) or Path(raw).is_absolute()
+        if from_the_top and (root_resolved / norm).is_file() and "/" not in norm:
             resolved[raw] = norm
         elif "/" in norm:
             try:
