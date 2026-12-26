@@ -20,15 +20,15 @@ function storeWidth(width: number) {
 /**
  * Reviewing changes takes half the window: the inspector widens and the session list folds away until the review
  * ends. Both are for the review only, so the saved widths and the saved list come back by themselves. Going on to a
- * file keeps the room; any other tab ends the review.
+ * file, a terminal or another tab keeps the room, so the tabs stay where they are; the overview ends the review.
  */
 export function useReviewLayout(layout: ReturnType<typeof useWorkspaceLayout>, shown: boolean) {
-  const { compactViewport, inspectorOpen, inspectorView: { tab } } = layout;
+  const { compactViewport, inspectorOpen, inspectorView: { tab, lower } } = layout;
   const possible = shown && inspectorOpen && !compactViewport;
   const [reviewing, setReviewing] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [chosen, setChosen] = useState(storedWidth);
-  const next = possible && (tab === "changes" || (reviewing && tab === "files"));
+  const next = possible && (tab === "changes" || lower === "changes" || (reviewing && tab !== "task"));
   if (next !== reviewing) {
     setReviewing(next);
     setListOpen(false);

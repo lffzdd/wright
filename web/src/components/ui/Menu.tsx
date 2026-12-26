@@ -13,6 +13,8 @@ type MenuAction = {
   hint?: string;
   danger?: boolean;
   disabled?: boolean;
+  /** At the end of the row, such as its shortcut. */
+  end?: ReactNode;
   /** Set for single-choice menus; renders a radio item. */
   checked?: boolean;
 };
@@ -126,7 +128,7 @@ export function MenuPopover({
         return <div className="menu-separator menu-sep" role="separator" key={`separator-${index}`} />;
       }
       if ("section" in item) return <div className="menu-h" key={`section-${index}-${item.section}`}>{item.section}</div>;
-      return <MenuItem key={`${index}-${item.label}`} item={item}
+      return <MenuItem key={`${index}-${item.label}`} item={item} end={item.end}
         role={item.checked === undefined ? "menuitem" : "menuitemradio"}
         onClick={() => { onClose(true); item.onSelect(); }} />;
     })}

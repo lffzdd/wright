@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from "react";
 import type { MessageTarget, ViewState } from "../../types";
 import { useAgentCalls } from "../terminal/agentCalls";
 import { subagentCard, subagentIndex } from "../timeline/subagentIndex";
-import type { InspectorTab } from "./InspectorHead";
+import type { InspectorTab } from "./panelTabs";
 import { BackgroundCommands } from "./BackgroundCommands";
 import { CommandActivity, SubagentActivity } from "./OverviewActivity";
 import { SubagentPanel } from "./SubagentDetail";

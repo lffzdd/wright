@@ -124,7 +124,7 @@ def test_one_session_rule_covers_repeated_edits(stack, console):
     assert row.locator(".rule-row-pattern").inner_text().endswith("/ws/**")
     assert "This session" in row.inner_text() and "Write" in row.inner_text()
     assert "Edit anything in" in row.get_attribute("title")
-    console.page.get_by_role("button", name="Back to overview").click()
+    console.page.get_by_role("tab", name="Overview").click()
 
 
 def test_reading_outside_the_project_makes_no_failing_requests(stack, console):
@@ -234,8 +234,7 @@ def test_a_side_question_is_answered_while_the_task_runs(stack, console):
     assert "What are you doing?" not in console.timeline()
     if not page.locator("#workspace-inspector").is_visible():
         page.get_by_role("button", name="Open inspector").click()
-    page.locator('#workspace-inspector [data-panel="aside"]').click()
     page.locator(".aside-question").get_by_text("What are you doing?").wait_for()
     page.get_by_role("button", name="Clear", exact=True).click()
     page.locator(".aside-intro").wait_for()
-    page.get_by_role("button", name="Back to overview").click()
+    page.get_by_role("tab", name="Overview").click()

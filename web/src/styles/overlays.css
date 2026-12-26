@@ -75,6 +75,8 @@
   background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 .menu-copy, .mi-main { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.4; }
+.menu-item > .kbd { flex: none; margin-left: 18px; }
+.menu-item > .card-stats { flex: none; margin-left: 18px; }
 .menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu[data-match-width="exact"] .menu-label { white-space: normal; overflow-wrap: anywhere; }
 .menu-hint, .menu-item small { color: var(--text-3); font-size: 11.5px; line-height: 1.4; white-space: normal; }

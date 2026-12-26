@@ -21,9 +21,11 @@ function shellTheme() {
 }
 
 /** One interactive shell: xterm.js on the terminal's WebSocket. Output from before the page opened is replayed. */
-export function ShellView({ shell, active, input, onEnded, onBusy }: {
+export function ShellView({ shell, active, takesFocus = true, input, onEnded, onBusy }: {
   shell: UserTerminal;
   active: boolean;
+  /** Whether showing it moves the cursor into it. */
+  takesFocus?: boolean;
   input?: ShellInput | null;
   onEnded: (code: number | null) => void;
   /** A command started (true) or finished (false). */
@@ -45,6 +47,11 @@ export function ShellView({ shell, active, input, onEnded, onBusy }: {
     const ws = socket.current;
     if (ws?.readyState !== WebSocket.OPEN) return;
     for (const data of queued.current.splice(0)) ws.send(JSON.stringify({ type: "input", data }));
+  });
+  const shown = useEffectEvent(() => {
+    if (!active) return;
+    fitNow.current();
+    if (takesFocus) focusNow.current();
   });
   const terminalId = shell.terminal_id;
   useEffect(() => {
@@ -84,6 +91,8 @@ export function ShellView({ shell, active, input, onEnded, onBusy }: {
       };
       fitNow.current = resize;
       focusNow.current = () => term.focus();
+      // xterm.js loads after the pane is on screen; only now can it take the cursor.
+      shown();
       ws.onopen = () => { resize(); flush(); };
       ws.onmessage = (event) => {
         const frame = JSON.parse(String(event.data)) as Frame;
@@ -111,7 +120,7 @@ export function ShellView({ shell, active, input, onEnded, onBusy }: {
   }, [terminalId]);
   useEffect(() => {
     if (!active) return;
-    const frame = requestAnimationFrame(() => { fitNow.current(); focusNow.current(); });
+    const frame = requestAnimationFrame(() => shown());
     return () => cancelAnimationFrame(frame);
   }, [active]);
   const text = input?.text;

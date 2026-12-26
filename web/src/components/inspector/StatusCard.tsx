@@ -2,7 +2,7 @@ import { CaretRight } from "@phosphor-icons/react";
 import { useT } from "../../i18n";
 import type { ViewState } from "../../types";
 import { Icon } from "../ui/Icon";
-import { TAB_ICONS, type InspectorTab } from "./InspectorHead";
+import { TAB_ICONS, type InspectorTab } from "./panelTabs";
 
 /** How full the context is, by the figure the Context panel shows; null when it is not known. */
 function contextShare({ context_breakdown: breakdown, usage }: ViewState): string | null {

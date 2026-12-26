@@ -33,7 +33,7 @@ export function useUserShells(projectId: string | null): UserShells {
       if (!current) return;
       setAvailable(view.available);
       setReason(view.reason ?? "");
-      setShells(view.terminals);
+      setShells(view.terminals ?? []);
     }).catch((failure) => {
       if (!current) return;
       setAvailable(false);

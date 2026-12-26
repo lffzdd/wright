@@ -4,12 +4,12 @@ import { useT } from "../../i18n";
 import type { Aside, GitChange } from "../../types";
 import { Icon } from "../ui/Icon";
 import { kindLetter, splitPath, sumStats } from "./changeRows";
-import { TAB_ICONS, type InspectorTab } from "./InspectorHead";
+import { TAB_ICONS, type InspectorTab } from "./panelTabs";
 
 /** The card names this many files; the panel behind it has them all. */
 const FILES_NAMED = 6;
 
-const Stats = ({ add, del }: { add: number; del: number }) => <span className="card-stats">
+export const Stats = ({ add, del }: { add: number; del: number }) => <span className="card-stats">
   <b className="add">+{add}</b> <b className="del">−{del}</b></span>;
 
 /** A card that opens a full panel from its heading; `children` are the rows below. */

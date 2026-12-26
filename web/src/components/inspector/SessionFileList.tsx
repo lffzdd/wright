@@ -91,6 +91,7 @@ export function SessionFileList({
           <UsageIcon written={accessKind(file).kind === "modified"} isDir={isDir} name={name} />
           {/* A folder opens in the tree; a file opens its preview. */}
           <button type="button" className="grow mono files-session-path" disabled={!canRead}
+            data-path={isDir ? undefined : file.path}
             onClick={() => isDir ? reveal(target, true) : openFile(file.path)}
             title={absolutePath(file.path, projectRoot)}>
             <bdi>{isRoot

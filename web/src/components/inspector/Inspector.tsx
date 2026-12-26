@@ -1,45 +1,57 @@
 import {
-  useCallback, useEffect, useEffectEvent, useRef, useState,
+  useEffect, useEffectEvent, useRef, useState,
   type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
 } from "react";
 import { api } from "../../api";
+import type { Shortcut } from "../../app/shortcuts";
+import type { RequestedTab } from "../../app/useFocusRequests";
 import { useT } from "../../i18n";
-import type { ContextDetailQuery, GitChange, Grants, MessageTarget, ViewState } from "../../types";
+import type { MessageTarget, ViewState } from "../../types";
 import { FileContext } from "../code/openFile";
 import { useSessionFiles } from "../code/useFileResolver";
 import { InspectorPermissionActivity } from "../permissions/InspectorPermissionActivity";
 import { PermissionsPanel } from "../permissions/permissions";
+import { useAgentCalls } from "../terminal/agentCalls";
+import { AgentTab } from "../terminal/AgentTab";
+import { ShellView } from "../terminal/ShellView";
+import { useTerminalTabs, type PanelTerminal } from "../terminal/useTerminalTabs";
 import { trapTabKey } from "../ui/keyboard";
 import { followPointer } from "../ui/pointerDrag";
-import { InspectorHead, type InspectorTab } from "./InspectorHead";
-import { clampSplit, SPLIT_DEFAULT, SPLIT_PARTNER, SplitBar } from "./SplitBar";
+import { AsidePanel } from "./AsidePanel";
 import { ChangesPanel } from "./ChangesPanel";
 import { ContextPanel } from "./ContextPanel";
+import { FilePreview } from "./FilePreview";
 import { FilesPanel, isWorkUse } from "./FilesPanel";
+import { InspectorTabs } from "./InspectorTabs";
 import { OverviewPanel } from "./OverviewPanel";
-import { AsidePanel } from "./AsidePanel";
 import { AsideCard, ChangesCard, FilesCard } from "./PanelCards";
+import { clampSplit, SPLIT_DEFAULT, SplitBar } from "./SplitBar";
 import { mergeAccessed, normalizeRoot, projectRelative } from "./filesModel";
+import { filePathOf, panelDomId, shellIdOf, type InspectorTab, type TabId } from "./panelTabs";
+import { useInspectorTabs } from "./useInspectorTabs";
+import { useContextLoaders, useGrants, useUncommitted } from "./usePanelData";
+import { usePanelTabItems } from "./usePanelTabItems";
+import { useSessionResume } from "./useSessionResume";
 import { useWorkspaceFiles } from "./useWorkspaceFiles";
 
 export type { InspectorTab };
 export { shortTime } from "./TaskOverview";
 export { projectRelative };
-type FileMeta = { size?: number; additions?: number; deletions?: number };
 
 export type InspectorView = {
-  tab: InspectorTab;
-  onTab: (tab: InspectorTab) => void;
-  split: boolean;
-  onSplit: (split: boolean) => void;
+  /** Told what is shown: the active tab, and the one under it. */
+  onTab: (tab: TabId, lower: TabId | null) => void;
   splitRatio: number;
   onSplitRatio: (ratio: number) => void;
 };
 
+/** These keep their place once shown (scroll, open folders, a shell's screen); the rest are drawn anew. */
+const staysMounted = (id: TabId) => id === "files" || id === "changes" || id.includes(":");
+
 export function Inspector({
   onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
   focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onCommand, onReference, showCall,
-  showMessage, terminal, terminalToggle, uncommitted = null, onFilesChanged, view,
+  showMessage, terminal = null, terminalToggle, uncommitted = null, onFilesChanged, view, shortcuts,
 }: {
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
@@ -50,7 +62,7 @@ export function Inspector({
   focusPath?: string | null;
   focusLine?: number;
   focusRequest?: number;
-  tabRequest?: { tab: InspectorTab; request: number };
+  tabRequest?: { tab: RequestedTab; request: number };
   /** A subagent to show in place of the cards; a new `request` repeats it. */
   subagentRequest?: { taskId: string; request: number } | null;
   close: () => void;
@@ -60,23 +72,18 @@ export function Inspector({
   onReference?: (path: string) => void;
   showCall?: (callId: string) => void;
   showMessage?: (target: MessageTarget) => void;
-  /** The terminal, when it is docked in the inspector's lower part. */
-  terminal?: ReactNode;
+  /** Set while the terminal sits here, each shell in a tab. */
+  terminal?: PanelTerminal | null;
   terminalToggle?: ReactNode;
   /** Uncommitted files in the session's directory, the header's own number; null when unknown. */
   uncommitted?: number | null;
   /** The Changes panel found or made changes the count does not have yet. */
   onFilesChanged?: () => void;
   view?: InspectorView;
+  /** Shortcuts the person changed. */
+  shortcuts?: Partial<Record<Shortcut, string>>;
 }) {
   const tr = useT();
-  // Stable per session, so the Context detail pane fetches once per selection.
-  const loadContextDetail = useCallback(
-    (query: ContextDetailQuery) => api.contextDetail(sessionId, query), [sessionId]);
-  const loadContextRequest = useCallback((raw?: boolean) => api.contextRequest(sessionId, raw), [sessionId]);
-  const loadSkills = useCallback(() => api.skills(sessionId).then((result) => result.skills), [sessionId]);
-  const toggleSkill = useCallback((id: string, enabled: boolean) =>
-    api.setSkill(sessionId, id, enabled).then((result) => result.skills), [sessionId]);
   const panelRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!open || !narrow) return;
@@ -87,38 +94,28 @@ export function Inspector({
       else document.querySelector<HTMLButtonElement>('button[aria-controls="workspace-inspector"]')?.focus();
     };
   }, [open, narrow]);
-  const onTab = view?.onTab;
-  const [tab, setTabState] = useState<InspectorTab>(view?.tab ?? "task");
-  const setTab = useCallback((next: InspectorTab) => {
-    setTabState(next);
-    onTab?.(next);
-  }, [onTab]);
-  // The panel opens on its cards. Declared before the requests below, which can ask for more than that.
-  useEffect(() => { if (!open) setTab("task"); }, [open, setTab]);
-  // Files and Changes stay mounted once opened, so their trees, previews and scroll survive tab switches.
+  const tabs = useInspectorTabs(sessionId, view?.onTab);
+  const { active, lower, show } = tabs;
+  const shells = useTerminalTabs(terminal, tabs);
+  const { calls, onFix } = useAgentCalls(state, onFeedback);
+  const [subagentId, setSubagentId] = useState<string | null>(null);
   // Other parts of the window (the header's context meter) can ask for a tab.
+  const answerRequest = useEffectEvent((tab: RequestedTab) => {
+    if (tab === "terminal") shells.show();
+    else if (tab === "leave-terminal") tabs.leaveTerminal();
+    else {
+      show(tab);
+      if (tab === "task") setSubagentId(null);
+    }
+  });
   const requestedTab = tabRequest?.tab;
   const tabRequestId = tabRequest?.request;
-  const [subagentId, setSubagentId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!requestedTab) return;
-    setTab(requestedTab);
-    if (requestedTab === "task") setSubagentId(null);
-  }, [requestedTab, tabRequestId, setTab]);
+  useEffect(() => { if (requestedTab) answerRequest(requestedTab); }, [requestedTab, tabRequestId]);
   useEffect(() => {
     if (!subagentRequest) return;
     setSubagentId(subagentRequest.taskId);
-    setTab("task");
-  }, [subagentRequest, setTab]);
-  const goHome = () => {
-    setSubagentId(null);
-    setTab("task");
-  };
-  const [filesVisited, setFilesVisited] = useState(false);
-  const [changesVisited, setChangesVisited] = useState(false);
-  // The split is opt-in and only pairs Files with Changes; the lower pane has its own header and close button.
-  const [split, setSplitState] = useState(view?.split ?? false);
-  const setSplit = (next: boolean) => { setSplitState(next); view?.onSplit(next); };
+    show("task");
+  }, [subagentRequest, show]);
   const [splitRatio, setSplitRatioState] = useState(view?.splitRatio ?? SPLIT_DEFAULT);
   const setSplitRatio = (next: number | ((current: number) => number)) => {
     setSplitRatioState((current) => {
@@ -128,15 +125,14 @@ export function Inspector({
     });
   };
   const panesRef = useRef<HTMLDivElement>(null);
-  const splitWith = SPLIT_PARTNER[tab];
-  const splitTab = split ? splitWith ?? null : null;
-  const shows = (item: InspectorTab) => tab === item || splitTab === item;
-  const showsFiles = shows("files");
-  const showsChanges = shows("changes");
-  useEffect(() => {
-    if (showsFiles) setFilesVisited(true);
-    if (showsChanges) setChangesVisited(true);
-  }, [showsFiles, showsChanges]);
+  const [everOpen, setEverOpen] = useState(open);
+  if (open && !everOpen) setEverOpen(true);
+  // Closed from the start, the panel reads nothing.
+  const shows = (id: TabId) => (active === id || lower === id) && (everOpen || id === "task");
+  const [mounted, setMounted] = useState<TabId[]>([]);
+  const kept = [...mounted.filter((id) => tabs.open.includes(id)),
+    ...tabs.open.filter((id) => staysMounted(id) && shows(id) && !mounted.includes(id))];
+  if (kept.join("\n") !== mounted.join("\n")) setMounted(kept);
   const splitDragCleanup = useRef<(() => void) | null>(null);
   useEffect(() => () => { splitDragCleanup.current?.(); }, []);
   const startSplitDrag = (event: ReactPointerEvent<HTMLElement>) => {
@@ -149,189 +145,143 @@ export function Inspector({
       if (rect.height > 0) setSplitRatio(clampSplit((moveEvent.clientY - rect.top) / rect.height));
     });
   };
-  const [changes, setChanges] = useState<GitChange[] | null>(null);
-  const changeCount = uncommitted ?? 0;
   const [changesFocus, setChangesFocus] = useState<{ path: string; request: number } | null>(null);
-  const [recentFileMeta, setRecentFileMeta] = useState<Record<string, FileMeta>>({});
   const [filePath, setFilePath] = useState("");
   useEffect(() => {
-    if (!filePath || tab !== "files") return;
+    if (!filePath || active !== "files") return;
     const body = panelRef.current?.querySelector<HTMLElement>("#inspector-panel-files");
     if (body) body.scrollTop = 0;
-  }, [filePath, tab, focusRequest]);
-  const [permissionsError, setPermissionsError] = useState("");
+  }, [filePath, active, focusRequest]);
   const historyOnly = !state.session.active;
-  const [resumeError, setResumeError] = useState("");
-  const [resumeAttempt, setResumeAttempt] = useState(0);
-  const needsRuntime = historyOnly && ["changes", "permissions", "aside"].includes(tab) && state.session.recoverable !== false;
-  // The parent rebuilds `onResume` on every render; only a new need or a retry resumes again.
-  const resumeRuntime = useEffectEvent(() => {
-    if (!onResume) return;
-    setResumeError("");
-    onResume().catch((error) => setResumeError(error instanceof Error ? error.message : String(error)));
-  });
-  useEffect(() => { if (needsRuntime) resumeRuntime(); }, [needsRuntime, resumeAttempt]);
-  const retryButton = <button type="button" className="text-button"
-    onClick={() => setResumeAttempt((value) => value + 1)}>{tr("web.retry")}</button>;
-  const resumeMessage = resumeError
-    ? <><p className="form-error" role="alert">{resumeError}</p>{retryButton}</>
-    : <p className="hint" role="status">{tr("web.resuming_session")}</p>;
-  const resumeStatus = onResume && state.session.recoverable !== false ? resumeMessage : null;
+  const recoverable = state.session.recoverable !== false;
+  const resumeStatus = useSessionResume(
+    historyOnly && recoverable && (["changes", "permissions", "aside"] as const).some(shows), recoverable ? onResume : undefined);
   const { historyProjectId, canReadFiles, readTree, readFile, searchFiles, readChanges } =
     useWorkspaceFiles(sessionId, historyOnly, {
       root: state.session.execution_root, ownerId: state.session.project_id, recoverable: state.session.recoverable,
     });
+  const loaders = useContextLoaders(sessionId);
   const files = useSessionFiles(state);
-  const [grants, setGrants] = useState<Grants | null>(null);
+  const { grants, setGrants, error: permissionsError } = useGrants(sessionId, state, shows("permissions"));
+  // A history session has no runtime; its project's git status still marks the tree.
+  const [changes, setChanges] = useUncommitted({ sessionId, state, uncommitted, readChanges,
+    readable: !historyOnly || Boolean(historyProjectId),
+    watched: open && !shows("changes") && (shows("task") || shows("files")) });
   const execution = state.session.execution ?? state.session.status;
   const livePlan = state.session.active && state.connection === "connected"
     && ["running", "waiting_for_input"].includes(execution);
-  const changesGeneration = useRef(0);
-  useEffect(() => { setFilePath(""); }, [sessionId]);
-  useEffect(() => {
-    ++changesGeneration.current;
-    setChanges(null); setPermissionsError("");
-    setRecentFileMeta({}); setChangesFocus(null);
-    setGrants(null);
-  }, [sessionId, historyOnly]);
-  const refresh = useCallback(() => {
-    // A history session has no runtime; its project's git status still marks the tree.
-    if (historyOnly && !historyProjectId) return;
-    const request = ++changesGeneration.current;
-    readChanges().then((result) => {
-      if (changesGeneration.current !== request) return;
-      setChanges(result.changes);
-    }).catch(() => { if (changesGeneration.current === request) setChanges(null); });
-  }, [historyOnly, historyProjectId, readChanges]);
-  // The listing only marks files in the tree, and names them in their card; the Changes panel lists its own.
-  useEffect(() => {
-    if (tab === "changes") ++changesGeneration.current;
-    else if (open && (tab === "files" || tab === "task")) refresh();
-  }, [refresh, open, tab, execution, state.connection, uncommitted]);
-  useEffect(() => {
-    let current = true;
-    if (tab === "permissions" && !historyOnly) {
-      setPermissionsError("");
-      api.grants(sessionId).then((result) => {
-        if (current) { setGrants(result); setPermissionsError(""); }
-      }).catch((error) => { if (current) setPermissionsError(String(error)); });
-    }
-    return () => { current = false; };
-  }, [
-    tab, sessionId, historyOnly, state.session.permission_mode, state.session.interaction_mode,
-    state.permissions_revision, state.connection, state.pending_interactions,
-  ]);
-  // Only files inside the project can be listed or diffed; asking about
-  // /etc or another checkout just produces failed requests.
-  const recentlyAccessed = useEffectEvent(() => (state.accessed_files ?? [])
-    .filter((item) => item.access !== "list").slice(-8)
-    .map((item) => ({ ...item, path: projectRelative(item.path, state.session.execution_root) }))
-    .filter((item): item is typeof item & { path: string } => item.path !== null));
-  // The snapshot rebuilds the list on every update; only a change in its content refetches sizes.
-  const accessedKey = JSON.stringify(state.accessed_files ?? []);
+  useEffect(() => { setFilePath(""); setChangesFocus(null); }, [sessionId]);
   const executionRoot = state.session.execution_root;
-  useEffect(() => {
-    let current = true;
-    if (historyOnly) return;
-    const accessed = recentlyAccessed();
-    const folders = [...new Set(accessed.map((item) => {
-      const path = item.path;
-      return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-    }))];
-    const sizeRequest = Promise.all(folders.map((folder) => api.tree(sessionId, folder).catch(() => null)));
-    void sizeRequest.then((treeResults) => {
-      if (!current) return;
-      const metadata: Record<string, FileMeta> = {};
-      for (const row of changes ?? []) {
-        metadata[row.path] = { size: row.size, additions: row.additions, deletions: row.deletions };
-      }
-      for (const tree of treeResults) for (const entry of tree?.entries ?? []) {
-        if (entry.kind !== "file" || typeof entry.size !== "number") continue;
-        metadata[entry.path] = { ...metadata[entry.path], size: entry.size };
-      }
-      setRecentFileMeta(metadata);
-    });
-    return () => { current = false; };
-  }, [sessionId, historyOnly, executionRoot, accessedKey, changes]);
-  // Opens a file asked for elsewhere; a later change of root alone does not switch tabs.
-  const openFocusedFile = useEffectEvent((path: string) => {
-    setTab("files");
-    setFilePath(projectRelative(path, state.session.execution_root) ?? path);
-  });
+  /** Shows a file: in its own tab when it has one, or else in the Files tab until the next one. */
+  const showFile = (path: string) => {
+    if (tabs.open.includes(`file:${path}`)) { show(`file:${path}`); return; }
+    setFilePath(path);
+    show("files");
+  };
+  const keepFile = (path: string) => {
+    show(`file:${path}`);
+    setFilePath("");
+  };
+  // A later change of root alone does not switch tabs.
+  const openFocusedFile = useEffectEvent((path: string) => showFile(projectRelative(path, executionRoot) ?? path));
   useEffect(() => { if (focusPath) openFocusedFile(focusPath); }, [focusPath, sessionId, focusRequest]);
   const breakdown = state.context_breakdown;
   const asides = state.asides ?? [];
   const { files: accessedFiles, counts: accessCounts } = mergeAccessed(state.accessed_files ?? [], executionRoot);
   const projectName = normalizeRoot(executionRoot ?? "").split("/").pop() ?? "";
   const workFiles = accessedFiles.filter(isWorkUse).length;
-  const tabCount = (item: InspectorTab) => {
-    if (item === "files") return workFiles;
-    return item === "changes" ? changeCount : 0;
+  const panes = usePanelTabItems({ tabs, terminal: terminal && shells, onMoveTerminal: terminal?.onMoveOut, filePath,
+    keepFile, uncommitted: uncommitted ?? 0, changes, shortcuts });
+  const closeTab = (id: TabId) => {
+    const shell = shellIdOf(id);
+    if (shell !== null) { shells.close(shell); return; }
+    tabs.close(id);
+    if (id === "files") setFilePath("");
   };
-  const fileMeta = (path: string) => recentFileMeta[projectRelative(path, state.session.execution_root) ?? path] ?? {};
-  const tabPanel = (item: InspectorTab) => ({
-    className: "inspector-body in-body", role: "region", id: `inspector-panel-${item}`,
-    "aria-label": tr(`web.tab.${item}`),
-  });
-  // In a split the selected pane sits on top and the other below the bar.
-  const paneProps = (item: "files" | "changes") => {
-    const secondary = splitTab === item;
-    const base = tabPanel(item);
+  /** Chosen again, the overview goes back from a subagent's details. */
+  const chooseTab = (id: TabId) => {
+    if (id === "task" && active === "task") setSubagentId(null);
+    show(id);
+  };
+  // In a split the active pane sits on top and the other below the bar.
+  const pane = (id: TabId, className = "inspector-body in-body") => {
+    const share = lower === id ? 1 - splitRatio : splitRatio;
     return {
-      ...base,
-      className: `${base.className}${secondary ? " inspector-pane-secondary" : ""}`,
-      hidden: !shows(item),
-      style: splitTab ? { order: secondary ? 3 : 1, flexGrow: secondary ? 1 - splitRatio : splitRatio } : undefined,
+      className: `${className}${lower === id ? " inspector-pane-secondary" : ""}`,
+      role: "tabpanel", id: panelDomId(id), hidden: !shows(id),
+      "aria-label": panes.items.find((item) => item.id === id)?.label,
+      style: lower ? { order: lower === id ? 3 : 1, flexGrow: share } : undefined,
     };
   };
   const focusedFile = focusPath ? projectRelative(focusPath, state.session.execution_root) ?? focusPath : null;
   const openChanges = (path: string) => {
     setChangesFocus((current) => ({ path, request: (current?.request ?? 0) + 1 }));
-    setTab("changes");
+    show("changes");
   };
+  const fileProps = { readFile, showCall, openChanges, onReference, canRead: canReadFiles };
   const executionBusy = (state.session.execution !== "idle" && state.session.execution !== undefined)
     || state.pending_interactions.length > 0;
   // As a narrow-screen dialog, Tab cycles inside the panel.
   const trapFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (open && narrow) trapTabKey(panelRef.current, event);
   };
+  const lowerItem = lower && panes.items.find((item) => item.id === lower);
   return <aside id="workspace-inspector" ref={panelRef} inert={!open} aria-hidden={!open || undefined}
     role={narrow ? "dialog" : undefined} aria-modal={narrow || undefined} aria-label={tr("web.inspector")}
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
-    <InspectorHead tab={tab} count={tabCount(tab)} onBack={goHome} onClose={close} splitWith={splitWith} split={split}
-      onSwitch={setTab} partnerCount={splitWith && tabCount(splitWith)}
-      onSplit={() => setSplit(!split)} terminalToggle={terminalToggle} />
-    {tab === "task" && <OverviewPanel state={state} live={livePlan} subagentId={subagentId}
-      onOpenSubagent={setSubagentId} onTab={setTab} onShow={showMessage} onAsk={onFeedback}
-      changes={<ChangesCard changes={changes} uncommitted={uncommitted} onOpen={() => setTab("changes")}
-        onFile={openChanges} />}
-      files={<><AsideCard asides={asides} onOpen={() => setTab("aside")} />
-        <FilesCard used={workFiles} onOpen={() => setTab("files")} /></>} />}
-    {/* Kept mounted once opened, so the tree and preview survive tab switches. In a split
-        both stay in place and only their order and size change, so neither remounts. */}
-    {(shows("files") || shows("changes") || filesVisited || changesVisited) && <div ref={panesRef}
-      className={`inspector-panes${splitTab ? " split" : ""}`} hidden={!shows("files") && !shows("changes")}>
-    {(shows("files") || filesVisited) && <div {...paneProps("files")}>
-      <FileContext.Provider value={files}><FilesPanel sessionKey={sessionId} canReadFiles={canReadFiles}
-        historyOnly={historyOnly} accessedFiles={accessedFiles} fileMeta={fileMeta} readTree={readTree}
+    <InspectorTabs items={panes.items} active={active} lower={lower} onShow={chooseTab} onClose={closeTab}
+      onSplit={tabs.split} add={panes.add} below={panes.below} onClosePanel={close} terminalToggle={terminalToggle} />
+    <FileContext.Provider value={files}><div ref={panesRef} className={`inspector-panes${lower ? " split" : ""}`}>
+    {shows("task") && <div {...pane("task", "inspector-pane")} id={undefined}>
+      <OverviewPanel state={state} live={livePlan} subagentId={subagentId}
+        onOpenSubagent={setSubagentId} onTab={show} onShow={showMessage} onAsk={onFeedback}
+        changes={<ChangesCard changes={changes} uncommitted={uncommitted} onOpen={() => show("changes")}
+          onFile={openChanges} />}
+        files={<><AsideCard asides={asides} onOpen={() => show("aside")} />
+          <FilesCard used={workFiles} onOpen={() => show("files")} /></>} />
+    </div>}
+    {/* These stay in place and only their order and size change, so none is drawn anew. */}
+    {kept.includes("files") && <div {...pane("files")}>
+      <FilesPanel sessionKey={sessionId} canReadFiles={canReadFiles}
+        historyOnly={historyOnly} accessedFiles={accessedFiles} readTree={readTree}
         readFile={readFile} searchFiles={searchFiles} filePath={filePath}
         focusLine={filePath === focusedFile ? focusLine : undefined}
-        openFile={setFilePath} changes={changes ?? []} accessCounts={accessCounts} projectName={projectName}
-        projectRoot={state.session.execution_root ?? undefined} openChanges={openChanges} showCall={showCall}
-        onReference={onReference} /></FileContext.Provider>
+        openFile={setFilePath} onKeep={keepFile} changes={changes ?? []} accessCounts={accessCounts}
+        projectName={projectName} projectRoot={executionRoot ?? undefined} openChanges={openChanges} showCall={showCall}
+        onReference={onReference} />
     </div>}
-    {(shows("changes") || changesVisited) && <div {...paneProps("changes")}>
+    {kept.includes("changes") && <div {...pane("changes")}>
       {historyOnly
         ? resumeStatus ?? <p className="hint">{tr("web.inspector_history_changes")}</p>
         : <ChangesPanel sessionId={sessionId} state={state} onWorkingChanges={setChanges}
-          uncommitted={open && showsChanges ? uncommitted : null} onChanged={onFilesChanged}
-          onFeedback={onFeedback} focus={changesFocus} onOpenFile={(path) => { setFilePath(path); setTab("files"); }} />}
+          uncommitted={open && shows("changes") ? uncommitted : null} onChanged={onFilesChanged}
+          onFeedback={onFeedback} focus={changesFocus} onOpenFile={showFile} />}
     </div>}
-    {splitTab && <SplitBar tab={splitTab} count={tabCount(splitTab)} ratio={splitRatio} onResize={setSplitRatio}
-      onDrag={startSplitDrag} onFocus={() => setTab(splitTab)} onClose={() => setSplit(false)} />}
+    {kept.map((id) => {
+      const path = filePathOf(id);
+      if (path === null) return null;
+      return <div key={id} {...pane(id, "inspector-body in-body file-pane")}>
+        <FilePreview {...fileProps} path={path} takesFocus={tabs.touched}
+          focusLine={path === focusedFile ? focusLine : undefined}
+          status={changes?.find((item) => item.path === path)?.status}
+          usage={accessedFiles.find((item) => item.path === path && item.access !== "list")} />
+      </div>;
+    })}
+    {shells.shells.shells.map((shell) => {
+      const id: TabId = `shell:${shell.terminal_id}`;
+      if (!kept.includes(id)) return null;
+      return <div key={id} {...pane(id, "inspector-pane")}>
+        <ShellView shell={shell} active={open && shows(id)} takesFocus={tabs.touched}
+          input={shells.inputs[shell.terminal_id] ?? null}
+          onEnded={(code) => shells.shells.ended(shell.terminal_id, code)}
+          onBusy={(busy) => shells.shells.setBusy(shell.terminal_id, busy)} />
+      </div>;
+    })}
+    {shows("agent") && <div {...pane("agent", "inspector-pane")}>
+      <AgentTab shells={shells.shells} calls={calls} onShow={showCall} onFix={onFix} onRun={shells.run} />
     </div>}
-    {tab === "permissions" && <div {...tabPanel("permissions")}>
+    {shows("permissions") && <div {...pane("permissions")}>
       {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.inspector_history_permissions")}</p> : <>
       {permissionsError && <p className="form-error" role="alert">{permissionsError}</p>}
       <PermissionsPanel sessionId={sessionId} grants={grants} update={setGrants}
@@ -345,22 +295,24 @@ export function Inspector({
       />
       </>}
     </div>}
-    {tab === "aside" && <div {...tabPanel("aside")} className="inspector-body in-body aside-body">
+    {shows("aside") && <div {...pane("aside", "inspector-body in-body aside-body")}>
       {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.history_unavailable")}</p>
         : <AsidePanel sessionId={sessionId} asides={asides} />}
     </div>}
-    {tab === "context" && <div {...tabPanel("context")}>
+    {shows("context") && <div {...pane("context")}>
       <ContextPanel breakdown={breakdown} usage={state.usage} historyOnly={historyOnly} model={state.session.model}
         mcpServers={state.mcp_servers} onCommand={onCommand ?? onFeedback}
         onToggleMcp={(name, enabled) => api.setMcpServer(sessionId, name, enabled)}
         onReconnectMcp={(name) => api.reconnectMcpServer(sessionId, name)}
         onTrustMcp={(name) => api.trustMcpServer(sessionId, name, true)}
         onShowCall={showCall} onShowMessage={showMessage} sessionId={sessionId}
-        loadDetail={historyOnly ? undefined : loadContextDetail}
-        loadRequest={historyOnly ? undefined : loadContextRequest}
-        loadSkills={historyOnly ? undefined : loadSkills} onToggleSkill={toggleSkill} />
+        loadDetail={historyOnly ? undefined : loaders.loadDetail}
+        loadRequest={historyOnly ? undefined : loaders.loadRequest}
+        loadSkills={historyOnly ? undefined : loaders.loadSkills} onToggleSkill={loaders.onToggleSkill} />
     </div>}
-    {terminal}
+    {lowerItem && <SplitBar item={lowerItem} ratio={splitRatio} onResize={setSplitRatio}
+      onDrag={startSplitDrag} onFocus={() => show(lowerItem.id)} onClose={() => tabs.split(null)} />}
+    </div></FileContext.Provider>
     </div>
   </aside>;
 }

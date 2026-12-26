@@ -109,7 +109,7 @@ body.inspector-resizing * {
   flex: 1; overflow: auto; min-height: 0; position: relative; display: block; padding: 0;
 }
 
-/* ══ Inspector panes: one at a time, or Files + Changes split ═══════════
+/* ══ Inspector panes: one at a time, or two in a split ═══════════
    Panel rules above set display by id, which beats the UA [hidden] rule; a hidden
    panel must never show under the active one. */
 .inspector .inspector-body[hidden], .inspector-panes[hidden] { display: none !important; }
@@ -149,17 +149,52 @@ body.inspector-resizing * {
 
 /* ── .inspector-head ── */
 .inspector .inspector-head { height: 52px; flex: 0 0 52px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 10px; border-bottom: 1px solid var(--border-subtle); overflow: hidden; }
-.inspector-head h2 { margin: 0 0 0 6px; overflow: hidden; color: var(--text); font: 600 var(--text-sm)/1.4 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
-.inspector-head .icon-button + h2 { margin-left: 2px; }
 .inspector-head .cnt { display: grid; place-items: center; min-width: 17px; height: 17px; margin-left: 4px; padding: 0 5px; border-radius: 99px; background: var(--bg-card-secondary); color: var(--text-secondary); font: 500 10.5px var(--font-sans); font-variant-numeric: tabular-nums; }
 .inspector .inspector-head .icon-button { width: 30px; height: 30px; }
-/* The panel this one pairs with, one step away: the same heading, quieter. */
-.inspector-head .inspector-switch { flex: none; margin-left: 14px; color: var(--text-muted); font: 500 var(--text-sm)/1.4 var(--font-sans); }
-.inspector-head .inspector-switch:hover { color: var(--text-primary); }
-.inspector-head .inspector-switch small { margin-left: 5px; font: 500 10.5px var(--font-sans); font-variant-numeric: tabular-nums; }
+
+/* ── .panel-tabs ── */
+/* The overview, then whatever was opened; the plus stays right after the last one. */
+.panel-tabs { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; padding: 4px 2px; overflow-x: auto; scrollbar-width: none; }
+.panel-tabs::-webkit-scrollbar { display: none; }
+.panel-tab {
+  position: relative; flex: none; display: flex; align-items: center; height: 32px; border-radius: var(--radius-md);
+  color: var(--text-secondary); font: 500 var(--text-sm)/1.4 var(--font-sans);
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+.panel-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
+.panel-tab.on { background: var(--bg-active); color: var(--text-primary); }
+/* Shown under the active one. */
+.panel-tab.lower { color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border); }
+.panel-tab-name {
+  display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 10px; border: 0; border-radius: inherit;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.panel-tab-name:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.panel-tab-name > svg { flex: none; color: var(--text-muted); }
+.panel-tab-label { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-tab.temporary .panel-tab-label { font-style: italic; }
+/* The overview stays in reach while the others scroll under it. */
+.panel-tab:first-child { position: sticky; left: -2px; z-index: 2; background-color: var(--bg-panel); }
+.panel-tab:first-child:is(:hover, .on) { background-image: linear-gradient(var(--bg-active), var(--bg-active)); }
+.panel-tab.on:has(.panel-tab-close) .panel-tab-name { padding-right: 2px; }
+.panel-tab-close {
+  flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; padding: 0; border: 0;
+  border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer;
+}
+/* On the others it lies over the end of the name, so a tab keeps its width under the pointer. */
+.panel-tab:not(.on) .panel-tab-close {
+  position: absolute; right: 4px; margin: 0; opacity: 0; background: var(--bg-panel); box-shadow: 0 0 0 3px var(--bg-panel);
+}
+.panel-tab:not(.on):is(:hover, :focus-within) .panel-tab-close { opacity: 1; }
+@media (hover: none) { .panel-tab:not(.on) .panel-tab-close { display: none; } }
+.panel-tab-close:hover { background: var(--bg-active); color: var(--text-primary); }
+.panel-tab-rename { width: 110px; height: 22px; margin: 0 4px 0 8px; font-size: var(--text-xs); }
 
 .inspector .in-body, .inspector .inspector-body.in-body { flex: 1; overflow: auto; padding: 16px; }
-.inspector-panes.split > .inspector-body { flex-basis: 0; flex-shrink: 1; min-height: 72px; animation: none; }
+/* A pane that brings its own scrolling: the overview, the terminal. */
+.inspector-pane { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.inspector-pane[hidden] { display: none; }
+.inspector-panes.split > :not(.inspector-split-bar) { flex-basis: 0; flex-shrink: 1; min-height: 72px; animation: none; }
 .inspector-split-bar:hover .inspector-split-grip::after { opacity: .6; }
 
 /* ── .inspector-split-grip ── */
@@ -197,7 +232,7 @@ body.inspector-split-resizing { cursor: row-resize; user-select: none; }
 .inspector-panes { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 
 .inspector-split-bar {
-  position: relative; flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
+  position: relative; order: 2; flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
   height: 34px; padding: 0 8px 0 10px;
   background: var(--bg-elev-2, var(--bg-card-hover));
   border-top: 1px solid var(--border); border-bottom: 1px solid var(--border-subtle);

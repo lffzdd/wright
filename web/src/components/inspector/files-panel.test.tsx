@@ -300,7 +300,7 @@ describe("Files panel readability", () => {
     });
     expect(summary.textContent).toBe("2 changed");
     fireEvent.click(summary);
-    expect(await screen.findByRole("heading", { level: 2, name: "Changes" })).toBeTruthy();
+    expect(await screen.findByRole("tab", { name: /^Changes/, selected: true })).toBeTruthy();
   });
 
   it("leaves the header without a summary when nothing changed", async () => {

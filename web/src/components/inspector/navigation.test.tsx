@@ -4,7 +4,7 @@ import { Inspector } from "./Inspector";
 import type { ViewState } from "../../types";
 import { openPanel, shownPanel } from "../../testing/inspectorPanel";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 const state = { session: { session_id: "s", active: true, status: "idle" }, plan: {}, pending_interactions: [], usage: {}, connection: "connected" } as unknown as ViewState;
 
 it("returns to the same searched file on repeated requests", async () => {
@@ -15,14 +15,14 @@ it("returns to the same searched file on repeated requests", async () => {
   openPanel("context");
   expect(shownPanel()).toBe("Context");
   rerender(<Inspector {...props} focusRequest={2} />);
-  expect(shownPanel()).toBe("Files");
+  expect(shownPanel()).toBe("a.txt");
   expect(screen.getByText("File preview")).toBeTruthy();
 });
 
 it("keeps keyboard focus inside an open drawer", () => {
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ changes: [] }) })));
   render(<Inspector state={state} sessionId="s" open narrow close={() => undefined} />);
-  const first = screen.getByRole("button", { name: "Close inspector" });
+  const first = screen.getByRole("tab", { name: "Overview" });
   // The session's status is the drawer's last controls.
   const last = [...document.querySelectorAll<HTMLButtonElement>(".status-card button")].pop()!;
   expect(document.activeElement).toBe(first);

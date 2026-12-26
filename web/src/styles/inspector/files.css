@@ -250,7 +250,8 @@
 .files-split.has-file > .files-split-browser { flex: 0 0 var(--files-split-size); min-width: 0; min-height: 0; overflow: auto; }
 .files-split.has-file > .files-split-file { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .files-split-file > .files-preview { flex: 1 1 auto; min-height: 0; }
-.files-split-file .files-preview-head { top: 0; margin: 0; }
+:is(.files-split-file, .file-pane) .files-preview-head { top: 0; margin: 0; }
+.inspector .inspector-body.file-pane { padding: 0; }
 .files-split-grip { position: relative; flex: none; background: var(--border-subtle); outline: none; z-index: 3; }
 .files-split.side .files-split-grip { width: 1px; cursor: col-resize; }
 .files-split.stack .files-split-grip { height: 1px; cursor: row-resize; }
@@ -261,3 +262,5 @@
 body:is(.files-split-resizing-side, .files-split-resizing-stack) .files-split-grip { background: var(--accent); }
 body.files-split-resizing-side { cursor: col-resize; user-select: none; }
 body.files-split-resizing-stack { cursor: row-resize; user-select: none; }
+/* Beside an open file the tree is too narrow for the count; its rows and the Changes tab still say it. */
+.files-split.side.has-file .files-change-summary { display: none; }

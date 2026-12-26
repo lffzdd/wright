@@ -5,15 +5,11 @@
   background: var(--ok); box-shadow: 0 0 0 2px var(--bg);
 }
 
-/* ── Terminal panel: in the inspector's lower part or under the conversation ── */
+/* ── Terminal panel under the conversation; in the side panel its tabs are the panel's own ── */
 .terminal-panel {
   position: relative; display: flex; flex-direction: column; min-height: 0;
   background: var(--bg-panel); border-top: 1px solid var(--border);
 }
-.inspector-inner > .terminal-panel { flex: 0 0 calc(var(--terminal-share, .42) * 100%); }
-.inspector-inner > .terminal-panel.collapsed { flex: 0 0 auto; }
-.inspector-inner > .terminal-panel.max { flex: 1 1 auto; border-top: 0; }
-.inspector-inner:has(> .terminal-panel.max) > :not(.terminal-panel) { display: none; }
 .conversation > .terminal-panel {
   flex: none; height: var(--terminal-height, 260px); max-height: 85%;
   box-shadow: 0 -8px 24px -20px rgba(0, 0, 0, .35);
@@ -60,7 +56,6 @@ body.terminal-resizing * { transition: none !important; }
   border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
 .terminal-tab-name > span { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
-.inspector-inner .terminal-tab-name > span { max-width: 84px; }
 .terminal-tab.agent { padding-right: 9px; }
 .terminal-tab .ic { color: var(--text-3); }
 .terminal-tab.on .ic { color: var(--accent); }

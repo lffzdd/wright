@@ -20,7 +20,6 @@ export { isWorkUse };
 type Branch = { status: "loading"; entries?: TreeEntry[] }
   | { status: "error"; error: string }
   | { status: "ready"; entries: TreeEntry[] };
-type FileMeta = { size?: number; additions?: number; deletions?: number };
 
 /** The refresh icon spins at least this long, so a fast reload still reads as one. */
 const MIN_SPIN_MS = 500;
@@ -38,18 +37,19 @@ const rowClass = (...parts: Array<string | false | undefined>) => ["tree-row fil
 
 export function FilesPanel({
   sessionKey, canReadFiles, historyOnly, accessedFiles, accessCounts, readTree, readFile, searchFiles, filePath,
-  focusLine, openFile, changes, openChanges, projectName, projectRoot, showCall, onReference,
+  focusLine, openFile, changes, openChanges, projectName, projectRoot, showCall, onReference, onKeep,
 }: {
   sessionKey: string;
   canReadFiles: boolean;
   historyOnly: boolean;
   accessedFiles: AccessedFile[];
   accessCounts: Record<string, number>;
-  fileMeta: (path: string) => FileMeta;
   readTree: (path: string) => Promise<{ entries: TreeEntry[] }>;
   readFile: (path: string) => Promise<{ content: string; binary?: boolean; picture?: string }>;
   searchFiles: (query: string) => Promise<Array<{ path: string }>>;
   filePath: string;
+  /** Gives a file a tab of its own; a double click on its row asks for it too. */
+  onKeep?: (path: string) => void;
   /** A line to scroll to and mark in the open file. */
   focusLine?: number;
   openFile: (path: string) => void;
@@ -324,7 +324,7 @@ export function FilesPanel({
   // The open file sits beside the tree (or under it when narrow), so both stay in view.
   const file = filePath ? <FilePreview path={filePath} canRead={canReadFiles} readFile={readFile} focusLine={focusLine}
     status={changeStatus.get(filePath)} usage={accessedFiles.find((item) => item.path === filePath && item.access !== "list")}
-    showCall={showCall} onClose={() => openFile("")} openChanges={openChanges} onReference={onReference} /> : undefined;
+    showCall={showCall} onKeep={onKeep && (() => onKeep(filePath))} onClose={() => openFile("")} openChanges={openChanges} onReference={onReference} /> : undefined;
   const browser = <>
     {historyOnly && !canReadFiles && <p className="hint">{tr("web.inspector_history_files")}</p>}
     <div className={`pane-head files-project-head${searchVisible ? " searching" : ""}`}>
@@ -360,7 +360,11 @@ export function FilesPanel({
     </div>
     {body()}
   </>;
-  return <div className={`files-panel${file ? " has-file" : ""}`} onKeyDown={onPanelKey}>
+  return <div className={`files-panel${file ? " has-file" : ""}`} onKeyDown={onPanelKey}
+    onDoubleClick={(event) => {
+      const row = (event.target as HTMLElement).closest<HTMLElement>("[data-path]:not([data-dir]):not(:disabled)");
+      if (row?.dataset.path) onKeep?.(row.dataset.path);
+    }}>
     <FilesSplit browser={browser} file={file} />
   </div>;
 }

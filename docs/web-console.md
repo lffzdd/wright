@@ -14,6 +14,14 @@ Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free
 
 To run a command yourself, start the message with `!`, for example `!git status`. It runs in your own shell without approval or sandbox. The agent sees the output with your next message.
 
+## The side panel
+
+**Overview** is always there. Everything else is a tab, opened from a card on the overview, a link in the conversation or the **+** menu. Each session keeps its tabs across a reload.
+
+- One click in the file tree shows the file in the **Files** tab, where the next one replaces it (its title is in italics). Double-click it, or choose the pin, to give it a tab of its own.
+- Every terminal has a tab, up to eight; closing the tab ends its shell. **Agent commands** lists what the agent ran. Right-click a terminal's tab to move the terminal under the conversation.
+- **Show below** puts a second tab under the current one, for example Changes above a terminal.
+
 ## Plan first
 
 For a large or risky change, switch the mode menu under the message box from **Agent** to **Plan**. Wright then reads the project and writes a plan, and changes nothing. To adjust the plan, reply with what should be different.

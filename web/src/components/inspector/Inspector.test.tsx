@@ -15,6 +15,7 @@ const view = (sessionId = "a", active = true): ViewState => ({
 });
 const inspector = (state: ViewState) => <Inspector state={state} sessionId={state.session.session_id} open
   close={() => undefined} />;
+const tabNames = () => [...document.querySelectorAll(".panel-tab-label")].map((item) => item.textContent);
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => { resolve = done; });
@@ -113,23 +114,32 @@ describe("Inspector cards", () => {
     render(inspector(state));
     fireEvent.click(screen.getByRole("button", { name: /^Files\s*1 used in this session$/ }));
     expect(shownPanel()).toBe("Files");
-    fireEvent.click(screen.getByRole("button", { name: "Back to overview" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
     expect(shownPanel()).toBe("Overview");
-    expect(screen.queryByRole("button", { name: "Back to overview" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Permissions/ }));
     expect(shownPanel()).toBe("Permissions");
-    expect(screen.queryByRole("button", { name: /^Switch to/ })).toBeNull();
+    // Both stay open beside the overview, and the last one closed gives way to the one before it.
+    expect(tabNames()).toEqual(["Overview", "Files", "Permissions"]);
+    fireEvent.click(screen.getByRole("button", { name: "Close Permissions" }));
+    expect(tabNames()).toEqual(["Overview", "Files"]);
+    expect(shownPanel()).toBe("Overview");
+    expect(screen.queryByRole("button", { name: "Close Overview" })).toBeNull();
   });
 
-  it("goes between Files and Changes in one step, unless both are already shown", () => {
-    render(inspector(view()));
-    openPanel("changes");
-    fireEvent.click(screen.getByRole("button", { name: "Switch to Files" }));
-    expect(shownPanel()).toBe("Files");
-    fireEvent.click(screen.getByRole("button", { name: "Switch to Changes" }));
-    expect(shownPanel()).toBe("Changes");
-    fireEvent.click(screen.getByRole("button", { name: "Show Files below" }));
-    expect(screen.queryByRole("button", { name: /^Switch to/ })).toBeNull();
+  it("opens panels from the plus as well, and finds them again after a reload", () => {
+    const { unmount } = render(inspector(view()));
+    for (const name of ["Changes", "Context"]) {
+      fireEvent.click(screen.getByRole("button", { name: "Open in a tab" }));
+      fireEvent.click(screen.getByRole("menuitem", { name }));
+    }
+    expect(tabNames()).toEqual(["Overview", "Changes", "Context"]);
+    unmount();
+    const again = render(inspector(view()));
+    expect(tabNames()).toEqual(["Overview", "Changes", "Context"]);
+    expect(shownPanel()).toBe("Context");
+    again.unmount();
+    render(inspector(view("other")));
+    expect(tabNames()).toEqual(["Overview"]);
   });
 
   it("names the changed files and opens the one that is chosen", async () => {
@@ -148,13 +158,13 @@ describe("Inspector cards", () => {
     expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(1);
   });
 
-  it("opens on the cards again after it was closed", () => {
+  it("is where it was left after it was closed", () => {
     const at = (open: boolean) => <Inspector state={view()} sessionId="a" open={open} close={() => undefined} />;
     const { rerender } = render(at(true));
     openPanel("files");
     rerender(at(false));
     rerender(at(true));
-    expect(shownPanel()).toBe("Overview");
+    expect(shownPanel()).toBe("Files");
   });
 
   it("does not read the changes while it is closed", () => {
@@ -209,7 +219,7 @@ describe("Inspector request and content state", () => {
     expect(vi.mocked(api.changes).mock.calls.length).toBe(fetches);
   });
 
-  it("shows only the selected one of Files and Changes unless split is turned on", async () => {
+  it("shows one tab at a time unless another is put below it", async () => {
     render(inspector(view()));
     const files = () => document.getElementById("inspector-panel-files") as HTMLElement;
     const changes = () => document.getElementById("inspector-panel-changes") as HTMLElement;
@@ -219,7 +229,8 @@ describe("Inspector request and content state", () => {
     expect(files().hidden).toBe(true);
     expect(document.querySelector(".inspector-split-bar")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show Files below" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show below" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Files" }));
     expect(files().hidden).toBe(false);
     expect(changes().hidden).toBe(false);
     expect(files().classList.contains("inspector-pane-secondary")).toBe(true);
@@ -230,25 +241,36 @@ describe("Inspector request and content state", () => {
     expect(shownPanel()).toBe("Files");
     expect(changes().classList.contains("inspector-pane-secondary")).toBe(true);
 
-    // Other tabs take the whole panel; the split comes back with Files or Changes.
+    // Another tab takes the upper half; the lower one stays.
     openPanel("context");
     expect(files().hidden).toBe(true);
-    expect(changes().hidden).toBe(true);
-    openPanel("files");
     expect(changes().hidden).toBe(false);
 
     fireEvent.click(screen.getAllByRole("button", { name: "Close Changes pane" }).at(-1)!);
     expect(changes().hidden).toBe(true);
     expect(document.querySelector(".inspector-split-bar")).toBeNull();
+    expect(tabNames()).toContain("Changes");
   });
 
-  it("offers the split only where there is a partner for it", () => {
+  it("keeps a file in a tab of its own on a double click, while single clicks replace one another", async () => {
+    vi.mocked(api.tree).mockResolvedValue({ path: "", entries: ["a.txt", "b.txt"].map((name) => (
+      { path: name, name, kind: "file" as const, size: 1 })) });
+    vi.spyOn(api, "file").mockImplementation(async (_id, path) => ({ path, content: `text of ${path}`, binary: false }));
     render(inspector(view()));
-    expect(screen.queryByRole("button", { name: /below/ })).toBeNull();
-    openPanel("changes");
-    expect(screen.getByRole("button", { name: "Show Files below" })).toBeTruthy();
-    openPanel("context");
-    expect(screen.queryByRole("button", { name: /below/ })).toBeNull();
+    openPanel("files");
+    fireEvent.click(await screen.findByRole("treeitem", { name: /a.txt/ }));
+    fireEvent.click(screen.getByRole("treeitem", { name: /b.txt/ }));
+    expect(tabNames()).toEqual(["Overview", "b.txt"]);
+    expect(await screen.findByText("text of b.txt")).toBeTruthy();
+
+    fireEvent.doubleClick(screen.getByRole("treeitem", { name: /b.txt/ }));
+    expect(tabNames()).toEqual(["Overview", "Files", "b.txt"]);
+    expect(shownPanel()).toBe("b.txt");
+    openPanel("files");
+    fireEvent.click(screen.getByRole("treeitem", { name: /a.txt/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep in its own tab" }));
+    expect(tabNames()).toEqual(["Overview", "Files", "b.txt", "a.txt"]);
+    expect(await screen.findByText("text of a.txt")).toBeTruthy();
   });
 
   it("keeps the scope explanation in a tooltip and a screen-reader description", async () => {
@@ -448,7 +470,7 @@ describe("Inspector files, context and visibility", () => {
     render(inspector(view()));
     openPanel("changes");
     fireEvent.click(await screen.findByRole("button", { name: "View file" }));
-    expect(shownPanel()).toBe("Files");
+    expect(shownPanel()).toBe("a.txt");
     expect(await screen.findByText("workspace bytes")).toBeTruthy();
   });
 

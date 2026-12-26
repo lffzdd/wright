@@ -1,36 +1,41 @@
 import { useState } from "react";
+import { isTerminalTab, type TabId } from "../components/inspector/panelTabs";
 
 export type TerminalPlacement = "inspector" | "bottom";
 
-const RATIO_KEY = "wright.terminal.ratio";
 const HEIGHT_KEY = "wright.terminal.height";
-export const TERMINAL_RATIO_DEFAULT = 0.42;
 export const TERMINAL_HEIGHT_DEFAULT = 260;
 
-function stored(key: string, fallback: number) {
+function storedHeight() {
   try {
-    const value = Number(localStorage.getItem(key));
-    return Number.isFinite(value) && value > 0 ? value : fallback;
+    const value = Number(localStorage.getItem(HEIGHT_KEY));
+    return Number.isFinite(value) && value > 0 ? value : TERMINAL_HEIGHT_DEFAULT;
   } catch {
-    return fallback;
+    return TERMINAL_HEIGHT_DEFAULT;
   }
 }
 
-function remember(key: string, value: number) {
-  try { localStorage.setItem(key, String(value)); } catch { /* Private browsing can disable storage. */ }
+function rememberHeight(value: number) {
+  try { localStorage.setItem(HEIGHT_KEY, String(value)); } catch { /* Private browsing can disable storage. */ }
 }
 
+/** The side panel as the terminal sees it: whether a terminal tab is in front there, and how to get to one. */
+export type TerminalHost = { showing: boolean; show: () => void; leave: () => void; close: () => void };
+
+export const terminalHost = (
+  inspector: { open: boolean; tab: TabId; close: () => void }, showTab: (tab: "terminal" | "leave-terminal") => void,
+): TerminalHost => ({
+  showing: inspector.open && isTerminalTab(inspector.tab),
+  show: () => showTab("terminal"), leave: () => showTab("leave-terminal"), close: inspector.close,
+});
+
 /**
- * Whether the terminal is open and how it sits: in the inspector's lower part or under the
- * conversation. `settingDock` is the saved choice; the panel's dock button overrides it until the
- * setting changes. Narrow screens always use the bottom, so there the dock button is not offered.
- * Opening it brings where it sits into view: the inspector, or, on narrow screens where the
- * inspector covers the page, the page. Moving it into the inspector opens that too.
+ * Where the terminal sits: as tabs of the side panel, or in a panel of its own under the conversation.
+ * `settingDock` is the saved choice; moving it overrides that until the setting changes. Narrow screens
+ * always use the bottom, where the side panel would cover it, so opening it there closes the side panel.
  */
-export function useTerminalPanel(
-  settingDock: "right" | "bottom", compact: boolean, inspector?: { open: () => void; close: () => void },
-) {
-  const [open, setOpen] = useState(false);
+export function useTerminalPanel(settingDock: "right" | "bottom", compact: boolean, host?: TerminalHost) {
+  const [bottomOpen, setBottomOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [override, setOverride] = useState<TerminalPlacement | null>(null);
@@ -40,29 +45,29 @@ export function useTerminalPanel(
     setLastSetting(settingDock);
     setOverride(null);
   }
-  const [ratio, setRatioState] = useState(() => stored(RATIO_KEY, TERMINAL_RATIO_DEFAULT));
-  const [height, setHeightState] = useState(() => stored(HEIGHT_KEY, TERMINAL_HEIGHT_DEFAULT));
+  const [height, setHeightState] = useState(storedHeight);
   const saved: TerminalPlacement = settingDock === "bottom" ? "bottom" : "inspector";
   const chosen = override ?? saved;
   const placement: TerminalPlacement = compact ? "bottom" : chosen;
+  const open = placement === "bottom" ? bottomOpen : Boolean(host?.showing);
+  const toggle = () => {
+    if (placement === "inspector") { if (open) host?.leave(); else host?.show(); return; }
+    if (!open && compact) host?.close();
+    setBottomOpen(!open);
+  };
   return {
-    open, collapsed, maximized, placement, ratio, height, canDock: !compact,
-    toggle: () => {
-      if (!open && compact) inspector?.close();
-      else if (!open && placement === "inspector") inspector?.open();
-      setOpen(!open);
-    },
-    show: () => { setOpen(true); setCollapsed(false); },
-    close: () => { setOpen(false); setMaximized(false); },
+    open, collapsed, maximized, placement, height, canDock: !compact, toggle,
+    close: () => { setBottomOpen(false); setMaximized(false); },
     toggleCollapsed: () => { setCollapsed((value) => !value); setMaximized(false); },
     toggleMaximized: () => { setMaximized((value) => !value); setCollapsed(false); },
+    /** Moves it to the other place, and shows it there. */
     switchDock: () => {
       const next = chosen === "inspector" ? "bottom" : "inspector";
-      if (next === "inspector") inspector?.open();
       setOverride(next);
+      setBottomOpen(next === "bottom");
+      if (next === "inspector") host?.show();
     },
-    setRatio: (value: number) => { setRatioState(value); remember(RATIO_KEY, value); },
-    setHeight: (value: number) => { setHeightState(value); remember(HEIGHT_KEY, value); },
+    setHeight: (value: number) => { setHeightState(value); rememberHeight(value); },
   };
 }
 

@@ -1,5 +1,5 @@
-import { ArrowBendDownLeft, ArrowUUpLeft, At, Code, GitDiff, X } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowBendDownLeft, ArrowUUpLeft, At, Code, GitDiff, PushPin, X } from "@phosphor-icons/react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { CodeView } from "../code/CodeView";
 import { OpenInEditor } from "../code/OpenInEditor";
@@ -63,7 +63,8 @@ function PreviewBody({ path, preview, focusLine, wrap, asDocument }: {
 
 /** One file's content, with its git status and links to its diff and the call that used it. */
 export function FilePreview({
-  path, canRead, readFile, focusLine, status, usage, showCall, onClose, openChanges, onReference,
+  path, canRead, readFile, focusLine, status, usage, showCall, onKeep, onClose, openChanges, onReference,
+  takesFocus = true,
 }: {
   path: string;
   canRead: boolean;
@@ -74,8 +75,12 @@ export function FilePreview({
   /** How this session used it, if it did. */
   usage?: AccessedFile;
   showCall?: (callId: string) => void;
-  /** Closes the file; the tree beside it stays. */
-  onClose: () => void;
+  /** Gives the file a tab of its own. */
+  onKeep?: () => void;
+  /** Closes the file; the tree beside it stays. A file with its own tab is closed there. */
+  onClose?: () => void;
+  /** Whether opening it moves the focus into it. */
+  takesFocus?: boolean;
   openChanges: (path: string) => void;
   onReference?: (path: string) => void;
 }) {
@@ -105,7 +110,8 @@ export function FilePreview({
     }
     return () => { current = false; };
   }, [path, canRead, readFile]);
-  useEffect(() => { ref.current?.focus(); }, [path]);
+  const opened = useEffectEvent(() => { if (takesFocus) ref.current?.focus(); });
+  useEffect(() => { opened(); }, [path]);
 
   const letter = status ? treeLetter(status) : "";
   const usageCall = usage && showCall ? usageCallId(usage) : undefined;
@@ -128,8 +134,11 @@ export function FilePreview({
       {!asDocument && !preview.binary && <button type="button" className={`icon-button sm${wrap ? " on" : ""}`} onClick={() => setWrap(!wrap)}
         aria-pressed={wrap} aria-label={tr("web.code.wrap")} title={tr("web.code.wrap")}>
         <ArrowBendDownLeft size={14} aria-hidden="true" /></button>}
-      <button type="button" className="icon-button sm" onClick={onClose} aria-label={tr("web.files.close_file")}
-        title={tr("web.files.close_file")}><X size={14} aria-hidden="true" /></button>
+      {onKeep && <button type="button" className="icon-button sm" onClick={onKeep} aria-label={tr("web.files.keep_tab")}
+        title={tr("web.files.keep_tab_hint")}><PushPin size={14} aria-hidden="true" /></button>}
+      {onClose && <button type="button" className="icon-button sm" onClick={onClose}
+        aria-label={tr("web.files.close_file")} title={tr("web.files.close_file")}>
+        <X size={14} aria-hidden="true" /></button>}
     </div>
     <PreviewBody path={path} preview={preview.path === path ? preview : {}} focusLine={focusLine} wrap={wrap}
       asDocument={asDocument} />

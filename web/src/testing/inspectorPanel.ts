@@ -1,14 +1,15 @@
 import { fireEvent } from "@testing-library/react";
-import type { InspectorTab } from "../components/inspector/InspectorHead";
+import type { InspectorTab } from "../components/inspector/panelTabs";
 
 const inspector = () => document.getElementById("workspace-inspector")!;
 
-/** What the inspector shows, by its heading. */
-export const shownPanel = () => inspector().querySelector(".inspector-head h2")?.textContent;
+/** What the inspector shows, by its tab. */
+export const shownPanel = () => inspector().querySelector('[role="tab"][aria-selected="true"] .panel-tab-label')?.textContent;
 
-/** Goes to a panel the way a person does: back to the cards, then through the card that opens it. */
+/** Goes to a panel the way a person does: its tab, or else the card on the overview that opens it. */
 export function openPanel(tab: InspectorTab) {
-  const back = inspector().querySelector('.inspector-head [aria-label="Back to overview"]');
-  if (back) fireEvent.click(back);
-  if (tab !== "task") fireEvent.click(inspector().querySelector(`button[data-panel="${tab}"]`)!);
+  const opened = inspector().querySelector(`[role="tab"][data-tab="${tab}"]`);
+  if (opened) { fireEvent.click(opened); return; }
+  fireEvent.click(inspector().querySelector('[role="tab"][data-tab="task"]')!);
+  fireEvent.click(inspector().querySelector(`button[data-panel="${tab}"]`)!);
 }

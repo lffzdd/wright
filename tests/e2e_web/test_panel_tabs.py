@@ -1,0 +1,70 @@
+"""The side panel's tabs: files and shells of their own, two at once, and the same ones after a reload."""
+
+from __future__ import annotations
+
+import sys
+
+import pytest
+
+from .conftest import ENABLED
+
+pytestmark = pytest.mark.skipif(not ENABLED, reason="set WRIGHT_E2E_WEB=1 to run browser end-to-end tests")
+
+
+def _names(page) -> list[str]:
+    return page.locator(".panel-tab-label").all_inner_texts()
+
+
+def _add(page, name: str) -> None:
+    page.get_by_role("button", name="Open in a tab").click()
+    page.get_by_role("menuitem", name=name).click()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the console's shells need a Unix terminal")
+def test_files_and_shells_get_tabs_that_survive_a_reload(stack, console):
+    page = console.page
+    console.new_task()
+    stack.script([{"content": "Hello.", "finish_reason": "stop"}])
+    console.send("say hello")
+    _add(page, "Files")
+    source = page.locator('[role="treeitem"]', has_text="src").first
+    if source.get_attribute("aria-expanded") != "true":
+        source.click()
+    calc = page.locator('.files-tree [role="treeitem"]', has_text="calc.py").first
+    calc.click()
+    page.get_by_role("tab", name="calc.py").wait_for()
+    calc.dblclick()
+    page.get_by_role("tabpanel", name="calc.py").wait_for()
+    assert _names(page) == ["Overview", "Files", "calc.py"]
+
+    _add(page, "Terminal")
+    shell = page.locator('[role="tab"][data-tab^="shell:"]')
+    shell.wait_for()
+    # The cursor is in the shell at once: what is typed runs there.
+    page.locator(".xterm-helper-textarea:focus").wait_for(state="attached")
+    page.keyboard.type("echo typed > from-shell.txt\n")
+    made = stack.workspace / "from-shell.txt"
+    for _ in range(60):
+        if made.exists():
+            break
+        page.wait_for_timeout(250)
+    assert made.read_text().strip() == "typed"
+
+    # Any two tabs share the panel, one above the other.
+    page.get_by_role("tab", name="calc.py").click()
+    page.get_by_role("button", name="Show below").click()
+    name = shell.locator(".panel-tab-label").inner_text()
+    page.get_by_role("menuitem", name=name).click()
+    upper = page.get_by_role("tabpanel", name="calc.py").bounding_box()
+    lower = page.get_by_role("tabpanel", name=name).bounding_box()
+    assert upper["height"] > 100 and lower["height"] > 100
+    assert upper["y"] + upper["height"] <= lower["y"]
+
+    before = _names(page)
+    page.reload()
+    page.get_by_role("tabpanel", name="calc.py").wait_for()
+    shell.wait_for()
+    assert _names(page) == before
+    shell.click(button="middle")
+    shell.wait_for(state="detached")
+    assert _names(page) == ["Overview", "Files", "calc.py"]

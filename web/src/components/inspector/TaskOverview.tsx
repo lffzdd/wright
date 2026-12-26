@@ -4,7 +4,7 @@ import { getLocale, useT } from "../../i18n";
 import type { PlanStep, ViewState, WaitReason } from "../../types";
 import { formatElapsed } from "../../numbers";
 import { givenGoal } from "../session/session";
-import type { InspectorTab } from "./InspectorHead";
+import type { InspectorTab } from "./panelTabs";
 import { StatusCard } from "./StatusCard";
 
 const ACTIVE_STEP = ["in_progress", "running", "active"];
