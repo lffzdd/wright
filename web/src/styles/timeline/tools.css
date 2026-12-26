@@ -310,6 +310,7 @@ a.web-hit-title:hover { color: var(--accent); }
 /* Tool rows: icon, arguments, meta and status. */
 .tool-ic { background: var(--bg-card-secondary); }
 .tool-arg-dim { color: var(--text-muted); }
+.tool-arg-note { margin-right: 8px; font: 13px var(--font-sans); }
 .tool-meta-part + .tool-meta-part::before { content: " · "; white-space: pre; }
 .search-hit-path { color: var(--accent); }
 .search-hit-line { color: var(--text-muted); }

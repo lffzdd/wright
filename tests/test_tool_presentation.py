@@ -224,3 +224,10 @@ def test_a_row_says_what_an_id_stands_for(name, arguments, data, display, subjec
     assert f" · {subject}" in _tool_title(tool)
     said = _console(name, arguments, ToolResult.success(data, display=display))
     assert f" · {subject}" in said
+
+
+def test_a_long_command_is_named_in_the_agents_words():
+    arguments = {"command": "python3 - <<'PY'\nimport sqlite3\nPY", "description": "Revenue by city"}
+    title, body = _tui("shell", arguments, _ran(0, "1\n"))
+    assert title.startswith("✓ shell · Revenue by city") and "import sqlite3" in body
+    assert "shell · Revenue by city · $ python3 - <<'PY' import sqlite3" in _console("shell", arguments, _ran(0, "1\n"))

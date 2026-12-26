@@ -121,6 +121,7 @@ body.terminal-resizing * { transition: none !important; }
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font: 12px var(--font-mono); background: none; padding: 0;
 }
+span.agent-command-text { font: var(--text-sm) var(--font-sans); }
 .agent-command-chevron { flex: none; color: var(--text-3); transition: transform .15s; }
 .agent-command.open .agent-command-chevron { transform: rotate(90deg); }
 .agent-command-meta {
@@ -144,6 +145,8 @@ body.terminal-resizing * { transition: none !important; }
   border-top: 1px solid var(--border); background: var(--term-bg); color: var(--term-fg);
   font: 12px/1.6 var(--font-mono); white-space: pre-wrap; word-break: break-all;
 }
+
+.agent-command-full { color: var(--text-3); }
 
 /* ── A user shell ── */
 .shell-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--term-bg); }

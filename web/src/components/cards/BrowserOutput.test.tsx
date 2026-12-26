@@ -89,6 +89,14 @@ it("links what a command serves and warns when the network can reach it", () => 
   expect(view.querySelector(".served-exposed")?.textContent).toContain("5173");
 });
 
+it("names an inline script in the agent's words, with the command behind them", () => {
+  const command = "python3 - <<'PY'\nimport sqlite3\nPY";
+  const view = card("shell", { command, description: "Revenue by city" }, { returncode: 0, output: "1" });
+  expect(view.querySelector(".tool-arg-note")?.textContent).toBe("Revenue by city");
+  expect(view.querySelector(".tool-arg")?.getAttribute("title")).toBe(command);
+  expect(view.querySelector(".term-cmd")?.textContent).toContain("import sqlite3");
+});
+
 it("says that something runs on after a command that ended", () => {
   const view = card("shell", { command: "npm start &" }, { command_id: "cmd_1", returncode: 0, left_running: true, output: "" });
   expect(view.querySelector(".denied-pill")?.textContent).toBe("Moved to background");

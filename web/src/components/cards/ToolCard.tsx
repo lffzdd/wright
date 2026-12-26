@@ -15,7 +15,7 @@ import {
   exitCode, isDirectoryTool, referenceToolCompact, referenceToolKind, toolCategory, toolFamily, toolIcon, toolLabel,
   withoutExitLine,
 } from "./toolKinds";
-import { arg, asRecord, failureText, resultSubject, textOf } from "./values";
+import { arg, asRecord, commandNote, failureText, resultSubject, textOf } from "./values";
 import { formatDuration } from "../../numbers";
 
 /** Prefer ToolResult.display.diff, then data.diff for older sessions. */
@@ -75,10 +75,15 @@ function pictureSize(source: Record<string, unknown> | null | undefined): string
 }
 
 /** The call's argument in the header: the command, or the pattern and path it worked on. */
-function ToolArg({ family, command, pattern, path }: {
-  family: string; command: string; pattern: string; path: string;
+function ToolArg({ family, command, note, pattern, path }: {
+  family: string; command: string; note: string; pattern: string; path: string;
 }) {
-  if (family === "shell") return command ? <span className="tool-arg mono" title={command}>{command}</span> : null;
+  if (family === "shell") {
+    return command ? <span className="tool-arg mono" title={command}>
+      {note && <span className="tool-arg-note">{note}</span>}
+      {note ? <span className="tool-arg-dim">{command}</span> : command}
+    </span> : null;
+  }
   if (!pattern && !path) return null;
   return <span className="tool-arg mono" title={[pattern, path].filter(Boolean).join(" ")}>
     {pattern}{pattern && path ? <span className="tool-arg-dim"> {path}</span> : path}
@@ -208,7 +213,7 @@ export const ToolCard = memo(function ToolCard({
         onClick={() => setToggled(!(toggled ?? open))}>
         <span className="tool-ic" aria-hidden="true"><Icon size={14} /></span>
         <span className="tool-name">{toolLabel(name)}</span>
-        <ToolArg family={family} command={command} pattern={pattern} path={path} />
+        <ToolArg family={family} command={command} note={commandNote(args)} pattern={pattern} path={path} />
         <span className="tool-meta">
           {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
           <ApprovalTag approval={approval} audit={audit} />
@@ -265,6 +270,8 @@ function timelineTool(item: TimelineItem): ToolState {
 export type ShellCall = {
   callId: string; command: string; phase: string; code: number | null; output: string; durationMs: number | null;
   refused: boolean;
+  /** What the agent said it does, for a long one. */
+  note?: string;
   /** Set when the call left the command running. */
   backgroundId: string | null;
   /** The command it left running is over. */
@@ -286,7 +293,7 @@ export function shellCallFromTimeline(item: TimelineItem): ShellCall {
   const data = tool.data && typeof tool.data === "object" ? tool.data as Record<string, unknown> : null;
   const command = item.arguments?.command ?? item.arguments?.cmd;
   return {
-    callId: tool.call_id, command: typeof command === "string" ? command : "", phase: item.phase ?? "",
+    callId: tool.call_id, command: typeof command === "string" ? command : "", note: commandNote(item.arguments), phase: item.phase ?? "",
     code: exitCode(data, null), output: toolOutput(tool), durationMs: item.duration_ms ?? null,
     refused: Boolean(refusalOf(item.phase, tool.data)), backgroundId: backgroundId(data),
   };

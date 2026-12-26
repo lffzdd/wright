@@ -33,12 +33,14 @@ def execute_command(
     network: bool = False,
     ports: list[int] | None = None,
     outside_sandbox: bool = False,
+    description: str = "",
     runtime: ToolRuntime | None = None,
 ) -> ToolResult:
     """执行 shell 命令。启动、输出、后台转换和清理由命令运行时负责。"""
     if not command.strip():
         return ToolResult.fail("command is empty; nothing was run")
-    del network, ports, outside_sandbox  # The immutable grant alone controls isolation and networking.
+    # The immutable grant alone controls isolation and networking; the description is for whoever watches.
+    del network, ports, outside_sandbox, description
     capabilities = runtime.capabilities if runtime is not None else None
     commands = capabilities.commands if capabilities is not None else None
     if runtime is None or commands is None or capabilities is None:
@@ -148,6 +150,13 @@ execute_command_tool = Tool(
                 "type": "string",
                 "minLength": 1,
                 "description": "The shell command to execute",
+            },
+            "description": {
+                "type": "string",
+                "description": (
+                    "What it does, in a few words of the user's language, for the list of steps they follow. "
+                    "For inline scripts and other long commands; leave it out when the command says it itself"
+                ),
             },
             "network": {"type": "boolean", "default": False, "description": "Ask up front to let this command reach any public host (no per-host questions); requires separate approval and keeps file isolation. Not needed to install packages from the usual registries. On Windows it is the only way to get network access."},
             "outside_sandbox": {

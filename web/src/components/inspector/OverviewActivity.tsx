@@ -119,9 +119,9 @@ export function CommandActivity({ calls, onFix, locate }: {
     {runningFirst(calls, (call) => callWaiting(call) || callRunning(call)).map((call) => {
       const open = opened === call.callId;
       return <div key={call.callId}>
-        <ActivityRow tone={commandTone(call)} status={commandStatus(call, tr)} code title={call.command}
+        <ActivityRow tone={commandTone(call)} status={commandStatus(call, tr)} code={!call.note} title={call.command}
           expanded={open} onClick={() => setOpened(open ? null : call.callId)} onLocate={locate(call)}>
-          {call.command}</ActivityRow>
+          {call.note || call.command}</ActivityRow>
         {open && <CommandDetail call={call} onFix={onFix} />}
       </div>;
     })}

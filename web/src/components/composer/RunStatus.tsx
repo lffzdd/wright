@@ -23,7 +23,7 @@ function toolActivity(tool: ToolState): RunActivity {
   switch (toolCategory(tool.name)) {
     case "edits": return { key: "web.run.editing", target: path };
     case "commands":
-    case "background": return { key: "web.run.running_command", target: argText(args, ["command", "cmd"]) };
+    case "background": return { key: "web.run.running_command", target: argText(args, ["description", "command", "cmd"]) };
     case "reads": return { key: "web.run.reading", target: path };
     case "directories": return { key: "web.run.listing", target: path };
     case "searches": return { key: "web.run.searching", target: argText(args, ["pattern", "query", "regex", "symbol"]) };

@@ -226,6 +226,8 @@ class ConsoleRenderer(Renderer):
         known = result_subject(name, settled.get("data"), settled.get("display"), max(20, room))
         if subject := known or call_subject(name, arguments, max(20, room)):
             title.append(f" · {subject}")
+        if name == "shell" and arguments.get("description"):
+            title.append(f" · {call_subject(name, {'command': arguments.get('command')}, max(20, room))}", style="dim")
 
         result = result_outcome(name, block.result)
         if block.agent is not None:

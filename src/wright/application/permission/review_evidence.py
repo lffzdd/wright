@@ -85,7 +85,7 @@ def _action(request: PermissionRequest, connection: str) -> dict[str, Any]:
     prompt, access = request.prompt, request.access
     action: dict[str, Any] = {
         "tool": prompt.tool_name,
-        "arguments": dict(request.arguments),
+        "arguments": _without_note(prompt.tool_name, request.arguments),
         "operations": sorted(access.operations),
         "directory": request.cwd.value,
         "asked_because": prompt.reason,
@@ -154,7 +154,7 @@ def _call(session: Session, identity: str, action: str) -> dict[str, Any] | None
         return {"question_from_agent": str(answer.get("question") or "")[:1000], "user_answer": str(answer.get("answer") or "")}
     if name == "ask_user" or (result is not None and result.ok and audit.get("read_only")):
         return None
-    arguments = json.dumps(execution.call.arguments, ensure_ascii=False)
+    arguments = json.dumps(_without_note(name, execution.call.arguments), ensure_ascii=False)
     limit = _CALL_LIMIT
     written = _written_file(*called_tool(name, execution.call.arguments))
     if written and written in action:
@@ -164,6 +164,11 @@ def _call(session: Session, identity: str, action: str) -> dict[str, Any] | None
     # Results are recorded once per step, so a call without one belongs to this step.
     outcome = "same step as the action below" if result is None else _outcome(result.ok, audit)
     return {"agent_action": name, "arguments": arguments, "outcome": outcome}
+
+
+def _without_note(tool: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The agent's own account of a command must not speak for it."""
+    return {key: value for key, value in arguments.items() if (tool, key) != ("shell", "description")}
 
 
 def _written_file(name: str, arguments: Mapping[str, Any]) -> str:

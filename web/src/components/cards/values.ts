@@ -42,3 +42,8 @@ export function resultSubject(name: string, data: unknown, display: unknown): st
     : (display as { subject?: unknown } | null | undefined)?.subject;
   return typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
 }
+
+/** The agent's own words for a long command, such as an inline script; empty when it gave none. */
+export function commandNote(args?: Record<string, unknown>): string {
+  return arg(args, ["command", "cmd"]) ? arg(args, ["description"]).replace(/\s+/g, " ") : "";
+}

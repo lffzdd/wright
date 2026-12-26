@@ -46,7 +46,10 @@ export function CommandMeta({ call, onShow, onRun, onFix }: Actions & { call: Sh
 
 export function CommandOutput({ call }: { call: ShellCall }) {
   const tr = useT();
-  return <pre className="term-body agent-command-output">{call.output || tr("web.terminal.no_output")}</pre>;
+  return <pre className="term-body agent-command-output">
+    {call.note && <span className="agent-command-full">{`$ ${call.command}\n\n`}</span>}
+    {call.output || tr("web.terminal.no_output")}
+  </pre>;
 }
 
 function CommandRow({ call, open, onToggle, ...actions }: Actions & {
@@ -59,7 +62,8 @@ function CommandRow({ call, open, onToggle, ...actions }: Actions & {
   return <li className={`agent-command ${state}${open ? " open" : ""}`}>
     <button type="button" className="agent-command-title" aria-expanded={open} onClick={onToggle}>
       <span className="agent-command-status"><StatusIcon call={call} /></span>
-      <code className="agent-command-text" title={call.command}>{call.command}</code>
+      {call.note ? <span className="agent-command-text" title={call.command}>{call.note}</span>
+        : <code className="agent-command-text" title={call.command}>{call.command}</code>}
       <Icon name="chevron" size={12} className="agent-command-chevron" />
     </button>
     <CommandMeta call={call} {...actions} />

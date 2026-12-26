@@ -55,6 +55,8 @@ def call_subject(name: str, arguments: dict[str, Any], width: int = 36) -> str:
 
     if name == "spawn_agent":
         return shortened(text("title", "task"), width)
+    if name == "shell" and text("command") and (said := text("description")):
+        return shortened(said, width)
     if command := text("command"):
         return f"$ {shortened(command, width)}"
     if name == "code_lookup" and text("symbol"):
