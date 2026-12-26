@@ -220,7 +220,8 @@ def test_a_side_question_is_answered_while_the_task_runs(stack, console):
     stop = page.get_by_role("button", name="Stop", exact=False).first
     stop.wait_for()
     try:
-        page.locator(".composer").get_by_role("button", name="Ask a side question").click()
+        page.get_by_role("button", name="Open in a tab").click()
+        page.get_by_role("menuitem", name="Side question").click()
         page.get_by_role("textbox", name="Ask on the side").fill("What are you doing?")
         page.keyboard.press("Enter")
         page.locator(".aside-answer").get_by_text("I am still working.").wait_for()

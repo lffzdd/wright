@@ -143,7 +143,7 @@
   .workspace-grid[data-sidebar="open"] .conversation-head .head-sep { display: none; }
 }
 /* The inspector has the terminal's button. */
-@media (max-width: 600px) { .conversation-head .terminal-toggle { display: none; } }
+@media (max-width: 600px) { .conversation-head .download-conversation { display: none; } }
 /* With room for all, a long title gives way: it is the part that reads well when cut.
    Beside open panels the title needs the room itself: the session list names the project
    and the branch, and the Changes tab counts the files. */

@@ -4,8 +4,8 @@ import { api } from "../../api";
 const POLL_MS = 2000;
 
 /**
- * Whether a command is running in one of the project's shells, for the header's dot while the terminal
- * is closed (open, the panel's own sockets report it). Polls only while the project has shells.
+ * Whether a command is running in one of the project's shells, so the uncommitted files are read again when it
+ * ends. Not needed while the terminal is open: its own sockets report it. Polls only while the project has shells.
  */
 export function useShellsBusy(projectId: string | null, watching: boolean) {
   const [busy, setBusy] = useState(false);

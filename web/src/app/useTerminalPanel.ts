@@ -50,13 +50,18 @@ export function useTerminalPanel(settingDock: "right" | "bottom", compact: boole
   const chosen = override ?? saved;
   const placement: TerminalPlacement = compact ? "bottom" : chosen;
   const open = placement === "bottom" ? bottomOpen : Boolean(host?.showing);
+  const show = () => {
+    if (placement === "inspector") { host?.show(); return; }
+    if (compact) host?.close();
+    setBottomOpen(true);
+  };
   const toggle = () => {
-    if (placement === "inspector") { if (open) host?.leave(); else host?.show(); return; }
-    if (!open && compact) host?.close();
-    setBottomOpen(!open);
+    if (!open) show();
+    else if (placement === "inspector") host?.leave();
+    else setBottomOpen(false);
   };
   return {
-    open, collapsed, maximized, placement, height, canDock: !compact, toggle,
+    open, collapsed, maximized, placement, height, canDock: !compact, show, toggle,
     close: () => { setBottomOpen(false); setMaximized(false); },
     toggleCollapsed: () => { setCollapsed((value) => !value); setMaximized(false); },
     toggleMaximized: () => { setMaximized((value) => !value); setCollapsed(false); },

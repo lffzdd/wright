@@ -184,6 +184,11 @@ describe("useTerminalPanel", () => {
     expect(result.current.open).toBe(true);
     expect(side.close).toHaveBeenCalledTimes(1);
     expect(side.show).not.toHaveBeenCalled();
+    // Asked for again from the side panel's menu it stays; only the shortcut closes it.
+    act(() => result.current.show());
+    expect(result.current.open).toBe(true);
+    act(() => result.current.toggle());
+    expect(result.current.open).toBe(false);
   });
 
   it("offers no dock button where the terminal can only sit at the bottom", () => {

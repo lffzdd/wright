@@ -38,7 +38,6 @@ import type { SectionId } from "./components/panels/settings/entries";
 import { BranchChip, ConversationHeader } from "./components/session/ConversationHeader";
 import { WelcomePane } from "./components/session/WelcomePane";
 import { SessionTerminal } from "./components/terminal/SessionTerminal";
-import { TerminalToggle } from "./components/terminal/TerminalToggle";
 import { useShellsBusy } from "./components/terminal/useShellsBusy";
 import { terminalHost, useTerminalPanel } from "./app/useTerminalPanel";
 import { ContextRing } from "./components/session/ContextRing";
@@ -220,8 +219,6 @@ export default function App() {
   const terminalNode = selected && state && terminal.placement === "bottom" && terminal.open ? <SessionTerminal panel={terminal} state={state}
     projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt}
     onCommandEnd={git.refresh} /> : null;
-  const terminalToggle = state && <TerminalToggle state={state} open={terminal.open}
-    shellBusy={shellsBusy} onToggle={terminal.toggle} />;
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
     draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName}
     railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
@@ -303,7 +300,7 @@ export default function App() {
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}
-            onRename={(title) => renameSession(state.session, title)} terminalToggle={terminalToggle}
+            onRename={(title) => renameSession(state.session, title)}
             inspector={selected ? { shown: inspectorShown, toggle: toggleInspector } : undefined} />
           <OpenFileContext.Provider value={openFileAt}><OpenSubagentContext.Provider value={openSubagent}>
           <Timeline
@@ -354,7 +351,7 @@ export default function App() {
               permissionMode={state.session.permission_mode ?? "default"}
               executionMode={state.session.execution_mode ?? "sandbox"}
               onPolicy={actions.updatePolicy}
-              onPermissionPanel={() => showInspectorTab("permissions")} onAside={() => showInspectorTab("aside")}
+              onPermissionPanel={() => showInspectorTab("permissions")}
               submit={(commandId, prompt, attachmentIds, documentIds, references) => browsing === "live"
                 ? sendCommand({ type: "turn.submit", command_id: commandId, prompt, attachment_ids: attachmentIds, document_ids: documentIds ?? [], references: references ?? [] })
                 : actions.beginTurn(
@@ -383,7 +380,7 @@ export default function App() {
         focusPath={focus.fileFocus?.path} focusLine={focus.fileFocus?.line} focusRequest={focus.fileFocus?.request}
         uncommitted={git.uncommitted} onFilesChanged={git.refreshNow} tabRequest={focus.tabRequest}
         subagentRequest={focus.subagentFocus} showCall={(callId) => showMessage({ callId })}
-        showMessage={showMessage} terminalToggle={terminalToggle} shortcuts={ui.shortcuts}
+        showMessage={showMessage} onTerminal={terminal.show} shortcuts={ui.shortcuts}
         terminal={terminal.placement === "inspector" ? { projectId: selectedProjectId || null, onCommandEnd: git.refresh, onMoveOut: terminal.switchDock } : null}
         onResume={actions.resumeSelected} onFeedback={appendPrompt} onCommand={setDraftCommand}
         onReference={(path) => toComposer((current) => withFileReference(current, path, selectedProjectId))}

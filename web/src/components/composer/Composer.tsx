@@ -1,4 +1,4 @@
-import { ArrowUp, At, CaretDown, ChatCircleDots, ChatsCircle, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, ShieldCheck, ShieldWarning, Square, Warning } from "@phosphor-icons/react";
+import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, ShieldCheck, ShieldWarning, Square, Warning } from "@phosphor-icons/react";
 import { FormEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelOverview } from "../../types";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
@@ -82,7 +82,7 @@ export function ComposerHints({ sendWithModifier = false }: { sendWithModifier?:
 
 export function Composer({
   sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running, models = [], currentModel = "", modelOverview, interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onPermissionPanel, onModel, effort, onEffort, onManageModels, onPolicy,
-  onAside, projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment, git = false, workLabel = "", context, mcpServers,
+  projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment, git = false, workLabel = "", context, mcpServers,
 }: {
   sessionId: string;
   connection: ViewState["connection"];
@@ -108,7 +108,6 @@ export function Composer({
   /** Opens the rules and grants behind the permission mode. */
   onPermissionPanel?: () => void;
   /** Opens the side conversation. */
-  onAside?: () => void;
   projectId?: string | null;
   chooseEnvironment?: boolean;
   deferUploads?: boolean;
@@ -351,8 +350,6 @@ export function Composer({
         placement="above" wide menuHeader={tr("web.model_menu_h")} menuItems={modelMenuItems} onChange={onModel} />}
       {!onModel && currentModel && <span className="composer-model-static pill">{currentModel}</span>}
       <span className="spacer" />
-      {onAside && <button type="button" className="icon-button" title={tr("web.aside.open")}
-        aria-label={tr("web.aside.open")} onClick={onAside}><ChatsCircle size={16} /></button>}
       {context && <span className="ctx-btn">{context}</span>}
       {running && !hasInput && <button type="button" className="send-button send stop" title={`${tr("web.stop")} (${tr("web.shortcut_key", { key: "." })})`} aria-label={tr("web.stop")} onClick={() => { cancel().catch(() => undefined); }}><Square size={12} weight="fill" /></button>}
       {(!running || hasInput) && <button className="send-button send" title={draft.phase === "unknown" ? tr("web.retry") : tr("web.send")} aria-label={draft.phase === "unknown" ? tr("web.retry") : tr("web.send")} disabled={uploading || draft.phase === "awaiting" || !hasInput}><ArrowUp size={15} weight="bold" /></button>}

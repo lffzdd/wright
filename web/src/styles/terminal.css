@@ -1,10 +1,3 @@
-/* ── Its button, in the header and the side panel; the dot says a command runs while it is closed ── */
-.terminal-toggle { position: relative; }
-.terminal-toggle.busy::before {
-  content: ""; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--ok); box-shadow: 0 0 0 2px var(--bg);
-}
-
 /* ── Terminal panel under the conversation; in the side panel its tabs are the panel's own ── */
 .terminal-panel {
   position: relative; display: flex; flex-direction: column; min-height: 0;

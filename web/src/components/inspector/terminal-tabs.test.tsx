@@ -21,9 +21,10 @@ const shell = (id: string, busy = false): UserTerminal => ({
   terminal_id: id, title: `zsh ${id}`, shell: "zsh", cwd: "/p", created_at: 1, running: true, busy, exit_code: null,
 });
 const onMoveOut = vi.fn();
+const onTerminal = vi.fn();
 const panel = (tab?: RequestedTab, request = 1, here = true) => <Inspector state={state} sessionId="s" open
   close={() => undefined} tabRequest={tab && { tab, request }}
-  terminal={here ? { projectId: "p", onMoveOut } : null} />;
+  terminal={here ? { projectId: "p", onMoveOut } : null} onTerminal={onTerminal} />;
 const tabNames = () => [...document.querySelectorAll(".panel-tab-label")].map((item) => item.textContent);
 
 beforeEach(() => {
@@ -92,5 +93,10 @@ it("takes its tabs away when the terminal moves under the conversation", async (
   fireEvent.click(screen.getByRole("menuitem", { name: "Move under the conversation" }));
   expect(onMoveOut).toHaveBeenCalled();
   rerender(panel("terminal", 1, false));
+  expect(tabNames()).toEqual(["Overview"]);
+  // The plus still leads to it, where it is now.
+  fireEvent.click(screen.getByRole("button", { name: "Open in a tab" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Terminal/ }));
+  expect(onTerminal).toHaveBeenCalledTimes(1);
   expect(tabNames()).toEqual(["Overview"]);
 });

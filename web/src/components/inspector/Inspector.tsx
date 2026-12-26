@@ -1,6 +1,6 @@
 import {
   useEffect, useEffectEvent, useRef, useState,
-  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
+  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent,
 } from "react";
 import { api } from "../../api";
 import type { Shortcut } from "../../app/shortcuts";
@@ -52,7 +52,7 @@ const staysMounted = (id: TabId) => id === "files" || id === "changes" || id.inc
 export function Inspector({
   onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
   focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onCommand, onReference, showCall,
-  showMessage, terminal = null, terminalToggle, uncommitted = null, onFilesChanged, view, shortcuts,
+  showMessage, terminal = null, onTerminal, uncommitted = null, onFilesChanged, view, shortcuts,
 }: {
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
@@ -75,7 +75,8 @@ export function Inspector({
   showMessage?: (target: MessageTarget) => void;
   /** Set while the terminal sits here, each shell in a tab. */
   terminal?: PanelTerminal | null;
-  terminalToggle?: ReactNode;
+  /** Opens the terminal where it is, when that is not here. */
+  onTerminal?: () => void;
   /** Uncommitted files in the session's directory, the header's own number; null when unknown. */
   uncommitted?: number | null;
   /** The Changes panel found or made changes the count does not have yet. */
@@ -191,7 +192,8 @@ export function Inspector({
   const { files: accessedFiles, counts: accessCounts } = mergeAccessed(state.accessed_files ?? [], executionRoot);
   const projectName = normalizeRoot(executionRoot ?? "").split("/").pop() ?? "";
   const workFiles = accessedFiles.filter(isWorkUse).length;
-  const panes = usePanelTabItems({ tabs, terminal: terminal && shells, onMoveTerminal: terminal?.onMoveOut, filePath,
+  const panes = usePanelTabItems({
+    tabs, terminal: terminal && shells, onTerminal, onMoveTerminal: terminal?.onMoveOut, filePath,
     keepFile, uncommitted: uncommitted ?? 0, changes, shortcuts });
   const closeTab = (id: TabId) => {
     const shell = shellIdOf(id);
@@ -232,7 +234,7 @@ export function Inspector({
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
     <InspectorTabs items={panes.items} active={active} lower={lower} onShow={chooseTab} onClose={closeTab}
-      onSplit={tabs.split} add={panes.add} below={panes.below} onClosePanel={close} terminalToggle={terminalToggle} />
+      onSplit={tabs.split} add={panes.add} below={panes.below} onClosePanel={close} />
     <FileContext.Provider value={files}><div ref={panesRef} className={`inspector-panes${lower ? " split" : ""}`}>
     {shows("task") && <div {...pane("task", "inspector-pane")} id={undefined}>
       <OverviewPanel state={state} live={livePlan} subagentId={subagentId}

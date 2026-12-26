@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useT } from "../../i18n";
 import { Icon, type IconName } from "../ui/Icon";
 import { InlineRename } from "../ui/InlineRename";
@@ -74,7 +74,7 @@ function walkTabs(event: KeyboardEvent<HTMLElement>) {
 
 /** The panel's top bar: the open tabs, what else can be opened, the split, and the way out. */
 export function InspectorTabs({
-  items, active, lower, onShow, onClose, onSplit, add, below, onClosePanel, terminalToggle,
+  items, active, lower, onShow, onClose, onSplit, add, below, onClosePanel,
 }: {
   /** The overview first. */
   items: TabItem[];
@@ -87,7 +87,6 @@ export function InspectorTabs({
   add: () => MenuEntry[];
   below: () => MenuEntry[];
   onClosePanel: () => void;
-  terminalToggle?: ReactNode;
 }) {
   const tr = useT();
   const [menu, setMenu] = useState<{ item: TabItem; anchor: Anchor; rename?: () => void } | null>(null);
@@ -115,7 +114,6 @@ export function InspectorTabs({
         aria-label={splitLabel} title={splitLabel}><Icon name="panelBottom" size={16} /></button>
         : <MenuButton label={splitLabel} title={splitLabel} items={below} header={splitLabel}
           className="icon-button inspector-split-toggle"><Icon name="panelBottom" size={16} /></MenuButton>}
-      {terminalToggle}
       <button type="button" className="icon-button" onClick={onClosePanel} aria-label={tr("web.close_inspector")}
         title={tr("web.close_inspector")}><Icon name="x" size={16} /></button>
     </div>

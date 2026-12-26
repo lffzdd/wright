@@ -16,11 +16,13 @@ const nameOf = (path: string) => splitPath(path)[1];
 
 /** The panel's tabs as they are drawn, and what its menus offer. */
 export function usePanelTabItems({
-  tabs, terminal, onMoveTerminal, filePath, keepFile, uncommitted, changes, shortcuts,
+  tabs, terminal, onTerminal, onMoveTerminal, filePath, keepFile, uncommitted, changes, shortcuts,
 }: {
   tabs: InspectorTabsState;
   /** Missing while the terminal sits elsewhere. */
   terminal: ReturnType<typeof useTerminalTabs> | null;
+  /** Opens it there. */
+  onTerminal?: () => void;
   onMoveTerminal?: () => void;
   /** The file the Files tab shows, until the next one. */
   filePath: string;
@@ -66,11 +68,13 @@ export function usePanelTabItems({
   const page = (pick: (id: TabId) => void): MenuEntry => ({
     label: tr("web.tab.page"), icon: <Icon name="globe" size={15} />, onSelect: () => pick("page:"),
   });
+  const here = terminal?.shells.available === false ? undefined : terminal?.open;
+  const openTerminal = terminal ? here : onTerminal;
   const add = (): MenuEntry[] => [
     open("changes", tabs.show), open("files", tabs.show),
-    ...(terminal && terminal.shells.available !== false ? [{
+    ...(openTerminal ? [{
       label: tr("web.terminal.title"), icon: <Icon name="terminal" size={15} />, end: keys("terminal"),
-      onSelect: terminal.open,
+      onSelect: openTerminal,
     }] : []),
     page(tabs.show), open("aside", tabs.show), "separator",
     ...(terminal ? [open("agent", tabs.show)] : []), open("context", tabs.show), open("permissions", tabs.show),

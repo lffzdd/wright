@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { ViewState } from "../../types";
 import { PanelIcon } from "../ui/chromeIcons";
-import { ConversationMenu } from "./ConversationMenu";
 import { HeaderTitle } from "./HeaderTitle";
+import { TakeConversation } from "./TakeConversation";
 
 /** The checked-out branch and every uncommitted file there; `null` is unknown and shows no number. */
 export function BranchChip({ branch, uncommitted }: { branch: string; uncommitted: number | null }) {
@@ -62,8 +62,7 @@ function StatusPill({ state }: { state: ViewState }) {
 }
 
 export function ConversationHeader({
-  state, title, projectName, railToggle, branchChip, onBeginRename, onRename,
-  terminalToggle, inspector,
+  state, title, projectName, railToggle, branchChip, onBeginRename, onRename, inspector,
 }: {
   state: ViewState;
   title: string;
@@ -72,7 +71,6 @@ export function ConversationHeader({
   branchChip: ReactNode;
   onBeginRename: () => void;
   onRename: (title: string) => void;
-  terminalToggle: ReactNode;
   /** Absent while no session is selected. */
   inspector?: { shown: boolean; toggle: () => void };
 }) {
@@ -90,8 +88,7 @@ export function ConversationHeader({
     <span className="spacer" />
     <div className="task-status">
       <StatusPill state={state} />
-      <ConversationMenu title={title} timeline={state.timeline || []} />
-      {terminalToggle}
+      <TakeConversation title={title} timeline={state.timeline || []} />
       {inspector && <button type="button" className={`icon-button${inspector.shown ? " on" : ""}`}
         aria-label={inspectorLabel} aria-expanded={inspector.shown} aria-controls="workspace-inspector"
         title={inspectorLabel} onClick={inspector.toggle}><PanelIcon /></button>}
