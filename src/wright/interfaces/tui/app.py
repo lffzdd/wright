@@ -127,6 +127,7 @@ from .session_control import available_models
 from .slash import SlashCompletion, menu_window, tui_help_text, tui_slash_commands
 from .styles import ANSI_COLORS, APP_CSS
 from .view_models import ToolView
+from .welcome import Welcome, WelcomeRow
 
 logger = get_logger(__name__)
 
@@ -324,8 +325,8 @@ class WrightTUI(App):
         others = [prompt.text for prompt in past.entries() if prompt.text not in here] if past is not None else []
         self.query_one("#composer", MultilineComposer).set_history([*others, *here])
         if not (history or active or queued or session.turns or self.rt.resumed or self._first):
-            project = Path(getattr(session, "workspace_dir", None) or Path.cwd()).name
-            transcript.mount(Static(t("tui.welcome", project=project), classes="welcome", markup=False))
+            transcript.add_class("empty")
+            transcript.mount(Welcome())
             return
         if history or active:
             for item in history:
@@ -909,6 +910,8 @@ class WrightTUI(App):
                 if callable(refresh):
                     refresh()
             self.query_one(Activity).refresh_language()
+            for page in self.query(Welcome):
+                page.refresh(recompose=True)
         except Exception:
             pass
 
@@ -1239,6 +1242,15 @@ class WrightTUI(App):
         elif isinstance(screen, AskUserModal):
             screen.dismiss(None)
         self._refresh_status()  # says that it is stopping; the end of the turn says that it stopped
+
+    def on_welcome_row_chosen(self, event: WelcomeRow.Chosen) -> None:
+        """A command runs; a sentence is put in the box, to be sent or changed."""
+        composer = self.query_one("#composer", MultilineComposer)
+        composer.focus()
+        if event.send:
+            composer.post_message(MultilineComposer.Submitted(event.text))
+        else:
+            composer.set_text(event.text)
 
     def on_multiline_composer_escape_pressed(self) -> None:
         self._escape()

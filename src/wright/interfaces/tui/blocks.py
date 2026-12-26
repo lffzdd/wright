@@ -45,6 +45,12 @@ class UserBlock(Static):
         self.command_id = command_id
         super().__init__(self._drawn(), classes="msg user")
 
+    def on_mount(self) -> None:
+        """The first message takes the place of the welcome page."""
+        if self.parent is not None and self.parent.has_class("empty"):
+            self.parent.remove_class("empty")
+            self.parent.query(".welcome").remove()
+
     def show_waiting(self, waiting: bool) -> None:
         """Say that the message is still in the queue."""
         if waiting != self._waiting:

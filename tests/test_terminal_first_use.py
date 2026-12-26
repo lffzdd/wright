@@ -53,6 +53,7 @@ from wright.interfaces.tui.renderer import TUIRenderer
 from wright.interfaces.tui.slash import SlashCompletion
 from wright.interfaces.tui.styles import APP_CSS
 from wright.interfaces.tui.view_models import ToolView
+from wright.interfaces.tui.welcome import Welcome, WelcomeRow
 
 SOURCE = Path(entry.__file__).parent
 
@@ -505,10 +506,25 @@ async def test_a_message_says_that_it_waits_until_it_starts_or_is_removed(tui, e
 
 @pytest.mark.anyio
 async def test_an_empty_session_says_what_can_be_asked(tui):
-    app, _service = tui
+    app, service = tui
     async with app.run_test(size=(100, 30)) as pilot:
         await pilot.pause()
         assert "Say what you want done" in _screen(app)
+        await pilot.click(app.query(WelcomeRow).first())
+        composer = app.query_one(MultilineComposer)
+        assert composer.text == "Explain what this project does and how to run it"  # still to be sent
+        await pilot.press("enter")
+        await _until(pilot, lambda: not app.query(Welcome))
+        assert service.submitted == ["Explain what this project does and how to run it"]
+
+
+@pytest.mark.anyio
+async def test_a_row_of_the_first_page_runs_its_command(tui):
+    app, _service = tui
+    async with app.run_test(size=(100, 40)) as pilot:
+        await pilot.pause()
+        await pilot.click(app.query(WelcomeRow).last())
+        await _until(pilot, lambda: "/permission" in "\n".join(map(str, app.renderer.notices)))
 
 
 @pytest.mark.anyio

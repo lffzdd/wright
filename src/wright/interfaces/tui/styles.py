@@ -209,10 +209,54 @@ Screen {
 }
 
 .welcome {
+    width: 100%;
     height: auto;
+    align-horizontal: center;
+}
+
+/* Until the first message, the page stands in the middle. */
+#transcript.empty {
+    align-vertical: middle;
+}
+
+#welcome-box {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    border: round #323237;
+    padding: 1 2;
+}
+
+#welcome-logo {
+    width: auto;
+    padding: 1 4 0 1;
+    color: #bb9af7;
+}
+
+#welcome-menu {
+    width: 52;
+    max-width: 100%;
+    height: auto;
+}
+
+.welcome-head {
+    margin-bottom: 1;
     color: #787878;
-    margin: 1 0;
-    padding: 0 2;
+}
+
+WelcomeRow {
+    width: 100%;
+    height: 1;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+WelcomeRow:hover {
+    background: #242424;
+}
+
+WelcomeRow.first-key {
+    margin-top: 1;
 }
 
 .system {
