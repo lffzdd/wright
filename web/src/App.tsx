@@ -17,6 +17,7 @@ import { LOCAL_DRAFT, useDrafts } from "./app/useDrafts";
 import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
 import { useGitStatus } from "./app/useGitStatus";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
+import { useOpenInEditor } from "./app/useOpenInEditor";
 import { useReviewLayout } from "./app/useReviewLayout";
 import { useServerLatency } from "./app/useServerLatency";
 import { useSessionActions } from "./app/useSessionActions";
@@ -49,7 +50,7 @@ import { confirmDialog, DialogHost } from "./components/ui/dialogs";
 import { Icon } from "./components/ui/Icon";
 import { SidebarIcon } from "./components/ui/chromeIcons";
 import { InteractionDock, Timeline } from "./components/timeline/Timeline";
-import { OpenFileContext } from "./components/code/openFile";
+import { OpenEditorContext, OpenFileContext } from "./components/code/openFile";
 import { OpenSubagentContext } from "./components/timeline/subagentIndex";
 
 type Panel = null | "search";
@@ -120,6 +121,7 @@ export default function App() {
   const cancelTurn = useTurnCancel(sendCommand);
 
   const { openFileAt, openSubagent, showInspectorTab } = useInspectorLinks(selected, focus, openInspector);
+  const openInEditor = useOpenInEditor(selected, state?.session.project_id, setFatal);
   const startDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
 
   useGlobalShortcuts({
@@ -373,7 +375,7 @@ export default function App() {
         <InspectorResizeHandle width={inspectorWidth} max={inspectorMax}
           onWidthChange={setInspectorWidth} onCommit={commitInspectorWidth} />
       ) : null}
-      {!page && state && selected ? <OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
+      {!page && state && selected ? <OpenEditorContext value={openInEditor}><OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
         respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected}
         open={inspectorShown} narrow={compactViewport && narrowInspector} close={closeInspector} view={inspectorView}
         focusPath={focus.fileFocus?.path} focusLine={focus.fileFocus?.line} focusRequest={focus.fileFocus?.request}
@@ -382,7 +384,7 @@ export default function App() {
         showMessage={showMessage} terminal={terminal.placement === "inspector" ? terminalNode : null} terminalToggle={terminalToggle}
         onResume={actions.resumeSelected} onFeedback={appendPrompt} onCommand={setDraftCommand}
         onReference={(path) => toComposer((current) => withFileReference(current, path, selectedProjectId))}
-      /></OpenFileContext.Provider> : null}
+      /></OpenFileContext.Provider></OpenEditorContext> : null}
     </div>
     {railOpen && <button className="sidebar-backdrop" aria-label={tr("web.close_sessions")} onClick={() => setRailOpen(false)} />}
     {state && selected && inspectorOpen && narrowInspector && compactViewport && <button className="inspector-backdrop" aria-label={tr("web.close_inspector")} onClick={closeInspector} tabIndex={-1} />}

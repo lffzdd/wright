@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { setLocale } from "../../i18n";
 import type { ChangePatch, ChangesSummary, GitChange, ViewState } from "../../types";
+import { OpenEditorContext } from "../code/openFile";
 import { ChangesPanel } from "./ChangesPanel";
 
 const view = (sessionId = "a"): ViewState => ({
@@ -417,5 +418,13 @@ describe("Reviewing a list of files", () => {
     await row("branch.txt");
     expect(screen.getByText("compared with origin/main")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Undo|Discard|Stage/ })).toBeNull();
+  });
+
+  it("opens a file in the editor at its first change", async () => {
+    const open = vi.fn();
+    git([listed("a.txt", "@@ -8,3 +8,3 @@\n same\n-old\n+new\n")]);
+    render(<OpenEditorContext value={open}>{panel()}</OpenEditorContext>);
+    fireEvent.click(await screen.findByRole("button", { name: "Open in editor a.txt" }));
+    expect(open).toHaveBeenCalledWith("a.txt", 9);
   });
 });

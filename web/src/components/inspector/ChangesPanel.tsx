@@ -2,6 +2,7 @@ import { ArrowClockwise, ArrowCounterClockwise, ArrowsInLineVertical, ArrowsOutL
 import { confirmDialog } from "../ui/dialogs";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api";
+import { OpenInEditor } from "../code/OpenInEditor";
 import { DiffViewer, type DiffFeedbackLine } from "../code/DiffViewer";
 import { useT } from "../../i18n";
 import { SegmentedControl } from "../ui/SegmentedControl";
@@ -12,7 +13,7 @@ import { ChangeFeedbackForm } from "./ChangeFeedbackForm";
 import { CommitBar } from "./CommitBar";
 import { RowStats } from "./RowStats";
 import { layoutRows } from "./changeTree";
-import { kindLetter, splitPath, sumStats, type Group, type Row } from "./changeRows";
+import { firstLine, kindLetter, splitPath, sumStats, type Group, type Row } from "./changeRows";
 import {
   errorText, gitGroups, groupsOf, keyOf, sameFile, useChangeListing, type ChangeView, type PatchState, type Selection,
 } from "./useChangeListing";
@@ -245,6 +246,7 @@ export function ChangesPanel({
       <button type="button" className="icon-button sm" aria-label={`${label} ${row.path}`} title={row.reason || label} disabled={rowBusy || !enabled} onClick={() => void run()}>{glyph}</button>;
     const rowActions = <>
       {onOpenFile && <button type="button" className="icon-button sm" aria-label={tr("web.changes.view_file")} title={tr("web.changes.view_file")} onClick={() => onOpenFile(row.path)}><Eye size={14} /></button>}
+      {letter !== "D" && <OpenInEditor path={row.path} line={firstLine(patchOf(selection)?.value?.patch)} />}
       {group === "session"
         && iconAction(tr("web.changes.undo"), canUndo(row), () => act("undo", group, [row]), <ArrowCounterClockwise size={14} />)}
       {group === "staged"

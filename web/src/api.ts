@@ -230,6 +230,10 @@ export const api = {
   artifactUrl: (id: string, artifactId: string) => `/api/v1/sessions/${id}/artifacts/${artifactId}`,
   changes: (id: string, scope: GitChangeScope = "working", patches = false) =>
     json<ChangesSummary>(`/api/v1/sessions/${id}/changes${scope === "working" ? "" : `?scope=${scope}`}${patches ? "&patches=true" : ""}`),
+  /** Opens a project file in the person's code editor, on the computer that runs Wright. */
+  openFile: (id: string, path: string, line?: number, projectId?: string | null) =>
+    json<{ opened: boolean }>(`/api/v1/sessions/${id}/file/open`,
+      { method: "POST", body: JSON.stringify({ path, line, project_id: projectId }) }),
   patch: (id: string, path: string, scope: GitChangeScope = "working") => json<ChangePatch>(`/api/v1/sessions/${id}/changes/${path.split("/").map(encodeURIComponent).join("/")}${scope === "working" ? "" : `?scope=${scope}`}`),
   changeAction: (id: string, body: { action: ChangeAction; scope: GitChangeScope; paths: string[]; expected_revision: string; hunk?: number; message?: string; confirm?: boolean }) => json<ChangeActionResult>(`/api/v1/sessions/${id}/changes/actions`, { method: "POST", body: JSON.stringify(body) }),
   workspaces: () => json<{ selected_project_id: string | null; projects: Array<{ project_id: string; name: string; root: string; selected?: boolean; exists?: boolean }> }>("/api/v1/workspaces"),

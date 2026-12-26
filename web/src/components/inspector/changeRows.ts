@@ -8,6 +8,15 @@ export const splitPath = (path: string) => {
   const index = path.lastIndexOf("/");
   return index < 0 ? ["", path] : [path.slice(0, index + 1), path.slice(index + 1)];
 };
+/** The line of the new file where its first change starts. */
+export function firstLine(patch?: string): number | undefined {
+  const lines = patch?.split("\n") ?? [];
+  const start = lines.findIndex((line) => line.startsWith("@@ "));
+  const from = Number(/\+(\d+)/.exec(lines[start] ?? "")?.[1]);
+  if (!from) return undefined;
+  const before = lines.slice(start + 1).findIndex((line) => !line.startsWith(" "));
+  return from + Math.max(0, before);
+}
 /** Git reports untracked files as "??"; they read as additions. */
 export const kindLetter = (status: string) => status[0] === "?" ? "A" : (status[0] || "M");
 export const sumStats = (rows: Array<{ additions?: number | null; deletions?: number | null }>) => rows.reduce(

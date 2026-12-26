@@ -4,6 +4,8 @@ import { createContext, useContext } from "react";
 export type OpenFile = (path: string, line?: number) => void;
 
 export const OpenFileContext = createContext<OpenFile | null>(null);
+/** Opens a project file in the person's own editor, outside the page. */
+export const OpenEditorContext = createContext<OpenFile | null>(null);
 
 export type FileResolverMeta = {
   /**

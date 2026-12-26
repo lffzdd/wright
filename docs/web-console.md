@@ -9,7 +9,7 @@ Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free
 1. Choose **New session**, confirm the project and [working directory](worktrees.md), then send a request.
 2. For a large review, try *“Ask two sub-agents to review error handling and test coverage separately. Summarize the findings without editing files.”* Inspect the individual results before acting on the summary.
 3. Review [approval prompts](permissions.md) during the task. After a reply, use **View model requests** to step through calls and search for a file name or saved rule. Context estimates can differ from provider usage.
-4. Open **Changes** to review files. Closing a session keeps its directory and saved progress. A history preview shows files as they exist now.
+4. Open **Changes** to review files. It takes half the window, and the session list comes back when you leave it. You can also look at the last turn alone or at the whole branch, and open a file in your code editor (**Settings → Appearance → Code editor**). Closing a session keeps its directory and saved progress. A history preview shows files as they exist now.
 
 To run a command yourself, start the message with `!`, for example `!git status`. It runs in your own shell without approval or sandbox. The agent sees the output with your next message.
 

@@ -99,6 +99,7 @@ export function appearanceEntries(ctx: SectionContext): Entry[] {
           }))} />;
       },
     }, "terminal"),
+    ctx.row("ui.file_editor", {}, "text"),
     ctx.row("ui.reduce_motion", {}, "motion"),
     {
       id: "thought_style", group: "appearance",

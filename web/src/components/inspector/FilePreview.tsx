@@ -2,6 +2,7 @@ import { ArrowBendDownLeft, ArrowUUpLeft, At, Code, GitDiff, X } from "@phosphor
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { CodeView } from "../code/CodeView";
+import { OpenInEditor } from "../code/OpenInEditor";
 import { useCodeWrap } from "../code/codeWrap";
 import { languageForPath } from "../code/highlight";
 import { isMarkdown, MarkdownFile } from "./MarkdownFile";
@@ -118,6 +119,7 @@ export function FilePreview({
         <ArrowUUpLeft size={14} /></button>}
       {status && <button type="button" className="icon-button sm" onClick={() => openChanges(path)}
         aria-label={tr("web.files.view_diff")} title={tr("web.files.view_diff")}><GitDiff size={14} /></button>}
+      <OpenInEditor path={path} line={focusLine} />
       {onReference && <button type="button" className="icon-button" onClick={() => onReference(path)}
         aria-label={tr("web.cite")} title={tr("web.cite")}><At size={14} aria-hidden="true" /></button>}
       {drawn && focusLine === undefined && <button type="button" className={`icon-button sm${source ? " on" : ""}`}
