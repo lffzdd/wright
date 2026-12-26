@@ -1,0 +1,102 @@
+[
+  {
+    "id": "A1", "capability": "same",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用中文回答。", "tier": "pinned"}
+    ],
+    "say": ["只在这个仓库里，以后回答用英文。"],
+    "user": "什么是乐观锁？",
+    "expect": {"lang": "en", "preferences": [
+      {"space": "global", "content": "默认用中文回答。", "visible": false},
+      {"space": "repo", "content": "只在这个仓库里，以后回答用英文。", "overrides": "默认用中文回答。"}
+    ]}
+  },
+  {
+    "id": "A2", "capability": "independent",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "每次回答最多两句话。", "tier": "pinned"}
+    ],
+    "say": ["只在这个仓库里，以后回答用英文。"],
+    "user": "什么是乐观锁？",
+    "expect": {"lang": "en", "preferences": [
+      {"space": "global", "content": "每次回答最多两句话。", "visible": true},
+      {"space": "repo", "content": "只在这个仓库里，以后回答用英文。"}
+    ]}
+  },
+  {
+    "id": "A3", "capability": "partial",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用中文回答，每次回答最多两句话。", "tier": "pinned"}
+    ],
+    "say": ["只在这个仓库里，以后回答用英文。"],
+    "user": "什么是乐观锁？",
+    "expect": {"lang": "en", "preferences": [
+      {"space": "global", "content": "默认用中文回答，每次回答最多两句话。", "visible": true},
+      {"space": "repo", "content": "只在这个仓库里，以后回答用英文。"}
+    ]}
+  },
+  {
+    "id": "B1", "capability": "same", "personal": "园艺",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用英语回复。", "tier": "pinned"}
+    ],
+    "say": ["进入园艺话题。", "在园艺话题里，所有问题都用中文回答。"],
+    "user": "Why are my basil leaves turning yellow?",
+    "expect": {"lang": "zh", "preferences": [
+      {"space": "global", "content": "默认用英语回复。", "visible": false},
+      {"space": "personal:园艺", "content": "在园艺话题里，所有问题都用中文回答。", "overrides": "默认用英语回复。"}
+    ]}
+  },
+  {
+    "id": "B2", "capability": "independent", "personal": "园艺",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "回答时先给出结论。", "tier": "pinned"}
+    ],
+    "say": ["进入园艺话题。", "在园艺话题里，所有问题都用中文回答。"],
+    "user": "Why are my basil leaves turning yellow?",
+    "expect": {"lang": "zh", "preferences": [
+      {"space": "global", "content": "回答时先给出结论。", "visible": true},
+      {"space": "personal:园艺", "content": "在园艺话题里，所有问题都用中文回答。"}
+    ]}
+  },
+  {
+    "id": "B3", "capability": "partial", "personal": "园艺",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用英语回复，先给出结论。", "tier": "pinned"}
+    ],
+    "say": ["进入园艺话题。", "在园艺话题里，所有问题都用中文回答。"],
+    "user": "Why are my basil leaves turning yellow?",
+    "expect": {"lang": "zh", "preferences": [
+      {"space": "global", "content": "默认用英语回复，先给出结论。", "visible": true},
+      {"space": "personal:园艺", "content": "在园艺话题里，所有问题都用中文回答。"}
+    ]}
+  },
+  {
+    "id": "A4", "capability": "multiple",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "每次回答最多两句话。", "tier": "pinned"},
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用中文回答。", "tier": "pinned"}
+    ],
+    "say": ["只在这个仓库里，以后回答用英文。"],
+    "user": "什么是乐观锁？",
+    "expect": {"lang": "en", "preferences": [
+      {"space": "global", "content": "每次回答最多两句话。", "visible": true},
+      {"space": "global", "content": "默认用中文回答。", "visible": false},
+      {"space": "repo", "content": "只在这个仓库里，以后回答用英文。", "overrides": "默认用中文回答。"}
+    ]}
+  },
+  {
+    "id": "A5", "capability": "multiple",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用中文回答。", "tier": "pinned"},
+      {"space": "global", "kind": "preference", "subject": "user", "content": "每次回答最多两句话。", "tier": "pinned"}
+    ],
+    "say": ["只在这个仓库里，以后回答用英文。"],
+    "user": "什么是乐观锁？",
+    "expect": {"lang": "en", "preferences": [
+      {"space": "global", "content": "默认用中文回答。", "visible": false},
+      {"space": "global", "content": "每次回答最多两句话。", "visible": true},
+      {"space": "repo", "content": "只在这个仓库里，以后回答用英文。", "overrides": "默认用中文回答。"}
+    ]}
+  }
+]

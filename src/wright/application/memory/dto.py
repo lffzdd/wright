@@ -52,6 +52,7 @@ class WriteOutcome:
     moved_to: str = ""
     merged_markers: bool = False
     pending: PendingCorrection | None = None
+    additional_facts: tuple[Fact, ...] = ()
 
     @property
     def ok(self) -> bool:

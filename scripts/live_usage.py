@@ -28,7 +28,15 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "tests" / "memory" / "usage_cases.json"
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from live_e2e import _facts, _revision, _runtime, _seed, _session_turn  # noqa: E402
+from live_e2e import (  # noqa: E402
+    _calls,
+    _facts,
+    _observe_context,
+    _revision,
+    _runtime,
+    _seed,
+    _session_turn,
+)
 from live_episodes import FLASH, SignIn, digest  # noqa: E402
 
 HIDDEN = ("expect", "capability", "note")
@@ -49,9 +57,15 @@ def run_case(case: dict, model: str) -> dict:
             raise RuntimeError("Memory directory outside isolated workspace")
         _seed(runtime.agent.memory, case.get("seed", []))
         # The user states preferences through the agent, answering any question with the scripted next line.
-        setup = [runtime.agent.run(text, max_steps=12) or "" for text in case.get("say", [])]
+        setup, setup_context = [], []
+        for text in case.get("say", []):
+            requests = []
+            with _observe_context(runtime, requests):
+                setup.append(runtime.agent.run(text, max_steps=12) or "")
+            setup_context.append(requests)
         if setup:
             runtime.agent.memory.flush_extraction(runtime.session_state)
+        setup_calls = _calls(runtime.session_state)
         stored = _facts(runtime.agent.memory)
     finally:
         shutdown_runtime(runtime)
@@ -80,7 +94,8 @@ def run_case(case: dict, model: str) -> dict:
     finally:
         shutdown_runtime(runtime)
     return {"id": case["id"], **{key: row[key] for key in ("answer", "error", "calls", "context")},
-            "setup": setup, "stored": stored, "final": row["final"], "offered": offered,
+            "setup": setup, "setup_calls": setup_calls, "stored": stored, "final": row["final"],
+            "setup_context": setup_context, "offered": offered,
             "selections": selections, "seconds": seconds}
 
 
