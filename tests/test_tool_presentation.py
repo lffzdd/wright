@@ -214,6 +214,8 @@ def test_an_answered_question_shows_its_answer_once():
 
 
 @pytest.mark.parametrize("name, arguments, data, display, subject", [
+    ("shell_output", {"command_id": "cmd_1"}, {"command_id": "cmd_1", "description": "node\nserver.js", "output": ""}, None, "$ node server.js"),
+    ("shell_kill", {"command_id": "cmd_1"}, {"command_id": "cmd_1", "description": "node server.js"}, None, "$ node server.js"),
     ("browser_act", {"action": "click", "ref": "e7"}, {"page": "x"}, {"subject": 'click button "Add"'}, 'click button "Add"'),
     ("browser_act", {"action": "click", "ref": "e7"}, {"page": "x"}, None, "click"),
 ])

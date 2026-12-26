@@ -79,11 +79,12 @@ describe("summarizeSteps", () => {
       item("f2", "tool", { name: "read", phase: "succeeded" }),
       item("g", "tool", { name: "glob_files", phase: "succeeded" }),
       item("s", "shell", { name: "shell", phase: "failed", duration_ms: 1000 }),
+      item("o", "tool", { name: "shell_output", phase: "succeeded" }),
       item("e", "edit", { name: "edit", phase: "running" }),
       item("p", "tool", { name: "update_plan", phase: "succeeded" }),
     ].map(stepFromItem);
     const summary = summarizeSteps(steps);
-    expect(summaryCategories(summary)).toEqual([["directories", 1], ["reads", 2], ["searches", 1], ["commands", 1], ["edits", 1], ["plans", 1]]);
+    expect(summaryCategories(summary)).toEqual([["directories", 1], ["reads", 2], ["searches", 1], ["commands", 1], ["background", 1], ["edits", 1], ["plans", 1]]);
     expect(summary).toMatchObject({ reasoning: 1, failed: 1, running: true, durationMs: 1520 });
   });
 });

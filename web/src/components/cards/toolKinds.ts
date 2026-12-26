@@ -59,7 +59,7 @@ export function toolFamily(name: string, kind?: string): "shell" | "edit" | "rea
   return "tool";
 }
 
-export type StepCategory = "directories" | "reads" | "searches" | "web" | "browser" | "commands" | "edits" | "memory" | "plans" | "tools";
+export type StepCategory = "directories" | "reads" | "searches" | "web" | "browser" | "commands" | "background" | "edits" | "memory" | "plans" | "tools";
 
 /** What kind of work a tool call does, for its colour and the group summary. */
 export function toolCategory(name: string, kind?: string): StepCategory {
@@ -71,7 +71,7 @@ export function toolCategory(name: string, kind?: string): StepCategory {
   // Most often a page of this computer, so it is not "the web".
   if (lowered.startsWith("browser_")) return "browser";
   // Follow-ups on a background command: shell_output, shell_kill, list_commands (and older names).
-  if (lowered.startsWith("shell_") || /_commands?$/.test(lowered)) return "commands";
+  if (lowered.startsWith("shell_") || /_commands?$/.test(lowered)) return "background";
   // Memory and knowledge lookups are recall, not code search, even when named "search_*".
   if (/memory|episode|knowledge|commitment/.test(lowered)) return "memory";
   if (lowered.includes("plan")) return "plans";
@@ -90,7 +90,8 @@ export function toolIcon(name: string, category: StepCategory, refKind?: string)
   if (refKind === "grep") return MagnifyingGlass;
   if (refKind === "glob") return FolderSimple;
   switch (category) {
-    case "commands": return TerminalWindow;
+    case "commands":
+    case "background": return TerminalWindow;
     case "edits": return /^write/.test(lowered) ? FilePlus : PencilSimple;
     case "web":
     case "browser": return Globe;

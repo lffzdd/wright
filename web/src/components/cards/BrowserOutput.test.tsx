@@ -76,6 +76,11 @@ it("names the element that was clicked, not its number on the page", () => {
   expect(container.querySelector(".tool-arg")?.textContent).toBe('click button "Add"');
 });
 
+it.each(["shell_output", "shell_kill"])("says which command %s is about", (name) => {
+  const view = card(name, { command_id: "cmd_1" }, { command_id: "cmd_1", description: "node\n server.js", output: "" });
+  expect(view.querySelector(".tool-arg")?.textContent).toBe("node server.js");
+});
+
 it("links what a command serves and warns when the network can reach it", () => {
   const view = card("shell", { command: "npm run dev", ports: [5173] }, {
     command_id: "cmd_1", status: "running", serving: ["http://localhost:5173"], open_to_network: [5173],

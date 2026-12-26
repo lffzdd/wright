@@ -36,7 +36,9 @@ export function failureText(display: unknown, error: string): string {
 }
 
 /** What the call was about, where only its result can say it: its arguments hold just an id. */
-export function resultSubject(_name: string, _data: unknown, display: unknown): string {
-  const text = (display as { subject?: unknown } | null | undefined)?.subject;
+export function resultSubject(name: string, data: unknown, display: unknown): string {
+  const text = name === "shell_output" || name === "shell_kill"
+    ? (data as { description?: unknown } | null | undefined)?.description
+    : (display as { subject?: unknown } | null | undefined)?.subject;
   return typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
 }

@@ -32,7 +32,7 @@ export type StepSummary = {
   durationMs: number;
 };
 
-const CATEGORY_ORDER: StepCategory[] = ["directories", "reads", "searches", "web", "browser", "commands", "edits", "memory", "plans", "tools"];
+const CATEGORY_ORDER: StepCategory[] = ["directories", "reads", "searches", "web", "browser", "commands", "background", "edits", "memory", "plans", "tools"];
 
 export function isStepItem(item: TimelineItem): boolean {
   return item.kind === "reasoning" || item.kind === "tool" || item.kind === "shell" || item.kind === "edit";

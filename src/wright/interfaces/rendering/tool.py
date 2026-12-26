@@ -73,6 +73,8 @@ def call_subject(name: str, arguments: dict[str, Any], width: int = 36) -> str:
 def result_subject(name: str, data: Any, display: Any = None, width: int = 36) -> str:
     """What the call was about, where only its result can say it: its arguments hold just an id."""
     subject = display.get("subject") if isinstance(display, dict) else ""
+    if name in {"shell_output", "shell_kill"} and isinstance(data, dict) and data.get("description"):
+        subject = f"$ {data['description']}"
     return shortened(" ".join(str(subject or "").split()), width)
 
 
