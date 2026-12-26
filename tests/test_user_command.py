@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from types import SimpleNamespace
 
@@ -97,6 +98,30 @@ def test_cd_stays_within_the_project(service):
     assert _run(service, "pwd", 2)["output"].endswith("/project/inner")
     assert "reset" in _run(service, "cd /", 3)["note"]
     assert service.runtime.session_state.get_cwd() == root
+
+
+@posix_only
+def test_whoever_asks_second_gets_the_folder_too(service, monkeypatch):
+    """Two threads notice the end of a command. The second one took no folder while the first still read it."""
+    backend = service.runtime.agent.executor.backend
+    process = backend.start_own_shell("cd inner", cwd=backend.cwd())
+    process._process.wait(timeout=10)
+    reading, go_on = threading.Event(), threading.Event()
+    find = backend._path_from_local
+
+    def slowly(path):
+        reading.set()
+        go_on.wait(10)
+        return find(path)
+
+    monkeypatch.setattr(backend, "_path_from_local", slowly)
+    first = threading.Thread(target=process.poll)
+    first.start()
+    assert reading.wait(10)
+    threading.Timer(0.2, go_on.set).start()
+    folder = process.cwd_result()
+    first.join(10)
+    assert folder is not None and folder.value.endswith("/project/inner")
 
 
 @posix_only

@@ -117,6 +117,7 @@ class LocalProcessHandle:
         self._cwd_file = cwd_file
         self._cwd_result: ExecutionPath | None = None
         self._cwd_consumed = False
+        self._cwd_reading = threading.Lock()
         # On Linux the sandbox stays for what the shell leaves running, and tells its exit code here.
         self._shell_ended: int | None = getattr(process, "shell_ended", None)
         self._shell_code: int | None = None
@@ -228,9 +229,14 @@ class LocalProcessHandle:
         return self._cwd_result
 
     def _consume_cwd_result(self) -> None:
-        if self._cwd_consumed:
-            return
-        self._cwd_consumed = True
+        # Several threads see the command end. The later ones wait here, or they would take no folder for the answer.
+        with self._cwd_reading:
+            if self._cwd_consumed:
+                return
+            self._cwd_consumed = True
+            self._read_cwd_file()
+
+    def _read_cwd_file(self) -> None:
         try:
             raw = self._cwd_file.read_text(encoding="utf-8").strip()
             candidate = Path(raw).resolve()
