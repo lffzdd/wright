@@ -108,7 +108,7 @@ class Transcript(VerticalScroll):
         Binding("shift+right", "choose_message(1)", show=False),
         Binding("left", "fold(True)", show=False),
         Binding("right", "fold(False)", show=False),
-        Binding("enter", "fold", show=False),
+        Binding("enter,ctrl+f", "view", show=False),
         Binding("ctrl+y", "copy_entry", show=False),
     ]
 
@@ -123,6 +123,13 @@ class Transcript(VerticalScroll):
         def __init__(self, text: str) -> None:
             super().__init__()
             self.text = text
+
+    class Viewed(Message):
+        """An entry to show on the whole screen."""
+
+        def __init__(self, entry: Widget) -> None:
+            super().__init__()
+            self.entry = entry
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -215,6 +222,13 @@ class Transcript(VerticalScroll):
             fold_in_place(entry, not entry.collapsed if close is None else close)
         elif isinstance(entry, UserBlock):
             entry.fold(close)
+
+    def action_view(self) -> None:
+        """Show all of the chosen entry. A row that stands for several calls opens to them instead."""
+        if isinstance(self._chosen, GroupRow):
+            self.action_fold()
+        elif self._chosen is not None:
+            self.post_message(self.Viewed(self._chosen))
 
     def action_copy_entry(self) -> None:
         text = self._chosen.copy_text() if self._chosen is not None else ""

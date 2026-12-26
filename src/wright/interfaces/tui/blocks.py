@@ -86,6 +86,12 @@ class UserBlock(Static):
     def copy_text(self) -> str:
         return self._text
 
+    def view_title(self) -> Content:
+        return row_title("done", t("tui.viewer.message"), "")
+
+    def view_body(self) -> Any:
+        return Text(self._text)
+
 
 class AssistantBlock(Static):
     def __init__(self, text: str = "", *, draft: bool = False) -> None:
@@ -105,6 +111,13 @@ class AssistantBlock(Static):
 
     def copy_text(self) -> str:
         return self._text
+
+    def view_title(self) -> Content:
+        return row_title("running" if self.has_class("draft") else "done", t("tui.viewer.answer"), "")
+
+    def view_body(self) -> Any:
+        return _format_assistant_text(self._text, draft=self.has_class("draft"))
+
 
 def fold_in_place(card: Collapsible, collapsed: bool) -> None:
     """Open or close a card without the scrolling that a reader's click on it causes."""
@@ -126,6 +139,10 @@ class Card(Collapsible):
         # The conversation is walked entry by entry, so its titles are no stops of their own.
         for title in self.query("CollapsibleTitle"):
             title.can_focus = False
+
+    def view_title(self) -> Content:
+        title = self.title
+        return title if isinstance(title, Content) else Content(str(title))
 
 
 class ReasoningBlock(Card):
@@ -162,6 +179,9 @@ class ReasoningBlock(Card):
     def copy_text(self) -> str:
         return self._text
 
+    def view_body(self) -> Any:
+        return Text(self._text)
+
     def refresh_language(self) -> None:
         self.title = self._heading()
 
@@ -195,6 +215,9 @@ class SubagentBlock(Card):
     def copy_text(self) -> str:
         return f"{self.title}\n\n{self._details(self._event)}"
 
+    def view_body(self) -> Any:
+        return self._details(self._event)
+
     def apply(self, event: dict[str, Any]) -> None:
         self._event = event
         self.title = self._heading(event)
@@ -210,6 +233,12 @@ class SystemBlock(Static):
 
     def copy_text(self) -> str:
         return self._text
+
+    def view_title(self) -> Content:
+        return row_title("error" if self.code == TURN_FAILED else "done", t("tui.viewer.notice"), "")
+
+    def view_body(self) -> Any:
+        return Text(self._text)
 
 class TaskUsageBlock(Static):
     """Ends a turn: how long it took and what it used."""
@@ -256,3 +285,6 @@ class ToolBlock(Card):
 
     def copy_text(self) -> str:
         return call_text(self.tool)
+
+    def view_body(self) -> Any:
+        return _tool_body(self.tool, whole=True)

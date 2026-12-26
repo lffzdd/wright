@@ -365,6 +365,40 @@ Collapsible Contents {
     border-left: solid #bb9af7;
 }
 
+#viewer {
+    width: 100%;
+    height: 100%;
+    background: #141414;
+    padding: 1 2;
+}
+
+#viewer-title {
+    height: 2;
+    padding: 0 1;
+    border-bottom: solid #323237;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#viewer-body {
+    height: 1fr;
+    padding: 1 1 0 1;
+    scrollbar-size: 1 1;
+    scrollbar-background: #111111;
+    scrollbar-color: #242424;
+    scrollbar-color-hover: #505058;
+}
+
+#viewer-text {
+    height: auto;
+    color: #e1e1e1;
+}
+
+#viewer-hint {
+    height: 2;
+    padding: 1 0 0 0;
+}
+
 ModalScreen {
     align: center bottom;
     background: transparent;

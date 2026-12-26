@@ -131,6 +131,7 @@ from .slash import SlashCompletion, menu_window, tui_help_text, tui_slash_comman
 from .styles import ANSI_COLORS, APP_CSS, GRAY
 from .transcript import Asked, GroupRow, Transcript
 from .view_models import ToolView
+from .viewer import EntryViewer
 from .welcome import Welcome, WelcomeRow
 
 logger = get_logger(__name__)
@@ -1281,6 +1282,9 @@ class WrightTUI(App):
     def on_transcript_copied(self, event: Transcript.Copied) -> None:
         self.copy_to_clipboard(event.text)
         self.notify(t("tui.copied"), timeout=_QUIT_SECONDS)
+
+    def on_transcript_viewed(self, event: Transcript.Viewed) -> None:
+        self.push_screen(EntryViewer(event.entry))
 
     def on_multiline_composer_page_turned(self, event: MultilineComposer.PageTurned) -> None:
         transcript = self._transcript()

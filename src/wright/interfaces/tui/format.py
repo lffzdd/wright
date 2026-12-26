@@ -37,6 +37,7 @@ from .view_models import ToolView
 _COMMAND_OUTPUT_LINES = 24
 _DETAIL_LINES = 200
 _OWN_OUTPUT_LINES = 500
+_WHOLE_LINES = 20_000
 _SUBJECT_WIDTH = 60
 _KEY_GAP = "  │  "
 _MARK = "◆"
@@ -191,7 +192,8 @@ def _replacements(args: dict[str, Any]) -> Text:
     return diff_text("\n".join(rows)) if rows else Text(t("tool.no_changes"), style="dim italic")
 
 
-def _tool_body(tool: ToolView) -> Any:
+def _tool_body(tool: ToolView, *, whole: bool = False) -> Any:
+    """What a card shows when it is open. ``whole`` leaves nothing out, for the viewer."""
     name, args = shown_call(tool.name, tool.arguments)
     patch = _display_diff(tool)
     parts: list[Any] = []
@@ -209,7 +211,7 @@ def _tool_body(tool: ToolView) -> Any:
     result = result_outcome(name, {"ok": not failed, "data": data, "display": tool.display})
     output = printed_text(tool.output) if tool.output and patch is None else result.detail
     if output.plain.strip():
-        limit = _OWN_OUTPUT_LINES if is_user_command_id(tool.key) else _COMMAND_OUTPUT_LINES if name == "shell" else _DETAIL_LINES
+        limit = _WHOLE_LINES if whole else _OWN_OUTPUT_LINES if is_user_command_id(tool.key) else _COMMAND_OUTPUT_LINES if name == "shell" else _DETAIL_LINES
         parts.append(shorten(output, limit, from_end=result.from_end or bool(tool.output)))
     elif result.summary:
         parts.append(Text(result.summary, style="dim"))

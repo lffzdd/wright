@@ -1,8 +1,10 @@
 """Walking the conversation with the keyboard, and folding calls that only look."""
 
+import io
 from types import SimpleNamespace
 
 import pytest
+from rich.console import Console
 
 from tests.test_tui import ScrollTestApp
 from wright.interfaces.tui.blocks import (
@@ -16,6 +18,7 @@ from wright.interfaces.tui.messages import ToolUpsert
 from wright.interfaces.tui.plan import PlanPane, plan_rows
 from wright.interfaces.tui.renderer import ToolView, TUIRenderer
 from wright.interfaces.tui.transcript import GroupRow
+from wright.interfaces.tui.viewer import EntryViewer
 
 
 def make_app():
@@ -206,3 +209,64 @@ def test_changes_that_a_command_printed_are_colored():
     body = _tool_body(ToolView("s", "shell", {"command": "git diff"}, "done", output=diff))
     printed = body.renderables[-1]
     assert {str(span.style) for span in printed.spans} >= {"red", "green"}
+
+
+@pytest.mark.anyio
+async def test_enter_shows_all_of_an_entry_and_escape_goes_back():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        output = "\n".join(f"line {number}" for number in range(300))
+        shell = ToolBlock(ToolView("s", "shell", {"command": "make"}, "done", {"output": output, "returncode": 0}))
+        transcript = await show(app, pilot, UserBlock("build it"), shell)
+        assert "line 5\n" not in str(_plain(_tool_body(shell.tool)))
+        transcript.focus()
+        await pilot.press("enter")
+        assert isinstance(app.screen, EntryViewer)
+        shown = _plain(shell.view_body())
+        assert "line 5\n" in shown and "line 299" in shown
+        body = app.screen.query_one("#viewer-body")
+        await pilot.press("G")
+        assert body.scroll_y == body.max_scroll_y > 200
+        await pilot.press("g")
+        assert body.scroll_y == 0
+        await pilot.press("escape")
+        assert not isinstance(app.screen, EntryViewer)
+        assert app.focused is transcript and shell.has_class("chosen")
+
+
+@pytest.mark.anyio
+async def test_the_viewer_follows_a_command_that_still_prints():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        def tool(lines):
+            return ToolView("s", "shell", {"command": "make"}, "running", output="\n".join(f"line {n}" for n in range(lines)))
+
+        shell = ToolBlock(tool(100))
+        (await show(app, pilot, shell)).focus()
+        await pilot.press("enter", "G")
+        body = app.screen.query_one("#viewer-body")
+        shell.apply(tool(200))
+        app.screen._look()
+        await pilot.pause()
+        assert body.scroll_y == body.max_scroll_y > 150
+        await pilot.press("g")
+        shell.apply(tool(300))
+        app.screen._look()
+        await pilot.pause()
+        assert body.scroll_y == 0
+
+
+@pytest.mark.anyio
+async def test_enter_opens_the_row_of_several_calls():
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        transcript = await show(app, pilot, looked("a"), looked("b"))
+        transcript.focus()
+        await pilot.press("enter")
+        assert transcript.query_one(GroupRow).open and not isinstance(app.screen, EntryViewer)
+
+
+def _plain(renderable):
+    console = Console(file=io.StringIO(), width=200)
+    console.print(renderable)
+    return console.file.getvalue()
