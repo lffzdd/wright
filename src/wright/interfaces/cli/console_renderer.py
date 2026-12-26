@@ -54,7 +54,9 @@ from ..rendering.tool import (
     call_failure,
     call_name,
     call_subject,
+    plan_titles,
     result_outcome,
+    running_steps,
     shorten,
     shown_call,
 )
@@ -147,8 +149,9 @@ class ConsoleRenderer(Renderer):
         self._turn_started: float | None = None
         self._stopping = False
         self._stopped_usage = ""
-        # What was printed already in this turn: changes the person was asked about.
+        # What was printed already in this turn: changes the person was asked about, and the steps of the plan.
         self._asked_changes: list[str] = []
+        self._printed_plan: list[str] = []
 
     @contextmanager
     def _change(self) -> Iterator[None]:
@@ -233,6 +236,8 @@ class ConsoleRenderer(Renderer):
             changed = isinstance(block.result.get("display"), dict) and "diff" in block.result["display"]
             limit = _OWN_OUTPUT_LINES if block.own else _CHANGE_LINES if changed else _OUTPUT_LINES
             detail = self._not_shown_yet(result.detail) if changed else result.detail
+            if plan_titles(block.result) and plan_titles(block.result) == self._printed_plan:
+                detail = Text("\n".join(running_steps(block.result)))
             shown = shorten(detail, limit, from_end=result.from_end)
             if not block.own and not changed:
                 shown.stylize("dim")
@@ -264,7 +269,10 @@ class ConsoleRenderer(Renderer):
     def _settle(self) -> None:
         """What was being shown is final now, but for a command of the person's own that still runs."""
         running = [block for block in self._tools if block.result is None and block.own]
-        renderable = self._finished([block for block in self._tools if block not in running])
+        settled = [block for block in self._tools if block not in running]
+        renderable = self._finished(settled)
+        for block in settled:
+            self._printed_plan = plan_titles(block.result) or self._printed_plan
         self._reasoning = ""
         self._content = ""
         self._final_answer = None
@@ -297,7 +305,7 @@ class ConsoleRenderer(Renderer):
         with self._change():
             self._settle()
             self._tools = []
-            self._asked_changes = []
+            self._asked_changes, self._printed_plan = [], []
             self._turn_started = None
             self._stopping = False
 
@@ -344,7 +352,7 @@ class ConsoleRenderer(Renderer):
     def on_turn_started(self) -> None:
         with self._change():
             self._turn_started = time.monotonic()
-            self._asked_changes = []
+            self._asked_changes, self._printed_plan = [], []
             self._stopping = False
 
     def on_turn_ended(self, outcome: str) -> None:

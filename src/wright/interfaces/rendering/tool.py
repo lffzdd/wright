@@ -37,7 +37,8 @@ def shown_call(name: str, arguments: Any) -> tuple[str, dict[str, Any]]:
 
 def call_name(name: str) -> str:
     """The tool in the words of a reader."""
-    return t("agent.name") if name == "spawn_agent" else name
+    known = {"spawn_agent": "agent.name", "update_plan": "tool.plan_name"}
+    return t(known[name]) if name in known else name
 
 
 def call_line(name: str, arguments: Any, width: int = 36) -> str:
@@ -141,11 +142,28 @@ def _agent(data: dict[str, Any]) -> Outcome:
 def _plan(steps: list[Any]) -> Outcome:
     steps = [step for step in steps if isinstance(step, dict)]
     done = sum(step.get("status") == "completed" for step in steps)
-    lines = [
-        f"{_PLAN_MARKS.get(str(step.get('status')), '○')} {step.get('title') or ''}" + (f" ({step['note']})" if step.get("note") else "")
-        for step in steps
-    ]
-    return Outcome(t("tool.plan_done", done=done, count=len(steps)), Text("\n".join(lines)))
+    return Outcome(t("tool.plan_done", done=done, count=len(steps)), Text("\n".join(map(_step_line, steps))))
+
+
+def _step_line(step: dict[str, Any]) -> str:
+    note = f" ({step['note']})" if step.get("note") else ""
+    return f"{_PLAN_MARKS.get(str(step.get('status')), '○')} {step.get('title') or ''}{note}"
+
+
+def _steps(result: Any) -> list[dict[str, Any]]:
+    display = result.get("display") if isinstance(result, dict) else None
+    steps = display.get("steps") if isinstance(display, dict) else None
+    return [step for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
+
+
+def plan_titles(result: Any) -> list[str]:
+    """The steps of the plan that this call wrote. Empty for any other call."""
+    return [str(step.get("title") or "") for step in _steps(result)]
+
+
+def running_steps(result: Any) -> list[str]:
+    """The lines of the steps being worked on, for a reader who has seen the whole plan."""
+    return [_step_line(step) for step in _steps(result) if step.get("status") == "in_progress"]
 
 
 def _command(data: dict[str, Any]) -> Outcome:
@@ -268,4 +286,4 @@ def shorten(text: Text, limit: int, *, from_end: bool = False) -> Text:
     return Text("\n").join(kept)
 
 
-__all__ = ["ICONS", "Outcome", "call_subject", "fields", "outcome", "plain", "result_outcome", "shorten", "shown_call"]
+__all__ = ["ICONS", "Outcome", "call_subject", "fields", "outcome", "plain", "plan_titles", "result_outcome", "running_steps", "shorten", "shown_call"]

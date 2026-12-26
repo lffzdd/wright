@@ -110,7 +110,31 @@ def test_removed_and_added_lines_that_look_like_headers_stay():
 def test_a_plan_is_a_list():
     steps = [{"title": "Look", "status": "completed", "note": ""}, {"title": "Fix", "status": "in_progress", "note": "now"}]
     said = _console("update_plan", {}, ToolResult.success("Plan updated", display={"objective": "", "steps": steps}))
-    assert said.split("\n") == ["✓ update_plan · 1 of 2 done", "    ✓ Look", "    ▸ Fix (now)"]
+    assert said.split("\n") == ["✓ plan · 1 of 2 done", "    ✓ Look", "    ▸ Fix (now)"]
+
+
+def _plan_result(*states, titles=("Look", "Fix")):
+    steps = [{"title": title, "status": status, "note": ""} for title, status in zip(titles, states, strict=True)]
+    return ToolResult.success("Plan updated", display={"objective": "", "steps": steps})
+
+
+def test_a_plan_that_moves_on_shows_the_step_it_is_at():
+    renderer = ConsoleRenderer()
+    renderer._console = Console(file=io.StringIO(), width=100, color_system=None)
+
+    def said(result):
+        renderer._console.file = io.StringIO()
+        renderer.on_tool_result(ToolCall("update_plan", {}, "c"), result)
+        return renderer._console.file.getvalue().strip("\n").split("\n")
+
+    renderer.on_turn_started()
+    assert said(_plan_result("in_progress", "pending")) == ["✓ plan · 0 of 2 done", "    ▸ Look", "    ○ Fix"]
+    assert said(_plan_result("completed", "in_progress")) == ["✓ plan · 1 of 2 done", "    ▸ Fix"]
+    assert said(_plan_result("completed", "in_progress", titles=("Look", "Repair"))) == [
+        "✓ plan · 1 of 2 done", "    ✓ Look", "    ▸ Repair"]
+    assert said(_plan_result("completed", "completed", titles=("Look", "Repair"))) == ["✓ plan · 2 of 2 done"]
+    renderer.on_turn_started()
+    assert len(said(_plan_result("completed", "completed", titles=("Look", "Repair")))) == 3
 
 
 def test_a_change_the_person_just_approved_is_not_printed_again():
