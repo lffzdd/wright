@@ -21,7 +21,7 @@ const deferred = <T,>() => {
 };
 const patch = (text: string) => ({ path: "a.txt", patch: `--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+${text}\n`, truncated: false, binary: false });
 const pickChangeScope = (value: "git" | "session") => {
-  const label = value === "session" ? "This session" : "Uncommitted changes";
+  const label = value === "session" ? "This session" : "Uncommitted";
   fireEvent.click(screen.getByRole("radio", { name: label }));
 };
 
