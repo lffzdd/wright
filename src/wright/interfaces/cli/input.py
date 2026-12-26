@@ -35,6 +35,7 @@ from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
 from ..take_out import take_out, terminal_clipboard
 from ..typed_input import send_typed
+from .completion import LineCompleter
 from .console_renderer import ConsoleRenderer
 from .first_model import connect_provider
 from .main_prompt import main_prompt
@@ -486,6 +487,7 @@ class CliInputController:
         def read() -> None:
             self._prompt_session = main_prompt(
                 self._past_prompts, self._images, self._texts, self._step_mode,
+                LineCompleter(lambda: (self._service, self._directory)),
             ) if self._read_main is None else None
             hub = self._hub
             if hub is not None:

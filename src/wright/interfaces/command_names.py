@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from ..application.session.controls import unknown_command
-from ..application.session.dispatch import SlashCommand
+from ..application.session.dispatch import SLASH_COMMANDS, SlashCommand
 from ..application.settings.command import USAGE as SETTINGS_USAGE
 from ..domain.model.mcp import mcp_prompt_usage
 from .i18n import t
+from .skill_text import localized_skills
 
 # How /help orders the commands. Those not named here come last.
 COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -81,6 +82,18 @@ def unknown_session_command(text: str, service: Any) -> str:
     ])
 
 
+def skill_commands(
+    skills: Iterable[Mapping[str, Any]], commands: tuple[SlashCommand, ...],
+) -> tuple[SlashCommand, ...]:
+    """Skills in use as ``/id``. A command of the same name wins, as it does on submit."""
+    taken = {*SLASH_COMMANDS, *(command.name for command in commands)}
+    return tuple(
+        SlashCommand(f"/{skill['id']}", str(skill["description"]), f"/{skill['id']}")
+        for skill in localized_skills(skills)
+        if skill["enabled"] and f"/{skill['id']}" not in taken
+    )
+
+
 def mcp_prompt_commands(servers: Iterable[dict[str, Any]]) -> tuple[SlashCommand, ...]:
     """The prompts of the session's MCP servers."""
     return tuple(
@@ -89,4 +102,4 @@ def mcp_prompt_commands(servers: Iterable[dict[str, Any]]) -> tuple[SlashCommand
     )
 
 
-__all__ = ["COMMAND_GROUPS", "mcp_prompt_commands", "session_commands", "terminal_commands", "unknown_session_command"]
+__all__ = ["COMMAND_GROUPS", "mcp_prompt_commands", "session_commands", "skill_commands", "terminal_commands", "unknown_session_command"]

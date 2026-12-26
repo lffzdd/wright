@@ -8,10 +8,12 @@ from collections.abc import Callable, Iterable
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import get_app, run_in_terminal
+from prompt_toolkit.completion import Completer
 from prompt_toolkit.filters import Condition, is_searching
 from prompt_toolkit.history import History
 from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
 from prompt_toolkit.keys import Keys
+from prompt_toolkit.styles import Style
 
 from ...application.composition.terminal_input import edit_text
 from ...domain.gateway.prompt_history import PromptHistory
@@ -19,8 +21,17 @@ from ...domain.gateway.runtime_types import EditorUnavailable
 from ..i18n import error_text, t
 from ..pasted_images import PastedImages, dropped_images
 from ..pasted_text import PastedTexts, marker_length
+from .completion import offers
 
 _LEAVING = {"/exit", "/quit"}
+# The menu in the terminal's own colors, light or dark.
+_MENU = Style.from_dict({
+    "completion-menu": "noinherit", "completion-menu.completion": "noinherit",
+    "completion-menu.completion.current": "noinherit ansicyan bold",
+    "completion-menu.meta.completion": "noinherit ansibrightblack",
+    "completion-menu.meta.completion.current": "noinherit ansicyan",
+    "scrollbar.background": "noinherit", "scrollbar.button": "noinherit bg:ansibrightblack",
+})
 
 
 class _PastPrompts(History):
@@ -46,7 +57,7 @@ def _marker_at_cursor() -> int:
 
 def main_prompt(
     prompts: PromptHistory | None, images: PastedImages | None = None, texts: PastedTexts | None = None,
-    step_mode: Callable[[], None] | None = None,
+    step_mode: Callable[[], None] | None = None, completer: Completer | None = None,
 ) -> PromptSession[str]:
     keys = KeyBindings()
     pasted = images if images is not None else PastedImages()
@@ -140,5 +151,8 @@ def main_prompt(
 
     # Erased when left: the console prints what was sent, and what Wright was doing goes on above the next line.
     return PromptSession(
+        completer=completer, style=_MENU,
+        # Room for the menu is made only while one may open.
+        complete_while_typing=Condition(lambda: offers(get_app().current_buffer.document.text_before_cursor)),
         history=_PastPrompts(prompts, pasted_texts) if prompts is not None else None, key_bindings=keys, erase_when_done=True,
     )

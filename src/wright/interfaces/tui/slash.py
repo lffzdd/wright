@@ -7,14 +7,12 @@ from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
 from ...application.session.dispatch import (
-    SLASH_COMMANDS,
     SlashCommand,
     slash_command_matches,
 )
-from ..command_names import terminal_commands
+from ..command_names import skill_commands, terminal_commands
 from ..commands import help_text
 from ..i18n import t
-from ..skill_text import localized_skills
 
 # The box in ``styles.py`` has room for these, a line of keys and its frame.
 MENU_ROWS = 8
@@ -39,18 +37,6 @@ def tui_help_text() -> str:
     return f"{help_text(tui_slash_commands())}\n\n{t('tui.help.keys')}"
 
 
-def _skill_commands(
-    skills: Iterable[Mapping[str, Any]], commands: tuple[SlashCommand, ...],
-) -> tuple[SlashCommand, ...]:
-    """Skills in use as ``/id``. A command of the same name wins, as it does on submit."""
-    taken = {*SLASH_COMMANDS, *(command.name for command in commands)}
-    return tuple(
-        SlashCommand(f"/{skill['id']}", str(skill["description"]), f"/{skill['id']}")
-        for skill in localized_skills(skills)
-        if skill["enabled"] and f"/{skill['id']}" not in taken
-    )
-
-
 def menu_window(items: Sequence[_Row], chosen: int, size: int = MENU_ROWS) -> list[tuple[bool, _Row]]:
     """The rows that fit the menu, with the chosen one always among them."""
     start = max(0, min(chosen - size // 2, len(items) - size))
@@ -69,7 +55,7 @@ class SlashCompletion:
         self, text: str, skills: Iterable[Mapping[str, Any]] = (), prompts: tuple[SlashCommand, ...] = (),
     ) -> None:
         commands = self.extra_commands if self.extra_commands is not None else tui_slash_commands()
-        self.matches = slash_command_matches(text, (*commands, *_skill_commands(skills, commands), *prompts))
+        self.matches = slash_command_matches(text, (*commands, *skill_commands(skills, commands), *prompts))
         # A command typed in full is the one meant, also when a longer one sorts before it.
         self.selected_index = next(
             (index for index, command in enumerate(self.matches) if command.name == text.lower()), 0,
