@@ -27,11 +27,20 @@ _EXCERPT_CHARS = 1_500
 _SYSTEM = (
     "You name coding-assistant conversations. Read the user's first request "
     "and the assistant's reply, then return JSON {\"title\": \"...\"}. "
-    "The title is a short noun phrase naming the task, at most 6 English words "
-    "or 16 Chinese characters, written in the same language as the user's "
-    "request. No quotes, no trailing punctuation, no emoji, no prefix such as "
-    "'Title:'."
+    "The title is a short noun phrase naming the task. No quotes, no trailing "
+    "punctuation, no emoji, no prefix such as 'Title:'."
 )
+_CHINESE = re.compile(r"[\u3400-\u9fff]")
+_KANA_OR_HANGUL = re.compile(r"[\u3040-\u30ff\uac00-\ud7af]")
+
+
+def _language_rule(request: str) -> str:
+    """Told which language it is: left to tell by itself, a model follows the reply's."""
+    if _KANA_OR_HANGUL.search(request):
+        return "Write the title in the language of the user's request, at most 16 characters."
+    if _CHINESE.search(request):
+        return "Write the title in Chinese, at most 16 characters."
+    return "Write the title in the language of the user's request, which is not Chinese, at most 6 words."
 
 
 def is_unlabeled(session: Any) -> bool:
@@ -74,6 +83,7 @@ def generate_title(llm: ILLMProvider, request: str, reply: str) -> str:
     if not request.strip():
         return ""
     user = f"User request:\n{request[:_EXCERPT_CHARS]}\n\nAssistant reply:\n{reply[:_EXCERPT_CHARS]}"
+    user += f"\n\n{_language_rule(request)}"
     result = run_side_query(llm, _SYSTEM, user)
     if result.failed:
         logger.debug("session title query failed: %s", result.failure_type)
