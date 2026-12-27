@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="262" viewBox="0 0 880 262" lang="zh" role="img" aria-labelledby="t">
-<title id="t">记忆分在三个空间里，情景只留在项目里</title>
+<title id="t">记忆分在三个空间里，经历只留在项目里</title>
 <style>
 text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; fill: #1f2328 }
 .m { fill: #59636e; font-size: 12.5px }
@@ -66,7 +66,7 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", 
 <circle class="fact" cx="414.0" cy="200" r="7"/>
 <circle class="ep" cx="440.0" cy="200" r="7"/>
 <circle class="cm" cx="466.0" cy="200" r="7"/>
-<text x="440.0" y="234" class="m" text-anchor="middle">事实 · 情景 · 承诺</text>
+<text x="440.0" y="234" class="m" text-anchor="middle">事实 · 经历 · 承诺</text>
 <path class="sep" d="M293.3333333333333 46V226"/>
 <circle class="ring" cx="733.3333333333333" cy="62" r="34"/>
 <g class="ic " transform="translate(712.3333333333333,41.0) scale(1.75)"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.6-4 3.6-6.3 7.5-6.3s6.9 2.3 7.5 6.3"/></g>

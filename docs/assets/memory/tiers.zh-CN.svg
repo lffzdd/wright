@@ -68,5 +68,5 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", 
 <text x="733.3333333333333" y="182" class="lead" text-anchor="middle">选中时才带上</text>
 <path class="sep" d="M293.3333333333333 46V196"/>
 <path class="sep" d="M586.6666666666666 46V196"/>
-<text x="440.0" y="238" class="m" text-anchor="middle">每个回合，还会由一个小模型挑出和你的消息相关的最多 5 条事实、3 段情景。</text>
+<text x="440.0" y="238" class="m" text-anchor="middle">每个回合，还会由一个小模型挑出和你的消息相关的最多 5 条事实、3 段经历。</text>
 </svg>
