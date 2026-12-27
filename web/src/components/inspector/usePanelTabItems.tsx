@@ -93,16 +93,5 @@ export function usePanelTabItems({
     page(tabs.show), aside(tabs.show), "separator",
     ...(terminal ? [open("agent", tabs.show)] : []), open("context", tabs.show), open("permissions", tabs.show),
   ];
-  const items = (["task", ...tabs.open] as TabId[]).map(itemOf);
-  /** What can go under the current tab: first the tabs that are open, then the rest. */
-  const below = (): MenuEntry[] => {
-    const rest = (["changes", "files", "context", "permissions"] as const)
-      .filter((tab) => !tabs.open.includes(tab)).map((tab) => open(tab, tabs.split));
-    rest.splice(rest.length - 2, 0, aside(tabs.split));
-    const current = items.filter((item) => item.id !== tabs.active).map((item): MenuEntry => ({
-      label: item.label, icon: <Icon name={item.icon} size={15} />, onSelect: () => tabs.split(item.id),
-    }));
-    return [...current, ...(current.length && rest.length ? ["separator" as const] : []), ...rest];
-  };
-  return { items, add, below };
+  return { itemOf, add };
 }

@@ -219,37 +219,43 @@ describe("Inspector request and content state", () => {
     expect(vi.mocked(api.changes).mock.calls.length).toBe(fetches);
   });
 
-  it("shows one tab at a time unless another is put below it", async () => {
+  it("shows one tab at a time, or several in groups of their own", async () => {
     render(inspector(view()));
     const files = () => document.getElementById("inspector-panel-files") as HTMLElement;
     const changes = () => document.getElementById("inspector-panel-changes") as HTMLElement;
+    const strips = () => [...document.querySelectorAll(".inspector-head")].map((head) => (
+      [...head.querySelectorAll(".panel-tab-label")].map((label) => label.textContent)));
     openPanel("files");
     openPanel("changes");
     expect(changes().hidden).toBe(false);
     expect(files().hidden).toBe(true);
-    expect(document.querySelector(".inspector-split-bar")).toBeNull();
+    expect(screen.queryByRole("separator", { name: "Resize split panes" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show below" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Files" }));
+    // The files were looked at last before the changes, so they come back in their place.
+    openPanel("files");
+    openPanel("changes");
+    const before = changes();
+    fireEvent.contextMenu(screen.getByRole("tab", { name: "Changes" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Split down" }));
+    expect(strips()).toEqual([["Overview", "Files"], ["Changes"]]);
     expect(files().hidden).toBe(false);
-    expect(changes().hidden).toBe(false);
-    expect(files().classList.contains("inspector-pane-secondary")).toBe(true);
-    expect(screen.getByRole("separator", { name: "Resize split panes" })).toBeTruthy();
+    expect(changes()).toBe(before);
+    expect([changes().style.left, changes().style.width]).toEqual(["0%", "100%"]);
+    const bar = screen.getByRole("separator", { name: "Resize split panes" });
+    fireEvent.keyDown(bar, { key: "ArrowDown" });
+    expect(bar.getAttribute("aria-valuenow")).toBe("55");
+    // One way out of the panel, at the top right.
+    expect(screen.getAllByRole("button", { name: "Close inspector" })).toHaveLength(1);
 
-    // Promoting the lower pane swaps the two; neither remounts.
-    fireEvent.click(screen.getByTitle("Make Files the main pane"));
-    expect(shownPanel()).toBe("Files");
-    expect(changes().classList.contains("inspector-pane-secondary")).toBe(true);
-
-    // Another tab takes the upper half; the lower one stays.
+    // What is opened goes to the group last used.
+    fireEvent.pointerDown(files());
     openPanel("context");
-    expect(files().hidden).toBe(true);
+    expect(strips()).toEqual([["Overview", "Files", "Context"], ["Changes"]]);
     expect(changes().hidden).toBe(false);
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Close Changes pane" }).at(-1)!);
-    expect(changes().hidden).toBe(true);
-    expect(document.querySelector(".inspector-split-bar")).toBeNull();
-    expect(tabNames()).toContain("Changes");
+    fireEvent.click(screen.getByRole("button", { name: "Close Changes" }));
+    expect(strips()).toEqual([["Overview", "Files", "Context"]]);
+    expect(screen.queryByRole("separator", { name: "Resize split panes" })).toBeNull();
   });
 
   it("keeps a file in a tab of its own on a double click, while single clicks replace one another", async () => {

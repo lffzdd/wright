@@ -14,7 +14,7 @@ export function useSidePanels(sessionId: string, tabs: InspectorTabsState) {
   const tr = useT();
   const chats = useContext(SideChatContext)?.chats;
   const [focusRequest, setFocusRequest] = useState(0);
-  const shown = currentSide(tabs);
+  const shown = currentSide(tabs.layout);
   const current = chats?.current;
   useLayoutEffect(() => { if (current) current.current = shown; }, [current, shown]);
   const newTab = (): TabId => `aside:${newSideId(sessionId)}`;

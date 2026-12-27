@@ -23,7 +23,7 @@ Mermaid code blocks in answers and Markdown files are drawn as diagrams. You can
 - One click in the file tree shows the file in the **Files** tab, where the next one replaces it (its title is in italics). Double-click it, or choose the pin, to give it a tab of its own.
 - Every terminal has a tab, up to eight; closing the tab ends its shell. **Agent commands** lists what the agent ran. Right-click a terminal's tab to move the terminal under the conversation.
 - **Page preview** shows a page that runs on this machine, such as `localhost:5173`, beside the conversation. A click on a local link in the conversation opens it here; hold `⌘` (or `Ctrl`) to use the browser as usual. Other sites, and pages that forbid being embedded, open in the browser.
-- **Show below** puts a second tab under the current one, for example Changes above a terminal.
+- Drag a tab to reorder it. Drag it to an edge of the panel to split it there, or onto another group to join it. **Split right** and **Split down** in its right-click menu do the same. Drag the bar between two groups to resize them; double-click it to make them equal.
 
 ## Plan first
 

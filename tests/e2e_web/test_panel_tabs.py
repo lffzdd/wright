@@ -1,4 +1,4 @@
-"""The side panel's tabs: files and shells of their own, two at once, and the same ones after a reload."""
+"""The side panel's tabs: files and shells of their own, side by side, and the same ones after a reload."""
 
 from __future__ import annotations
 
@@ -52,15 +52,21 @@ def test_files_and_shells_get_tabs_that_survive_a_reload(stack, console):
         page.wait_for_timeout(250)
     assert made.read_text().strip() == "typed"
 
-    # Any two tabs share the panel, one above the other.
-    page.get_by_role("tab", name="calc.py").click()
-    page.get_by_role("button", name="Show below").click()
+    # Dragged to the lower edge, the shell gets a group of its own under the rest.
     name = shell.locator(".panel-tab-label").inner_text()
-    page.get_by_role("menuitem", name=name).click()
+    page.get_by_role("tab", name="calc.py").click()
+    page.locator(".xterm").evaluate("(screen) => { screen.dataset.before = 'yes'; }")
+    box = page.locator(".inspector-panes").bounding_box()
+    shell.drag_to(page.locator(".inspector-panes"), target_position={"x": box["width"] / 2, "y": box["height"] - 20})
     upper = page.get_by_role("tabpanel", name="calc.py").bounding_box()
     lower = page.get_by_role("tabpanel", name=name).bounding_box()
     assert upper["height"] > 100 and lower["height"] > 100
     assert upper["y"] + upper["height"] <= lower["y"]
+    # Dragged among the others, a tab changes places with them; the overview stays first.
+    page.get_by_role("tab", name="calc.py").drag_to(page.get_by_role("tab", name="Files"), target_position={"x": 8, "y": 10})
+    assert _names(page) == ["Overview", "calc.py", "Files", name]
+    # The shell's screen was moved, not drawn anew.
+    assert page.locator(".xterm").get_attribute("data-before") == "yes"
 
     before = _names(page)
     page.reload()
@@ -69,7 +75,8 @@ def test_files_and_shells_get_tabs_that_survive_a_reload(stack, console):
     assert _names(page) == before
     shell.click(button="middle")
     shell.wait_for(state="detached")
-    assert _names(page) == ["Overview", "Files", "calc.py"]
+    assert _names(page) == ["Overview", "calc.py", "Files"]
+    assert page.locator(".panel-split").count() == 0
 
 
 class _Site(BaseHTTPRequestHandler):

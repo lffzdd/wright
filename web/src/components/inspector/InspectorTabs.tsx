@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element";
+import { draggable } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useT } from "../../i18n";
 import { Icon, type IconName } from "../ui/Icon";
 import { InlineRename } from "../ui/InlineRename";
 import { MenuButton, MenuPopover, type Anchor, type MenuEntry } from "../ui/Menu";
+import type { Side } from "./panelLayout";
 import { panelDomId, type TabId } from "./panelTabs";
+import { draggedTab, tabData } from "./tabDrag";
 
 export type TabItem = {
   id: TabId;
@@ -30,8 +34,8 @@ function TabMark({ item }: { item: TabItem }) {
   return <Icon name={item.icon} size={14} />;
 }
 
-function Tab({ item, active, lower, onShow, onClose, onMenu }: {
-  item: TabItem; active: boolean; lower: boolean;
+function Tab({ item, active, onShow, onClose, onMenu }: {
+  item: TabItem; active: boolean;
   onShow: () => void;
   /** Missing for the overview. */
   onClose?: () => void;
@@ -41,8 +45,16 @@ function Tab({ item, active, lower, onShow, onClose, onMenu }: {
   const box = useRef<HTMLDivElement>(null);
   const [renaming, setRenaming] = useState(false);
   useEffect(() => { if (active) box.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [active]);
+  const [dragged, setDragged] = useState(false);
+  useEffect(() => {
+    if (!box.current || renaming) return;
+    return draggable({
+      element: box.current, getInitialData: () => tabData(item.id),
+      onDragStart: () => setDragged(true), onDrop: () => setDragged(false),
+    });
+  }, [item.id, renaming]);
   const rename = item.onRename ? () => setRenaming(true) : undefined;
-  const state = `${active ? " on" : ""}${lower ? " lower" : ""}${item.temporary ? " temporary" : ""}`;
+  const state = `${active ? " on" : ""}${dragged ? " dragged" : ""}${item.temporary ? " temporary" : ""}`;
   return <div ref={box} className={`panel-tab${state}`} role="presentation"
     onAuxClick={(event) => { if (event.button === 1) onClose?.(); }}
     onContextMenu={(event) => {
@@ -78,22 +90,25 @@ function walkTabs(event: KeyboardEvent<HTMLElement>) {
   tabs[(tabs.indexOf(event.target as HTMLElement) + step + tabs.length) % tabs.length]?.focus();
 }
 
-/** The panel's top bar: the open tabs, what else can be opened, the split, and the way out. */
+/** The bar over a group: its tabs, what else can be opened there, and on the one at the top right the way out. */
 export function InspectorTabs({
-  items, active, lower, open = true, onShow, onClose, onSplit, add, below, onClosePanel,
+  group, items, active, idle = false, open = true, style, onFocus, onShow, onClose, onSplit, add, onClosePanel,
 }: {
-  /** The overview first. */
+  group: string;
   items: TabItem[];
   active: TabId;
-  lower: TabId | null;
+  /** Another group is the one in use, where what is opened goes. */
+  idle?: boolean;
   open?: boolean;
+  style: CSSProperties;
+  onFocus: () => void;
   onShow: (id: TabId) => void;
   onClose: (id: TabId) => void;
-  onSplit: (id: TabId | null) => void;
-  /** What the plus offers, and what can go under the current tab. */
+  /** Puts a tab beside the others, in a group of its own. */
+  onSplit: (id: TabId, side: Side) => void;
+  /** What the plus offers. */
   add: () => MenuEntry[];
-  below: () => MenuEntry[];
-  onClosePanel: () => void;
+  onClosePanel?: () => void;
 }) {
   const tr = useT();
   const stripRef = useRef<HTMLDivElement>(null);
@@ -126,6 +141,12 @@ export function InspectorTabs({
     return () => observer.disconnect();
   }, [active, open, labels]);
   useEffect(() => {
+    if (!stripRef.current) return;
+    return autoScrollForElements({
+      element: stripRef.current, canScroll: ({ source }) => draggedTab(source.data) !== null,
+    });
+  }, []);
+  useEffect(() => {
     if (!restoreTabFocus.current) return;
     restoreTabFocus.current = false;
     stripRef.current?.querySelector<HTMLElement>('.panel-tab.on [role="tab"]')?.focus();
@@ -134,36 +155,33 @@ export function InspectorTabs({
     if (id === active && stripRef.current?.contains(document.activeElement)) restoreTabFocus.current = true;
     onClose(id);
   };
-  const lowerName = items.find((item) => item.id === lower)?.label;
+  const splitTo = (id: TabId, side: Side): MenuEntry => ({
+    label: tr(`web.panel.split_${side}`), onSelect: () => onSplit(id, side), disabled: items.length < 2,
+  });
   const menuEntries = ({ item, rename }: NonNullable<typeof menu>): MenuEntry[] => [
     ...(item.menu ?? []),
     ...(rename ? [{ label: tr("web.rename"), onSelect: rename }] : []),
-    ...(item.id === lower ? [{ label: tr("web.panel.unsplit"), onSelect: () => onSplit(null) }]
-      : [{ label: tr("web.panel.move_below"), onSelect: () => onSplit(item.id), disabled: items.length < 2 }]),
+    splitTo(item.id, "right"), splitTo(item.id, "bottom"),
     ...(item.id === "task" ? [] : ["separator" as const, { label: tr("web.close"), onSelect: () => closeWithFocus(item.id) }]),
     ...(item.onDelete ? [{ label: tr("web.delete_session"), danger: true, onSelect: item.onDelete }] : []),
   ];
-  const splitLabel = lower ? tr("web.split_close", { name: lowerName ?? "" }) : tr("web.panel.split");
-  return <div className="inspector-head">
+  return <div className="inspector-head" data-group={group} data-idle={idle || undefined} style={style}
+    onPointerDownCapture={onFocus} onFocusCapture={onFocus}>
     <div ref={stripRef} className="panel-tabs" role="tablist" aria-label={tr("web.inspector")}
       data-overflow-left={overflow.left || undefined} data-overflow-right={overflow.right || undefined}
       onScroll={syncOverflow} onKeyDown={walkTabs}
       onWheel={(event) => { if (!event.deltaX) event.currentTarget.scrollLeft += event.deltaY; }}>
-      {items.map((item) => <Tab key={item.id} item={item} active={item.id === active} lower={item.id === lower}
+      {items.map((item) => <Tab key={item.id} item={item} active={item.id === active}
         onShow={() => onShow(item.id)} onClose={item.id === "task" ? undefined : () => closeWithFocus(item.id)}
         onMenu={(anchor, rename) => setMenu({ item, anchor, rename })} />)}
     </div>
     <MenuButton label={tr("web.panel.add")} tip={tr("web.panel.add")} tipPos="bottom" items={add}
       className="icon-button panel-add">
       <Icon name="plus" size={15} /></MenuButton>
-    <div className="inspector-head-actions">
-      {lower ? <button type="button" className="icon-button inspector-split-toggle on" onClick={() => onSplit(null)}
-        aria-label={splitLabel} data-tip={splitLabel} data-tip-pos="bottom"><Icon name="panelBottom" size={16} /></button>
-        : <MenuButton label={splitLabel} tip={splitLabel} tipPos="bottom" items={below} header={splitLabel}
-          className="icon-button inspector-split-toggle"><Icon name="panelBottom" size={16} /></MenuButton>}
+    {onClosePanel && <div className="inspector-head-actions">
       <button type="button" className="icon-button" onClick={onClosePanel} aria-label={tr("web.close_inspector")}
         data-tip={tr("web.close_inspector")} data-tip-pos="bottom"><Icon name="x" size={16} /></button>
-    </div>
+    </div>}
     {menu && <MenuPopover anchor={menu.anchor} items={menuEntries(menu)} onClose={closeMenu} align="start"
       label={menu.item.label} />}
   </div>;

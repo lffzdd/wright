@@ -103,10 +103,10 @@ body.inspector-resizing * {
 #inspector-panel-files.inspector-body,
 .inspector .inspector-body.in-body:has(.changes-panel),
 .inspector .inspector-body.in-body:has(.files-panel) {
-  flex: 1; overflow: auto; min-height: 0; position: relative; display: block; padding: 0;
+  flex: 1; overflow: auto; min-height: 0; display: block; padding: 0;
 }
 
-/* ══ Inspector panes: one at a time, or two in a split ═══════════
+/* ══ Inspector panes: one group of tabs, or several ═══════════
    Panel rules above set display by id, which beats the UA [hidden] rule; a hidden
    panel must never show under the active one. */
 .inspector .inspector-body[hidden], .inspector-panes[hidden] { display: none !important; }
@@ -139,7 +139,7 @@ body.inspector-resizing * {
 .inspector-body .text-button { font-family: var(--font-sans); font-weight: 500; }
 
 /* ── .inspector-head ── */
-.inspector .inspector-head { height: 52px; flex: 0 0 52px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 10px; border-bottom: 1px solid var(--border-subtle); overflow: hidden; }
+.inspector .inspector-head { display: flex; align-items: center; gap: 2px; padding: 0 8px 0 10px; border-bottom: 1px solid var(--border-subtle); overflow: hidden; }
 .inspector-head .cnt { display: grid; place-items: center; min-width: 17px; height: 17px; margin-left: 4px; padding: 0 5px; border-radius: 99px; background: var(--bg-card-secondary); color: var(--text-secondary); font: 500 10.5px var(--font-sans); font-variant-numeric: tabular-nums; }
 .inspector .inspector-head .icon-button { width: 30px; height: 30px; }
 
@@ -162,8 +162,9 @@ body.inspector-resizing * {
 }
 .panel-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
 .panel-tab.on { background: var(--bg-active); color: var(--text-primary); }
-/* Shown under the active one. */
-.panel-tab.lower { color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border); }
+/* With several groups, the one in use stands out. */
+.inspector-head[data-idle] .panel-tab.on { background-color: var(--bg-hover); }
+.panel-tab.dragged { opacity: .45; }
 .panel-tab-name {
   display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 10px; border: 0; border-radius: inherit;
   background: transparent; color: inherit; font: inherit; cursor: pointer;
@@ -173,12 +174,12 @@ body.inspector-resizing * {
 .panel-tab-label { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-tab.temporary .panel-tab-label { font-style: italic; }
 /* The overview stays in reach while the others scroll under it. */
-.panel-tab:first-child { position: sticky; left: -2px; z-index: 2; background-color: var(--bg-panel); }
-.panel-tabs[data-overflow-left="true"] .panel-tab:first-child {
+.panel-tab:has(> [data-tab="task"]) { position: sticky; left: -2px; z-index: 2; background-color: var(--bg-panel); }
+.panel-tabs[data-overflow-left="true"] .panel-tab:has(> [data-tab="task"]) {
   box-shadow: 6px 0 10px -6px rgba(0, 0, 0, .28), 1px 0 0 var(--border-subtle);
 }
-.panel-tab:first-child:hover:not(.on) { background-color: var(--tab-hover-opaque); }
-.panel-tab:first-child.on { background-image: linear-gradient(var(--bg-active), var(--bg-active)); }
+.panel-tab:has(> [data-tab="task"]):hover:not(.on) { background-color: var(--tab-hover-opaque); }
+.panel-tab:has(> [data-tab="task"]).on { background-image: linear-gradient(var(--bg-active), var(--bg-active)); }
 .panel-tab.on:has(.panel-tab-close) .panel-tab-name { padding-right: 2px; }
 .panel-tab-close {
   flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; padding: 0; border: 0;
@@ -199,20 +200,28 @@ body.inspector-resizing * {
 /* A pane that brings its own scrolling: the overview, the terminal. */
 .inspector-pane { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .inspector-pane[hidden] { display: none; }
-.inspector-panes.split > :not(.inspector-split-bar) { flex-basis: 0; flex-shrink: 1; min-height: 72px; animation: none; }
-.inspector-split-bar:hover .inspector-split-grip::after { opacity: .6; }
 
-/* ── .inspector-split-grip ── */
-.inspector-split-grip {
-  position: absolute; left: 0; right: 0; top: -5px; height: 9px; cursor: row-resize; z-index: 2; outline: none;
+/* ── Groups of tabs ── */
+.inspector-panes { position: relative; flex: 1 1 auto; min-height: 0; }
+.inspector-panes > :is(.inspector-head, .inspector-body, .inspector-pane) { position: absolute; }
+/* The bar between two groups: a hairline, easier to hit than it looks. */
+.panel-split { position: absolute; z-index: 5; background: var(--border-subtle); outline: none; touch-action: none; }
+.panel-split.row { width: 1px; cursor: col-resize; }
+.panel-split.column { height: 1px; cursor: row-resize; }
+.panel-split::before { content: ""; position: absolute; inset: -4px 0; }
+.panel-split.row::before { inset: 0 -4px; }
+.panel-split:is(:hover, :focus-visible),
+body.panel-resizing-row .panel-split.row, body.panel-resizing-column .panel-split.column { background: var(--accent); }
+body.panel-resizing-row { cursor: col-resize; user-select: none; }
+body.panel-resizing-column { cursor: row-resize; user-select: none; }
+/* Where a tab being dragged would go: a line between two tabs, or the room it would take. */
+.panel-drop, .panel-drop-line { position: absolute; z-index: 6; pointer-events: none; }
+.panel-drop {
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  transition: left 90ms var(--ease-out), top 90ms var(--ease-out), width 90ms var(--ease-out), height 90ms var(--ease-out);
 }
-.inspector-split-grip::after {
-  content: ""; position: absolute; left: 50%; top: 2px; width: 32px; height: 4px; margin-left: -16px;
-  border-radius: 2px; background: var(--text-3); opacity: .35; transition: opacity var(--dur, .15s), background var(--dur, .15s);
-}
-.inspector-split-grip:hover::after, .inspector-split-grip:focus-visible::after,
-body.inspector-split-resizing .inspector-split-grip::after { opacity: 1; background: var(--accent); }
-body.inspector-split-resizing { cursor: row-resize; user-select: none; }
+.panel-drop-line { width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
 
 /* Section headers */
 .inspector-body .section-label:not(.files-session-head):not(.files-project-head),
@@ -228,30 +237,4 @@ body.inspector-split-resizing { cursor: row-resize; user-select: none; }
 /* Body copy and empty states */
 .inspector-body .hint, .inspector-body .empty-small { font-size: var(--text-xs); line-height: 1.45; color: var(--text-muted); }
 
-.inspector .inspector-head .inspector-split-toggle.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-
 .inspector .in-empty, .inspector-body .empty-small { color: var(--text-3); font-size: 13px; text-align: center; padding: 56px 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; line-height: 1.5; }
-
-.inspector .inspector-head .inspector-split-close.icon-button, .inspector-split-close.icon-button { flex: none; width: 24px; height: 24px; border-radius: 6px; }
-
-.inspector-panes { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-
-.inspector-split-bar {
-  position: relative; order: 2; flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
-  height: 34px; padding: 0 8px 0 10px;
-  background: var(--bg-elev-2, var(--bg-card-hover));
-  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border-subtle);
-  box-shadow: 0 -1px 0 color-mix(in srgb, var(--border) 40%, transparent), 0 -6px 12px -10px rgb(0 0 0 / .18);
-}
-
-.inspector-split-title {
-  display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1; height: 26px; padding: 0 6px; margin-left: -6px;
-  border: 0; border-radius: var(--radius-sm, 6px); background: transparent; color: var(--text-2);
-  font-size: 12.5px; font-weight: 500; text-align: left; cursor: pointer;
-}
-
-.inspector-split-title:hover { color: var(--text); background: var(--bg-hover, var(--hover)); }
-
-.inspector-split-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.inspector-split-title .cnt { font: 500 10.5px var(--font-mono); min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--bg-card-secondary); color: var(--text-secondary); display: grid; place-items: center; }
