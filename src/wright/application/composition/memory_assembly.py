@@ -9,7 +9,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from ...core.logger import get_logger
+from ...domain.model.llm.catalog import ModelRouter
 from ...domain.policy.memory import EpisodePolicy, ExtractPolicy
+from ...infrastructure.knowledge import ApiEmbedder
 from ...infrastructure.llm.context_selector import LlmContextSelector
 from ...infrastructure.persistence.memory import (
     SessionEvidenceSource,
@@ -21,6 +24,24 @@ from ..memory.egress import EgressGuard
 from ..memory.manager import MemoryManager
 from ..memory.service import MemoryService
 from ..memory.tools import build_memory_tools
+from ..memory.vectors import MemoryVectors
+from .knowledge import openai_style_route
+
+logger = get_logger(__name__)
+
+
+# Recall waits for this call at the start of a turn; past it, words alone decide.
+EMBED_TIMEOUT = 8.0
+
+
+def _vectors(store: SqliteMemoryStore, embedding_model: str, router: ModelRouter | None) -> MemoryVectors | None:
+    route, problem = openai_style_route(router, embedding_model, "embeddings")
+    if problem:
+        logger.warning("memory recall stays keyword-only: %s", problem)
+    if route is None:
+        return None
+    embedder = ApiEmbedder(base_url=route.base_url, api_key=route.api_key, model=route.model, timeout=EMBED_TIMEOUT)
+    return MemoryVectors(store, embedder, route.ref)
 
 
 def assemble_memory_manager(
@@ -33,6 +54,8 @@ def assemble_memory_manager(
     session_repository: Any = None,
     turn_recall: bool = True,
     auto_extract: bool = True,
+    embedding_model: str = "",
+    router: ModelRouter | None = None,
 ) -> MemoryManager:
     """Create the store and service, then hand them to a MemoryManager."""
     root = (directory or memory_dir()).expanduser().resolve()
@@ -42,8 +65,10 @@ def assemble_memory_manager(
     def query(messages, **kwargs):
         return holder["manager"]._query(messages, **kwargs)
 
+    store = SqliteMemoryStore(root)
     service = MemoryService(
-        SqliteMemoryStore(root),
+        store,
+        vectors=_vectors(store, embedding_model, router),
         selector=LlmContextSelector(query),
         evidence_source=SessionEvidenceSource(session_repository) if session_repository is not None else None,
         episode_policy=policy,

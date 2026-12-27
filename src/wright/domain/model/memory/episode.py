@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from .fact import FACT_ID_RE
+from .lesson import MAX_EPISODE_LESSONS, Lesson, LessonError
 from .space import PROJECT_ID_RE
 
 EpisodeStatus = Literal["completed", "failed", "cancelled"]
@@ -256,6 +257,8 @@ class EpisodeRecord:
     compacted: bool = False
     # Set only for a turn dedicated to writing one project fact.
     memory_fact_id: str = ""
+    # Written after the turn, when its evidence holds something the next task can use.
+    lessons: tuple[Lesson, ...] = ()
 
     @property
     def space_id(self) -> str:
@@ -285,6 +288,7 @@ class EpisodeRecord:
             "links": {key: list(value) for key, value in self.links.items()},
             "compacted": self.compacted,
             **({"memory_fact_id": self.memory_fact_id} if self.memory_fact_id else {}),
+            **({"lessons": [item.to_dict() for item in self.lessons]} if self.lessons else {}),
         }
 
     @classmethod
@@ -390,7 +394,19 @@ class EpisodeRecord:
             evidence=_parse_evidence(value.get("evidence")),
             links=_parse_links(value.get("links")),
             compacted=bool(value.get("compacted", False)),
+            lessons=_parse_lessons(value.get("lessons")),
         )
+
+
+def _parse_lessons(value: Any) -> tuple[Lesson, ...]:
+    if not value:
+        return ()
+    if not isinstance(value, list) or len(value) > MAX_EPISODE_LESSONS:
+        raise EpisodeStoreError("invalid episode lessons")
+    try:
+        return tuple(Lesson.from_dict(item) for item in value)
+    except LessonError as exc:
+        raise EpisodeStoreError(str(exc)) from exc
 
 
 def _parse_links(value: Any) -> dict[str, tuple[str, ...]]:
@@ -460,6 +476,7 @@ def episode_fact_pieces(episode: EpisodeRecord) -> dict[str, str]:
         "errors": " ; ".join(dict.fromkeys(errors))[:2_000],
         "objects": " ; ".join(dict.fromkeys(objects))[:2_000],
         "names": " ; ".join(dict.fromkeys(names))[:2_000],
+        "lessons": " ; ".join(item.text for item in episode.lessons),
         "verification": " | ".join(verification_lines)[:1_000],
     }
 

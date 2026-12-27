@@ -97,6 +97,7 @@ class MemoryMeter:
 
     extractions: list[ModelCallObservation] = field(default_factory=list)
     selections: list[ModelCallObservation] = field(default_factory=list)
+    lessons: list[ModelCallObservation] = field(default_factory=list)
     injections: list[InjectionObservation] = field(default_factory=list)
 
     def record_model_call(
@@ -126,10 +127,7 @@ class MemoryMeter:
                 total_tokens=fields["total_tokens"],
                 usage_available=fields["usage_available"],
             )
-            if kind == "extraction":
-                self.extractions.append(event)
-            else:
-                self.selections.append(event)
+            {"extraction": self.extractions, "lessons": self.lessons}.get(kind, self.selections).append(event)
             logger.info(
                 "memory_%s status=%s reasons=%s attempts=%s written=%s usage_available=%s",
                 kind,

@@ -164,6 +164,13 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         description="Save inferred facts from finished turns without being asked; off keeps only facts written on purpose.",
     ),
     SettingSpec(
+        "memory.embedding_model", "str", "", env=("WRIGHT_MEMORY_EMBEDDING_MODEL",),
+        description=(
+            "Also recall memories that mean the same in other words, as provider/model. Memories and each "
+            "message are sent to that provider; sensitive facts never are. Empty matches words only."
+        ),
+    ),
+    SettingSpec(
         "logging.level", "choice", "WARNING", env=("WRIGHT_LOG_LEVEL",),
         choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
         description="Lowest level shown in the terminal; the log file always keeps INFO.",
@@ -361,6 +368,7 @@ class MemorySettings:
     enabled: bool = True
     recall: bool = True
     auto_extract: bool = True
+    embedding_model: str = ""
 
 
 @dataclass(frozen=True)

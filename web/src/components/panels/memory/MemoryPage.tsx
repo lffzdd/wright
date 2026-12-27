@@ -53,6 +53,9 @@ function normalize(raw: Raw): MemorySnapshot {
         id: text(item.id), goal: text(item.goal), status: text(item.status), outcome: text(item.outcome),
         created_at: text(item.created_at),
         links: { commits: strings(links.commits), prs: strings(links.prs) }, compacted: Boolean(item.compacted),
+        lessons: list(item.lessons).map((lesson) => ({
+          lesson: text(lesson.lesson), applies_when: text(lesson.applies_when),
+        })),
       };
     }),
     commitments: list(raw.commitments).map((item): Commitment => ({

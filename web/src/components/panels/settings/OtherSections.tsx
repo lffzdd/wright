@@ -8,6 +8,7 @@ import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, SettingRow, TextSetting } from "./fields";
 import { KnowledgeSection } from "./KnowledgeSection";
+import { memoryByMeaning } from "./MemoryByMeaning";
 import { MemoryKinds } from "./MemoryKinds";
 import { modelRoleEntry } from "./ModelsSection";
 import { EDITOR_IDS, EditorLogo, editorLabel, isEditorId } from "../../code/editorMeta";
@@ -185,6 +186,7 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
     ...(memoryOn || ctx.searching ? [
       ctx.row("memory.auto_extract", { showHint: false }, "memory"),
       ctx.row("memory.recall", { showHint: false }, "memory"),
+      memoryByMeaning(ctx),
       // A search finds this one in Models.
       !ctx.searching && modelRoleEntry(ctx, "llm.memory_model", "memory"),
     ] : [note("memory-off", ctx.tr("web.settings.memory_off"))]),

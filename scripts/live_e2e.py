@@ -172,11 +172,11 @@ def _session_turn(runtime, data: dict, *, all_contexts: bool = False) -> dict:
     return record
 
 
-def _runtime(workspace: Path, model: str):
+def _runtime(workspace: Path, model: str, prompter=None):
     from wright.application.composition.runtime import RuntimeConfig, assemble_runtime
 
     return assemble_runtime(RuntimeConfig(workspace=workspace, model=model, no_session_persistence=True),
-                            prompter=Prompter(), start_automation=False)
+                            prompter=prompter or Prompter(), start_automation=False)
 
 
 def run_case(case: dict, model: str) -> dict:

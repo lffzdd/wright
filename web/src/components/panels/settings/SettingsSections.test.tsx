@@ -33,6 +33,7 @@ function baseView(overrides: Record<string, Partial<RuntimeSetting>> = {}, envAc
     setting("memory.enabled", { kind: "bool", default: true, value: true }),
     setting("memory.recall", { kind: "bool", default: true, value: true }),
     setting("memory.auto_extract", { kind: "bool", default: true, value: true }),
+    setting("memory.embedding_model"),
     setting("knowledge.enabled", { kind: "bool", default: false, value: false }),
     setting("knowledge.paths", { kind: "list", default: ["docs", "README.md"], value: ["docs", "README.md"] }),
     setting("knowledge.reranker", { kind: "bool", default: false, value: false }),
@@ -150,6 +151,26 @@ it("lists the kinds of memory with their counts and opens the page on one", asyn
   expect(screen.getByRole("button", { name: /^Commitments.*1$/ })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /^Episodes.*2$/ }));
   expect(openMemory).toHaveBeenCalledWith("episodes");
+});
+
+it("offers recall by meaning off, and says who gets the memories before a model is chosen", async () => {
+  const view = baseView();
+  const models = {
+    config: {}, models: [], templates: [],
+    providers: [{ id: "sf", name: "SiliconFlow", status: "ready", models: [] }], embedding_models: ["sf/BAAI/bge-m3"],
+  } as unknown as RuntimeSettingsView["models"];
+  const calls = stubApi({ settings: { ...view, models } });
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
+  openSection("Memory");
+
+  const picker = await screen.findByRole("button", { name: "Recall by meaning too" });
+  expect(picker.textContent).toBe("Off");
+  expect(screen.getByText(/sensitive facts never are/)).toBeTruthy();
+  fireEvent.click(picker);
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /bge-m3 · SiliconFlow/ }));
+  await waitFor(() => expect(calls.some((call) => (
+    JSON.stringify(call.body ?? {}).includes('"sf/BAAI/bge-m3"')
+  ))).toBe(true));
 });
 
 it("jumps from the Skills switches to the skill files page", async () => {

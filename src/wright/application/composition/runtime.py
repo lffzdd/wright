@@ -924,6 +924,8 @@ def assemble_runtime(
         session_repository=checkpoint_store,
         turn_recall=settings.memory.recall,
         auto_extract=settings.memory.auto_extract,
+        embedding_model=settings.memory.embedding_model,
+        router=router,
     )
     # Every tool call that can send text off the machine is checked against
     # memory first, for this agent and every subagent sharing these services.

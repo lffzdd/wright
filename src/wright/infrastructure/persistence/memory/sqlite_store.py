@@ -13,11 +13,13 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Iterator, Sequence
+from array import array
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from ....core.sqlite_wal import use_wal
 from ....domain.gateway.memory import IMemoryStore
 from ....domain.model.memory import (
     ChangeRecord,
@@ -89,6 +91,19 @@ CREATE TABLE IF NOT EXISTS changes (
     scope TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS changes_by_target ON changes(target_id);
+CREATE TABLE IF NOT EXISTS vectors (
+    item_id TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    vector BLOB NOT NULL
+);
+-- A vector tells much of what its text said, so it goes in the same transaction, whoever deletes the text.
+CREATE TRIGGER IF NOT EXISTS facts_drop_vector AFTER DELETE ON facts BEGIN
+    DELETE FROM vectors WHERE item_id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS episodes_drop_vector AFTER DELETE ON episodes BEGIN
+    DELETE FROM vectors WHERE item_id = OLD.id;
+END;
 """
 
 # Change rows written before the scope column existed take it from their own
@@ -122,7 +137,7 @@ class SqliteMemoryStore(IMemoryStore):
                 str(self.path), timeout=10, check_same_thread=False, isolation_level=None
             )
             self._conn.row_factory = sqlite3.Row
-            self._conn.execute("PRAGMA journal_mode=WAL")
+            use_wal(self._conn)
             self._conn.execute("PRAGMA busy_timeout=10000")
             self._conn.execute("PRAGMA foreign_keys=ON")
             # A deleted row is zeroed, not left in a free page for anyone with the file.
@@ -358,6 +373,30 @@ class SqliteMemoryStore(IMemoryStore):
     def delete_episode(self, episode_id: str) -> bool:
         cursor = self._execute("DELETE FROM episodes WHERE id = ?", (episode_id,))
         return cursor.rowcount > 0
+
+    # vectors -----------------------------------------------------------
+
+    def list_vectors(self, model: str, item_ids: Sequence[str]) -> dict[str, tuple[str, Sequence[float]]]:
+        found = {}
+        rows = self._execute(
+            "SELECT item_id, digest, vector FROM vectors WHERE model = ? AND item_id IN (SELECT value FROM json_each(?))",
+            (model, json.dumps(list(item_ids))),
+        ).fetchall()
+        for row in rows:
+            vector = array("f")
+            vector.frombytes(row["vector"])
+            found[row["item_id"]] = (row["digest"], vector)
+        return found
+
+    def save_vectors(self, model: str, vectors: Mapping[str, tuple[str, Sequence[float]]]) -> None:
+        with self.transaction():
+            for item_id, (digest, vector) in vectors.items():
+                # The text may have been forgotten while its vector was being computed.
+                self._execute(
+                    "INSERT OR REPLACE INTO vectors(item_id, model, digest, vector) SELECT ?, ?, ?, ? "
+                    "WHERE EXISTS (SELECT 1 FROM facts WHERE id = ?) OR EXISTS (SELECT 1 FROM episodes WHERE id = ?)",
+                    (item_id, model, digest, array("f", vector).tobytes(), item_id, item_id),
+                )
 
     # commitments -------------------------------------------------------
 

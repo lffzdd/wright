@@ -14,7 +14,10 @@ export function EpisodesView({ projectId, episodes, query, run }: {
   projectId: string; episodes: Episode[]; query: string; run: RunAction;
 }) {
   const tr = useT();
-  const visible = episodes.filter((item) => matches(query, item.goal, item.outcome));
+  const visible = episodes.filter((item) => {
+    const lessons = item.lessons.flatMap((lesson) => [lesson.lesson, lesson.applies_when]);
+    return matches(query, item.goal, item.outcome, ...lessons);
+  });
   if (!visible.length) {
     return <div className="mem-view" role="tabpanel"><div className="mem-empty">
       <p className="mem-empty-title">{query.trim() ? tr("web.memory.empty.no_match") : tr("web.memory.empty.episodes")}</p>
@@ -59,6 +62,7 @@ function EpisodeItem({ projectId, episode, run }: { projectId: string; episode: 
           <div className="mem-item-meta">
             <span className={`mem-status ${tone}`}>{statusLabel(tr, episode.status)}</span>
             <span className="mem-dim">{relativeTime(tr, episode.created_at)}</span>
+            {episode.lessons.length > 0 && <span className="mem-learned">{tr("web.memory.episode.lesson")}</span>}
             {episode.compacted && <span className="mem-dim">{tr("web.memory.episode.compacted")}</span>}
           </div>
         </button>
@@ -69,6 +73,12 @@ function EpisodeItem({ projectId, episode, run }: { projectId: string; episode: 
           </MenuButton>
         </div>
       </div>
+      {open && episode.lessons.length > 0 && <ul className="mem-lessons" aria-label={tr("web.memory.episode.lesson")}>
+        {episode.lessons.map((lesson) => <li key={lesson.lesson}>
+          <p>{lesson.lesson}</p>
+          {lesson.applies_when && <small>{tr("web.memory.episode.applies", { when: lesson.applies_when })}</small>}
+        </li>)}
+      </ul>}
       {(commits.length > 0 || prs.length > 0) && <div className="mem-links">
         {prs.map((url) => <a key={url} href={url} target="_blank" rel="noreferrer" className="mem-link"><GitPullRequest size={12} />{linkLabel("prs", url)}</a>)}
         {commits.map((sha) => <span key={sha} className="mem-link" title={sha}><GitCommit size={12} />{linkLabel("commits", sha)}</span>)}

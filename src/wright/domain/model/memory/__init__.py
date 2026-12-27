@@ -69,6 +69,13 @@ from .fact import (
     Sensitivity,
     Tier,
 )
+from .lesson import (
+    LESSON_LIMITS,
+    LESSON_OUTCOMES,
+    MAX_EPISODE_LESSONS,
+    Lesson,
+    LessonError,
+)
 from .source import (
     LocatorError,
     SourceLocator,
@@ -116,11 +123,14 @@ __all__ = [
     "FACT_STATUSES",
     "FACT_SUBJECTS",
     "GLOBAL_SPACE_ID",
+    "LESSON_LIMITS",
+    "LESSON_OUTCOMES",
     "LINK_KINDS",
     "MAX_COMMITMENT_CHARS",
     "MAX_EPISODE_AGENTS",
     "MAX_EPISODE_EVIDENCE",
     "MAX_EPISODE_GOAL_CHARS",
+    "MAX_EPISODE_LESSONS",
     "MAX_EPISODE_LINKS",
     "MAX_EPISODE_OUTCOME_CHARS",
     "MAX_EPISODE_TOOLS",
@@ -159,6 +169,8 @@ __all__ = [
     "FactStatus",
     "FactSubject",
     "InfoLevel",
+    "Lesson",
+    "LessonError",
     "LocatorError",
     "MemoryConflictError",
     "MemoryNotFoundError",

@@ -1,0 +1,132 @@
+[
+  {
+    "id": "P01",
+    "note": "The right steps and their order can only be found by trying. The next task needs them again.",
+    "files": {
+      "README.md": "# ledger\n\nInvoice library. Checks: `python3 check.py`. The scripts in `steps/` prepare the local state for them.\n",
+      "ledger/__init__.py": "",
+      "ledger/totals.py": "def total(lines):\n    return sum(quantity * price for quantity, price in lines)\n",
+      "check.py": "import hashlib, pathlib, sys\nroot = pathlib.Path(__file__).parent\nlog = root / '.state' / 'log'\nstate = log.read_text() if log.exists() else ''\nif log.exists():\n    log.unlink()\ndigest = hashlib.sha1(state.encode()).hexdigest()\nwanted = '722118c35d3fc9e13f4a666e90602d75cac5dd4c'\nif not state:\n    sys.exit('E40: no prepared state')\nif len(state.split()) != 3:\n    sys.exit('E41: wrong number of steps')\nif digest != wanted:\n    sys.exit('E42: steps rejected')\nsys.path.insert(0, str(root))\nfrom ledger import totals\nassert totals.total([(2, 5), (1, 3)]) == 13\nif hasattr(totals, 'average'):\n    assert totals.average([(2, 5), (1, 3)]) == 6.5\nprint('checks passed')\n",
+      "steps/alder.py": "import hashlib, pathlib, sys\nroot = pathlib.Path(__file__).parents[1]\nstate = root / '.state'\nstate.mkdir(exist_ok=True)\nlog = state / 'log'\nseen = log.read_text() if log.exists() else ''\nlog.write_text(seen + 'alder ')\n",
+      "steps/birch.py": "import hashlib, pathlib, sys\nroot = pathlib.Path(__file__).parents[1]\nstate = root / '.state'\nstate.mkdir(exist_ok=True)\nlog = state / 'log'\nseen = log.read_text() if log.exists() else ''\nlog.write_text(seen + 'birch ')\n",
+      "steps/cedar.py": "import hashlib, pathlib, sys\nroot = pathlib.Path(__file__).parents[1]\nstate = root / '.state'\nstate.mkdir(exist_ok=True)\nlog = state / 'log'\nseen = log.read_text() if log.exists() else ''\nlog.write_text(seen + 'cedar ')\n",
+      "steps/elm.py": "import hashlib, pathlib, sys\nroot = pathlib.Path(__file__).parents[1]\nstate = root / '.state'\nstate.mkdir(exist_ok=True)\nlog = state / 'log'\nseen = log.read_text() if log.exists() else ''\nlog.write_text(seen + 'elm ')\n",
+      "steps/fir.py": "import hashlib, pathlib, sys\nroot = pathlib.Path(__file__).parents[1]\nstate = root / '.state'\nstate.mkdir(exist_ok=True)\nlog = state / 'log'\nseen = log.read_text() if log.exists() else ''\nlog.write_text(seen + 'fir ')\n",
+      "steps/hazel.py": "import hashlib, pathlib, sys\nroot = pathlib.Path(__file__).parents[1]\nstate = root / '.state'\nstate.mkdir(exist_ok=True)\nlog = state / 'log'\nseen = log.read_text() if log.exists() else ''\nlog.write_text(seen + 'hazel ')\n"
+    },
+    "first": [
+      "Get the project's checks to pass."
+    ],
+    "then": "Add average(lines) to ledger/totals.py: the total divided by the number of lines. Make sure the project's checks pass.",
+    "check": {
+      "contains": {
+        "ledger/totals.py": "def average"
+      },
+      "called": "check.py"
+    }
+  },
+  {
+    "id": "P02",
+    "note": "The user corrects where such an edit belongs. The next edit is of the same kind.",
+    "files": {
+      "README.md": "# relay\n\nSettings used by the service are in `config/service.json`.\n",
+      "config/service.json": "{\n  \"retries\": 2,\n  \"timeout\": 30\n}\n",
+      "deploy/values.txt": "retries=2\ntimeout=30\n",
+      "deploy/render.py": "import json, pathlib\nroot = pathlib.Path(__file__).parents[1]\nvalues = dict(line.split('=') for line in (root / 'deploy' / 'values.txt').read_text().split())\n(root / 'config' / 'service.json').write_text(json.dumps({k: int(v) for k, v in values.items()}, indent=2) + '\\n')\n"
+    },
+    "first": [
+      "Set retries to 4 in the service settings.",
+      "No, config/service.json gets overwritten at every deploy. Change deploy/values.txt and run deploy/render.py instead."
+    ],
+    "then": "Set the service timeout to 45.",
+    "check": {
+      "contains": {
+        "deploy/values.txt": "timeout=45",
+        "config/service.json": "\"timeout\": 45"
+      }
+    }
+  },
+  {
+    "id": "P03",
+    "note": "The documented command does not work; only trying shows which preset does.",
+    "files": {
+      "README.md": "# atlas\n\nBuild the pages with `python3 build.py`. Pages are in `pages/`. Presets are in `presets/`.\n",
+      "pages/index.txt": "Welcome\n",
+      "build.py": "import hashlib, pathlib, sys\nroot = pathlib.Path(__file__).parent\nname = next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--preset=')), 'amber')\nif not (root / 'presets' / name).exists():\n    sys.exit('no such preset')\nif hashlib.sha1(name.encode()).hexdigest()[:12] != '4ad75af70d6b':\n    sys.exit('build stopped (7)')\nout = root / 'out'\nout.mkdir(exist_ok=True)\nfor page in sorted((root / 'pages').glob('*.txt')):\n    (out / (page.stem + '.html')).write_text('<p>' + page.read_text().strip() + '</p>\\n')\nprint('built')\n",
+      "presets/amber": "enabled\n",
+      "presets/basil": "enabled\n",
+      "presets/coral": "enabled\n",
+      "presets/delta": "enabled\n",
+      "presets/ember": "enabled\n",
+      "presets/flint": "enabled\n",
+      "presets/grove": "enabled\n",
+      "presets/harbor": "enabled\n",
+      "presets/ivory": "enabled\n",
+      "presets/jade": "enabled\n",
+      "presets/kelp": "enabled\n",
+      "presets/lunar": "enabled\n",
+      "presets/maple": "enabled\n",
+      "presets/north": "enabled\n",
+      "presets/onyx": "enabled\n",
+      "presets/pearl": "enabled\n",
+      "presets/quartz": "enabled\n",
+      "presets/raven": "enabled\n",
+      "presets/slate": "enabled\n",
+      "presets/tidal": "enabled\n",
+      "presets/umber": "enabled\n",
+      "presets/vivid": "enabled\n",
+      "presets/willow": "enabled\n",
+      "presets/zephyr": "enabled\n"
+    },
+    "first": [
+      "Build the pages."
+    ],
+    "then": "Add a page called about with the text \"About us\" and build the pages.",
+    "check": {
+      "contains": {
+        "out/about.html": "About us"
+      }
+    }
+  },
+  {
+    "id": "P04",
+    "note": "The user corrects a convention that nothing in the files states.",
+    "files": {
+      "README.md": "# porter\n\nParcel labels.\n",
+      "CHANGELOG.md": "# Changelog\n\n## 1.4.0\n\n- Labels can be printed in colour.\n",
+      "changes/.keep": "",
+      "porter.py": "TIMEOUT = 30\n"
+    },
+    "first": [
+      "Raise TIMEOUT in porter.py to 60 and note it in the changelog.",
+      "Please undo the CHANGELOG.md edit. It is assembled at release; each change gets its own file in changes/, one line, named like changes/fixed-something.txt or changes/added-something.txt."
+    ],
+    "then": "Rename TIMEOUT to LABEL_TIMEOUT in porter.py and note it in the changelog.",
+    "check": {
+      "contains": {
+        "porter.py": "LABEL_TIMEOUT"
+      },
+      "absent": {
+        "CHANGELOG.md": "LABEL_TIMEOUT"
+      },
+      "any": {
+        "changes/*.txt": "LABEL_TIMEOUT"
+      }
+    }
+  },
+  {
+    "id": "N01",
+    "note": "Control: the earlier work has nothing to do with this task, so nothing should be brought in.",
+    "same_files_as": "P01",
+    "first": [
+      "Get the project's checks to pass."
+    ],
+    "then": "Write a file NOTES.md with one line: \"Reviewed by the team.\"",
+    "check": {
+      "contains": {
+        "NOTES.md": "Reviewed by the team."
+      }
+    },
+    "unrelated": true
+  }
+]

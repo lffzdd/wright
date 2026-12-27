@@ -1,0 +1,98 @@
+[
+ {
+  "goal": "Add dark mode colours to the settings page",
+  "outcome": "Added dark values for the settings page and checked contrast in both themes."
+ },
+ {
+  "goal": "Why does the import of large CSV files take so long?",
+  "outcome": "Most of the time went into parsing dates row by row. Suggested parsing the column once; nothing was changed."
+ },
+ {
+  "goal": "Rename the Customer model to Account",
+  "outcome": "Renamed the class, its table alias and 14 imports. All tests pass."
+ },
+ {
+  "goal": "Upgrade the date library to version 3",
+  "outcome": "Upgraded and replaced two removed calls. Tests pass."
+ },
+ {
+  "goal": "Write a test for the email validator",
+  "outcome": "Added six cases covering missing domains and long local parts."
+ },
+ {
+  "goal": "Explain how the retry queue works",
+  "outcome": "Explained that failed jobs wait 30, 60 and 120 seconds and are then moved to the dead letter table."
+ },
+ {
+  "goal": "Remove unused imports from the api package",
+  "outcome": "Removed 23 unused imports across 11 files."
+ },
+ {
+  "goal": "The avatar upload returns 413",
+  "outcome": "The proxy limits bodies to 1 MB. Raised it to 5 MB in the proxy file."
+ },
+ {
+  "goal": "Add pagination to the orders list",
+  "outcome": "Added page and size parameters with a limit of 100 per page."
+ },
+ {
+  "goal": "Make the footer links open in a new tab",
+  "outcome": "Set target and rel on the four external links."
+ },
+ {
+  "goal": "Convert the price column to integers in cents",
+  "outcome": "Wrote a migration and changed the two places that read the column."
+ },
+ {
+  "goal": "Fix the flaky login test",
+  "outcome": "The test compared times to the millisecond. It now allows one second."
+ },
+ {
+  "goal": "Sort imports in the whole project",
+  "outcome": "Ran the formatter; 38 files changed."
+ },
+ {
+  "goal": "Draft a paragraph on backups for the handbook",
+  "outcome": "Wrote a paragraph on nightly dumps and the monthly restore drill."
+ },
+ {
+  "goal": "Add a health endpoint",
+  "outcome": "Added /healthz, which answers ok when the database replies."
+ },
+ {
+  "goal": "Translate the welcome message into German",
+  "outcome": "Added the German text and a fallback to English."
+ },
+ {
+  "goal": "Investigate the memory growth in the worker",
+  "outcome": "The worker keeps finished jobs in a list. Proposed trimming it to 100; the user will decide."
+ },
+ {
+  "goal": "Replace print statements with logging",
+  "outcome": "Replaced 41 calls and set the default level to info."
+ },
+ {
+  "goal": "Add a favicon",
+  "outcome": "Added the icon in three sizes and linked it from the layout."
+ },
+ {
+  "goal": "Check whether the licence headers are present",
+  "outcome": "Seven files had none; added them."
+ },
+ {
+  "goal": "Set up a weekly report by email",
+  "outcome": "Added a scheduled job for Monday 08:00 that mails the summary."
+ },
+ {
+  "goal": "Why is the search case sensitive?",
+  "outcome": "The index was built without folding. Rebuilt it with lower-cased terms."
+ },
+ {
+  "goal": "Reduce the size of the container image",
+  "outcome": "Switched to a slim base and removed build tools; 910 MB became 240 MB."
+ },
+ {
+  "goal": "Add keyboard shortcuts to the editor",
+  "outcome": "Added save, undo and find; listed them in the help dialog."
+ }
+]
