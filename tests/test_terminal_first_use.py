@@ -234,12 +234,16 @@ async def test_the_answers_to_an_approval_are_always_on_screen(size, locale):
         app.ask()
         await pilot.pause()
 
+        def on_screen(ident):
+            # The list scrolls to an answer a moment after the answer has the focus.
+            focused = app.focused
+            if focused is None or focused.id != ident or not focused.region:  # no region: not laid out yet
+                return False
+            return app.screen.find_widget(focused).visible_region.height == 1
 
         async def walk(*ids):
             for ident in ids:
-                await _until(pilot, lambda ident=ident: app.focused is not None and app.focused.id == ident)
-                visible = app.screen.find_widget(app.focused).visible_region
-                assert visible.height == 1
+                await _until(pilot, lambda ident=ident: on_screen(ident))
                 if ident != ids[-1]:
                     await pilot.press("down")
 

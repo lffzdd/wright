@@ -1,7 +1,9 @@
 import { ArrowBendDownLeft, ArrowsInLineVertical, ArrowsOutLineVertical } from "@phosphor-icons/react";
-import { memo, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { useT } from "../../i18n";
+import { holdsQuoted } from "../quote/findQuote";
+import { RevealCallContext } from "../timeline/revealCall";
 import { Icon } from "../ui/Icon";
 import { useCodeWrap } from "./codeWrap";
 import { languageForFence, useHighlight } from "./highlight";
@@ -26,6 +28,9 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, note, actions, pi
   const setting = useCodeWrap();
   const [ownWrap, setOwnWrap] = useState<boolean>();
   const [collapsed, setCollapsed] = useState(false);
+  const reveal = useContext(RevealCallContext);
+  // Folded code shows only its beginning, so it opens for a quote that leads into it.
+  useEffect(() => { if (reveal?.quote && holdsQuoted(code, reveal.quote.text)) setCollapsed(false); }, [reveal, code]);
   const wrap = ownWrap ?? setting;
 
   const rawLines = useMemo(() => (code ? code.replace(/\n$/, "").split("\n") : []), [code]);

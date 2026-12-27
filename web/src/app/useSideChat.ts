@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { revealQuoted } from "../components/quote/findQuote";
+import type { QuoteTarget } from "../components/quote/quoteContext";
 import { makeQuote, type Quote, type QuoteSource } from "../components/quote/quotes";
 import { withQuote, type Draft } from "../components/composer/draft";
 import type { MessageActions } from "../components/timeline/TurnBlock";
@@ -16,9 +16,6 @@ export const sideSessionId = (sessionId: string) => `${sessionId}-side`;
 const NO_SESSIONS: SessionSummary[] = [];
 const noList = async () => NO_SESSIONS;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-/** How long a jump waits for the other conversation to appear. */
-const REVEAL_WAIT_MS = 2_500;
-const REVEAL_EVERY_MS = 60;
 
 /**
  * The side conversation of the open session: a session of its own, opened when its tab is first
@@ -42,6 +39,7 @@ export function useSideChat({ mainId, live, drafts, toMain, showSide, showMain, 
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(0);
+  const [quoteTarget, setQuoteTarget] = useState<QuoteTarget | null>(null);
   const project = useRef<string | null>(null);
   const sideId = live && opened?.main === mainId ? opened.side : null;
   // The server closed it, for example with the main session: opened again while its tab is shown.
@@ -88,20 +86,14 @@ export function useSideChat({ mainId, live, drafts, toMain, showSide, showMain, 
   const reveal = (item: Quote) => {
     if (item.from === "side") showSide();
     else showMain();
-    const until = Date.now() + REVEAL_WAIT_MS;
-    const look = () => {
-      if (revealQuoted(item)) return;
-      if (Date.now() < until) window.setTimeout(look, REVEAL_EVERY_MS);
-      else onMissing();
-    };
-    window.setTimeout(look);
+    setQuoteTarget({ quote: item, request: Date.now(), onMissing });
   };
   const messageActions: MessageActions | undefined = state ? {
     ...rewrite,
-    toMain: (text) => toMain((current) => withQuote(current, makeQuote("side", text))),
+    toMain: (text, id) => toMain((current) => withQuote(current, makeQuote("side", text, { at: `${id}:text`, nth: 1 }))),
   } : undefined;
   return {
-    state, error, sent, open, quote, reveal, messageActions, updateDraft, cancelTurn, fail,
+    state, error, sent, open, quote, reveal, quoteTarget, messageActions, updateDraft, cancelTurn, fail,
     draft: drafts.draftFor(draftKey),
     respond: stream.respondToInteraction,
     cancelQueued: stream.cancelQueued,

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useT } from "../../i18n";
+import { RevealCallContext } from "../timeline/revealCall";
 
 // The terminal interface folds the same way, in interfaces/tui/blocks.py.
 const OPEN_LINES = 15;
@@ -17,9 +18,12 @@ function withReferences(text: string) {
  * What the person wrote. A long text, such as a pasted log, shows its beginning
  * and end: the question is in one of them.
  */
-export function SentText({ text }: { text: string }) {
+export function SentText({ text, id }: { text: string; id?: string }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
+  const reveal = useContext(RevealCallContext);
+  const quoted = reveal?.quote && id && reveal.tocId === id ? reveal.request : 0;
+  useEffect(() => { if (quoted) setOpen(true); }, [quoted]);
   const lines = text.split("\n");
   if (lines.length <= OPEN_LINES && text.length <= OPEN_LENGTH) {
     return <p className="msg-body">{withReferences(text)}</p>;

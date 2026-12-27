@@ -1,4 +1,5 @@
 import { createContext } from "react";
+import type { Quote } from "../quote/quotes";
 
 /**
  * Something another view asked to show: a tool call, a reply or reasoning by
@@ -11,6 +12,10 @@ export type RevealCall = {
   /** A subagent card to open instead of the tool card: `callId` is then the spawn call, to unfold its turn. */
   agentTaskId?: string;
   request: number;
+  /** Text inside it to go to and mark, instead of the whole. */
+  quote?: Quote;
+  /** Told when it is nowhere on the page; without it the conversation says so itself. */
+  onMissing?: () => void;
 };
 
 export const RevealCallContext = createContext<RevealCall | null>(null);

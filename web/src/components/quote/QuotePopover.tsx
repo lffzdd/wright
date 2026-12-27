@@ -2,12 +2,13 @@ import { ChatCircleDots, Quotes } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
+import { placeOf } from "./findQuote";
 import { makeQuote, type Quote, type QuoteSource } from "./quotes";
 
 const GAP = 8;
 const EDGE = 8;
 
-type Selected = { quote: Quote; scope: HTMLElement; rect: DOMRect };
+type Selected = { quote: Quote; range: Range; scope: HTMLElement; rect: DOMRect };
 
 const SCOPE = "[data-quote-scope]";
 
@@ -17,14 +18,14 @@ const elementOf = (node: Node | null) => (node instanceof Element ? node : node?
 function selectedText(): Selected | null {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
-  const range = selection.getRangeAt(0);
+  const range = selection.getRangeAt(0).cloneRange();
   const start = elementOf(range.startContainer);
   const scope = start?.closest<HTMLElement>(SCOPE);
   if (!scope || start?.closest("textarea, input")) return null;
   // Three clicks select a paragraph up to the start of what comes next, which can be outside.
   if (!scope.contains(range.endContainer) && range.endOffset > 0) return null;
   const quote = makeQuote(scope.dataset.quoteScope as QuoteSource, selection.toString());
-  return quote && { quote, scope, rect: range.getBoundingClientRect() };
+  return quote && { quote, range, scope, rect: range.getBoundingClientRect() };
 }
 
 /** The same selection after its conversation scrolled; none once it is out of view. */
@@ -79,9 +80,11 @@ export function QuotePopover({ onQuote }: { onQuote: (quote: Quote, target: Quot
   const { from } = selected.quote;
   const other = from === "main" ? "side" : "main";
   const pick = (target: QuoteSource) => {
+    const { quote, range, scope } = selected;
+    const place = placeOf(range, scope, quote.text);
     window.getSelection()?.removeAllRanges();
     setSelected(null);
-    onQuote(selected.quote, target);
+    onQuote({ ...quote, ...place }, target);
   };
   return createPortal(<div ref={box} className="quote-popover" role="toolbar" aria-label={tr("web.quote.toolbar")}
     onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}>

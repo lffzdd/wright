@@ -7,7 +7,8 @@ import { FileContext } from "../code/openFile";
 import { useSessionFiles } from "../code/useFileResolver";
 import { RevealCallContext, type RevealCall } from "./StepGroup";
 import { SubagentContext, useSubagentView } from "./subagentIndex";
-import { useEntrance, useRevealCall, useStickyScroll } from "./timelineHooks";
+import { useEntrance, useStickyScroll } from "./timelineHooks";
+import { useRevealCall } from "./useRevealCall";
 import { Transcript } from "./Transcript";
 import { dropMessageEdit } from "../cards/messageEdit";
 import type { MessageActions } from "./TurnBlock";
@@ -15,6 +16,7 @@ import { useStableActions, useStableHandler } from "./stable";
 import { RequestHistoryDialog } from "../inspector/RequestHistoryDialog";
 import { ConversationOutline } from "./ConversationOutline";
 import { OUTLINE_DOCK_MIN_ITEMS, TimelineTOC, useTimelineTOC } from "./toc";
+import { useQuoteReveal } from "../quote/quoteContext";
 import type { QuoteSource } from "../quote/quotes";
 import { sentText } from "../session/sentText";
 
@@ -95,7 +97,7 @@ export function Timeline({
       timeline: state.timeline?.length,
     },
   });
-  const reveal = revealCall ?? null;
+  const reveal = useQuoteReveal(scroller, quoteScope, revealCall ?? null);
   const revealMissed = useRevealCall(scroller, reveal);
   const timelineLength = state.timeline?.length ?? 0;
   const toc = useTimelineTOC(scroller, {

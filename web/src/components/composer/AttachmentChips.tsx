@@ -1,8 +1,9 @@
 import { Quotes, X } from "@phosphor-icons/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { Attachment } from "../../types";
+import { RevealQuoteContext } from "../quote/quoteContext";
 import type { Draft } from "./draft";
 
 type UpdateDraft = (sessionId: string, patch: (current: Draft) => Draft) => void;
@@ -38,6 +39,7 @@ export function AttachmentChips({ sessionId, draft, updateDraft }: {
   sessionId: string; draft: Draft; updateDraft: UpdateDraft;
 }) {
   const tr = useT();
+  const reveal = useContext(RevealQuoteContext);
   const change = (patch: (current: Draft) => Partial<Draft>) => (
     updateDraft(sessionId, (current) => ({ ...current, ...patch(current) }))
   );
@@ -49,10 +51,13 @@ export function AttachmentChips({ sessionId, draft, updateDraft }: {
   };
   if (!hasAttachments(draft)) return null;
   return <div className="attachments chips">
-    {draft.quotes?.map((quote) => <Chip key={`${quote.from}:${quote.text}`} className="quote-chip"
+    {draft.quotes?.map((quote) => <Chip key={`${quote.from}:${quote.at}:${quote.nth}:${quote.text}`} className="quote-chip"
       name={tr("web.quote.one")} title={quote.text}
-      onRemove={() => change((current) => ({ quotes: current.quotes?.filter((item) => item.text !== quote.text) }))}>
-      <Quotes size={12} weight="fill" aria-hidden="true" /><span>{quote.text}</span>
+      onRemove={() => change((current) => ({ quotes: current.quotes?.filter((item) => item !== quote) }))}>
+      <button type="button" className="quote-open" disabled={!reveal} data-tip={tr(`web.quote.show_${quote.from}`)}
+        aria-label={`${tr(`web.quote.show_${quote.from}`)}: ${quote.text}`} onClick={() => reveal?.(quote)}>
+        <Quotes size={12} weight="fill" aria-hidden="true" /><span>{quote.text}</span>
+      </button>
     </Chip>)}
     {draft.attachments.map((image) => <Chip key={image.id} className="att picture" name={image.filename}
       title={image.filename} onRemove={() => { removeUploaded(image); }}>

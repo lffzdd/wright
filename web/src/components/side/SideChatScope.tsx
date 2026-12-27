@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useSideChat } from "../../app/useSideChat";
-import { RevealQuoteContext } from "../quote/quoteContext";
+import { QuoteTargetContext, RevealQuoteContext } from "../quote/quoteContext";
 import { QuotePopover } from "../quote/QuotePopover";
 import { useStableHandler } from "../timeline/stable";
 import { SideChatContext, type SideSettings } from "./sideContext";
@@ -16,7 +16,7 @@ export function SideChatScope({ children, settings, ...chatProps }: {
   const reveal = useStableHandler(chat.reveal);
   return <SideChatContext.Provider value={{ chat, settings }}>
     <RevealQuoteContext.Provider value={reveal ?? null}>
-      {children}
+      <QuoteTargetContext.Provider value={chat.quoteTarget}>{children}</QuoteTargetContext.Provider>
       {chatProps.live && <QuotePopover onQuote={chat.quote} />}
     </RevealQuoteContext.Provider>
   </SideChatContext.Provider>;

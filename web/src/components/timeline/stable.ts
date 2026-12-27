@@ -24,7 +24,7 @@ export function useStableActions(actions: MessageActions | undefined): MessageAc
     retry: (id) => (latest.current?.retry ?? latest.current?.regenerate)?.(id),
     edit: (id, text) => latest.current?.edit(id, text),
     fork: forks ? (id) => latest.current?.fork?.(id) : undefined,
-    toMain: toMain ? (reply) => latest.current?.toMain?.(reply) : undefined,
+    toMain: toMain ? (reply, id) => latest.current?.toMain?.(reply, id) : undefined,
     modelSettings: () => latest.current?.modelSettings?.(),
   } : undefined, [offered, forks, toMain]);
 }

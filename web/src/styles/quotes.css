@@ -11,7 +11,12 @@
 .quote-popover svg { flex: none; color: var(--text-muted); }
 .composer .quote-chip { font-family: var(--font-sans); }
 .composer .quote-chip svg { flex: none; }
-.composer .quote-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer .quote-chip .quote-open {
+  display: inline-flex; align-items: center; gap: 5px; width: auto; min-width: 0; height: auto; padding: 0; border: 0;
+  background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.composer .quote-chip .quote-open:not(:disabled):hover { color: var(--text-primary); }
+.composer .quote-chip .quote-open > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sent-quote {
   display: flex; align-items: flex-start; gap: 7px; width: 100%; margin: 0 0 6px; padding: 5px 9px; border: 0;
   border-left: 2px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-hover);

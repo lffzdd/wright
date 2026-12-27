@@ -46,11 +46,12 @@ export function TurnProcess({ steps, entries, running = false, flat = false }: {
   const revealCall = reveal?.callId;
   const revealContext = reveal?.contextId;
   const revealRequest = reveal?.request;
+  const words = entries.some((entry) => entry.folds && `${entry.key}:text` === revealContext);
   useEffect(() => {
     if (!revealCall && !revealContext) return;
     const ids = revealIds(steps);
-    if ((revealCall && ids.has(revealCall)) || (revealContext && ids.has(revealContext))) setChoice(true);
-  }, [revealCall, revealContext, revealRequest, steps]);
+    if (words || (revealCall && ids.has(revealCall)) || (revealContext && ids.has(revealContext))) setChoice(true);
+  }, [revealCall, revealContext, revealRequest, steps, words]);
   const agents = useContext(SubagentContext)?.index;
   // One that was stopped or ran out of steps is not red on its row, so it is not counted in red here.
   const notFailed = useMemo(() => new Set([...agents?.values() ?? []]

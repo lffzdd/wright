@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from .conftest import ENABLED, tool_call
@@ -222,6 +224,88 @@ def test_the_composer_fits_a_narrow_page(stack, console, width):
         console.page.set_viewport_size(size)
 
 
+SELECT_WORDS = """([row, text, nth]) => {
+  const walk = document.createTreeWalker(document.querySelectorAll('main .timeline .msg-row')[row], NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    for (let at = node.data.indexOf(text); at >= 0; at = node.data.indexOf(text, at + 1)) {
+      if (--nth) continue;
+      node.parentElement.scrollIntoView({ block: "center" });
+      getSelection().setBaseAndExtent(node, at, node, at + text.length);
+      document.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      return true;
+    }
+  }
+  return false;
+}"""
+# What is painted: the words, those before them in the same text, and whether the conversation shows them.
+PAINTED = """() => {
+  const [range] = [...CSS.highlights.get("quoted") ?? []];
+  if (!range) return null;
+  const view = document.querySelector("main .conversation-scroll").getBoundingClientRect();
+  const { top, bottom } = range.getBoundingClientRect();
+  return [range.toString(), range.startContainer.data.slice(0, range.startOffset), top >= view.top && bottom <= view.bottom];
+}"""
+
+
+def painted(page, wanted=lambda now: now is not None and now[2]):
+    """What is painted once it is as wanted. The page allows no eval, so it is asked again and again."""
+    deadline = time.monotonic() + 10
+    while not wanted(now := page.evaluate(PAINTED)):
+        assert time.monotonic() < deadline, now
+        page.wait_for_timeout(50)
+    return now
+
+
+def test_a_quote_leads_to_the_very_words_it_was_taken_from(stack, console):
+    page = console.page
+    console.new_task()
+    filler = "\n\n".join(f"Paragraph {number}." for number in range(40))
+    code = "\n".join(f"value_{number} = {number}" for number in range(60))
+    stack.script([
+        {"content": "First I look at the total.",
+         "tool_calls": [tool_call(f"q{n}", "shell", {"command": f"echo printed {n}"}) for n in range(5)]},
+        {"content": f"One total, another total here.\n\n```python\n{code}\n```\n\n{filler}", "finish_reason": "stop"},
+        {"content": "Noted.", "finish_reason": "stop"},
+        {"content": "Noted again.", "finish_reason": "stop"},
+        {"content": "And again.", "finish_reason": "stop"},
+    ])
+    console.send("Where is the total?")
+    page.locator("main .timeline").get_by_text("Paragraph 39.").wait_for()
+
+    def quote(row, text, nth):
+        assert page.evaluate(SELECT_WORDS, [row, text, nth])
+        page.get_by_role("toolbar").get_by_role("button", name="Quote", exact=True).click()
+
+    def leads_to(link, text, before):
+        link.click()
+        assert painted(page)[:2] == [text, before]
+        page.mouse.wheel(0, 1)  # the reader goes on, and the mark goes
+        painted(page, lambda now: now is None)
+
+    # The second of two, from the box before it is sent.
+    answer = 2
+    quote(answer, "total", 2)
+    page.locator("main .composer .quote-open").wait_for()
+    leads_to(page.locator("main .composer .quote-open"), "total", "One total, another ")
+    console.send("This one?")
+    # A line in the middle of a code block that was folded since.
+    quote(answer, "value_40", 1)
+    page.locator("main .code-collapse").first.click()
+    console.send("And this?")
+    # A remark that is folded away with the work.
+    page.locator("main .process-fold-head").first.click()
+    quote(1, "the total", 1)
+    page.locator("main .process-fold-head").first.click()
+    console.send("What for?")
+    links = page.locator("main .sent-quote")
+    for _ in ("now", "after a reload"):
+        leads_to(links.nth(0), "total", "One total, another ")
+        leads_to(links.nth(1), "value_40", "")
+        leads_to(links.nth(2), "the total", "First I look at ")
+        page.reload()
+        links.nth(2).wait_for()
+
+
 def test_a_side_chat_works_beside_the_task_and_both_quote_each_other(stack, console):
     page = console.page
     console.new_task()
@@ -251,7 +335,7 @@ def test_a_side_chat_works_beside_the_task_and_both_quote_each_other(stack, cons
         side.get_by_text("The file greets you.").wait_for()
         # What it quotes leads back to the main conversation.
         side.locator(".sent-quote").click()
-        page.locator("main [data-reveal]").get_by_text("Working on it, slowly.").wait_for()
+        assert painted(page)[0] == "Working on it, slowly."
         # A command that may change files asks while the task works in the same folder.
         box.fill("Make that file")
         page.keyboard.press("Enter")
