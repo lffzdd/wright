@@ -26,6 +26,38 @@ export function toolLabel(name: string): string {
 /** The title of a built-in tool; one from an MCP server keeps the name its rules use. */
 export const shownTool = (name: string) => name.startsWith("mcp__") ? name : toolLabel(name);
 
+const BUILTIN_TOOL_KEYS: Record<string, string> = {
+  read: "read", read_file: "read",
+  edit: "edit", edit_file: "edit", apply_patch: "edit", search_replace: "edit", strreplace: "edit",
+  write: "write", write_file: "write",
+  shell: "shell", bash: "shell", run_command: "shell", execute_command: "shell",
+  grep: "grep", ripgrep: "grep",
+  glob: "glob", glob_file_search: "glob",
+  ls: "list", list_dir: "list", list_directory: "list",
+  code_lookup: "lookup",
+  update_plan: "update_plan", plan: "update_plan",
+  web_search: "web_search", web_fetch: "web_fetch",
+  spawn_agent: "spawn_agent", ask_user: "ask_user",
+  memory_search: "memory_search", search_memory: "memory_search",
+  memory_save: "memory_save", save_memory: "memory_save",
+  memory_delete: "memory_delete", delete_memory: "memory_delete",
+  knowledge_search: "knowledge_search", search_knowledge: "knowledge_search",
+};
+
+/** Localized built-in tool title for the timeline; MCP and unknown tools keep their canonical names. */
+export function localizedToolLabel(name: string, tr: (key: string) => string): string {
+  if (name.startsWith("mcp__")) return name;
+  const key = name.toLowerCase();
+  const mapped = BUILTIN_TOOL_KEYS[key];
+  if (mapped) return tr(`web.tool_name.${mapped}`);
+  if (/^read[_-]/.test(key)) return tr("web.tool_name.read");
+  if (/^write[_-]/.test(key)) return tr("web.tool_name.write");
+  if (/glob/.test(key)) return tr("web.tool_name.glob");
+  if (/grep/.test(key)) return tr("web.tool_name.grep");
+  if (/^browser_/.test(key)) return tr("web.tool_name.browser");
+  return toolLabel(name);
+}
+
 /** Directory-listing tools: `ls`, plus the legacy `list_directory` in older sessions. */
 export function isDirectoryTool(name: string): boolean {
   return name.toLowerCase() === "ls" || /directory/i.test(name);

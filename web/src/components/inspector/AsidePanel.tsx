@@ -1,7 +1,7 @@
 import { ArrowUp, Check, Copy, Square } from "@phosphor-icons/react";
 import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import { copyText } from "../../app/browser";
+import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { useT } from "../../i18n";
 import type { Aside } from "../../types";
 import { MarkdownContent } from "../code/Markdown";
@@ -13,26 +13,17 @@ const FOLLOW_PX = 48;
 
 function AsideItem({ item }: { item: Aside }) {
   const tr = useT();
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<number | null>(null);
-  useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
+  const { copied, copy } = useCopyFeedback(1800);
   const running = item.status === "running";
-  const copyAnswer = () => {
-    if (!item.answer) return;
-    copyText(item.answer).then(() => {
-      setCopied(true);
-      if (timer.current !== null) window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setCopied(false), 1800);
-    }).catch(() => undefined);
-  };
+  const copyLabel = tr(copied ? "web.copied" : "web.copy");
   return <li>
     <p className="aside-question">{item.question}</p>
     {item.answer && <div className="aside-answer">
       <MarkdownContent content={item.answer} />
       {!running && <div className="aside-answer-foot">
         <button type="button" className={`icon-button aside-copy${copied ? " copied" : ""}`}
-          aria-label={tr(copied ? "web.copied" : "web.copy")} title={tr(copied ? "web.copied" : "web.copy")}
-          onClick={copyAnswer}>
+          aria-label={copyLabel} data-tip={copyLabel}
+          onClick={() => { if (item.answer) void copy(item.answer); }}>
           {copied ? <Check size={13} /> : <Copy size={13} />}
         </button>
       </div>}

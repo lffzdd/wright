@@ -366,10 +366,10 @@ export function FilesPanel({
       </>}
       <span className="grow" />
       <span className="files-head-actions">
-        <button type="button" className={`files-cache-toggle${showCache ? " on" : ""}`} onClick={() => setShowCache(!showCache)} aria-pressed={showCache} aria-label={tr(showCache ? "web.files.hide_cache" : "web.files.show_cache")} title={tr(showCache ? "web.files.hide_cache" : "web.files.show_cache")}>{showCache ? <Eye size={13} /> : <EyeSlash size={13} />}</button>
-        {!searchVisible && <button type="button" ref={searchButtonRef} className="icon-button" onClick={() => setSearchOpen(true)} disabled={!canReadFiles} aria-label={tr("web.files.filter")} title={`${tr("web.files.filter")} (/)`}><MagnifyingGlass size={13} /></button>}
-        <button type="button" className="icon-button" onClick={collapseAll} disabled={!canReadFiles || sessionView || expanded.size === 0} aria-label={tr("web.files.collapse_all")} title={tr("web.files.collapse_all")}><CaretDoubleUp size={13} /></button>
-        <button type="button" className="icon-button" onClick={refresh} disabled={!canReadFiles} aria-busy={spinning} aria-label={tr("web.files.refresh")} title={tr("web.files.refresh")}><ArrowClockwise size={13} className={spinning ? "files-spin" : undefined} /></button>
+        <button type="button" className={`files-cache-toggle${showCache ? " on" : ""}`} onClick={() => setShowCache(!showCache)} aria-pressed={showCache} aria-label={tr(showCache ? "web.files.hide_cache" : "web.files.show_cache")} data-tip={tr(showCache ? "web.files.hide_cache" : "web.files.show_cache")} data-tip-pos="bottom">{showCache ? <Eye size={13} /> : <EyeSlash size={13} />}</button>
+        {!searchVisible && <button type="button" ref={searchButtonRef} className="icon-button" onClick={() => setSearchOpen(true)} disabled={!canReadFiles} aria-label={tr("web.files.filter")} data-tip={`${tr("web.files.filter")} (/)`} data-tip-pos="bottom"><MagnifyingGlass size={13} /></button>}
+        <button type="button" className="icon-button" onClick={collapseAll} disabled={!canReadFiles || sessionView || expanded.size === 0} aria-label={tr("web.files.collapse_all")} data-tip={tr("web.files.collapse_all")} data-tip-pos="bottom"><CaretDoubleUp size={13} /></button>
+        <button type="button" className="icon-button" onClick={refresh} disabled={!canReadFiles} aria-busy={spinning} aria-label={tr("web.files.refresh")} data-tip={tr("web.files.refresh")} data-tip-pos="bottom"><ArrowClockwise size={13} className={spinning ? "files-spin" : undefined} /></button>
       </span>
     </div>
     {body()}

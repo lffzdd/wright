@@ -91,3 +91,21 @@ it("drops half-screen review on session switch and skips it when changes are not
   act(() => result.current.layout.inspectorView.onTab("changes", null, "s2"));
   expect(result.current.review.reviewing).toBe(false);
 });
+
+it("keeps inspector docked side-by-side at 960px when sidebar is a drawer", () => {
+  resize(960);
+  vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+    matches: query.includes("1024"),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  })));
+  const { result } = renderHook(() => {
+    const layout = useWorkspaceLayout();
+    return { layout, review: useReviewLayout(layout, true, "s1", true) };
+  });
+  expect(result.current.layout.compactViewport).toBe(true);
+  expect(result.current.layout.inspectorCompact).toBe(false);
+  act(() => result.current.layout.inspectorView.onTab("changes", null, "s1"));
+  expect(result.current.review.reviewing).toBe(true);
+  expect(result.current.review.inspectorWidth).toBe(480);
+});

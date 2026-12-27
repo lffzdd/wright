@@ -17,6 +17,7 @@ import { LOCAL_DRAFT, useDrafts } from "./app/useDrafts";
 import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
 import { useGitStatus } from "./app/useGitStatus";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
+import { resolvedShortcut } from "./app/shortcuts";
 import { useOpenInEditor } from "./app/useOpenInEditor";
 import { hasReviewableChanges, useReviewLayout } from "./app/useReviewLayout";
 import { useServerLatency } from "./app/useServerLatency";
@@ -46,6 +47,7 @@ import { SessionRail } from "./components/session/SessionRail";
 import { sessionTitle, titleOf } from "./components/session/session";
 import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
 import { confirmDialog, DialogHost } from "./components/ui/dialogs";
+import { TooltipHost } from "./components/ui/TooltipHost";
 import { Icon } from "./components/ui/Icon";
 import { InteractionDock, Timeline } from "./components/timeline/Timeline";
 import { OpenEditorContext, OpenFileContext } from "./components/code/openFile";
@@ -68,7 +70,8 @@ export default function App() {
   const layout = useWorkspaceLayout();
   const {
     railOpen, setRailOpen, sidebarWidth, setSidebarWidth, commitSidebarWidth, inspectorOpen, inspectorView,
-    narrowInspector, setNarrowInspector, compactViewport, openInspector, closeInspector, toggleInspector,
+    narrowInspector, setNarrowInspector, compactViewport, inspectorCompact, openInspector, closeInspector,
+    toggleInspector,
   } = layout;
   const appearance = useAppearance();
   const [panel, setPanel] = useState<Panel>(null);
@@ -111,8 +114,8 @@ export default function App() {
     draftsRef: drafts.draftsRef, updateDraft, setFatal,
   });
   const { openFileAt, openSubagent, showInspectorTab } = useInspectorLinks(selected, focus, openInspector);
-  const inspectorShown = compactViewport ? inspectorOpen && narrowInspector : inspectorOpen;
-  const terminal = useTerminalPanel(ui.terminalDock, compactViewport, terminalHost(
+  const inspectorShown = inspectorCompact ? inspectorOpen && narrowInspector : inspectorOpen;
+  const terminal = useTerminalPanel(ui.terminalDock, inspectorCompact, terminalHost(
     { open: inspectorShown && !page, tab: inspectorView.tab, close: closeInspector }, showInspectorTab));
   const shellsBusy = useShellsBusy(selectedProjectId || null, Boolean(state) && !terminal.open);
   const git = useGitStatus({ state, projectId: booted ? selectedProjectId || null : null, shellsBusy,
@@ -143,7 +146,7 @@ export default function App() {
     escapeSteps: [
       () => closeIf(panel !== null, () => setPanel(null)),
       () => closeIf(page !== null, () => setPage(null)),
-      () => closeIf(compactViewport && narrowInspector, closeInspector),
+      () => closeIf(inspectorCompact && narrowInspector, closeInspector),
     ],
     dismissAll: () => { setPanel(null); setRailOpen(false); setNarrowInspector(false); },
     answerApproval: (choice) => {
@@ -197,12 +200,14 @@ export default function App() {
   const listed = state ? sessions.find((item) => item.session_id === state.session.session_id) : undefined;
   const headerTitle = state ? sessionTitle(listed?.user_goal ? { ...state.session, user_goal: listed.user_goal } : state.session, tr) : "";
   const railExpanded = compactViewport ? railOpen : sidebarOpen;
-  const railToggle = <RailToggle
-    expanded={railExpanded} compact={compactViewport} waitingCount={bgWaitingCount} onToggle={toggleRail}
-  />;
+  const railToggle = <RailToggle expanded={railExpanded} compact={compactViewport} waitingCount={bgWaitingCount}
+    shortcut={resolvedShortcut("sidebar", ui.shortcuts)} onToggle={toggleRail} />;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
   const branchChip = <BranchChip branch={git.branch} uncommitted={git.uncommitted} />;
+  const inspectorToggle = selected
+    ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) }
+    : undefined;
   const navRow = (target: Exclude<Page, null>, NavIcon: typeof Brain) => {
     const count = capabilityCounts[target];
     return <button type="button" className={`nav-row${page === target ? " selected" : ""}`} aria-current={page === target ? "page" : undefined} onClick={() => { setPage(target); setRailOpen(false); }}><NavIcon size={14} />{tr(`web.${target}`)}{count !== null && count > 0 && <span className="nav-count">{count}</span>}</button>;
@@ -211,7 +216,7 @@ export default function App() {
   const toComposer = (patch: Parameters<typeof updateDraft>[1]) => {
     if (!selected) return;
     updateDraft(selected, patch);
-    if (compactViewport) closeInspector();
+    if (inspectorCompact) closeInspector();
     focusComposer();
   };
   const appendPrompt = (text: string) => toComposer((current) => ({
@@ -222,7 +227,7 @@ export default function App() {
     if (!selected) return;
     focus.revealCall(selected, target);
     // On narrow screens the inspector covers the conversation.
-    if (compactViewport) closeInspector();
+    if (inspectorCompact) closeInspector();
   };
   const terminalNode = selected && state && terminal.placement === "bottom" && terminal.open ? <SessionTerminal panel={terminal} state={state}
     projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt}
@@ -243,18 +248,16 @@ export default function App() {
     }} />;
   return <div className="app-viewport" data-code-wrap={ui.codeWrap || undefined}
     style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}><CodeWrapContext value={ui.codeWrap}>
-    <div
-      className="workspace-grid"
-      inert={settings.shown}
+    <div className="workspace-grid" inert={settings.shown}
       data-inspector={!page && state && selected && inspectorOpen ? "open" : "closed"}
       data-sidebar={sidebarOpen ? "open" : "closed"}
-      style={{ "--inspector-width": `${inspectorWidth}px`, "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
-    >
+      style={{ "--inspector-width": `${inspectorWidth}px`, "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
       <SessionRail
         projectName={projectName} projectRoot={String(selectedWorkspace?.root ?? project?.project_root ?? "")}
-        search={<button type="button" className="search-trigger sb-search" onClick={() => setPanel("search")}><MagnifyingGlass size={14} className="ic" /><span>{tr("web.search_bar")}</span><kbd className="kbd">{tr("web.shortcut_key", { key: "K" })}</kbd></button>}
-        footer={<><button type="button" className="icon-button" title={tr("web.theme")} aria-label={tr("web.theme")} onClick={() => savePreference({ theme: appearance.theme === "dark" ? "light" : "dark" }).catch(fail)}>{appearance.theme === "dark" ? <Icon name="sun" /> : <Icon name="moon" />}</button>
-          <button type="button" className="icon-button settings-trigger" aria-haspopup="dialog" aria-expanded={settings.shown} aria-label={tr("web.settings")} title={tr("web.settings")} onClick={(event) => openSettings(undefined, event.currentTarget)}><Icon name="sliders" /></button>
+        search={<button type="button" className="search-trigger sb-search" onClick={() => setPanel("search")}><MagnifyingGlass size={14} className="ic" /><span>{tr("web.search_bar")}</span><kbd className="kbd">{resolvedShortcut("palette", ui.shortcuts)}</kbd></button>}
+        newSessionShortcut={resolvedShortcut("newSession", ui.shortcuts)}
+        footer={<><button type="button" className="icon-button" data-tip={tr("web.theme")} aria-label={tr("web.theme")} onClick={() => savePreference({ theme: appearance.theme === "dark" ? "light" : "dark" }).catch(fail)}>{appearance.theme === "dark" ? <Icon name="sun" /> : <Icon name="moon" />}</button>
+          <button type="button" className="icon-button settings-trigger" aria-haspopup="dialog" aria-expanded={settings.shown} aria-label={tr("web.settings")} data-tip={`${tr("web.settings")} (${resolvedShortcut("settings", ui.shortcuts)})`} onClick={(event) => openSettings(undefined, event.currentTarget)}><Icon name="sliders" /></button>
         </>}
         sessions={sessions} selected={page ? null : selected} onSelect={selectSession}
         onCreate={() => { startDraft(); list.remember(null); }}
@@ -294,8 +297,7 @@ export default function App() {
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}
-            onRename={(title) => renameSession(state.session, title)}
-            inspector={selected ? { shown: inspectorShown, toggle: toggleInspector } : undefined} />
+            onRename={(title) => renameSession(state.session, title)} inspector={inspectorToggle} />
           <OpenFileContext.Provider value={openFileAt}><OpenSubagentContext.Provider value={openSubagent}>
           <Timeline
             key={state.session.session_id}
@@ -372,24 +374,24 @@ export default function App() {
           {terminalNode}
         </> : emptyPane}
       </main>}
-      {!page && state && selected && inspectorOpen && !compactViewport && <InspectorResizeHandle
+      {!page && state && selected && inspectorOpen && !inspectorCompact && <InspectorResizeHandle
         width={inspectorWidth} max={inspectorMax}
         onWidthChange={setInspectorWidth} onCommit={commitInspectorWidth} />}
       {!page && state && selected ? <OpenEditorContext value={openInEditor}><OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
         respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected}
-        open={inspectorShown} narrow={compactViewport && narrowInspector} close={closeInspector} view={inspectorView}
+        open={inspectorShown} narrow={inspectorCompact && narrowInspector} close={closeInspector} view={inspectorView}
         focusPath={focus.fileFocus?.path} focusLine={focus.fileFocus?.line} focusRequest={focus.fileFocus?.request}
         uncommitted={git.uncommitted} onFilesChanged={git.refreshNow} tabRequest={focus.tabRequest}
         subagentRequest={focus.subagentFocus} showCall={(callId) => showMessage({ callId })}
         showMessage={showMessage} onTerminal={terminal.show} shortcuts={ui.shortcuts}
-        sendWithModifier={ui.sendWithModifier} keepTerminalTabs={compactViewport && terminal.chosen === "inspector"}
+        sendWithModifier={ui.sendWithModifier} keepTerminalTabs={inspectorCompact && terminal.chosen === "inspector"}
         terminal={terminal.placement === "inspector" ? { projectId: selectedProjectId || null, onCommandEnd: git.refresh, onMoveOut: terminal.switchDock } : null}
         onResume={actions.resumeSelected} onFeedback={appendPrompt} onCommand={setDraftCommand}
         onReference={(path) => toComposer((current) => withFileReference(current, path, selectedProjectId))}
       /></OpenFileContext.Provider></OpenEditorContext> : null}
     </div>
     {railOpen && <button className="sidebar-backdrop" aria-label={tr("web.close_sessions")} onClick={() => setRailOpen(false)} />}
-    {state && selected && inspectorOpen && narrowInspector && compactViewport && <button className="inspector-backdrop" aria-label={tr("web.close_inspector")} onClick={closeInspector} tabIndex={-1} />}
+    {state && selected && inspectorOpen && narrowInspector && inspectorCompact && <button className="inspector-backdrop" aria-label={tr("web.close_inspector")} onClick={closeInspector} tabIndex={-1} />}
     {fatal && project && <div className="toast" role="alert"><Warning size={16} /><span>{fatal}</span><button className="icon-button" onClick={() => setFatal("")} aria-label={tr("web.dismiss")}><X size={14} /></button></div>}
     {toast && !fatal && <div className="toast" role="status"><span>{toast}</span></div>}
     {panel === "search" && <SearchDialog sessionId={selected} projectId={state?.session.project_id || workspaceId.current || launchProject || null} previewFiles={!selected} close={() => setPanel(null)}
@@ -406,5 +408,6 @@ export default function App() {
     {addingWorkspace && <AddWorkspaceDialog close={() => setAddingWorkspace(false)}
       register={async (path) => { await workspaces.registerWorkspace(path); await refreshSessions(); }} />}
     <DialogHost />
+    <TooltipHost />
   </CodeWrapContext></div>;
 }

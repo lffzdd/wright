@@ -42,8 +42,9 @@ export function useReviewLayout(
   sessionId?: string | null,
   allowChangesReview = true,
 ) {
-  const { compactViewport, inspectorOpen, inspectorView: { tab, lower, owner } } = layout;
-  const possible = shown && inspectorOpen && !compactViewport;
+  const { compactViewport, inspectorCompact, inspectorOpen, inspectorView: { tab, lower, owner } } = layout;
+  const inspectorAsDrawer = inspectorCompact ?? compactViewport;
+  const possible = shown && inspectorOpen && !inspectorAsDrawer;
   const [lastSession, setLastSession] = useState(sessionId);
   const [reviewing, setReviewing] = useState(false);
   const [listOpen, setListOpen] = useState(false);
@@ -68,7 +69,7 @@ export function useReviewLayout(
   const viewport = useSyncExternalStore(onResize, () => window.innerWidth);
   if (!next) return { ...layout, reviewing: false, inspectorMax: undefined };
 
-  const list = listOpen ? layout.sidebarWidth : 0;
+  const list = !compactViewport && listOpen ? layout.sidebarWidth : 0;
   const max = Math.max(INSPECTOR_WIDTH_MIN, viewport - list - CONVERSATION_WIDTH_MIN);
   const fit = (width: number) => Math.min(max, Math.max(INSPECTOR_WIDTH_MIN, Math.round(width)));
   return {
@@ -76,7 +77,7 @@ export function useReviewLayout(
     reviewing: true,
     inspectorMax: max,
     sidebarOpen: listOpen,
-    toggleRail: () => setListOpen((open) => !open),
+    toggleRail: compactViewport ? layout.toggleRail : () => setListOpen((open) => !open),
     inspectorWidth: fit(chosen ?? (viewport - list) / 2),
     setInspectorWidth: (width: number) => setChosen(fit(width)),
     commitInspectorWidth: (width: number) => { setChosen(fit(width)); storeWidth(fit(width)); },

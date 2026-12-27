@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../../api";
-import { copyText } from "../../../app/browser";
+import { useCopyFeedback } from "../../../app/useCopyFeedback";
 import { useT } from "../../../i18n";
 import type { KnowledgeStatusView, MemorySummaryView } from "../../../types";
 import { Icon } from "../../ui/Icon";
@@ -89,7 +89,7 @@ export function MemorySummaryCard({
 }) {
   const tr = useT();
   const [summary, setSummary] = useState<MemorySummaryView | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback(1600);
 
   useEffect(() => {
     let alive = true;
@@ -104,10 +104,7 @@ export function MemorySummaryCard({
   if (!summary && !onOpenMemory) return null;
   const copyDir = () => {
     if (!summary?.storage_dir) return;
-    void copyText(summary.storage_dir).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    }).catch(() => undefined);
+    void copy(summary.storage_dir);
   };
   return <div className="mem-summary-card">
     <div className="mem-summary-main">

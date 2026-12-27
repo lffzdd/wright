@@ -1,6 +1,7 @@
 import { Icon } from "../../ui/Icon";
 import { api } from "../../../api";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCopyFeedback } from "../../../app/useCopyFeedback";
 import { useT } from "../../../i18n";
 import type { McpServerForm, McpServerRow, McpServerView, McpTransport, SettingScope } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
@@ -21,25 +22,14 @@ export function McpCard({ mcp, hasProject, live }: {
   const tr = useT();
   const [editing, setEditing] = useState<McpServerRow | "new" | null>(null);
   const [autoCheck, setAutoCheck] = useState<(SavedServer & { nonce: number }) | null>(null);
-  const [copyNotice, setCopyNotice] = useState<"ok" | "error" | null>(null);
-  const noticeTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
+  const { status: copyStatus, copy } = useCopyFeedback(1800);
   const view = mcp.data;
   if (!view) return mcp.error ? <p className="settings-problem settings-gated" role="alert">{mcp.error}</p> : null;
   const remove = async (server: McpServerRow) => {
     if (!await confirmDialog({ title: tr("web.mcp.remove_confirm", { name: server.name }), danger: true })) return;
     await mcp.remove(server.scope, server.name);
   };
-  const copyPath = async (path: string) => {
-    window.clearTimeout(noticeTimer.current);
-    try {
-      await navigator.clipboard.writeText(path);
-      setCopyNotice("ok");
-    } catch {
-      setCopyNotice("error");
-    }
-    noticeTimer.current = window.setTimeout(() => setCopyNotice(null), 1800);
-  };
+  const copyPath = (path: string) => { void copy(path); };
   const doneEditing = (saved?: SavedServer) => {
     setEditing(null);
     if (saved) setAutoCheck((prev) => ({ ...saved, nonce: (prev?.nonce ?? 0) + 1 }));
@@ -56,7 +46,7 @@ export function McpCard({ mcp, hasProject, live }: {
       <div>{file.error}</div>
     </div>)}
     <div className="mcp-copy-status" role="status">
-      {copyNotice && tr(copyNotice === "ok" ? "web.copied" : "web.mcp.copy_failed")}
+      {copyStatus !== "idle" && tr(copyStatus === "copied" ? "web.copied" : "web.mcp.copy_failed")}
     </div>
     {editing && <McpForm key={editing === "new" ? "new" : `${editing.scope}-${editing.name}`}
       server={editing === "new" ? null : editing} hasProject={hasProject} mcp={mcp} onDone={doneEditing} />}

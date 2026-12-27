@@ -4,7 +4,8 @@ import { clampInspectorWidth, defaultInspectorWidth, fitInspectorWidth, parseIns
 import type { TabId } from "../components/inspector/panelTabs";
 import { clampSidebarWidth, parseSidebarWidth, SIDEBAR_WIDTH_DEFAULT } from "../components/session/sidebarWidth";
 
-const COMPACT_QUERY = "(max-width: 1024px)";
+const SIDEBAR_COMPACT_QUERY = "(max-width: 1024px)";
+const INSPECTOR_COMPACT_QUERY = "(max-width: 860px)";
 
 function onResize(changed: () => void) {
   window.addEventListener("resize", changed);
@@ -19,11 +20,10 @@ export type LayoutPreferences = {
 };
 
 /**
- * Which side panels are shown and how wide. On wide screens the session list
- * is docked and can be folded away (sidebarOpen); on compact ones it is a
- * drawer (railOpen). The inspector is docked on wide screens and covers the
- * conversation on compact ones (narrowInspector). Open state and widths are
- * saved as preferences.
+ * Which side panels are shown and how wide. On wide screens (>1024px) the session list
+ * is docked and can be folded away (sidebarOpen); below that it is a drawer (railOpen).
+ * The inspector stays docked side-by-side down to 861px (since the sidebar is already a
+ * drawer there) and switches to an overlay drawer at <=860px (inspectorCompact).
  */
 export function useWorkspaceLayout() {
   const [railOpen, setRailOpen] = useState(false);
@@ -42,21 +42,33 @@ export function useWorkspaceLayout() {
   const sidebarOpenRef = useRef(sidebarOpen);
   sidebarOpenRef.current = sidebarOpen;
   const [narrowInspector, setNarrowInspector] = useState(false);
-  const [compactViewport, setCompactViewport] = useState(() => window.matchMedia?.(COMPACT_QUERY).matches ?? false);
-  const visibility = useRef({ open: inspectorOpen, narrow: narrowInspector, compact: compactViewport });
-  visibility.current = { open: inspectorOpen, narrow: narrowInspector, compact: compactViewport };
+  const [compactViewport, setCompactViewport] = useState(
+    () => window.matchMedia?.(SIDEBAR_COMPACT_QUERY).matches ?? false,
+  );
+  const [inspectorCompact, setInspectorCompact] = useState(
+    () => window.matchMedia?.(INSPECTOR_COMPACT_QUERY).matches ?? false,
+  );
+  const visibility = useRef({
+    open: inspectorOpen, narrow: narrowInspector, compact: compactViewport, inspectorCompact,
+  });
+  visibility.current = { open: inspectorOpen, narrow: narrowInspector, compact: compactViewport, inspectorCompact };
 
   useEffect(() => {
-    const media = window.matchMedia?.(COMPACT_QUERY);
-    if (!media) return;
-    const changed = () => { setCompactViewport(media.matches); setNarrowInspector(false); };
-    media.addEventListener("change", changed);
-    return () => media.removeEventListener("change", changed);
+    const sidebarMedia = window.matchMedia?.(SIDEBAR_COMPACT_QUERY);
+    const inspectorMedia = window.matchMedia?.(INSPECTOR_COMPACT_QUERY);
+    const onSidebar = () => { setCompactViewport(sidebarMedia?.matches ?? false); };
+    const onInspector = () => { setInspectorCompact(inspectorMedia?.matches ?? false); setNarrowInspector(false); };
+    sidebarMedia?.addEventListener("change", onSidebar);
+    inspectorMedia?.addEventListener("change", onInspector);
+    return () => {
+      sidebarMedia?.removeEventListener("change", onSidebar);
+      inspectorMedia?.removeEventListener("change", onInspector);
+    };
   }, []);
 
   const closeInspector = useCallback(() => {
     setNarrowInspector(false);
-    if (!visibility.current.compact) {
+    if (!visibility.current.inspectorCompact) {
       setInspectorOpen(false);
       api.setPreference({ inspector_open: false }).catch(() => undefined);
     }
@@ -69,11 +81,11 @@ export function useWorkspaceLayout() {
   }, []);
   const toggleInspector = useCallback(() => {
     const current = visibility.current;
-    if (current.compact ? current.open && current.narrow : current.open) closeInspector();
+    if (current.inspectorCompact ? current.open && current.narrow : current.open) closeInspector();
     else openInspector();
   }, [closeInspector, openInspector]);
   const toggleRail = useCallback(() => {
-    setNarrowInspector(false);
+    if (visibility.current.inspectorCompact) setNarrowInspector(false);
     if (visibility.current.compact) {
       setRailOpen((prev) => !prev);
       return;
@@ -103,8 +115,9 @@ export function useWorkspaceLayout() {
   // Saved widths may come from a larger window: show what leaves room for the conversation, keep what was chosen.
   const viewportWidth = useSyncExternalStore(onResize, () => window.innerWidth);
   const shownSidebar = Math.min(sidebarWidth, clampSidebarWidth(sidebarWidth, viewportWidth));
-  const shownInspector = compactViewport ? inspectorWidth
-    : fitInspectorWidth(inspectorWidth, viewportWidth, sidebarOpen ? shownSidebar : 0);
+  const sidebarOffset = !compactViewport && sidebarOpen ? shownSidebar : 0;
+  const shownInspector = inspectorCompact ? inspectorWidth
+    : fitInspectorWidth(inspectorWidth, viewportWidth, sidebarOffset);
 
   const inspectorView = {
     ...inspectorTabs,
@@ -118,7 +131,7 @@ export function useWorkspaceLayout() {
     sidebarOpen, setSidebarOpen, sidebarWidth: shownSidebar, setSidebarWidth, commitSidebarWidth, toggleRail,
     inspectorOpen, setInspectorOpen, inspectorWidth: shownInspector, setInspectorWidth, commitInspectorWidth,
     inspectorView,
-    narrowInspector, setNarrowInspector, compactViewport, visibility,
+    narrowInspector, setNarrowInspector, compactViewport, inspectorCompact, visibility,
     openInspector, closeInspector, toggleInspector, applyPreferences,
   };
 }

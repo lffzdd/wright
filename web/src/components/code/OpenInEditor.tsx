@@ -9,6 +9,6 @@ export function OpenInEditor({ path, line }: { path: string; line?: number }) {
   const open = useContext(OpenEditorContext);
   if (!open || /^([/~]|[A-Za-z]:)/.test(path)) return null;
   return <button type="button" className="icon-button sm" onClick={() => open(path, line)}
-    aria-label={`${tr("web.open_editor")} ${path}`} title={tr("web.open_editor")}>
+    aria-label={`${tr("web.open_editor")} ${path}`} data-tip={tr("web.open_editor")} data-tip-pos="bottom">
     <ArrowSquareOut size={14} aria-hidden="true" /></button>;
 }

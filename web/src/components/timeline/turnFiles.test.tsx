@@ -62,3 +62,13 @@ it("shows the pictures a turn made, unless the reply already draws them", () => 
   fireEvent.error(container.querySelector(".sum-pictures img")!);
   expect(container.querySelector(".sum-pictures")).toBeNull();
 });
+
+it("compresses a single modified file into one compact row without repeating line stats", () => {
+  const files = [file("src/worker.py", { additions: 12, deletions: 3 })];
+  const summary = only(turn([], { count: 1, additions: 12, deletions: 3, files }));
+  const { container } = render(<TurnFooter summary={summary} />);
+  expect(container.querySelector(".sum.sum-one .sum-single")).toBeTruthy();
+  expect(container.querySelectorAll(".sum-row")).toHaveLength(0);
+  expect(container.querySelectorAll(".add-n")).toHaveLength(1);
+  expect(container.querySelector(".sum-path")?.textContent).toBe("src/worker.py");
+});

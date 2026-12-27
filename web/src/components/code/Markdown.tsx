@@ -2,6 +2,7 @@ import { ArrowBendDownLeft, Check, Copy } from "@phosphor-icons/react";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { cjkStrong } from "./cjkStrong";
 import { useCodeWrap } from "./codeWrap";
 import { headingSlug, isPicture, parseFileLink, parseFileReference, type FileReference } from "./fileRef";
@@ -166,21 +167,11 @@ export function markdownChunks(content: string, breaks = true): MarkdownChunk[] 
 
 const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   const tr = useT();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback(2000);
   // A block's own wrap switch lasts while it is on screen; until used, the block follows the setting.
   const setting = useCodeWrap();
   const [ownWrap, setOwnWrap] = useState<boolean>();
   const wrap = ownWrap ?? setting;
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Ignore clipboard write failures
-    }
-  };
 
   const grammar = languageForFence(lang);
   const tokens = useHighlight(code, grammar);
@@ -193,14 +184,14 @@ const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string; lang?:
         <span className="code-lang">{label}</span>
         <span className="code-actions">
           <button type="button" className={`icon-button code-wrap${wrap ? " on" : ""}`} onClick={() => setOwnWrap(!wrap)}
-            aria-pressed={wrap} aria-label={tr("web.code.wrap")} title={tr("web.code.wrap")}>
+            aria-pressed={wrap} aria-label={tr("web.code.wrap")} data-tip={tr("web.code.wrap")}>
             <ArrowBendDownLeft size={13} aria-hidden="true" />
           </button>
           <button
             type="button"
             className={`copy-button${copied ? " copied" : ""}`}
-            onClick={handleCopy}
-            title={copyLabel}
+            onClick={() => void copy(code)}
+            data-tip={copyLabel}
             aria-label={copyLabel}
           >
             {copied ? <Check size={13} /> : <Copy size={13} />}

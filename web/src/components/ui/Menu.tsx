@@ -162,7 +162,8 @@ export function rectOf(element: Element): Anchor {
 
 /** A trigger button that opens a {@link MenuPopover}. */
 export function MenuButton({
-  label, items, children, className = "icon-button", align = "end", wide = false, matchWidth = false, title, header,
+  label, items, children, className = "icon-button", align = "end", wide = false, matchWidth = false, title, tip,
+  tipPos, header,
 }: {
   label: string;
   items: MenuEntry[] | (() => MenuEntry[]);
@@ -172,6 +173,8 @@ export function MenuButton({
   wide?: boolean;
   matchWidth?: boolean | "exact";
   title?: string;
+  tip?: string;
+  tipPos?: "top" | "bottom";
   header?: string;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -186,7 +189,9 @@ export function MenuButton({
       type="button"
       className={className}
       aria-label={label}
-      title={title}
+      title={tip ? undefined : title}
+      data-tip={tip}
+      data-tip-pos={tip ? tipPos : undefined}
       aria-haspopup="menu"
       aria-expanded={anchor !== null}
       onClick={(event) => {

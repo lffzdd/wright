@@ -85,7 +85,7 @@
 @media (hover: hover) {
   .msg-row.assistant-msg:not(:hover) .msg-actions:not(:focus-within) { visibility: hidden; } }
 .timeline .turn > .msg-row.user-msg { grid-column: 2 / 4; }
-.timeline > .msg-row.user-msg { animation: rise .25s var(--ease); margin: 32px 0 16px; }
+.timeline > .msg-row.user-msg { margin: 32px 0 16px; }
 .msg-row.user-msg .u-meta { opacity: 0; transition: opacity .15s; }
 .msg-row.user-msg:hover .u-meta { opacity: 1; }
 .msg-card { flex: 1; background: var(--bg-card); border-radius: var(--radius-md); }
@@ -116,8 +116,12 @@ html.light .code-block pre code {
   color: var(--text-primary);
 }
 /* Code fences: a slim label row, no band; copy stays out of the way until the block is hovered. */
-.code-block { margin: 8px 0; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; background: var(--term-bg); position: relative; }
-.code-block .code-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 6px 0 12px; background: var(--bg-card-secondary); border-bottom: 1px solid var(--border-subtle); }
+.code-block { margin: 8px 0; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: clip; background: var(--term-bg); position: relative; }
+.code-block .code-header {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 6px 0 12px;
+  background: var(--bg-card-secondary); border-bottom: 1px solid var(--border-subtle); border-radius: 9px 9px 0 0;
+}
 .code-block pre code { background: transparent; }
 .code-block .copy-button { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-color: transparent; color: var(--text-muted); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
 .code-block:hover .copy-button, .code-block:focus-within .copy-button, .code-block .copy-button.copied { opacity: 1; }
@@ -199,6 +203,15 @@ html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(
   margin: 8px 0;
   max-width: 100%;
   -webkit-overflow-scrolling: touch;
+  background-image:
+    linear-gradient(to right, var(--bg-main), var(--bg-main)),
+    linear-gradient(to left, var(--bg-main), var(--bg-main)),
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--text-primary) 14%, transparent), transparent),
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--text-primary) 14%, transparent), transparent);
+  background-position: left center, right center, left center, right center;
+  background-repeat: no-repeat;
+  background-size: 16px 100%, 16px 100%, 12px 100%, 12px 100%;
+  background-attachment: local, local, scroll, scroll;
 }
 .markdown-chunk > table,
 .markdown-body > table {

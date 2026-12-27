@@ -919,7 +919,9 @@ describe("message actions", () => {
     expect(last.textContent).not.toContain("$");
     expect(last.textContent).not.toContain("Elapsed");
     expect(last.textContent).not.toContain("Input");
-    expect(screen.getByText("Modified 1 file")).toBeTruthy();
+    expect(document.querySelector(".sum.sum-one .sum-single")?.textContent).toContain("Modified");
+    expect(document.querySelector(".sum.sum-one .sum-path")?.textContent).toBe("a.ts");
+    expect(document.querySelectorAll(".sum.sum-one .sum-row")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "View changes" }));
     expect(onViewChanges).toHaveBeenCalled();
   });

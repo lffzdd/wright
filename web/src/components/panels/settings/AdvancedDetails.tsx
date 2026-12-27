@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../../../api";
-import { copyText } from "../../../app/browser";
+import { useCopyFeedback } from "../../../app/useCopyFeedback";
 import { useT } from "../../../i18n";
 import type { ConfigFileView } from "../../../types";
 import { CodeView } from "../../code/CodeView";
@@ -41,17 +41,12 @@ export function SettingsFileRow({ file, projectId, home, projectRoot }: {
   file: SettingsFile; projectId: string | null; home?: string; projectRoot?: string | null;
 }) {
   const tr = useT();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy: copyPath } = useCopyFeedback(1600);
   const [viewing, setViewing] = useState(false);
   const [view, setView] = useState<ConfigFileView | null>(null);
   const [error, setError] = useState("");
   const shown = shortPath(file.path, home, projectRoot);
-  const copy = () => {
-    void copyText(file.path).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    }).catch(() => undefined);
-  };
+  const copy = () => { void copyPath(file.path); };
   const toggleView = () => {
     if (viewing) { setViewing(false); return; }
     setViewing(true); setView(null); setError("");

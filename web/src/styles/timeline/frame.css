@@ -187,7 +187,7 @@
   box-sizing: border-box;
 }
 
-.timeline .turn > * { grid-column: 2; animation: rise .25s var(--ease); }
+.timeline .turn > * { grid-column: 2; }
 
 /* Restored .item rise: only when the result row first appears. */
 .timeline .turn > .turn-footer-block { animation: none; }

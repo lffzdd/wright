@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatShortcut } from "../../../app/shortcuts";
 import { getLocale } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
 import { Segmented, Switch } from "../capability";
@@ -27,7 +28,7 @@ export function generalEntries(ctx: SectionContext): Entry[] {
         value={(stored ?? ctx.runtime.item("ui.send_key")?.value) === "mod" ? "mod" : "enter"}
         onChange={apply} options={[
           { value: "enter", label: "Enter" },
-          { value: "mod", label: /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘Enter" : "Ctrl Enter" },
+          { value: "mod", label: formatShortcut("Mod+Enter") },
         ]} />,
     }, "sessions"),
     ctx.row("ui.restore_session", {}, "sessions"),

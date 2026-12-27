@@ -17,13 +17,15 @@ const stepCallId = (step: Step) => (step.item ? step.item.call_id || step.item.i
 type Row = { step: Step; callId: string; agent?: SubagentInfo };
 
 /** A delegation that has no subagent yet: the call is planned or waits for the person. */
-function PendingCard({ step, callId }: { step: Step; callId: string }) {
+function PendingCard({ step, callId, enter, nested }: {
+  step: Step; callId: string; enter?: boolean; nested?: boolean;
+}) {
   const tr = useT();
   const args = step.item?.arguments ?? step.tool?.arguments;
   const task = arg(args, ["task"]);
   const waiting = step.phase === "awaiting_approval";
   const tone = waiting ? "warn" : "stopped";
-  return <SubagentShell tone={tone} data-call-id={callId}>
+  return <SubagentShell tone={tone} enter={enter} nested={nested} data-call-id={callId}>
     <div className="tool-card-head tool-head">
       <SubagentHead title={subagentTitle({ title: arg(args, ["title"]), task, task_id: tr("web.subagent.label") })}
         task={task} status={waiting ? "waiting" : "pending"} tone={tone} />
@@ -66,12 +68,14 @@ export function SubagentGroup({ steps, sessionId, enter, live }: {
   // Refused or failed before a subagent existed: the call itself says why.
   const failed = rows.filter((row) => !row.agent && !NOT_STARTED.has(row.step.phase ?? ""));
   const listed = rows.filter((row) => !failed.includes(row));
+  const grouped = listed.length > 1;
   const cards = listed.map(({ step, callId, agent }) => agent
-    ? <SubagentCard key={callId} agent={agent} /> : <PendingCard key={callId} step={step} callId={callId} />);
+    ? <SubagentCard key={callId} agent={agent} enter={!grouped && enter} nested={grouped} />
+    : <PendingCard key={callId} step={step} callId={callId} enter={!grouped && enter} nested={grouped} />);
   return <>
-    {listed.length > 0 && <div className={`tl-indent${enter ? " enter" : ""}`}>
-      {listed.length > 1 ? <CardGroup rows={listed}>{cards}</CardGroup> : cards}
-    </div>}
+    {listed.length > 0 && (grouped
+      ? <div className={`tl-indent${enter ? " enter" : ""}`}><CardGroup rows={listed}>{cards}</CardGroup></div>
+      : cards)}
     {failed.map(({ step }) => step.item ? toolCardFromTimeline(step.item, sessionId, enter, live)
       : toolCardFromState(step.tool!, sessionId, enter, live))}
   </>;
@@ -86,9 +90,9 @@ export function UnplacedSubagents({ placed }: { placed: ReadonlySet<string> }) {
   const agents = [...index.values()].filter((agent) => !(agent.parent_id && index.has(agent.parent_id))
     && (!agent.tool_call_id || !placed.has(agent.tool_call_id)));
   if (!agents.length) return null;
-  return <div className="tl-indent">
+  return <>
     {agents.map((agent) => <SubagentCard key={agent.task_id} agent={agent} />)}
-  </div>;
+  </>;
 }
 
 /** Calls in the transcript that started a subagent, so its row can take their place. */

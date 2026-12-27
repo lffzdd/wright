@@ -1,4 +1,5 @@
 import { formatTokens } from "../../numbers";
+import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { isImeComposing, trapTabKey } from "../ui/keyboard";
 import { ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Copy, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -103,7 +104,9 @@ export function ContextRequestDialog({
   });
   const latest = useRef({ expanded, open });
   latest.current = { expanded, open };
-  const [copied, setCopied] = useState<CopyState>("");
+  const { status: copyStatus, copy: copyPayload } = useCopyFeedback(2000);
+  const copyMap: Record<typeof copyStatus, CopyState> = { idle: "", copied: "ok", failed: "failed" };
+  const copied = copyMap[copyStatus];
   const dialog = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
   const restore = useRef<Element | null>(document.activeElement);
@@ -189,14 +192,10 @@ export function ContextRequestDialog({
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  const copy = async () => {
-    try {
-      const raw = await load(true);
-      await navigator.clipboard.writeText(JSON.stringify(raw.request ?? {}, null, 2));
-      setCopied("ok");
-    } catch { setCopied("failed"); }
-    window.setTimeout(() => setCopied(""), 2000);
-  };
+  const copy = () => copyPayload(async () => {
+    const raw = await load(true);
+    return JSON.stringify(raw.request ?? {}, null, 2);
+  });
   const jumpOf = (item: ContextItem) => {
     const go = conversation?.(item);
     return go ? () => { onClose(); go(); } : undefined;

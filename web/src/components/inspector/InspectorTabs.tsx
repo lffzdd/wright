@@ -148,15 +148,16 @@ export function InspectorTabs({
         onShow={() => onShow(item.id)} onClose={item.id === "task" ? undefined : () => closeWithFocus(item.id)}
         onMenu={(anchor, rename) => setMenu({ item, anchor, rename })} />)}
     </div>
-    <MenuButton label={tr("web.panel.add")} title={tr("web.panel.add")} items={add} className="icon-button panel-add">
+    <MenuButton label={tr("web.panel.add")} tip={tr("web.panel.add")} tipPos="bottom" items={add}
+      className="icon-button panel-add">
       <Icon name="plus" size={15} /></MenuButton>
     <div className="inspector-head-actions">
       {lower ? <button type="button" className="icon-button inspector-split-toggle on" onClick={() => onSplit(null)}
-        aria-label={splitLabel} title={splitLabel}><Icon name="panelBottom" size={16} /></button>
-        : <MenuButton label={splitLabel} title={splitLabel} items={below} header={splitLabel}
+        aria-label={splitLabel} data-tip={splitLabel} data-tip-pos="bottom"><Icon name="panelBottom" size={16} /></button>
+        : <MenuButton label={splitLabel} tip={splitLabel} tipPos="bottom" items={below} header={splitLabel}
           className="icon-button inspector-split-toggle"><Icon name="panelBottom" size={16} /></MenuButton>}
       <button type="button" className="icon-button" onClick={onClosePanel} aria-label={tr("web.close_inspector")}
-        title={tr("web.close_inspector")}><Icon name="x" size={16} /></button>
+        data-tip={tr("web.close_inspector")} data-tip-pos="bottom"><Icon name="x" size={16} /></button>
     </div>
     {menu && <MenuPopover anchor={menu.anchor} items={menuEntries(menu)} onClose={closeMenu} align="start"
       label={menu.item.label} />}

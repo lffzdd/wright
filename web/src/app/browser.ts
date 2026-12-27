@@ -28,6 +28,13 @@ export async function copyText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
 }
 
+/** Respects both the OS reduced-motion setting and the console's own calm mode. */
+export function scrollBehavior(): ScrollBehavior {
+  const calm = typeof document !== "undefined" && document.documentElement.hasAttribute("data-calm");
+  const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  return calm || reduced ? "auto" : "smooth";
+}
+
 /** Saves text as a Markdown file through the browser's download. */
 export function downloadText(fileName: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));

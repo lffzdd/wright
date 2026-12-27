@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useT } from "../../i18n";
 import type { ShellCall } from "../cards/ToolCard";
-import { copyText } from "../../app/browser";
+import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { Icon } from "../ui/Icon";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { callDuration, callFailed, callRunning, callWaiting } from "./agentCalls";
@@ -23,6 +23,8 @@ type Actions = {
 /** How a command ended, and what can be done with it. */
 export function CommandMeta({ call, onShow, onRun, onFix }: Actions & { call: ShellCall }) {
   const tr = useT();
+  const { copied, copy } = useCopyFeedback(1800);
+  const copyLabel = tr(copied ? "web.copied" : "web.terminal.copy_command");
   return <div className="agent-command-meta">
     {callWaiting(call) && <span>{tr("web.subagent.status.waiting")}</span>}
     {call.refused && <span className="agent-command-code err">{tr("web.tool_denied")}</span>}
@@ -31,13 +33,13 @@ export function CommandMeta({ call, onShow, onRun, onFix }: Actions & { call: Sh
     {call.backgroundId && <span>{tr(call.ended ? "web.command.ended" : "web.command.background")}</span>}
     {call.durationMs !== null && !call.backgroundId && <span>{callDuration(call)}</span>}
     <span className="agent-command-actions">
-      {call.command && <button type="button" className="icon-button" aria-label={tr("web.terminal.copy_command")}
-        title={tr("web.terminal.copy_command")} onClick={() => { copyText(call.command).catch(() => undefined); }}>
-        <Icon name="copy" size={12} /></button>}
+      {call.command && <button type="button" className="icon-button" aria-label={copyLabel}
+        data-tip={copyLabel} onClick={() => { void copy(call.command); }}>
+        <Icon name={copied ? "check" : "copy"} size={12} /></button>}
       {call.command && onRun && <button type="button" className="icon-button" aria-label={tr("web.terminal.run_in_shell")}
-        title={tr("web.terminal.run_in_shell")} onClick={() => onRun(call.command)}><Icon name="retry" size={12} /></button>}
+        data-tip={tr("web.terminal.run_in_shell")} onClick={() => onRun(call.command)}><Icon name="retry" size={12} /></button>}
       {onShow && <button type="button" className="icon-button" aria-label={tr("web.terminal.show_call")}
-        title={tr("web.terminal.show_call")} onClick={() => onShow(call.callId)}><Icon name="locate" size={12} /></button>}
+        data-tip={tr("web.terminal.show_call")} onClick={() => onShow(call.callId)}><Icon name="locate" size={12} /></button>}
       {callFailed(call) && !call.refused && onFix && <button type="button" className="text-button agent-command-fix"
         onClick={() => onFix(call)}>{tr("web.terminal.ask_fix")}</button>}
     </span>

@@ -121,23 +121,27 @@ export function FilePreview({
       <span className="crumb-path grow" title={path}>{path}</span>
       {letter && <span className={`badge ${letter}`} title={status}>{letter}</span>}
       {usage && usageCall && <button type="button" className="icon-button sm" onClick={() => showCall?.(usageCall)}
-        aria-label={tr("web.files.show_call")} title={`${tr("web.files.show_call")} · ${toolSummary(usage)}`}>
+        aria-label={tr("web.files.show_call")} data-tip={`${tr("web.files.show_call")} · ${toolSummary(usage)}`}
+        data-tip-pos="bottom">
         <ArrowUUpLeft size={14} /></button>}
       {status && <button type="button" className="icon-button sm" onClick={() => openChanges(path)}
-        aria-label={tr("web.files.view_diff")} title={tr("web.files.view_diff")}><GitDiff size={14} /></button>}
+        aria-label={tr("web.files.view_diff")} data-tip={tr("web.files.view_diff")} data-tip-pos="bottom">
+        <GitDiff size={14} /></button>}
       {canRead && <OpenInEditor path={path} line={focusLine} />}
       {onReference && <button type="button" className="icon-button" onClick={() => onReference(path)}
-        aria-label={tr("web.cite")} title={tr("web.cite")}><At size={14} aria-hidden="true" /></button>}
+        aria-label={tr("web.cite")} title={tr("web.cite")} data-tip={tr("web.cite")} data-tip-pos="bottom">
+        <At size={14} aria-hidden="true" /></button>}
       {drawn && focusLine === undefined && <button type="button" className={`icon-button sm${source ? " on" : ""}`}
         onClick={() => setSource(!source)} aria-pressed={source} aria-label={tr("web.files.source")}
-        title={tr("web.files.source")}><Code size={14} aria-hidden="true" /></button>}
-      {!asDocument && !preview.binary && <button type="button" className={`icon-button sm${wrap ? " on" : ""}`} onClick={() => setWrap(!wrap)}
-        aria-pressed={wrap} aria-label={tr("web.code.wrap")} title={tr("web.code.wrap")}>
+        data-tip={tr("web.files.source")} data-tip-pos="bottom"><Code size={14} aria-hidden="true" /></button>}
+      {!asDocument && !preview.binary && <button type="button" className={`icon-button sm${wrap ? " on" : ""}`}
+        onClick={() => setWrap(!wrap)} aria-pressed={wrap} aria-label={tr("web.code.wrap")}
+        data-tip={tr("web.code.wrap")} data-tip-pos="bottom">
         <ArrowBendDownLeft size={14} aria-hidden="true" /></button>}
       {onKeep && <button type="button" className="icon-button sm" onClick={onKeep} aria-label={tr("web.files.keep_tab")}
-        title={tr("web.files.keep_tab_hint")}><PushPin size={14} aria-hidden="true" /></button>}
+        data-tip={tr("web.files.keep_tab_hint")} data-tip-pos="bottom"><PushPin size={14} aria-hidden="true" /></button>}
       {onClose && <button type="button" className="icon-button sm" onClick={onClose}
-        aria-label={tr("web.files.close_file")} title={tr("web.files.close_file")}>
+        aria-label={tr("web.files.close_file")} data-tip={tr("web.files.close_file")} data-tip-pos="bottom">
         <X size={14} aria-hidden="true" /></button>}
     </div>
     <PreviewBody path={path} preview={preview.path === path ? preview : {}} focusLine={focusLine} wrap={wrap}
