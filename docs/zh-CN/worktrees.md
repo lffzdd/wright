@@ -20,7 +20,7 @@
 - **要复制的文件**：被 Git 忽略的文件，写法和 `.gitignore` 一样，例如 `.env*`。保存在项目根目录的 `.worktreeinclude`，Claude Code 和 Codex 也读这个文件。没有被忽略的文件和符号链接不会复制。
 - **要运行的命令**：每行一条，例如 `npm install`。保存在 `.wright/worktrees.json` 的 `setup-worktree`。前一条失败，后面的就不再运行。也可以用 `setup-worktree-unix` 和 `setup-worktree-windows` 分别写。项目里已有 Cursor 的 `.cursor/worktrees.json` 时直接使用。
 
-命令在新工作树里、沙箱外运行，输出显示在对话开头，Agent 也能看到，所以失败时可以让它处理。你的第一条消息等命令结束后再处理。命令里可以用 `$ROOT_WORKTREE_PATH` 找到原来的项目目录。
+命令在新工作树里、沙箱外运行，输出显示在对话开头，Agent 也能看到，所以失败时可以让它处理。你的第一条消息等命令结束后再处理。命令里可以用 `$ROOT_WORKTREE_PATH` 找到原来的项目目录（Windows 的 PowerShell 里写 `$env:ROOT_WORKTREE_PATH`）。
 
 仓库自带的命令要你先批准，内容变了会重新询问。在终端里用 `wright worktrees` 查看，用 `wright worktrees trust` 或 `wright worktrees distrust` 答复。
 

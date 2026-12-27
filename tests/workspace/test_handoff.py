@@ -14,12 +14,18 @@ from wright.infrastructure.workspace.worktrees import WorktreeManager
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    line_endings(monkeypatch, "false")  # Git for Windows turns it on, and these tests compare every byte
     root = _repo(tmp_path)
     (root / ".gitignore").write_text(".env\nnode_modules/\n")
     (root / "gone.txt").write_text("gone\n")
     _git(root, "add", ".")
     _git(root, "commit", "-m", "more")
     return root
+
+
+def line_endings(monkeypatch, converted):
+    for name, value in (("COUNT", "1"), ("KEY_0", "core.autocrlf"), ("VALUE_0", converted)):
+        monkeypatch.setenv(f"GIT_CONFIG_{name}", value)
 
 
 @pytest.fixture
@@ -217,3 +223,16 @@ def test_what_was_left_behind_goes_unless_somebody_worked_there(root, worktrees)
             (made.execution_root / "note.txt").write_text("mine")
         worktrees.remove_left_behind(name)
         assert made.execution_root.exists() is edited
+
+
+def test_the_work_arrives_when_git_converts_line_endings(root, worktrees, monkeypatch):
+    line_endings(monkeypatch, "true")
+    made = worktrees.create("one")
+    files, status, staged = work_in(made.execution_root)
+    worktrees.move("one", made, "local")
+    moved = state(root)
+    # Git writes text as the setting says, and leaves a binary file alone.
+    assert {name: text.replace(b"\r\n", b"\n") for name, text in moved[0].items()} == {
+        name: text.replace(b"\r\n", b"\n") for name, text in files.items()
+    }
+    assert moved[0]["new/文件 1.bin"] == b"\0\xff\r\n" and moved[1:] == (status, staged)

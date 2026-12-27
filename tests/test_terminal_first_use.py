@@ -516,7 +516,7 @@ async def test_an_empty_session_says_what_can_be_asked(tui):
         assert "Say what you want done" in _screen(app)
         await pilot.click(app.query(WelcomeRow).first())
         composer = app.query_one(MultilineComposer)
-        assert composer.text == "Explain what this project does and how to run it"  # still to be sent
+        await _until(pilot, lambda: composer.text == "Explain what this project does and how to run it")  # still to be sent
         await pilot.press("enter")
         await _until(pilot, lambda: not app.query(Welcome))
         assert service.submitted == ["Explain what this project does and how to run it"]

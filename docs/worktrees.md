@@ -20,7 +20,7 @@ An isolated worktree has only the files Git tracks: no `.env`, and no installed 
 - **Files to copy:** files that Git ignores, written as in `.gitignore`, for example `.env*`. They are saved in `.worktreeinclude` in the project root, which Claude Code and Codex read too. Files that are not ignored and symbolic links are not copied.
 - **Commands to run:** one per line, for example `npm install`. They are saved as `setup-worktree` in `.wright/worktrees.json`. When one fails, the rest do not run. `setup-worktree-unix` and `setup-worktree-windows` hold commands for one system. A `.cursor/worktrees.json` that the project already has works as it is.
 
-The commands run in the new worktree, outside the sandbox. Their output opens the conversation, where the agent reads it too, so it can help when one fails. Your first message waits until they end. `$ROOT_WORKTREE_PATH` is the original project folder.
+The commands run in the new worktree, outside the sandbox. Their output opens the conversation, where the agent reads it too, so it can help when one fails. Your first message waits until they end. `$ROOT_WORKTREE_PATH` is the original project folder (`$env:ROOT_WORKTREE_PATH` in PowerShell on Windows).
 
 Commands that come with a repository need your approval first, and again when they change. In a terminal, `wright worktrees` shows them, and `wright worktrees trust` or `wright worktrees distrust` answers.
 

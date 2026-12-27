@@ -146,7 +146,7 @@ def test_commands_wait_for_an_answer_that_holds_until_they_change(root):
 def test_the_script_of_a_cursor_project_is_asked_about_again_when_it_changes(root):
     put(root, ".cursor/setup.sh", "echo one")
     setup = commands(root, {"setup-worktree": "setup.sh"}, ".cursor/worktrees.json")
-    assert setup.file == ".cursor/worktrees.json" and setup.commands[0].endswith("setup.sh")
+    assert setup.file == ".cursor/worktrees.json" and setup.commands[0].rstrip("'").endswith("setup.sh")
     setup.decide(True)
     put(root, ".cursor/setup.sh", "echo two")
     assert worktree_setup(root).status == "unasked"
@@ -204,7 +204,8 @@ def notes(opened, count=1):
 
 def test_a_session_runs_them_before_anything_else(directory, root):
     put(root, ".env", "KEY=1")
-    worktree_setup(root).save(['cp "$ROOT_WORKTREE_PATH/.env" copied', "cat copied"], [])
+    variable = "$env:ROOT_WORKTREE_PATH" if sys.platform == "win32" else "$ROOT_WORKTREE_PATH"
+    worktree_setup(root).save([f'cp "{variable}/.env" copied', "cat copied"], [])
     opened = directory.open(environment="worktree", interaction_broker=InteractionHub())
     [note] = notes(opened)
     assert "KEY=1" in note and (opened.execution_root / "copied").is_file()
