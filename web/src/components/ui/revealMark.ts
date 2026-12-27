@@ -10,6 +10,9 @@ export function onReaderInput(run: () => void): () => void {
   return stop;
 }
 
+/** Painted over text by `::highlight(quoted)` in base.css. */
+const TEXT_MARK = "quoted";
+
 let clearLast: (() => void) | null = null;
 
 /**
@@ -30,6 +33,21 @@ export function markRevealed(target: HTMLElement): () => void {
     delete target.dataset.reveal;
     if (clearLast === clear) clearLast = null;
   };
+  clearLast = clear;
+  return clear;
+}
+
+/** The same for words, which get a background. Null where the browser cannot paint a range. */
+export function markText(range: Range): (() => void) | null {
+  if (typeof Highlight === "undefined" || !CSS.highlights) return null;
+  clearLast?.();
+  CSS.highlights.set(TEXT_MARK, new Highlight(range));
+  const clear = () => {
+    stopWaiting();
+    CSS.highlights.delete(TEXT_MARK);
+    if (clearLast === clear) clearLast = null;
+  };
+  const stopWaiting = onReaderInput(clear);
   clearLast = clear;
   return clear;
 }

@@ -1,7 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { scrollBehavior } from "../../app/browser";
-import { markRevealed, onReaderInput } from "../ui/revealMark";
-import type { RevealCall } from "./StepGroup";
 
 const ENTER_MS = 400;
 
@@ -149,88 +146,4 @@ export function useStickyScroll(
     pin();
   };
   return { stuck, onScroll, toBottom, unpin };
-}
-
-/** How long a miss notice stays up. */
-const REVEAL_MISS_MS = 3000;
-/** Frames the target must stand still to count as settled, and the most a reveal spends getting there. */
-const STILL_FRAMES = 5;
-const REVEAL_FRAMES = 300;
-
-const escapeAttr = (value: string) => value.replace(/["\\]/g, "\\$&");
-
-/** The element a reveal points at, then the turn's prompt as a fallback. */
-function revealSelectors(reveal: RevealCall) {
-  let exact = "";
-  if (reveal.agentTaskId) exact = `[data-agent-task-id="${escapeAttr(reveal.agentTaskId)}"]`;
-  else if (reveal.callId) exact = `[data-call-id="${escapeAttr(reveal.callId)}"]`;
-  else if (reveal.contextId) exact = `[data-context-id="${escapeAttr(reveal.contextId)}"]`;
-  const fallback = reveal.tocId ? `[data-toc-id="${escapeAttr(reveal.tocId)}"]` : "";
-  return { exact, fallback };
-}
-
-/** The card inside a row; the row itself is wider than what it shows. */
-function revealedCard(row: HTMLElement): HTMLElement {
-  const card = row.querySelector<HTMLElement>(":scope > .msg-card") ?? row.firstElementChild;
-  return card instanceof HTMLElement ? card : row;
-}
-
-/**
- * Scrolls to the element a reveal asks for and highlights it once it is in view, until the reader
- * scrolls, clicks or types. Says when it could not be found.
- */
-export function useRevealCall(scroller: RefObject<HTMLDivElement | null>, reveal: RevealCall | null) {
-  const [missed, setMissed] = useState(false);
-  useEffect(() => {
-    if (!reveal) return;
-    let missTimer: number | undefined;
-    let frame = 0;
-    let unmark: (() => void) | undefined;
-    const { exact, fallback } = revealSelectors(reveal);
-    const later = (run: () => void) => { frame = window.requestAnimationFrame(run); };
-    const land = (target: HTMLElement) => { unmark = markRevealed(revealedCard(target)); };
-    // What is around the target may still unfold or load, before and during the scroll. So go once it
-    // stands still, and when the scroll has stopped, look again whether it is where it should be.
-    const settle = (
-      node: HTMLElement, target: HTMLElement, last: { offset: number; still: number }, frames: number,
-    ) => {
-      const offset = target.getBoundingClientRect().top - node.getBoundingClientRect().top;
-      const still = Math.abs(offset - last.offset) < 0.5 ? last.still + 1 : 0;
-      const next = (count: number) => later(() => settle(node, target, { offset, still: count }, frames - 1));
-      if (still < STILL_FRAMES && frames > 0) return next(still);
-      const furthest = Math.max(0, node.scrollHeight - node.clientHeight);
-      const top = Math.min(furthest, Math.max(0, offset + node.scrollTop - node.clientHeight / 3));
-      if (Math.abs(top - node.scrollTop) < 2 || frames <= 0) return land(target);
-      if (typeof node.scrollTo === "function") node.scrollTo({ top, behavior: scrollBehavior() });
-      else node.scrollTop = top;
-      next(0);
-    };
-    // A step group opened for this reveal renders its cards a frame or two later.
-    const attempt = (tries: number) => {
-      const node = scroller.current;
-      // The exact element first; once the retries run out, the turn's prompt.
-      const find = (selector: string) => selector ? node?.querySelector<HTMLElement>(selector) ?? null : null;
-      const target = find(exact) ?? (tries === 0 || !exact ? find(fallback) : null);
-      if (!target && tries > 0) return later(() => attempt(tries - 1));
-      if (!node || !target) {
-        setMissed(true);
-        missTimer = window.setTimeout(() => setMissed(false), REVEAL_MISS_MS);
-        return;
-      }
-      setMissed(false);
-      // Same as an outline jump: leave the bottom so new output does not pull the view away.
-      node.dispatchEvent(new Event("tocjump"));
-      settle(node, target, { offset: Infinity, still: 0 }, REVEAL_FRAMES);
-    };
-    // The reader took over: stop scrolling for them.
-    const stopWaiting = onReaderInput(() => window.cancelAnimationFrame(frame));
-    later(() => attempt(3));
-    return () => {
-      stopWaiting();
-      window.cancelAnimationFrame(frame);
-      window.clearTimeout(missTimer);
-      unmark?.();
-    };
-  }, [reveal, scroller]);
-  return missed;
 }

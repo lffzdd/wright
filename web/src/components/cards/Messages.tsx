@@ -40,7 +40,7 @@ export const UserMessage = memo(function UserMessage({
       {images && images.length > 0 && sessionId && <MessageImages images={images} sessionId={sessionId} />}
       {edit && <MessageEditor edit={edit} />}
       {!edit && <SentQuotes quotes={quotes} />}
-      {!edit && typed && <SentText text={typed} />}
+      {!edit && typed && <SentText text={typed} id={tocId} />}
       {files.length > 0 && <div className="msg-files">
         {files.map((name) => <span key={name} title={name}><Paperclip size={12} /><span>{name}</span></span>)}
       </div>}

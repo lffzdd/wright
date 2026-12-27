@@ -482,6 +482,8 @@ html[data-calm] *, html[data-calm] *::before, html[data-calm] *::after {
 /* Where a jump landed, in any view (`markRevealed`): a ring until the reader moves on, then it fades. */
 [data-reveal] { outline: 2px solid var(--accent); outline-offset: 0; animation: reveal-in .3s var(--ease-out); }
 [data-reveal="fade"] { animation: reveal-out .5s var(--ease-out) both; }
+/* The same for quoted words (`markText`), in the colour of a search hit. */
+::highlight(quoted) { background-color: color-mix(in srgb, var(--warning) 28%, transparent); }
 @keyframes reveal-in { from { outline-color: transparent; outline-offset: 8px; } }
 @keyframes reveal-out { to { outline-color: transparent; } }
 @media (prefers-reduced-motion: reduce) { [data-reveal] { animation: none; } }

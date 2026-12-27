@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import { useRevealCall } from "./timelineHooks";
+import { useRevealCall } from "./useRevealCall";
 
 afterEach(cleanup);
 

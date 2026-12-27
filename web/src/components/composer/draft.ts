@@ -44,9 +44,11 @@ export function withFileReference(draft: Draft, path: string, projectId: string)
   return { ...draft, references: [...references, { kind: "file", path, name, project_id: projectId }] };
 }
 
+const sameQuote = (a: Quote, b: Quote) => a.from === b.from && a.text === b.text && a.at === b.at && a.nth === b.nth;
+
 /** The draft with a text quoted; the same one is not quoted twice. */
 export function withQuote(draft: Draft, quote: Quote | null): Draft {
   const quotes = draft.quotes ?? [];
-  if (!quote || quotes.some((item) => item.from === quote.from && item.text === quote.text)) return draft;
+  if (!quote || quotes.some((item) => sameQuote(item, quote))) return draft;
   return { ...draft, quotes: [...quotes, quote] };
 }
