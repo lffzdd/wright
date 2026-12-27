@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { t } from "../../i18n";
-import { conversationMarkdown, dateGroup, markdownFileName, rewindImpact, rewindNotes, rowTime, shortPath } from "./session";
+import { setLocale, t } from "../../i18n";
+import {
+  conversationMarkdown, dateGroup, localizeRewindReason, markdownFileName, rewindImpact, rewindNotes, rowTime,
+  shortPath,
+} from "./session";
 
 describe("shortPath", () => {
   it("keeps short paths and trims long ones to the last segments", () => {
@@ -42,6 +45,24 @@ describe("rewindImpact", () => {
     ];
     expect(rewindImpact(timeline, "msg_3")).toEqual({ files: ["a.ts"], shell: true });
     expect(rewindImpact(timeline, "missing")).toEqual({ files: [], shell: false });
+
+    // Live reducer emits tool items before reload turns them into edit/shell kinds.
+    const liveTimeline = [
+      { id: "msg_1", kind: "text" as const, role: "user", text: "go" },
+      { id: "t1", kind: "tool" as const, name: "edit_file", arguments: { path: "live.ts" } },
+      { id: "t2", kind: "tool" as const, name: "shell", arguments: { command: "pytest" } },
+    ];
+    expect(rewindImpact(liveTimeline, "msg_1")).toEqual({ files: ["live.ts"], shell: true });
+  });
+
+  it("localizes server blocked reasons in zh-CN while keeping unknown ones verbatim", () => {
+    setLocale("zh-CN");
+    try {
+      expect(localizeRewindReason("Already committed.")).toBe("已提交到 Git。");
+      expect(localizeRewindReason("Custom symlink error")).toBe("Custom symlink error");
+    } finally {
+      setLocale("en");
+    }
   });
 });
 

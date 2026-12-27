@@ -188,12 +188,15 @@ def _cmd_compact(text: str, rt: WrightRuntime) -> None:
     _notice(rt, "Compacting the conversation…", code="notice.compacting")
     result = rt.agent.compact(instructions)
     count = result["summarized_messages"]
-    _notice(
-        rt,
-        f"Conversation compacted: {count} messages summarized. Later requests start from the summary.",
-        code="notice.compacted",
-        count=count,
-    )
+    summary = result.get("summary")
+    payload: dict[str, object] = {
+        "text": f"Conversation compacted: {count} messages summarized. Later requests start from the summary.",
+        "code": "notice.compacted",
+        "params": {"count": str(count)},
+    }
+    if isinstance(summary, str) and summary:
+        payload["compaction"] = {"id": str(result.get("record_id") or ""), "text": summary}
+    rt.publisher.publish("system.notice", payload)
 
 
 def _cmd_event(text: str, rt: WrightRuntime) -> None:

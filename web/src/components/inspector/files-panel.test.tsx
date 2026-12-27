@@ -397,6 +397,17 @@ describe("Files panel readability", () => {
     expect(await screen.findByRole("treeitem", { name: /README.md/ })).toBeTruthy();
   });
 
+  it("offers a one-click return to search results after revealing a match in the tree", async () => {
+    vi.spyOn(api, "search").mockResolvedValue({ kind: "files", results: [{ path: "src/a.ts" }] } as never);
+    await openFiles();
+    fireEvent.click(screen.getByRole("button", { name: "Filter files in this project" }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "a.ts" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Reveal in tree" }));
+    const back = await screen.findByRole("button", { name: "Back to search" });
+    fireEvent.click(back);
+    expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("a.ts");
+  });
+
   it("shows the full path on hover instead of repeating a root file's name", async () => {
     await openFiles();
     expect(screen.getByRole("treeitem", { name: /README.md/ }).getAttribute("title")).toBe("/project/README.md");

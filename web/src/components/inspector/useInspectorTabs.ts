@@ -4,7 +4,9 @@ import {
 } from "./panelTabs";
 
 /** The panel's tabs for one session. `onTab` tells the window what is shown: the changes take more room. */
-export function useInspectorTabs(sessionId: string, onTab?: (tab: TabId, lower: TabId | null) => void) {
+export function useInspectorTabs(
+  sessionId: string, onTab?: (tab: TabId, lower: TabId | null, owner?: string) => void,
+) {
   const [tabs, setTabs] = useState(() => loadTabs(sessionId));
   // What a reload brings back must not take the cursor from the message box; what the person opens may.
   const [touched, setTouched] = useState(false);
@@ -26,7 +28,7 @@ export function useInspectorTabs(sessionId: string, onTab?: (tab: TabId, lower: 
   const setShells = useCallback((ids: string[] | null) => {
     setTabs((current) => (ids ? syncShells(current, ids) : closeTab(syncShells(current, []), "agent")));
   }, []);
-  useLayoutEffect(() => { onTab?.(tabs.active, tabs.lower); }, [tabs.active, tabs.lower, onTab]);
+  useLayoutEffect(() => { onTab?.(tabs.active, tabs.lower, sessionId); }, [tabs.active, tabs.lower, sessionId, onTab]);
   useLayoutEffect(() => { saveTabs(sessionId, tabs); }, [sessionId, tabs]);
   return { ...tabs, touched, show, close, split, replace, leaveTerminal, setShells };
 }

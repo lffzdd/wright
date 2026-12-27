@@ -42,12 +42,14 @@ export function ResizeHandle({
     if (dragRef.current) {
       dragRef.current = null;
       document.body.classList.remove(resizingClass);
+      delete document.body.dataset.dragging;
     }
   }, [resizingClass]);
 
   const finish = (next: number) => {
     dragRef.current = null;
     document.body.classList.remove(resizingClass);
+    delete document.body.dataset.dragging;
     onWidthChange(next);
     onCommit(next);
   };
@@ -92,6 +94,7 @@ export function ResizeHandle({
         if ("setPointerCapture" in event.currentTarget) event.currentTarget.setPointerCapture(event.pointerId);
         dragRef.current = { startX: event.clientX, startWidth: width };
         document.body.classList.add(resizingClass);
+        document.body.dataset.dragging = "";
       }}
       onPointerMove={(event) => {
         if (!dragRef.current) return;

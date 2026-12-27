@@ -49,10 +49,10 @@
 .mem-item-meta > .mem-use { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding-left: 12px; font-variant-numeric: tabular-nums; color: var(--text-3); }
 .mem-item-meta > .mem-use::before { content: none; }
 .mem-meta-text { font-size: var(--text-xs); color: var(--text-muted); }
-.mem-item-actions { display: flex; align-items: center; gap: 2px; flex: none; opacity: .38; transition: opacity var(--dur-base) var(--ease-out); }
+.mem-item-actions { display: flex; align-items: center; gap: 2px; flex: none; opacity: .68; transition: opacity var(--dur-base) var(--ease-out); }
 .mem-item:hover .mem-item-actions, .mem-item:focus-within .mem-item-actions, .mem-episode:hover .mem-item-actions, .mem-episode:focus-within .mem-item-actions { opacity: 1; }
 .mem-item-actions:has(.mem-pin.on) { opacity: 1; }
-.mem-item-actions:has(.mem-pin.on) .icon-button:not(.mem-pin) { opacity: .38; }
+.mem-item-actions:has(.mem-pin.on) .icon-button:not(.mem-pin) { opacity: .68; }
 .mem-item:hover .mem-item-actions .icon-button, .mem-item:focus-within .mem-item-actions .icon-button { opacity: 1; }
 .mem-item-actions .icon-button { width: 28px; height: 28px; border-color: transparent; background: transparent; color: var(--text-secondary); transition: opacity var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out); }
 .mem-item-actions .icon-button:hover, .mem-item-actions .icon-button[aria-expanded="true"] { border-color: var(--border-subtle); background: var(--bg-card-secondary); color: var(--text-primary); }
@@ -110,18 +110,20 @@
 
 /* ── composer ── */
 .mem-composer { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--accent); border-radius: var(--radius-lg); background: var(--bg-card); box-shadow: 0 0 0 3px var(--accent-subtle), var(--shadow-md); animation: fade-in var(--dur-base) var(--ease-out) both; }
-.cap-page .mem-composer > textarea, .cap-page .mem-composer > input { border: 0; padding: 2px 0; background: transparent; box-shadow: none; font-size: var(--text-lg); line-height: 1.5; }
+.cap-page .mem-composer > textarea, .cap-page .mem-composer > input { border: 0; padding: 2px 0; background: transparent; box-shadow: none; font-size: var(--text-lg); line-height: 1.5; resize: none; }
 .cap-page .mem-composer > textarea:focus, .cap-page .mem-composer > input:focus { box-shadow: none; }
 .mem-composer-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .mem-composer-label { width: 40px; flex: none; color: var(--text-muted); font-size: var(--text-xs); }
 .cap-page .mem-composer-space { width: auto; min-width: 200px; height: 30px; }
 .cap-page .mem-composer-personal { width: 220px; height: 30px; }
-.mem-composer-foot { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.mem-composer-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
 .mem-composer-foot > .mem-dim { flex: 1; font-size: var(--text-xs); }
+.mem-composer-foot > .mem-check { margin-right: auto; }
+.mem-composer-foot > .mem-kbd { flex: none; font-size: var(--text-xs); }
 .mem-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer; }
 .mem-check input { accent-color: var(--accent); margin: 0; }
 .mem-date { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
-.cap-page .mem-date input, .cap-page .mem-inline-form input[type="date"] { width: auto; height: 28px; padding: 0 8px; font-size: var(--text-sm); color-scheme: light dark; }
+.cap-page .mem-date input, .cap-page .mem-inline-form input[type="date"] { width: auto; height: 28px; padding: 0 8px; font-size: var(--text-sm); }
 
 .mem-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .mem-chips button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-full); background: transparent; color: var(--text-secondary); font-size: var(--text-sm); cursor: pointer; transition: border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out); }

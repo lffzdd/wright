@@ -1,4 +1,7 @@
-import { ArrowClockwise, ArrowCounterClockwise, ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Eye, Info, Minus, Plus } from "@phosphor-icons/react";
+import {
+  ArrowClockwise, ArrowCounterClockwise, ArrowsInLineVertical, ArrowsOutLineVertical,
+  CaretLeft, CaretRight, Check, Eye, Info, Minus, Plus,
+} from "@phosphor-icons/react";
 import { confirmDialog } from "../ui/dialogs";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api";
@@ -24,7 +27,7 @@ const emptyText: Record<ChangeView, string> = { git: "working", turn: "turn", se
 const EXPAND_ALL_LIMIT = 30;
 
 export function ChangesPanel({
-  sessionId, state, uncommitted = null, onChanged, onWorkingChanges, onFeedback, focus, onOpenFile,
+  sessionId, state, uncommitted = null, onChanged, onWorkingChanges, onFeedback, focus, onOpenFile, back,
 }: {
   sessionId: string;
   /** A file to open once the listing has it; a new request reopens it. */
@@ -37,6 +40,8 @@ export function ChangesPanel({
   onWorkingChanges?: (changes: ChangesSummary["changes"]) => void;
   onFeedback?: (feedback: string) => void;
   onOpenFile?: (path: string) => void;
+  /** Contextual return link when jumped here from a file preview. */
+  back?: { label: string; onClick: () => void };
 }) {
   const tr = useT();
   const [view, setView] = useState<ChangeView>("git");
@@ -74,14 +79,16 @@ export function ChangesPanel({
 
   const handledFocus = useRef(0);
   useEffect(() => {
-    if (!focus || handledFocus.current === focus.request || owned?.view !== "git") return;
+    if (!focus || handledFocus.current === focus.request) return;
+    if (view !== "git") { setView("git"); return; }
+    if (owned?.view !== "git") return;
+    handledFocus.current = focus.request;
     const group = gitGroups.find((item) => owned.groups[item]?.rows.some((row) => row.path === focus.path));
     if (!group) return;
-    handledFocus.current = focus.request;
     const selection = { group, path: focus.path };
     setExpanded((open) => open.some(sameFile(selection)) ? open : [...open, selection]);
     setFocusTarget(keyOf(selection));
-  }, [focus, owned, setExpanded]);
+  }, [focus, view, owned, setExpanded]);
   // Bring a file opened from elsewhere into view once its row is rendered.
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -314,6 +321,11 @@ export function ChangesPanel({
 
   return <div className="changes-panel" ref={panelRef}>
     <div className="changes-top" ref={topRef}>
+      {back && <div className="changes-return">
+        <button type="button" className="text-button" onClick={back.onClick}>
+          <CaretLeft size={12} aria-hidden="true" /><span>{back.label}</span>
+        </button>
+      </div>}
       <div className="changes-toolbar">
         <SegmentedControl className="changes-view-switch" value={view} ariaLabel={tr("web.changes.scope")}
           describedBy={`changes-scope-help-${sessionId}`} disabled={actionPending}

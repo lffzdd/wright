@@ -1,10 +1,12 @@
 import { formatTokens } from "../../numbers";
+import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { isImeComposing, trapTabKey } from "../ui/keyboard";
-import { ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Copy, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
+import { ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import type { ContextItem, ContextRequest } from "../../types";
+import { Icon } from "../ui/Icon";
 import { markRevealed } from "../ui/revealMark";
 import { type ConversationJump, exact, itemName, ItemRow, Shade } from "./ContextDetail";
 
@@ -19,9 +21,9 @@ const COPY_LABELS: Record<CopyState, string> = {
   "": "web.context.copy_json", ok: "web.context.copied", failed: "web.context.copy_failed",
 };
 function CopyGlyph({ state }: { state: CopyState }) {
-  if (state === "ok") return <Check size={14} aria-hidden="true" />;
+  if (state === "ok") return <Icon name="check" size={14} />;
   if (state === "failed") return <Warning size={14} aria-hidden="true" />;
-  return <Copy size={14} aria-hidden="true" />;
+  return <Icon name="copy" size={14} />;
 }
 
 function sectionsOf(
@@ -103,7 +105,9 @@ export function ContextRequestDialog({
   });
   const latest = useRef({ expanded, open });
   latest.current = { expanded, open };
-  const [copied, setCopied] = useState<CopyState>("");
+  const { status: copyStatus, copy: copyPayload } = useCopyFeedback(2000);
+  const copyMap: Record<typeof copyStatus, CopyState> = { idle: "", copied: "ok", failed: "failed" };
+  const copied = copyMap[copyStatus];
   const dialog = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
   const restore = useRef<Element | null>(document.activeElement);
@@ -189,14 +193,10 @@ export function ContextRequestDialog({
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  const copy = async () => {
-    try {
-      const raw = await load(true);
-      await navigator.clipboard.writeText(JSON.stringify(raw.request ?? {}, null, 2));
-      setCopied("ok");
-    } catch { setCopied("failed"); }
-    window.setTimeout(() => setCopied(""), 2000);
-  };
+  const copy = () => copyPayload(async () => {
+    const raw = await load(true);
+    return JSON.stringify(raw.request ?? {}, null, 2);
+  });
   const jumpOf = (item: ContextItem) => {
     const go = conversation?.(item);
     return go ? () => { onClose(); go(); } : undefined;

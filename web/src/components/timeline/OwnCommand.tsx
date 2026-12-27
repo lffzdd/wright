@@ -1,13 +1,14 @@
 import { useEffect, useRef } from "react";
 import { useT } from "../../i18n";
 import type { TimelineItem } from "../../types";
-import { copyText } from "../../app/browser";
+import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { Icon } from "../ui/Icon";
 
 /** A shell command the person ran with `!`, with its output. */
 export function OwnCommand({ item }: { item: TimelineItem }) {
   const tr = useT();
   const box = useRef<HTMLPreElement>(null);
+  const { copied, copy } = useCopyFeedback(1800);
   const running = item.status === "running";
   const output = item.output ?? "";
   // The end is what matters: what just arrived, or how the command ended.
@@ -19,14 +20,15 @@ export function OwnCommand({ item }: { item: TimelineItem }) {
     if (item.status === "stopped") return tr("web.own_command.stopped");
     return item.exit_code ? tr("web.own_command.exit", { code: item.exit_code }) : "";
   };
+  const copyLabel = tr(copied ? "web.copied" : "web.own_command.copy");
   return <section className={`own-command ${item.status ?? ""}`} aria-label={tr("web.own_command.label")}>
     <header>
       <span className="own-command-mark" aria-hidden="true">!</span>
       <code title={item.command}>{item.command}</code>
       <span className="own-command-outcome" role="status">{outcome()}</span>
-      {output && !running && <button type="button" className="icon-button" aria-label={tr("web.own_command.copy")}
-        title={tr("web.own_command.copy")} onClick={() => { copyText(output).catch(() => undefined); }}>
-        <Icon name="copy" size={12} /></button>}
+      {output && !running && <button type="button" className="icon-button" aria-label={copyLabel}
+        data-tip={copyLabel} onClick={() => { void copy(output); }}>
+        <Icon name={copied ? "check" : "copy"} size={12} /></button>}
     </header>
     {output && <pre ref={box} tabIndex={0}>{output}</pre>}
     {!running && !output && !item.exit_code && item.status !== "stopped"

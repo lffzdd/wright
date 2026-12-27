@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { emptyDraft, type Draft } from "../components/composer/draft";
-import type { ExecutionMode } from "../types";
+import type { ExecutionMode, FileReference } from "../types";
 
 /** Choices made on the new-session screen; `model` stays unset until someone picks one. */
 export type DraftPolicy = { interaction_mode: string; permission_mode: string; model?: string };
@@ -8,15 +8,77 @@ export type DraftPolicy = { interaction_mode: string; permission_mode: string; m
 export const LOCAL_DRAFT = "draft:local";
 export type UpdateDraft = (owner: string, patch: (current: Draft) => Draft) => void;
 
+const STORAGE_KEY = "wright.drafts.v1";
+const DRAFTS_KEPT = 30;
+
+type StoredDraft = {
+  prompt?: string;
+  command?: string | null;
+  references?: FileReference[];
+  environment?: "local" | "worktree";
+  execution_mode?: ExecutionMode;
+  executionModeChosen?: boolean;
+};
+
+function hasStoredContent(draft: Draft): boolean {
+  return Boolean(
+    draft.prompt || draft.command || (draft.references?.length ?? 0) > 0
+    || draft.environment === "worktree" || draft.executionModeChosen,
+  );
+}
+
+function loadStoredDrafts(): Record<string, Draft> {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "{}") as Record<string, StoredDraft>;
+    if (!raw || typeof raw !== "object") return {};
+    const out: Record<string, Draft> = {};
+    for (const [key, saved] of Object.entries(raw)) {
+      if (!saved || typeof saved !== "object") continue;
+      const mode: ExecutionMode = saved.execution_mode === "host" ? "host" : "sandbox";
+      const base = emptyDraft(mode);
+      out[key] = {
+        ...base,
+        prompt: typeof saved.prompt === "string" ? saved.prompt : "",
+        command: typeof saved.command === "string" ? saved.command : null,
+        references: Array.isArray(saved.references) ? saved.references : [],
+        environment: saved.environment === "worktree" ? "worktree" : "local",
+        execution_mode: mode,
+        ...(saved.executionModeChosen ? { executionModeChosen: true } : {}),
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function persistDrafts(drafts: Record<string, Draft>) {
+  try {
+    const entries = Object.entries(drafts)
+      .filter(([, draft]) => hasStoredContent(draft))
+      .slice(-DRAFTS_KEPT)
+      .map(([key, draft]): [string, StoredDraft] => [key, {
+        ...(draft.prompt ? { prompt: draft.prompt } : {}),
+        ...(draft.command ? { command: draft.command } : {}),
+        ...(draft.references?.length ? { references: draft.references } : {}),
+        ...(draft.environment === "worktree" ? { environment: "worktree" } : {}),
+        ...(draft.executionModeChosen ? { execution_mode: draft.execution_mode, executionModeChosen: true } : {}),
+      }]);
+    if (entries.length) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+    else sessionStorage.removeItem(STORAGE_KEY);
+  } catch { /* storage unavailable */ }
+}
+
 /**
  * Unsent composer text, attachments and options, keyed by session id (or
  * `draft:<project>` before a session exists). New drafts start from the
  * defaults in Settings → Permissions until the person picks otherwise.
  */
 export function useDrafts() {
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(loadStoredDrafts);
   const draftsRef = useRef(drafts);
   draftsRef.current = drafts;
+  useEffect(() => { persistDrafts(drafts); }, [drafts]);
   const [draftPolicy, setDraftPolicy] = useState<DraftPolicy>({ interaction_mode: "agent", permission_mode: "default" });
   const defaultExecution = useRef<ExecutionMode>("sandbox");
   const permissionChosen = useRef(false);

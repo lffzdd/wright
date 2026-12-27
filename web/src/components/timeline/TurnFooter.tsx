@@ -30,6 +30,8 @@ export function TurnFooter({
 }) {
   const tr = useT();
   const suggestions = summary.ended === "interrupted" && latest ? [tr("web.turn.continue")] : summary.suggestions;
+  const hasUsage = summary.inputTokens != null || summary.outputTokens != null;
+  const hasFoot = summary.ended !== "failed" || hasUsage || reply !== undefined;
   return <div className={`turn-footer-block${latest ? " latest" : ""}${enter ? " enter" : ""}`}>
     {summary.fileChanges && <FileSummary files={summary.fileChanges} count={summary.files}
       additions={summary.additions} deletions={summary.deletions} reply={reply} onViewChanges={onViewChanges} />}
@@ -38,12 +40,12 @@ export function TurnFooter({
         <Sparkle className="ic" size={13} aria-hidden="true" />{text}
       </button>)}
     </div>}
-    <div className="turn-foot">
+    {hasFoot && <div className="turn-foot">
       <TurnResult summary={summary} />
       {reply !== undefined && <span className="tf-actions">
         <ReplyActions text={reply} onFork={onFork} onRegenerate={onRegenerate} onViewRequests={onViewRequests} />
       </span>}
-    </div>
+    </div>}
   </div>;
 }
 
@@ -55,7 +57,28 @@ function FileSummary({ files, count, additions, deletions, reply, onViewChanges 
   onViewChanges?: () => void;
 }) {
   const tr = useT();
+  const openFile = useOpenFile();
   const [all, setAll] = useState(false);
+  if (files.length === 1 && count === 1) {
+    const [only] = files;
+    return <div className="sum sum-one">
+      <div className="sum-head sum-single">
+        <button type="button" className={`sum-single-file${only.deleted ? " deleted" : ""}`} disabled={only.deleted}
+          onClick={() => openFile?.(only.path)}>
+          <Icon name={only.isNew ? "filePlus" : "file"} size={14} />
+          <span className="sum-verb">{tr("web.turn.modified_single")}</span>
+          <span className="sum-path" title={only.path}>{only.path}</span>
+          {only.isNew && <span className="tag-new">{tr("web.file_new")}</span>}
+          <FileLines file={only} />
+        </button>
+        <button type="button" className="text-button sum-view-changes" onClick={onViewChanges} disabled={!onViewChanges}>
+          {tr("web.turn.view_changes")}
+          <Icon name="chevron" size={13} />
+        </button>
+      </div>
+      <TurnPictures files={files} reply={reply} />
+    </div>;
+  }
   // Folding away a single row would save nothing.
   const shown = all || files.length <= FILES_SHOWN + 1 ? files : files.slice(0, FILES_SHOWN);
   const titleKey = count === 1 ? "web.turn.modified_files.one" : "web.turn.modified_files";

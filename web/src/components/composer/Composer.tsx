@@ -4,6 +4,7 @@ import type { ModelOverview } from "../../types";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
 import { buildComposerModelMenu, modelTriggerLeading } from "./buildModelMenu";
 import { api } from "../../api";
+import { formatShortcut } from "../../app/shortcuts";
 import { useT } from "../../i18n";
 import { commandAfter } from "../../protocol";
 import type { Attachment, ExecutionMode, FileReference, McpServerView, ReasoningEffort, ViewState } from "../../types";
@@ -69,20 +70,23 @@ const permIcon = (mode: string) => <Icon name={permissionModeIconName(mode)} siz
 /** The keys worth knowing, shown where a session starts; Settings lists them all. */
 export function ComposerHints({ sendWithModifier = false }: { sendWithModifier?: boolean }) {
   const tr = useT();
-  const sendKey = sendWithModifier ? tr("web.shortcut_key", { key: "↵" }) : "↵";
-  const newlineKey = sendWithModifier ? "↵" : "⇧↵";
+  const sendKey = sendWithModifier ? formatShortcut("Mod+Enter", true) : "↵";
+  const newlineKey = sendWithModifier ? "↵" : formatShortcut("Shift+Enter", true);
   return <div className="composer-hints hint" aria-hidden="true">
     <span><kbd>{sendKey}</kbd>{tr("web.hint.send")}</span>
     <span><kbd>{newlineKey}</kbd>{tr("web.hint.newline")}</span>
     <span><kbd>/</kbd>{tr("web.hint.commands")}</span>
     <span><kbd>@</kbd>{tr("web.hint.files")}</span>
-    <span><kbd>⇧Tab</kbd>{tr("web.hint.mode")}</span>
+    <span><kbd>{formatShortcut("Shift+Tab")}</kbd>{tr("web.hint.mode")}</span>
   </div>;
 }
 
 export function Composer({
-  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running, models = [], currentModel = "", modelOverview, interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onPermissionPanel, onModel, effort, onEffort, onManageModels, onPolicy,
-  projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment, git = false, workLabel = "", context, mcpServers,
+  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running,
+  waitingQuestion = false, models = [], currentModel = "", modelOverview, interactionMode = "agent",
+  permissionMode = "default", executionMode = "sandbox", onPermissionPanel, onModel, effort, onEffort,
+  onManageModels, onPolicy, projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment,
+  git = false, workLabel = "", context, mcpServers,
 }: {
   sessionId: string;
   connection: ViewState["connection"];
@@ -92,6 +96,8 @@ export function Composer({
   cancel: () => Promise<void>;
   cancelAll?: () => Promise<void>;
   running: boolean;
+  /** True when an ask_user question card sits directly above, so the composer dims subtly. */
+  waitingQuestion?: boolean;
   models?: string[];
   currentModel?: string;
   modelOverview?: ModelOverview;
@@ -253,7 +259,10 @@ export function Composer({
   );
   const modelRow = resolveCatalogModel(modelOverview, currentModel);
   const modelTitle = modelRow ? `${modelRow.providerName} · ${modelRow.ref}` : currentModel;
-  return <form ref={composerRef} className={`composer${dragOver ? " drag" : ""}`} data-mode={composerMode} data-perm={permissionMode || "default"} data-drop={tr("web.drop_files")} onDragEnter={(event) => { event.preventDefault(); setDragOver(true); }} onDragOver={(event) => { event.preventDefault(); setDragOver(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); }} onDrop={(event) => { event.preventDefault(); setDragOver(false); if (event.dataTransfer.files?.length) upload(event.dataTransfer.files); }} onSubmit={(event) => { send(event).catch((reason) => updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: String(reason) }))); }}>
+  let placeholderKey = "web.message_placeholder";
+  if (waitingQuestion) placeholderKey = "web.queue_while_question_placeholder";
+  else if (running) placeholderKey = "web.queue_placeholder";
+  return <form ref={composerRef} className={`composer${dragOver ? " drag" : ""}${waitingQuestion ? " is-subdued" : ""}`} data-mode={composerMode} data-perm={permissionMode || "default"} data-drop={tr("web.drop_files")} onDragEnter={(event) => { event.preventDefault(); setDragOver(true); }} onDragOver={(event) => { event.preventDefault(); setDragOver(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); }} onDrop={(event) => { event.preventDefault(); setDragOver(false); if (event.dataTransfer.files?.length) upload(event.dataTransfer.files); }} onSubmit={(event) => { send(event).catch((reason) => updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: String(reason) }))); }}>
     <input ref={fileInput} className="file-input" type="file" multiple tabIndex={-1} aria-hidden="true" onChange={(event) => { if (event.target.files) upload(event.target.files); event.target.value = ""; }} />
     {open && menu && anchor && <MentionPopup
       menu={menu}
@@ -270,7 +279,7 @@ export function Composer({
         workLabel={workLabel} />
     )}
     <AttachmentChips sessionId={sessionId} draft={draft} updateDraft={updateDraft} />
-    <textarea ref={box} aria-label={tr("web.message")} rows={2} value={draft.prompt} placeholder={running ? tr("web.queue_placeholder") : tr("web.message_placeholder")} onChange={(event) => {
+    <textarea ref={box} aria-label={tr("web.message")} rows={2} value={draft.prompt} placeholder={tr(placeholderKey)} onChange={(event) => {
       const value = event.target.value;
       updateDraft(sessionId, (item) => ({ ...item, prompt: value }));
       refresh(value, event.target.selectionStart);
@@ -314,7 +323,14 @@ export function Composer({
         }
         if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); applyMenu(results[menu.index]); return; }
       }
-      if (menu && (menuLoading || menuError) && event.key === "Enter") { event.preventDefault(); return; }
+      if (menu && (menuLoading || menuError) && event.key === "Enter") {
+        // Allow immediate submit of a typed-out slash command (e.g. /compact) while the menu loads.
+        const readyCommand = menu.kind === "command" && menuLoading && !sendWithModifier
+          && /^\/[a-z][a-z0-9_-]*(?:\s.*)?$/i.test(draft.prompt.trim());
+        event.preventDefault();
+        if (readyCommand) { close(); event.currentTarget.form?.requestSubmit(); }
+        return;
+      }
       if (event.key === "Tab" && event.shiftKey && !menu && onPolicy) {
         event.preventDefault();
         onPolicy(nextMode(interactionMode, permissionMode, running)).catch(
@@ -328,9 +344,9 @@ export function Composer({
       }
     }} />
     <div className="composer-actions cbar">
-      <button type="button" className="icon-button" title={tr("web.attach_file")} aria-label={tr("web.attach_file")} onClick={() => fileInput.current?.click()}><Paperclip size={15} /></button>
-      <button type="button" className="icon-button composer-reference" title={tr("web.reference_file")} aria-label={tr("web.reference_file")} onClick={insertAtMention}><At size={15} /></button>
-      {onPolicy && <Select className={`select composer-pill pill select-mode mode mode-${interactionMode}`} ariaLabel={tr("web.interaction_mode")} title={`${tr(`web.mode_help.${interactionMode}`)} (⇧Tab)`} value={interactionMode} wide placement="above" menuHeader={tr("web.interaction_mode_menu_h")}
+      <button type="button" className="icon-button" data-tip={tr("web.attach_file")} aria-label={tr("web.attach_file")} onClick={() => fileInput.current?.click()}><Paperclip size={15} /></button>
+      <button type="button" className="icon-button composer-reference" data-tip={tr("web.reference_file")} aria-label={tr("web.reference_file")} onClick={insertAtMention}><At size={15} /></button>
+      {onPolicy && <Select className={`select composer-pill pill select-mode mode mode-${interactionMode}`} ariaLabel={tr("web.interaction_mode")} title={`${tr(`web.mode_help.${interactionMode}`)} (${formatShortcut("Shift+Tab")})`} value={interactionMode} wide placement="above" menuHeader={tr("web.interaction_mode_menu_h")}
         onChange={(next) => onPolicy({ interaction_mode: next }).catch(
           (error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })),
         )}
@@ -351,8 +367,14 @@ export function Composer({
       {!onModel && currentModel && <span className="composer-model-static pill">{currentModel}</span>}
       <span className="spacer" />
       {context && <span className="ctx-btn">{context}</span>}
-      {running && !hasInput && <button type="button" className="send-button send stop" title={`${tr("web.stop")} (${tr("web.shortcut_key", { key: "." })})`} aria-label={tr("web.stop")} onClick={() => { cancel().catch(() => undefined); }}><Square size={12} weight="fill" /></button>}
-      {(!running || hasInput) && <button className="send-button send" title={draft.phase === "unknown" ? tr("web.retry") : tr("web.send")} aria-label={draft.phase === "unknown" ? tr("web.retry") : tr("web.send")} disabled={uploading || draft.phase === "awaiting" || !hasInput}><ArrowUp size={15} weight="bold" /></button>}
+      {running && !hasInput && <button type="button" className="send-button send stop" data-tip={`${tr("web.stop")} (${formatShortcut("Mod+Period")})`} aria-label={tr("web.stop")} onClick={() => { cancel().catch(() => undefined); }}><Square size={12} weight="fill" /></button>}
+      {(!running || hasInput) && <button className="send-button send"
+        data-tip={tr("web.send_shortcut", {
+          action: draft.phase === "unknown" ? tr("web.retry") : tr("web.send"),
+          key: formatShortcut(sendWithModifier ? "Mod+Enter" : "Enter", true),
+        })}
+        aria-label={draft.phase === "unknown" ? tr("web.retry") : tr("web.send")}
+        disabled={uploading || draft.phase === "awaiting" || !hasInput}><ArrowUp size={15} weight="bold" /></button>}
     </div>
     {(draft.reason || uploading || draft.phase === "awaiting" || offline || (running && cancelAll)) && <div className="row-actions composer-primary-actions">
       <span className="hint composer-status" role={draft.phase === "rejected" || draft.phase === "unknown" ? "alert" : "status"}>{draft.reason || (uploading ? tr("web.uploading") : "") || (draft.phase === "awaiting" ? tr("web.awaiting_accept") : "") || (offline ? tr("web.offline_hint") : "")}</span>

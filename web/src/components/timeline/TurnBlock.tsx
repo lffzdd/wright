@@ -12,6 +12,7 @@ import type { TurnSummary } from "./turnSummary";
 /** Per-message actions; each takes the id of a persisted message. */
 export type MessageActions = {
   regenerate: (userMessageId: string) => void;
+  retry?: (userMessageId: string) => void;
   edit: (userMessageId: string, text: string) => void;
   fork: (replyId: string) => void;
   modelSettings?: () => void;
@@ -103,7 +104,7 @@ function TurnSegment({ segment, narration, turn }: { segment: Segment; narration
     if (saidBelow && (!item.text || item.status === "interrupted")) return null;
     const canRetry = actions && retryFrom && item.status === "failed";
     return <TurnOutcome status={item.status} enter={entering(item.id)}
-      onRetry={canRetry ? () => actions.regenerate(retryFrom) : undefined}
+      onRetry={canRetry ? () => (actions.retry ?? actions.regenerate)(retryFrom) : undefined}
       onSettings={MODEL_SETUP.has(item.code ?? "") ? actions?.modelSettings : undefined}
       detail={present(item.code, item.params, item.text ?? "")} />;
   }

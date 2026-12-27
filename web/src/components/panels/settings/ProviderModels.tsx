@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { useT } from "../../../i18n";
 import type { CatalogModelInfo, ModelCapability, ModelOverview, ProviderStatus, RuntimeSetting } from "../../../types";
 import { Icon, type IconName } from "../../ui/Icon";
+import { isImeComposing } from "../../ui/keyboard";
 import { Switch, Tag } from "../capability";
 import { relativeTime } from "../memory/labels";
 import { formatUsd } from "./fields";
@@ -81,6 +82,7 @@ export function ProviderModels({
     return model ? [{ ref: modelRef(model), label: tr(`web.setting.${setting.key}`) }] : [];
   });
   const local = provider.id === "ollama";
+  const hasManual = shown.some((model) => ids.includes(model.name));
   return <div className="prov-models-section">
     {models.length > 0 ? <>
       <div className="prov-models-h">
@@ -105,7 +107,7 @@ export function ProviderModels({
           const enabled = isModelOn(model);
           const ref = modelRef(model);
           const manual = ids.includes(model.name);
-          return <li key={ref} className={`prov-model${enabled ? "" : " off"}`}>
+          return <li key={ref} className={`prov-model${enabled ? "" : " off"}${hasManual ? "" : " no-remove"}`}>
             <Switch compact label={tr("web.providers.toggle_model", { name: model.name })} checked={enabled}
               disabled={locked} onChange={(next) => setModels([model], next)} />
             <div className="prov-model-main">
@@ -130,13 +132,13 @@ export function ProviderModels({
             <span className="prov-model-price" title={tr("web.providers.price_units")}>
               {model.price ? `${formatUsd(model.price.input)} / ${formatUsd(model.price.output)}` : "—"}
             </span>
-            {manual
+            {hasManual && (manual
               ? <button type="button" className="icon-button prov-model-remove" disabled={manualPending}
                 aria-label={tr("web.models.remove", { name: model.name })}
                 onClick={() => { void saveManual(ids.filter((id) => id !== model.name)); }}>
                 <Icon name="x" size={12} />
               </button>
-              : <span aria-hidden="true" />}
+              : <span aria-hidden="true" />)}
           </li>;
         })}
       </ul>
@@ -169,7 +171,8 @@ function ManualModelForm({ models, pending, onAdd }: {
       <input className={`prov-field-input${error ? " bad" : ""}`} value={draft} onChange={(event) => {
         setDraft(event.target.value);
         setError("");
-      }} aria-invalid={Boolean(error)} aria-label={tr("web.providers.model_id")} spellCheck={false}
+      }} onKeyDown={(event) => { if (isImeComposing(event) && event.key === "Enter") event.preventDefault(); }}
+      aria-invalid={Boolean(error)} aria-label={tr("web.providers.model_id")} spellCheck={false}
       placeholder={tr("web.providers.manual_model")} maxLength={256} />
       <button type="submit" className="button sbtn" disabled={pending}>
         <Icon name="plus" size={13} />{tr("web.models.add")}

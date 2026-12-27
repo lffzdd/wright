@@ -166,10 +166,10 @@ function RulesCard({ permissions, hasProject }: { permissions: PermissionDefault
             </>,
           };
         })} />
-      <span className="rule-info-tip" data-tip={tr("web.permissions.rules_tip")}
+      <button type="button" className="rule-info-tip" data-tip={tr("web.permissions.rules_tip")}
         aria-label={tr("web.permissions.rules_tip")}>
         <Icon name="info" size={14} />
-      </span>
+      </button>
       <button type="button" className="button sbtn rule-add-toggle" disabled={adding}
         onClick={() => setAdding(true)}>
         <Icon name="plus" size={14} />{tr("web.permissions.add")}

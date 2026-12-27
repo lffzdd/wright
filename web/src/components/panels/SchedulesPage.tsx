@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Clock, Plus } from "@phosphor-icons/react";
 import { confirmDialog } from "../ui/dialogs";
 import { isImeComposing } from "../ui/keyboard";
@@ -35,24 +35,36 @@ export function SchedulesPage({ projectId, openSession, onChanged }: {
   // Null for a trigger the form does not know; it is left as it is.
   const [when, setWhen] = useState<When | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const generation = useRef(0);
   const load = async () => {
-    if (!projectId) return;
+    const request = ++generation.current;
+    if (!projectId) { setNotice({ tone: "idle", text: "" }); return; }
     setNotice({ tone: "busy", text: tr("web.panel.loading") });
-    try { setRows(await api.projectSchedules(projectId)); setNotice({ tone: "idle", text: "" }); }
-    catch (error) { setNotice(noteOf(error)); }
+    try {
+      const next = await api.projectSchedules(projectId);
+      if (request !== generation.current) return;
+      setRows(next);
+      setNotice({ tone: "idle", text: "" });
+    } catch (error) {
+      if (request === generation.current) setNotice(noteOf(error));
+    }
   };
   const loadProject = useEffectEvent(() => load());
   useEffect(() => {
-    setRows([]); setHistory(null); setFormOpen(false);
+    generation.current += 1;
+    setRows([]); setHistory(null); setFormOpen(false); setBusy(false);
     loadProject().catch(() => undefined);
   }, [projectId]);
   // Runs start and end by themselves, so the page follows them while it is open.
   const follow = useEffectEvent(async () => {
     if (!projectId || document.hidden) return;
+    const request = generation.current;
     const open = history?.id;
     const [latest, runs] = await Promise.all([
       api.projectSchedules(projectId), open ? api.scheduleRuns(projectId, open) : [],
     ]);
+    if (request !== generation.current) return;
     setRows(latest);
     if (open) setHistory((shown) => shown?.id === open ? { id: open, runs } : shown);
   });
@@ -62,11 +74,13 @@ export function SchedulesPage({ projectId, openSession, onChanged }: {
     return () => { live = false; window.clearInterval(timer); };
   }, [projectId]);
   const act = async (id: string, action: string, title = id) => {
-    if (!projectId) return;
+    if (!projectId || busy) return;
     if (action === "delete" && !await confirmDialog({ title: tr("web.panel.delete_schedule_confirm", { name: title }), danger: true })) return;
+    setBusy(true);
     setNotice({ tone: "busy", text: tr("web.saving") });
     try { await api.scheduleAction(projectId, id, action, action === "delete" ? { confirm: true } : {}); await load(); onChanged?.(); }
     catch (error) { setNotice(noteOf(error)); }
+    finally { setBusy(false); }
   };
   const openForm = (row?: Record<string, unknown>) => {
     setEditing(row ? String(row.id) : null);
@@ -78,11 +92,15 @@ export function SchedulesPage({ projectId, openSession, onChanged }: {
   const showHistory = async (id: string) => {
     if (history?.id === id) { setHistory(null); return; }
     if (!projectId) return;
-    try { setHistory({ id, runs: await api.scheduleRuns(projectId, id) }); }
-    catch (error) { setNotice(noteOf(error)); }
+    const request = generation.current;
+    try {
+      const runs = await api.scheduleRuns(projectId, id);
+      if (request === generation.current) setHistory({ id, runs });
+    } catch (error) { setNotice(noteOf(error)); }
   };
   const runNow = async (id: string) => {
-    if (!projectId) return;
+    if (!projectId || busy) return;
+    setBusy(true);
     setNotice({ tone: "busy", text: tr("web.saving") });
     try {
       await api.scheduleAction(projectId, id, "run");
@@ -91,6 +109,7 @@ export function SchedulesPage({ projectId, openSession, onChanged }: {
       await load();
       setHistory({ id, runs });
     } catch (error) { setNotice(noteOf(error)); }
+    finally { setBusy(false); }
   };
   const openRun = async (id: string) => {
     if (!projectId) return;
@@ -98,9 +117,10 @@ export function SchedulesPage({ projectId, openSession, onChanged }: {
     catch (error) { setNotice(noteOf(error)); }
   };
   const save = async () => {
-    if (!projectId) return;
+    if (!projectId || busy) return;
     const trigger = when && triggerOf(when);
     if (!name.trim() || !prompt.trim() || (when && !trigger)) { setNotice({ tone: "error", text: tr("web.panel.schedule_required") }); return; }
+    setBusy(true);
     setNotice({ tone: "busy", text: tr("web.saving") });
     try {
       if (editing) {
@@ -110,6 +130,7 @@ export function SchedulesPage({ projectId, openSession, onChanged }: {
       }
       setEditing(null); setFormOpen(false); setName(""); setPrompt(""); await load(); onChanged?.();
     } catch (error) { setNotice(noteOf(error)); }
+    finally { setBusy(false); }
   };
   return <CapabilityPage id="schedule-title" title={tr("web.panel.schedules")}
     subtitle={tr("web.panel.schedules_help")}
@@ -130,8 +151,8 @@ export function SchedulesPage({ projectId, openSession, onChanged }: {
           placeholder={tr("web.panel.schedule_prompt_example")} /></Field>
         {when && <WhenField value={when} onChange={setWhen} />}
         <div className="dialog-actions">
-          <button type="button" className="button" onClick={() => { setFormOpen(false); setEditing(null); }}>{tr("web.cancel")}</button>
-          <button type="button" className="button primary" onClick={() => { save().catch(() => undefined); }}>{tr(editing ? "web.panel.save_schedule" : "web.panel.create_schedule")}</button>
+          <button type="button" className="button" disabled={busy} onClick={() => { setFormOpen(false); setEditing(null); }}>{tr("web.cancel")}</button>
+          <button type="button" className="button primary" disabled={busy} onClick={() => { save().catch(() => undefined); }}>{tr(editing ? "web.panel.save_schedule" : "web.panel.create_schedule")}</button>
         </div>
       </div>}
       {rows.length ? <ul className="cap-list">{rows.map((row) => {
@@ -146,13 +167,13 @@ export function SchedulesPage({ projectId, openSession, onChanged }: {
             {status && status !== "active" && <Tag tone={status === "paused" ? "warning" : "neutral"}>{tr(`web.panel.schedule_status.${status}`)}</Tag>}
             {next && status === "active" && <span className="cap-row-time">{tr("web.panel.next_run", { time: shortTime(next) })}</span>}
           </>}
-          side={<Switch label={tr("web.panel.toggle_schedule", { name: title })} checked={status === "active"} disabled={!toggleable} onChange={(on) => { act(id, on ? "resume" : "pause").catch(() => undefined); }} />}
+          side={<Switch label={tr("web.panel.toggle_schedule", { name: title })} checked={status === "active"} disabled={!toggleable || busy} onChange={(on) => { act(id, on ? "resume" : "pause").catch(() => undefined); }} />}
           menu={[
-            { label: tr("web.panel.run_now"), onSelect: () => { runNow(id).catch(() => undefined); } },
-            { label: tr("web.panel.edit"), onSelect: () => openForm(row) },
+            { label: tr("web.panel.run_now"), disabled: busy, onSelect: () => { runNow(id).catch(() => undefined); } },
+            { label: tr("web.panel.edit"), disabled: busy, onSelect: () => openForm(row) },
             { label: tr(history?.id === id ? "web.panel.hide_history" : "web.panel.history"), onSelect: () => { showHistory(id).catch(() => undefined); } },
             "separator",
-            { label: tr("web.panel.delete"), danger: true, onSelect: () => { act(id, "delete", title).catch(() => undefined); } },
+            { label: tr("web.panel.delete"), danger: true, disabled: busy, onSelect: () => { act(id, "delete", title).catch(() => undefined); } },
           ]}>
           {history?.id === id && <ul className="run-list" aria-label={tr("web.panel.history")}>
             {history.runs.length ? history.runs.map((run) => {

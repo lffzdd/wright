@@ -114,6 +114,7 @@ class OpenFileBody(BaseModel):
     path: str = Field(min_length=1)
     line: int | None = Field(default=None, ge=1)
     project_id: str | None = None
+    editor: Literal["auto", "vscode", "cursor", "windsurf", "zed", "sublime"] | None = None
 
 
 class StartPlanBody(BaseModel):
@@ -447,12 +448,12 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         require(request)
         root, _owner = _read_root(manager, session_id, body.project_id)
         try:
-            open_in_editor(root, body.path, body.line)
+            opened_with = open_in_editor(root, body.path, body.line, editor=body.editor)
         except PathRejected as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except FileOpenError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return {"opened": True}
+        return {"opened": True, "editor": opened_with}
 
     @router.get("/sessions/{session_id}/picture")
     def session_picture(session_id: str, request: Request, path: str, project_id: str | None = None) -> FileResponse:

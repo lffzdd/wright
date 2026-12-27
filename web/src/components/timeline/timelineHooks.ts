@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { scrollBehavior } from "../../app/browser";
 import { markRevealed, onReaderInput } from "../ui/revealMark";
 import type { RevealCall } from "./StepGroup";
 
@@ -43,7 +44,9 @@ const sizeOf = (node: HTMLElement) => `${node.clientWidth}x${node.clientHeight}`
  */
 export function useStickyScroll(
   scroller: RefObject<HTMLDivElement | null>,
-  { restore, scrollKey, growth }: { restore: boolean; scrollKey: string; growth: Growth },
+  { restore, scrollKey, growth, followSeq = 0 }: {
+    restore: boolean; scrollKey: string; growth: Growth; followSeq?: number;
+  },
 ) {
   const stick = useRef(true);
   const [stuck, setStuck] = useState(true);
@@ -92,7 +95,7 @@ export function useStickyScroll(
     else if (near) stick.current = true;
     setStuck(stick.current || nearEnd(node));
     if (restore) {
-      try { sessionStorage.setItem(scrollKey, near ? "bottom" : String(node.scrollTop)); } catch { /* Optional. */ }
+      try { sessionStorage.setItem(scrollKey, stick.current ? "bottom" : String(node.scrollTop)); } catch { /* Optional. */ }
     }
   };
   useEffect(() => {
@@ -128,6 +131,17 @@ export function useStickyScroll(
   useLayoutEffect(() => {
     if (stick.current) pin();
   }, [pin, history, content, reasoning, tools, timeline]);
+  const lastFollowSeq = useRef(followSeq);
+  useLayoutEffect(() => {
+    if (followSeq === lastFollowSeq.current) return;
+    lastFollowSeq.current = followSeq;
+    stick.current = true;
+    setStuck(true);
+    pin();
+    if (restore) {
+      try { sessionStorage.setItem(scrollKey, "bottom"); } catch { /* Optional. */ }
+    }
+  }, [followSeq, pin, restore, scrollKey]);
   const unpin = useCallback(() => { stick.current = false; }, []);
   const toBottom = () => {
     stick.current = true;
@@ -187,7 +201,7 @@ export function useRevealCall(scroller: RefObject<HTMLDivElement | null>, reveal
       const furthest = Math.max(0, node.scrollHeight - node.clientHeight);
       const top = Math.min(furthest, Math.max(0, offset + node.scrollTop - node.clientHeight / 3));
       if (Math.abs(top - node.scrollTop) < 2 || frames <= 0) return land(target);
-      if (typeof node.scrollTo === "function") node.scrollTo({ top, behavior: "smooth" });
+      if (typeof node.scrollTo === "function") node.scrollTo({ top, behavior: scrollBehavior() });
       else node.scrollTop = top;
       next(0);
     };

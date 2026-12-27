@@ -312,6 +312,15 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     next = addNotice(next, event);
   } else if (["system.notice", "system.checkpoint_error", "task.updated"].includes(event.type)) {
     next = addNotice(next, event);
+    if (event.type === "system.notice" && next.timeline) {
+      const compaction = event.payload.compaction as { id?: string; text?: string } | undefined;
+      if (compaction && typeof compaction.text === "string" && compaction.text) {
+        const id = String(compaction.id || `${event.event_id}:compaction`);
+        if (!next.timeline.some((item) => item.id === id)) {
+          next.timeline = [...next.timeline, { id, kind: "compaction", text: compaction.text }];
+        }
+      }
+    }
   } else if (event.type.startsWith("aside.")) {
     next = applyAside(next, event);
   } else if (event.type === "session.hooks_updated") {

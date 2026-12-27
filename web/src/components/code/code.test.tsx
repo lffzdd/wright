@@ -353,3 +353,25 @@ it("keeps the marks of a task list", () => {
   expect(screen.getAllByRole("listitem").map((item) => item.textContent?.replace(/\s+/g, " ").trim()))
     .toEqual(["☑ Read the folders", "☐ Add tests", "plain"]);
 });
+
+it("shows line count and collapse toggle only on long code blocks, and stays expanded by default", () => {
+  const shortCode = "```python\nx = 1\ny = 2\n```";
+  const longLines = Array.from({ length: 30 }, (_, index) => `line_${index + 1} = ${index}`).join("\n");
+  const longCode = `\`\`\`python\n${longLines}\n\`\`\``;
+  const { container, rerender } = render(<MarkdownContent content={shortCode} />);
+  expect(container.querySelector(".code-lines")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Collapse code" })).toBeNull();
+
+  rerender(<MarkdownContent content={longCode} />);
+  expect(container.querySelector(".code-lines")?.textContent).toBe("30 lines");
+  expect(container.querySelector("pre")?.textContent).toContain("line_30 = 29");
+  const toggle = screen.getByRole("button", { name: "Collapse code" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(toggle);
+  // Collapsing keeps a 6-line faded preview and offers a bottom expand bar.
+  expect(container.querySelector("pre")?.textContent).toContain("line_6 = 5");
+  expect(container.querySelector("pre")?.textContent).not.toContain("line_7 = 6");
+  expect(screen.getByRole("button", { name: "Expand code" }).getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "Show 24 more lines" }));
+  expect(container.querySelector("pre")?.textContent).toContain("line_30 = 29");
+});

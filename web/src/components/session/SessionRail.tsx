@@ -1,7 +1,9 @@
-import { Archive, Copy, PencilSimple, Plus, Trash, XCircle } from "@phosphor-icons/react";
+import { Archive, PencilSimple, Plus, Trash, XCircle } from "@phosphor-icons/react";
 import { BranchIcon, ChevronsIcon, DotsIcon } from "../ui/chromeIcons";
+import { Icon } from "../ui/Icon";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { copyText } from "../../app/browser";
+import { resolvedShortcut } from "../../app/shortcuts";
 import { useT } from "../../i18n";
 import type { SessionSummary } from "../../types";
 import { InlineRename } from "../ui/InlineRename";
@@ -67,7 +69,7 @@ function sessionMenu(session: SessionSummary, actions: RowActions, tr: ReturnTyp
   if (actions.onRenameStart) items.push({ label: tr("web.rename"), icon: <PencilSimple size={13} />, onSelect: () => actions.onRenameStart?.(session) });
   items.push({
     label: tr("web.copy_session_id"),
-    icon: <Copy size={13} />,
+    icon: <Icon name="copy" size={13} />,
     onSelect: () => {
       copyText(session.session_id).then(() => actions.onCopyId?.(session)).catch(() => undefined);
     },
@@ -218,6 +220,7 @@ function ProjectSwitcher({
 
 export function SessionRail({
   sessions, selected, onSelect, onCreate, open, collapsed = false, children, nav, projectName, projectRoot, search,
+  newSessionShortcut,
   footer, connectionLatency = null, workspaces = [], onSelectWorkspace, onRegisterWorkspace, onUnregisterWorkspace,
   renaming = null, onRenameStart, onRenameSubmit, onRenameCancel, onCopyId, onArchive, onDelete, onClose, archived,
 }: {
@@ -237,6 +240,8 @@ export function SessionRail({
   projectRoot?: string;
   /** Search trigger, pinned under new-session like the reference `.sb-search`. */
   search?: ReactNode;
+  /** Formatted shortcut shown on the new-session button. */
+  newSessionShortcut?: string;
   /** Controls beside the connection state at the foot. */
   footer?: ReactNode;
   connectionLatency?: number | null;
@@ -300,7 +305,11 @@ export function SessionRail({
         onUnregister={onUnregisterWorkspace}
       />
     </div>
-    <button type="button" className="primary-action new-btn" onClick={onCreate} aria-label={tr("web.new_session")}><span className="primary-action-label"><Plus size={13} weight="bold" /><span>{tr("web.new_task")}</span></span><kbd>{tr("web.alt_shortcut_key", { key: "N" })}</kbd></button>
+    <button type="button" className="primary-action new-btn" onClick={onCreate}
+      aria-label={tr("web.new_session_shortcut", { key: newSessionShortcut ?? resolvedShortcut("newSession") })}>
+      <span className="primary-action-label"><Plus size={13} weight="bold" /><span>{tr("web.new_task")}</span></span>
+      <kbd>{newSessionShortcut ?? resolvedShortcut("newSession")}</kbd>
+    </button>
     {search}
     <nav className="sidebar-scroll sb-list" aria-label={tr("web.recent_tasks")}>
       {DATE_GROUPS.filter((group) => groups.has(group)).map((group) => <section className="sb-section" key={group} aria-label={tr(`web.group.${group}`)}>

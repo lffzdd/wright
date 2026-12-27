@@ -1,6 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { LOCAL_DRAFT, useDrafts } from "./useDrafts";
+
+afterEach(() => sessionStorage.clear());
 
 it("keeps what was typed before the project was known", () => {
   const { result } = renderHook(() => useDrafts());
@@ -10,4 +12,20 @@ it("keeps what was typed before the project was known", () => {
 
   expect(result.current.draftFor("draft:p").prompt).toBe("typed early");
   expect(result.current.draftFor(LOCAL_DRAFT).prompt).toBe("");
+});
+
+it("persists unsent drafts across remounts and clears them on reset", () => {
+  const first = renderHook(() => useDrafts());
+  act(() => first.result.current.updateDraft("s-1", (draft) => ({ ...draft, prompt: "keep me", command: "/plan" })));
+  first.unmount();
+
+  const second = renderHook(() => useDrafts());
+  expect(second.result.current.draftFor("s-1").prompt).toBe("keep me");
+  expect(second.result.current.draftFor("s-1").command).toBe("/plan");
+
+  act(() => second.result.current.resetDraft("s-1"));
+  second.unmount();
+
+  const third = renderHook(() => useDrafts());
+  expect(third.result.current.draftFor("s-1").prompt).toBe("");
 });

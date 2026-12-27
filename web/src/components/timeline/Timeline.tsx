@@ -50,12 +50,14 @@ export function QueuedCommands({ items, onCancel }: {
 
 export function Timeline({
   state, userLabel, timestamp, children, revealCall, messageActions, onViewChanges, onSuggest, restoreScroll = false,
-  queuedBehind,
+  queuedBehind, followSeq = 0,
 }: {
   state: ViewState;
   /** The title of the session that this one waits for. */
   queuedBehind?: string;
   restoreScroll?: boolean;
+  /** Incremented whenever the user sends or resends a message so the view follows it. */
+  followSeq?: number;
   /** Opens the Changes view from a turn's summary line. */
   onViewChanges?: () => void;
   /** Puts a suggested follow-up into the composer. */
@@ -79,6 +81,7 @@ export function Timeline({
   const { stuck, onScroll, toBottom, unpin } = useStickyScroll(scroller, {
     restore: restoreScroll,
     scrollKey: `wright.scroll.${state.session.session_id}`,
+    followSeq,
     growth: {
       history: state.history.length,
       content: state.active_turn?.content,

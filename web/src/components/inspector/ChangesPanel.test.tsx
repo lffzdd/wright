@@ -423,8 +423,21 @@ describe("Reviewing a list of files", () => {
   it("opens a file in the editor at its first change", async () => {
     const open = vi.fn();
     git([listed("a.txt", "@@ -8,3 +8,3 @@\n same\n-old\n+new\n")]);
-    render(<OpenEditorContext value={open}>{panel()}</OpenEditorContext>);
+    render(<OpenEditorContext value={{ open, resolved: null, installed: [] }}>{panel()}</OpenEditorContext>);
     fireEvent.click(await screen.findByRole("button", { name: "Open in editor a.txt" }));
     expect(open).toHaveBeenCalledWith("a.txt", 9);
+  });
+
+  it("labels and switches installed code editors on OpenInEditor", async () => {
+    const open = vi.fn();
+    git([listed("a.txt", "@@ -8,3 +8,3 @@\n same\n-old\n+new\n")]);
+    render(<OpenEditorContext value={{ open, resolved: "cursor", installed: ["cursor", "vscode"] }}>{panel()}</OpenEditorContext>);
+    const button = await screen.findByRole("button", { name: "Open in Cursor a.txt" });
+    expect(button.getAttribute("data-tip")).toContain("Right-click to switch");
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledWith("a.txt", 9);
+    fireEvent.contextMenu(button);
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Open in VS Code" }));
+    expect(open).toHaveBeenLastCalledWith("a.txt", 9, "vscode");
   });
 });

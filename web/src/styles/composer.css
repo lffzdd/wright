@@ -93,15 +93,16 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
   grid-column: 2; width: 100%; max-width: min(744px, 100%); margin: 0 auto;
   position: relative; box-sizing: border-box; justify-self: stretch;
 }
-.composer-inner .jump.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.composer-inner .jump.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .composer-inner .jump:hover { color: var(--text); }
 
 /* ── .composer ── */
 .composer {
   position: relative; border: 1px solid var(--border-subtle); border-radius: 16px;
   background: var(--bg-elev); box-shadow: var(--shadow-composer);
-  transition: border-color .15s, box-shadow .15s;
+  transition: border-color .15s, box-shadow .15s, opacity .15s;
 }
+.composer.is-subdued:not(:focus-within):not(:hover) { opacity: .76; border-color: var(--border-subtle); }
 .composer:hover { border-color: var(--border-strong); }
 .composer[data-mode="auto"] { --mode-c: var(--accent); --mode-soft: var(--accent-subtle); }
 .composer[data-mode="plan"] { --mode-c: var(--blue); --mode-soft: var(--blue-soft); }
@@ -203,8 +204,8 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 
 /* ── .composer-inner ── */
 .composer-inner .jump {
-  position: absolute; right: 4px; bottom: calc(100% + 12px);
-  transform: translateY(6px); display: inline-flex; align-items: center; gap: 6px;
+  position: absolute; left: 50%; bottom: calc(100% + 12px);
+  transform: translate(-50%, 6px); display: inline-flex; align-items: center; gap: 6px;
   height: 30px; padding: 0 12px 0 10px; margin: 0; border-radius: 99px;
   background: var(--bg-elev); border: 1px solid var(--border); box-shadow: var(--shadow);
   font-size: 12.5px; color: var(--text-2); backdrop-filter: none;
@@ -220,6 +221,8 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
   animation: rise .2s var(--ease);
 }
 .composer-wrap .q-tag { flex: none; color: var(--text-3); font-size: 11px; }
+.composer-wrap .q-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-wrap .q-item .icon-button { flex: none; margin-left: auto; }
 
 /* ── .composer-pill ── */
 .composer-pill.select-model, .composer-model-static {
@@ -258,9 +261,12 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 @container conversation (max-width: 480px) {
   .composer .cbar > .select-mode { flex: 0 0 30px; min-width: 30px; padding: 0; justify-content: center; }
   .composer .cbar > .select-mode :is(.select-value, .select-caret) { display: none; }
-  .composer .cbar > .select-permissions { flex: 0 1 auto; padding: 0 6px; gap: 4px; font-size: 12px; min-width: 30px; }
+  .composer .cbar > .select-permissions { flex: 0 0 auto; padding: 0 6px; gap: 4px; font-size: 12px; min-width: 30px; }
   .composer .cbar > .select-permissions .select-caret { display: none; }
-  .composer .cbar > .select-model { min-width: 44px; padding: 0 6px; }
+  .composer .cbar > .select-model { min-width: 56px; padding: 0 6px; }
+}
+@container conversation (max-width: 420px) {
+  .composer .cbar > .composer-reference { display: none; }
 }
 /* The smallest phones have no room for that label either; the button still carries its name. */
 @container conversation (max-width: 360px) {

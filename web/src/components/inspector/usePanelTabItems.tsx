@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DEFAULT_SHORTCUTS, shortcutKeycaps, type Shortcut } from "../../app/shortcuts";
+import { resolvedShortcut, type Shortcut } from "../../app/shortcuts";
 import { useT } from "../../i18n";
 import type { GitChange, UserTerminal } from "../../types";
 import type { useTerminalTabs } from "../terminal/useTerminalTabs";
@@ -32,8 +32,7 @@ export function usePanelTabItems({
   shortcuts?: Partial<Record<Shortcut, string>>;
 }) {
   const tr = useT();
-  const keys = (name: Shortcut) => <kbd className="kbd">
-    {shortcutKeycaps(shortcuts?.[name] ?? DEFAULT_SHORTCUTS[name]).join("")}</kbd>;
+  const keys = (name: Shortcut) => <kbd className="kbd">{resolvedShortcut(name, shortcuts)}</kbd>;
   const moveOut: MenuEntry[] = onMoveTerminal
     ? [{ label: tr("web.terminal.dock_bottom"), onSelect: onMoveTerminal }] : [];
   const shellItem = (id: TabId, shell: UserTerminal | undefined): TabItem => ({

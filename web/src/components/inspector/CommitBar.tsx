@@ -1,4 +1,5 @@
 import { useT } from "../../i18n";
+import { isImeComposing } from "../ui/keyboard";
 
 /** Commit composer pinned to the bottom of the Changes panel; it commits the staged group only. */
 export function CommitBar({ id, count, message, onMessage, pending, blocked, onCommit }: {
@@ -19,6 +20,13 @@ export function CommitBar({ id, count, message, onMessage, pending, blocked, onC
       placeholder={tr("web.changes.commit_placeholder")}
       onChange={(event) => onMessage(event.target.value)}
       onKeyDown={(event) => {
+        if (isImeComposing(event)) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.blur();
+          return;
+        }
         if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
         event.preventDefault();
         submit();

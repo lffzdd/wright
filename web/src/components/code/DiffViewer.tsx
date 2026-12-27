@@ -1,8 +1,11 @@
-import { ChatCircle, Check, Copy } from "@phosphor-icons/react";
-import { memo, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { ChatCircle } from "@phosphor-icons/react";
+import { memo, useMemo, type ReactNode } from "react";
+import { useCopyFeedback } from "../../app/useCopyFeedback";
+import { Icon } from "../ui/Icon";
 import { languageForPath, useHighlight } from "./highlight";
 import { useT } from "../../i18n";
 import { parseDiff } from "./diff";
+import { computeWordDiff, renderDiffLine } from "./wordDiff";
 
 export type DiffFeedbackLine = { oldLine: number | null; newLine: number | null; content: string; side: "old" | "new" };
 
@@ -23,9 +26,10 @@ export const DiffViewer = memo(function DiffViewer({
   embedded?: boolean;
 }) {
   const tr = useT();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback(2000);
 
   const { lines, additions, deletions } = useMemo(() => parseDiff(patch), [patch]);
+  const wordDiff = useMemo(() => computeWordDiff(lines), [lines]);
   const hunkIndices = useMemo(() => {
     let hunk = -1;
     return lines.map((line) => line.type === "hunk" ? ++hunk : hunk);
@@ -39,15 +43,7 @@ export const DiffViewer = memo(function DiffViewer({
   const code = useMemo(() => lines.filter((_, idx) => codeIndex[idx] >= 0).map((line) => line.content).join("\n"), [lines, codeIndex]);
   const tokens = useHighlight(code, languageForPath(filename));
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(patch);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Ignore clipboard error
-    }
-  };
+  const handleCopy = () => { void copy(patch); };
 
   if (!patch) {
     return <p className="empty-small">{tr("web.no_diff")}</p>;
@@ -70,7 +66,7 @@ export const DiffViewer = memo(function DiffViewer({
           title={tr("web.copy_patch_title")}
           aria-label={tr("web.copy_patch_title")}
         >
-          {copied ? <Check size={13} /> : <Copy size={13} />}
+          <Icon name={copied ? "check" : "copy"} size={13} />
           <span>{copied ? tr("web.copied") : tr("web.copy_patch")}</span>
         </button>
       </div>}
@@ -106,9 +102,7 @@ export const DiffViewer = memo(function DiffViewer({
                   <td className="diff-gutter diff-gutter-new ln">{line.newNum ?? ""}</td>
                   <td className="diff-marker sign">{marker}</td>
                   <td className="diff-code">
-                    <pre>{tokens?.[codeIndex[idx]]?.length
-                      ? tokens[codeIndex[idx]].map((token, at) => <span key={at} className="cv-tok" style={token.style as CSSProperties}>{token.content}</span>)
-                      : line.content || " "}</pre>
+                    <pre>{renderDiffLine(line.content, tokens?.[codeIndex[idx]], wordDiff.get(idx), line.type)}</pre>
                   </td>
                   {onLineFeedback && <td className="diff-feedback-cell"><button type="button" className="diff-line-feedback icon-button" aria-label={tr("web.changes.line_feedback", { side: tr(line.type === "del" ? "web.changes.old" : "web.changes.new"), line: line.newNum ?? line.oldNum ?? "" })} title={tr("web.changes.feedback")} onClick={() => onLineFeedback({ oldLine: line.oldNum, newLine: line.newNum, content: line.content, side: line.type === "del" ? "old" : "new" })}><ChatCircle size={13} /></button></td>}
                 </tr>

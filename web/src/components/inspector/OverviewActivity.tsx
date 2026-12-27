@@ -1,9 +1,9 @@
 import {
   useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject,
 } from "react";
+import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { useT } from "../../i18n";
 import type { ShellCall } from "../cards/ToolCard";
-import { CommandMeta, CommandOutput } from "../terminal/AgentCommands";
 import { callDuration, callFailed, callRunning, callWaiting } from "../terminal/agentCalls";
 import { SubagentGlyph } from "../timeline/SubagentGlyph";
 import { subagentTitle, type SubagentInfo } from "../timeline/subagentIndex";
@@ -101,12 +101,24 @@ function commandStatus(call: ShellCall, tr: ReturnType<typeof useT>): string {
 type OnFix = (call: ShellCall) => void;
 
 function CommandDetail({ call, onFix }: { call: ShellCall; onFix?: OnFix }) {
+  const tr = useT();
   const box = useRef<HTMLDivElement>(null);
+  const { copied, copy } = useCopyFeedback(1800);
+  const copyLabel = tr(copied ? "web.copied" : "web.terminal.copy_command");
   // Opened near the end of the list, it would unfold out of sight.
   useEffect(() => { box.current?.scrollIntoView?.({ block: "nearest" }); }, []);
   return <div ref={box} className="activity-open">
-    <CommandMeta call={call} onFix={onFix} />
-    <CommandOutput call={call} />
+    <div className="activity-cmd-head">
+      <code className="activity-cmd-line">{`$ ${call.command}`}</code>
+      <span className="activity-cmd-actions">
+        {callFailed(call) && !call.refused && onFix && <button type="button" className="text-button agent-command-fix"
+          onClick={() => onFix(call)}>{tr("web.terminal.ask_fix")}</button>}
+        {call.command && <button type="button" className="icon-button" aria-label={copyLabel}
+          data-tip={copyLabel} onClick={() => { void copy(call.command); }}>
+          <Icon name={copied ? "check" : "copy"} size={12} /></button>}
+      </span>
+    </div>
+    <pre className="term-body activity-cmd-output">{call.output || tr("web.terminal.no_output")}</pre>
   </div>;
 }
 
@@ -120,7 +132,7 @@ export function CommandActivity({ calls, onFix, locate }: {
     running={calls.filter(callRunning).length}>
     {runningFirst(calls, (call) => callWaiting(call) || callRunning(call)).map((call) => {
       const open = opened === call.callId;
-      return <div key={call.callId}>
+      return <div key={call.callId} className={`activity-entry${open ? " open" : ""}`}>
         <ActivityRow tone={commandTone(call)} status={commandStatus(call, tr)} code={!call.note} title={call.command}
           expanded={open} onClick={() => setOpened(open ? null : call.callId)} onLocate={locate(call)}>
           {call.note || call.command}</ActivityRow>

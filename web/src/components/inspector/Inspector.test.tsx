@@ -605,6 +605,7 @@ describe("Inspector overview activity", () => {
     expect(names("Shell commands")).toEqual(["step 2", "step 1"]);
 
     fireEvent.click(screen.getByRole("button", { name: /step 2.*exit code 3/ }));
+    expect(document.querySelector(".activity-entry.open .activity-cmd-line")?.textContent).toBe("$ step 2");
     expect(screen.getByText("output 2")).toBeTruthy();
     expect(screen.queryByText("output 1")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Ask agent to fix" }));
@@ -634,5 +635,20 @@ describe("Inspector overview activity", () => {
     fireEvent.click(within(item).getByRole("button", { name: "Show in conversation" }));
     expect(showMessage).toHaveBeenCalledWith({ callId: "call-spawn", agentTaskId: "task-1" });
     expect(names("Subagents")).toHaveLength(2);
+  });
+
+  it("returns to the previous tab when a jumped subagent detail navigates back", () => {
+    const state = view();
+    state.subagents = [
+      { task_id: "task-1", parent_id: null, tool_call_id: "call-spawn", depth: 1, status: "completed", task: "Audit" },
+    ];
+    const { rerender } = render(<Inspector state={state} sessionId="a" open close={() => undefined}
+      tabRequest={{ tab: "changes", request: 1 }} />);
+    expect(screen.getByRole("tab", { name: "Changes" }).getAttribute("aria-selected")).toBe("true");
+    rerender(<Inspector state={state} sessionId="a" open close={() => undefined}
+      tabRequest={{ tab: "changes", request: 1 }} subagentRequest={{ taskId: "task-1", request: 1 }} />);
+    const back = screen.getByRole("button", { name: "Changes" });
+    fireEvent.click(back);
+    expect(screen.getByRole("tab", { name: "Changes" }).getAttribute("aria-selected")).toBe("true");
   });
 });

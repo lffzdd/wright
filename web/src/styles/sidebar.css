@@ -26,7 +26,11 @@
   transition: width .28s var(--ease), flex-basis .28s var(--ease), opacity .28s var(--ease), border-color .28s, visibility 0s;
 }
 @media (max-width: 1024px) {
-  .sidebar { position: fixed; top: var(--head-height); bottom: 0; z-index: var(--z-drawer); left: 0; transform: translateX(-105%); visibility: hidden; }
+  .sidebar {
+    position: fixed; top: var(--head-height); bottom: 0; z-index: var(--z-drawer); left: 0;
+    transform: translateX(-105%); visibility: hidden;
+    transition: transform 220ms var(--ease-out), visibility 0s 220ms;
+  }
 
 }
 @media (max-width: 860px) {

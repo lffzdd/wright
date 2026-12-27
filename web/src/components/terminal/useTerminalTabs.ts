@@ -16,7 +16,9 @@ export type PanelTerminal = {
 };
 
 /** The project's shells as tabs of the side panel, beside a tab for the commands the agent ran. */
-export function useTerminalTabs(terminal: PanelTerminal | null | undefined, tabs: InspectorTabsState) {
+export function useTerminalTabs(
+  terminal: PanelTerminal | null | undefined, tabs: InspectorTabsState, keepTabsWhenAway = false,
+) {
   const tr = useT();
   const shells = useUserShells(terminal?.projectId ?? null);
   const [inputs, setInputs] = useState<Record<string, ShellInput>>({});
@@ -25,9 +27,11 @@ export function useTerminalTabs(terminal: PanelTerminal | null | undefined, tabs
   const ready = shells.available !== null;
   const ids = shells.shells.map((shell) => shell.terminal_id).join("\n");
   useEffect(() => {
-    if (!here) setShells(null);
-    else if (ready) setShells(ids ? ids.split("\n") : []);
-  }, [here, ready, ids, setShells]);
+    if (!here) {
+      // Transiently narrowing the window moves the terminal to the bottom without wiping saved side-panel tabs.
+      if (!keepTabsWhenAway) setShells(null);
+    } else if (ready) setShells(ids ? ids.split("\n") : []);
+  }, [here, keepTabsWhenAway, ready, ids, setShells]);
 
   const busy = shells.shells.some((shell) => shell.busy);
   const wasBusy = useRef(false);

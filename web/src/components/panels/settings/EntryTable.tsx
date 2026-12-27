@@ -101,6 +101,12 @@ export function EntryTable({ label, format, stored, disabled, suggestions = [], 
           onKeyDown={(event) => {
             if (isImeComposing(event)) return;
             if (event.key === "Enter") { event.preventDefault(); commit(rows); }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setRows(rowsOf(stored, format));
+              event.currentTarget.blur();
+            }
           }}
         />)}
         <button type="button" className="icon-button entry-remove" aria-label={tr("web.entries.remove", { row: rowIndex + 1 })} disabled={disabled}

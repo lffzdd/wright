@@ -2,9 +2,27 @@ import { GitBranch } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { ViewState } from "../../types";
-import { PanelIcon } from "../ui/chromeIcons";
+import { PanelIcon, SidebarIcon } from "../ui/chromeIcons";
 import { HeaderTitle } from "./HeaderTitle";
 import { TakeConversation } from "./TakeConversation";
+
+/** Sidebar toggle with an amber dot when a collapsed session list has background approvals waiting. */
+export function RailToggle({ expanded, compact, waitingCount, shortcut, onToggle }: {
+  expanded: boolean; compact: boolean; waitingCount: number; shortcut?: string; onToggle: () => void;
+}) {
+  const tr = useT();
+  const alert = !expanded && waitingCount > 0;
+  const base = tr(expanded ? "web.close_sessions" : "web.open_sessions");
+  const label = alert ? `${base} · ${tr("web.rail_bg_waiting", { count: waitingCount })}` : base;
+  const defaultTip = shortcut ? tr("web.toggle_sessions_shortcut", { key: shortcut }) : tr("web.toggle_sessions_title");
+  const tip = alert ? label : defaultTip;
+  return <button type="button"
+    className={`icon-button rail-toggle${expanded && !compact ? " on" : ""}${alert ? " has-alert" : ""}`}
+    onClick={onToggle} aria-label={label} aria-expanded={expanded} data-tip={tip} data-tip-pos="bottom">
+    <SidebarIcon />
+    {alert && <span className="rail-alert-dot" aria-hidden="true" />}
+  </button>;
+}
 
 /** The checked-out branch and every uncommitted file there; `null` is unknown and shows no number. */
 export function BranchChip({ branch, uncommitted }: { branch: string; uncommitted: number | null }) {
@@ -72,10 +90,12 @@ export function ConversationHeader({
   onBeginRename: () => void;
   onRename: (title: string) => void;
   /** Absent while no session is selected. */
-  inspector?: { shown: boolean; toggle: () => void };
+  inspector?: { shown: boolean; toggle: () => void; shortcut?: string };
 }) {
   const tr = useT();
-  const inspectorLabel = tr(inspector?.shown ? "web.close_inspector" : "web.open_inspector");
+  const inspectorLabel = inspector?.shortcut
+    ? tr(inspector.shown ? "web.close_inspector_shortcut" : "web.open_inspector_shortcut", { key: inspector.shortcut })
+    : tr(inspector?.shown ? "web.close_inspector" : "web.open_inspector");
   return <header className="conversation-head topbar">
     {railToggle}
     <div className="task-heading crumbs">
@@ -91,7 +111,7 @@ export function ConversationHeader({
       <TakeConversation title={title} timeline={state.timeline || []} />
       {inspector && <button type="button" className={`icon-button${inspector.shown ? " on" : ""}`}
         aria-label={inspectorLabel} aria-expanded={inspector.shown} aria-controls="workspace-inspector"
-        title={inspectorLabel} onClick={inspector.toggle}><PanelIcon /></button>}
+        data-tip={inspectorLabel} data-tip-pos="bottom" onClick={inspector.toggle}><PanelIcon /></button>}
     </div>
   </header>;
 }

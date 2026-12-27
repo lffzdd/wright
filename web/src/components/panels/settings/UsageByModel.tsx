@@ -27,7 +27,7 @@ export function UsageByModel({ rows, currency, providers }: {
   const providerNames = new Map((providers ?? []).map((item) => [item.id, item.name]));
   return <div className="usage-models">
     <h4 className="usage-models-h">{tr("web.usage.by_model")}</h4>
-    <table>
+    <div className="usage-models-scroll"><table>
       <thead><tr>
         <th scope="col">{tr("web.usage.model")}</th>
         <th scope="col">{tr("web.settings.usage_requests")}</th>
@@ -59,6 +59,6 @@ export function UsageByModel({ rows, currency, providers }: {
           <td><Cost row={row} currency={currency} /></td>
         </tr>;
       })}</tbody>
-    </table>
+    </table></div>
   </div>;
 }

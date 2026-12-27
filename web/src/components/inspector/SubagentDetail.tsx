@@ -100,12 +100,14 @@ function MoreBlock({ agent, sessionId, requestIds }: {
 }
 
 /** Everything about one subagent in the order it happened: its task, its steps, its answer; the rest is folded. */
-export function SubagentDetail({ state, agent, index, onOpen, onShow }: {
+export function SubagentDetail({ state, agent, index, onOpen, back, onShow }: {
   state: ViewState;
   agent: SubagentInfo;
   index: Map<string, SubagentInfo>;
   /** Opens another subagent's details, or the overview for null. */
   onOpen: (taskId: string | null) => void;
+  /** Contextual return target when opened from another inspector tab. */
+  back?: { label: string; onClick: () => void };
   /** Scrolls the conversation to a subagent's row. */
   onShow?: (callId: string, agentTaskId: string) => void;
 }) {
@@ -117,12 +119,18 @@ export function SubagentDetail({ state, agent, index, onOpen, onShow }: {
   const answer = subagentAnswer(agent);
   const now = useNow(agent.status === "running");
   const reason = stopReason(agent, tr);
+  const backLabel = parent ? subagentTitle(parent) : (back?.label || tr("web.tab.task"));
+  const handleBack = () => {
+    if (parent) { onOpen(parent.task_id); return; }
+    if (back) { back.onClick(); return; }
+    onOpen(null);
+  };
   return <div className="inspector-body in-body subagent-detail" role="region" id="inspector-panel-task"
     aria-label={subagentTitle(agent)}>
     <header className="subagent-detail-head">
       <div className="subagent-detail-nav">
-        <button type="button" className="text-button" onClick={() => onOpen(parent?.task_id ?? null)}>
-          <CaretLeft size={12} aria-hidden="true" />{parent ? subagentTitle(parent) : tr("web.tab.task")}
+        <button type="button" className="text-button" onClick={handleBack}>
+          <CaretLeft size={12} aria-hidden="true" />{backLabel}
         </button>
         {onShow && card && <button type="button" className="text-button"
           onClick={() => onShow(card.callId, card.agentTaskId)}>{tr("web.subagent.show_in_chat")}</button>}
@@ -147,9 +155,10 @@ export function SubagentDetail({ state, agent, index, onOpen, onShow }: {
 }
 
 /** The details of `taskId`, or `children` (the overview) when none is open or it is gone. */
-export function SubagentPanel({ state, taskId, onOpen, onShow, children }: {
+export function SubagentPanel({ state, taskId, onOpen, back, onShow, children }: {
   state: ViewState; taskId: string | null; children: ReactNode;
-  onOpen: (taskId: string | null) => void; onShow?: (callId: string, agentTaskId: string) => void;
+  onOpen: (taskId: string | null) => void; back?: { label: string; onClick: () => void };
+  onShow?: (callId: string, agentTaskId: string) => void;
 }) {
   const view = useSubagentView(state);
   const files = useSessionFiles(state);
@@ -157,6 +166,6 @@ export function SubagentPanel({ state, taskId, onOpen, onShow, children }: {
   if (!agent) return <>{children}</>;
   return <FileContext.Provider value={files}><SubagentContext.Provider value={view}>
     <SubagentDetail key={agent.task_id} state={state} agent={agent} index={view.index}
-      onOpen={onOpen} onShow={onShow} />
+      onOpen={onOpen} back={back} onShow={onShow} />
   </SubagentContext.Provider></FileContext.Provider>;
 }

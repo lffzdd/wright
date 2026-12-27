@@ -1,11 +1,20 @@
 import { createContext, useContext } from "react";
+import type { EditorId } from "../../types";
 
 /** Opens a file in the inspector's Files panel, optionally at a line. Null where no inspector exists. */
 export type OpenFile = (path: string, line?: number) => void;
 
+export type OpenEditorAction = {
+  open: (path: string, line?: number, editor?: EditorId) => void;
+  /** The code editor a plain click launches, or null for the system default / unknown. */
+  resolved: EditorId | null;
+  /** Supported code editors detected on this machine. */
+  installed: EditorId[];
+};
+
 export const OpenFileContext = createContext<OpenFile | null>(null);
 /** Opens a project file in the person's own editor, outside the page. */
-export const OpenEditorContext = createContext<OpenFile | null>(null);
+export const OpenEditorContext = createContext<OpenEditorAction | null>(null);
 
 export type FileResolverMeta = {
   /**

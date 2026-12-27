@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useT } from "../../../i18n";
 import type { ProviderForm, ProviderProtocol, ProviderTemplate } from "../../../types";
+import { isImeComposing } from "../../ui/keyboard";
 import { Select } from "../../ui/Select";
 import { Field } from "../shared";
 
@@ -44,7 +45,11 @@ export function ProviderAddForm({ templates, onAdd, onCancel }: {
       setPending(false);
     }
   };
-  return <form className="provider-form" aria-busy={pending} onSubmit={(event) => { void submit(event); }}>
+  return <form className="provider-form" aria-busy={pending} onSubmit={(event) => { void submit(event); }}
+    onKeyDown={(event) => {
+      if (isImeComposing(event) || event.key !== "Escape") return;
+      event.preventDefault(); event.stopPropagation(); onCancel();
+    }}>
     {templates.length > 0 && <div className="dialog-field"><span>{tr("web.providers.kind")}</span>
       <Select className="field-select" value={choice} ariaLabel={tr("web.providers.kind")} onChange={setChoice}
         disabled={pending} matchWidth options={[

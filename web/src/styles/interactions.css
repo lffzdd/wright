@@ -96,15 +96,15 @@ html.light .permission-preview {
 .approval-memory { margin: 0; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 
 /* ── .ask-card ── */
-.ask-card { display: flex; flex-direction: column; gap: 8px; max-height: min(46vh, 420px); overflow: auto; background: var(--bg-card); box-shadow: var(--shadow-md); line-height: 20px; outline: none; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border-subtle)); border-left-width: 1px; border-radius: var(--radius-lg); padding: 12px 14px 14px; font-size: var(--text-sm); }
-.ask-card:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.ask-card { display: flex; flex-direction: column; gap: 8px; max-height: min(46vh, 420px); overflow: auto; background: var(--bg-card); box-shadow: var(--shadow-md); line-height: 20px; outline: none; border: 1px solid var(--warning-border); border-left-width: 1px; border-radius: var(--radius-lg); padding: 12px 14px 14px; font-size: var(--text-sm); }
+.ask-card:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--warning) 45%, transparent), var(--shadow-md); }
 
 /* ── .ask-head ── */
 .ask-head { display: flex; align-items: flex-start; gap: 8px; }
 .ask-head h3 { margin: 0; flex: 1; min-width: 0; font-size: var(--text-md); font-weight: 600; line-height: 20px; color: var(--text-primary); overflow-wrap: anywhere; }
 .ask-head .approval-waiting { line-height: 20px; }
-.ask-head .approval-waiting .dot { color: var(--accent); }
-.ask-icon { flex: 0 0 auto; margin-top: 2px; color: var(--accent); }
+.ask-head .approval-waiting .dot { color: var(--warning); }
+.ask-icon { flex: 0 0 auto; margin-top: 2px; color: var(--warning); }
 .ask-context { margin: -2px 0 0 24px; color: var(--text-muted); font-size: var(--text-sm); line-height: 18px; overflow-wrap: anywhere; }
 .ask-options { display: flex; flex-direction: column; gap: 4px; }
 

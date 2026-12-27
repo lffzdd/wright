@@ -33,7 +33,7 @@ export function MessageEditor({ edit }: { edit: MessageEdit }) {
   return <div className="msg-editor" onKeyDown={onKeyDown}>
     <textarea ref={box} value={text} rows={Math.min(12, text.split("\n").length)} aria-label={tr("web.edit_resend")}
       onChange={(event) => setText(event.target.value)} />
-    <p className="msg-editor-note">{edit.message}</p>
+    {edit.body ? <div className="msg-editor-note">{edit.body}</div> : <p className="msg-editor-note">{edit.message}</p>}
     <div className="msg-editor-foot">
       {edit.check && <DialogCheck option={edit.check} />}
       <span className="msg-editor-actions">

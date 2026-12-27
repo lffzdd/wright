@@ -40,19 +40,28 @@ export { shortTime } from "./TaskOverview";
 export { projectRelative };
 
 export type InspectorView = {
-  /** Told what is shown: the active tab, and the one under it. */
-  onTab: (tab: TabId, lower: TabId | null) => void;
+  /** Told what is shown: the active tab, the one under it, and which session owns them. */
+  onTab: (tab: TabId, lower: TabId | null, owner?: string) => void;
   splitRatio: number;
   onSplitRatio: (ratio: number) => void;
 };
 
-/** These keep their place once shown (scroll, open folders, a shell's screen); the rest are drawn anew. */
-const staysMounted = (id: TabId) => id === "files" || id === "changes" || id.includes(":");
+/** These keep their place once shown (scroll, open folders, context drill-down, filters, shell screen). */
+const staysMounted = (id: TabId) => id === "files" || id === "changes" || id === "aside"
+  || id === "context" || id === "permissions" || id.includes(":");
+
+type JumpOrigin = {
+  from: TabId;
+  to: TabId;
+  createdFilesTab?: boolean;
+  prevFilePath?: string;
+};
 
 export function Inspector({
   onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
   focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onCommand, onReference, showCall,
-  showMessage, terminal = null, onTerminal, uncommitted = null, onFilesChanged, view, shortcuts,
+  showMessage, terminal = null, keepTerminalTabs = false, onTerminal, uncommitted = null, onFilesChanged, view,
+  shortcuts, sendWithModifier = false,
 }: {
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
@@ -75,6 +84,8 @@ export function Inspector({
   showMessage?: (target: MessageTarget) => void;
   /** Set while the terminal sits here, each shell in a tab. */
   terminal?: PanelTerminal | null;
+  /** True while a compact viewport temporarily moves the terminal below without forgetting side-panel tabs. */
+  keepTerminalTabs?: boolean;
   /** Opens the terminal where it is, when that is not here. */
   onTerminal?: () => void;
   /** Uncommitted files in the session's directory, the header's own number; null when unknown. */
@@ -84,6 +95,7 @@ export function Inspector({
   view?: InspectorView;
   /** Shortcuts the person changed. */
   shortcuts?: Partial<Record<Shortcut, string>>;
+  sendWithModifier?: boolean;
 }) {
   const tr = useT();
   const panelRef = useRef<HTMLElement>(null);
@@ -98,26 +110,31 @@ export function Inspector({
   }, [open, narrow]);
   const tabs = useInspectorTabs(sessionId, view?.onTab);
   const { active, lower, show } = tabs;
-  const shells = useTerminalTabs(terminal, tabs);
+  const shells = useTerminalTabs(terminal, tabs, keepTerminalTabs);
   const { calls, onFix } = useAgentCalls(state, onFeedback);
   const [subagentId, setSubagentId] = useState<string | null>(null);
+  const [asideFocusRequest, setAsideFocusRequest] = useState(0);
+  const [jumpOrigin, setJumpOrigin] = useState<JumpOrigin | null>(null);
   // Other parts of the window (the header's context meter) can ask for a tab.
   const answerRequest = useEffectEvent((tab: RequestedTab) => {
+    setJumpOrigin(null);
     if (tab === "terminal") shells.show();
     else if (tab === "leave-terminal") tabs.leaveTerminal();
     else {
       show(tab);
       if (tab === "task") setSubagentId(null);
+      if (tab === "aside") setAsideFocusRequest((count) => count + 1);
     }
   });
   const requestedTab = tabRequest?.tab;
   const tabRequestId = tabRequest?.request;
   useEffect(() => { if (requestedTab) answerRequest(requestedTab); }, [requestedTab, tabRequestId]);
-  useEffect(() => {
-    if (!subagentRequest) return;
-    setSubagentId(subagentRequest.taskId);
+  const openSubagentRequest = useEffectEvent((taskId: string) => {
+    if (active !== "task") setJumpOrigin({ from: active, to: "task" });
+    setSubagentId(taskId);
     show("task");
-  }, [subagentRequest, show]);
+  });
+  useEffect(() => { if (subagentRequest) openSubagentRequest(subagentRequest.taskId); }, [subagentRequest]);
   const [splitRatio, setSplitRatioState] = useState(view?.splitRatio ?? SPLIT_DEFAULT);
   const setSplitRatio = (next: number | ((current: number) => number)) => {
     setSplitRatioState((current) => {
@@ -172,16 +189,41 @@ export function Inspector({
   const execution = state.session.execution ?? state.session.status;
   const livePlan = state.session.active && state.connection === "connected"
     && ["running", "waiting_for_input"].includes(execution);
-  useEffect(() => { setFilePath(""); setChangesFocus(null); }, [sessionId]);
+  useEffect(() => { setFilePath(""); setChangesFocus(null); setJumpOrigin(null); }, [sessionId]);
   const executionRoot = state.session.execution_root;
+  const jumpTo = (to: TabId, extra?: Omit<JumpOrigin, "from" | "to">) => {
+    if (active !== to) setJumpOrigin({ from: active, to, ...extra });
+    show(to);
+  };
   /** Shows a file: in its own tab when it has one, or else in the Files tab until the next one. */
   const showFile = (path: string) => {
-    if (tabs.open.includes(`file:${path}`)) { show(`file:${path}`); return; }
+    if (tabs.open.includes(`file:${path}`)) { jumpTo(`file:${path}`); return; }
+    const createdFilesTab = !tabs.open.includes("files");
+    const prevFilePath = filePath;
     setFilePath(path);
-    show("files");
+    if (active !== "files") jumpTo("files", { createdFilesTab, prevFilePath });
+    else show("files");
+  };
+  const closePreviewFile = () => {
+    if (jumpOrigin?.to === "files") {
+      const origin = jumpOrigin;
+      setJumpOrigin(null);
+      if (origin.createdFilesTab) {
+        setFilePath("");
+        tabs.close("files");
+        if (tabs.open.includes(origin.from)) show(origin.from);
+        return;
+      }
+      setFilePath(origin.prevFilePath ?? "");
+      if (tabs.open.includes(origin.from)) { show(origin.from); return; }
+    }
+    setFilePath("");
   };
   const keepFile = (path: string) => {
-    show(`file:${path}`);
+    const replaceTemp = jumpOrigin?.to === "files" && jumpOrigin.createdFilesTab;
+    setJumpOrigin(null);
+    if (replaceTemp) tabs.replace("files", `file:${path}`);
+    else show(`file:${path}`);
     setFilePath("");
   };
   // A later change of root alone does not switch tabs.
@@ -197,12 +239,17 @@ export function Inspector({
     keepFile, uncommitted: uncommitted ?? 0, changes, shortcuts });
   const closeTab = (id: TabId) => {
     const shell = shellIdOf(id);
-    if (shell !== null) { shells.close(shell); return; }
+    if (shell !== null && shells.shells.shells.some((item) => item.terminal_id === shell)) {
+      shells.close(shell);
+      return;
+    }
     tabs.close(id);
     if (id === "files") setFilePath("");
+    if (jumpOrigin && (jumpOrigin.to === id || jumpOrigin.from === id)) setJumpOrigin(null);
   };
   /** Chosen again, the overview goes back from a subagent's details. */
   const chooseTab = (id: TabId) => {
+    setJumpOrigin(null);
     if (id === "task" && active === "task") setSubagentId(null);
     show(id);
   };
@@ -219,8 +266,21 @@ export function Inspector({
   const focusedFile = focusPath ? projectRelative(focusPath, state.session.execution_root) ?? focusPath : null;
   const openChanges = (path: string) => {
     setChangesFocus((current) => ({ path, request: (current?.request ?? 0) + 1 }));
-    show("changes");
+    jumpTo("changes");
   };
+  const tabLabel = (id: TabId) => panes.items.find((item) => item.id === id)?.label ?? "";
+  const subagentBack = jumpOrigin?.to === "task" && jumpOrigin.from !== "task" && tabs.open.includes(jumpOrigin.from)
+    ? {
+      label: tabLabel(jumpOrigin.from),
+      onClick: () => { const target = jumpOrigin.from; setSubagentId(null); setJumpOrigin(null); show(target); },
+    } : undefined;
+  const changesFromFile = jumpOrigin?.to === "changes"
+    && (jumpOrigin.from === "files" || jumpOrigin.from.startsWith("file:"))
+    && tabs.open.includes(jumpOrigin.from);
+  const changesBack = changesFromFile ? {
+    label: filePathOf(jumpOrigin.from)?.split("/").pop() || filePath.split("/").pop() || tr("web.tab.files"),
+    onClick: () => { const target = jumpOrigin.from; setJumpOrigin(null); show(target); },
+  } : undefined;
   const fileProps = { readFile, showCall, openChanges, onReference, canRead: canReadFiles };
   const executionBusy = (state.session.execution !== "idle" && state.session.execution !== undefined)
     || state.pending_interactions.length > 0;
@@ -233,12 +293,13 @@ export function Inspector({
     role={narrow ? "dialog" : undefined} aria-modal={narrow || undefined} aria-label={tr("web.inspector")}
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
-    <InspectorTabs items={panes.items} active={active} lower={lower} onShow={chooseTab} onClose={closeTab}
+    <InspectorTabs items={panes.items} active={active} lower={lower} open={open} onShow={chooseTab} onClose={closeTab}
       onSplit={tabs.split} add={panes.add} below={panes.below} onClosePanel={close} />
     <FileContext.Provider value={files}><div ref={panesRef} className={`inspector-panes${lower ? " split" : ""}`}>
     {shows("task") && <div {...pane("task", "inspector-pane")} id={undefined}>
       <OverviewPanel state={state} live={livePlan} subagentId={subagentId}
-        onOpenSubagent={setSubagentId} onTab={show} onShow={showMessage} onAsk={onFeedback}
+        onOpenSubagent={(next) => { if (!next) setJumpOrigin(null); setSubagentId(next); }}
+        subagentBack={subagentBack} onTab={show} onShow={showMessage} onAsk={onFeedback}
         changes={<ChangesCard changes={changes} uncommitted={uncommitted} onOpen={() => show("changes")}
           onFile={openChanges} />}
         files={<><AsideCard asides={asides} onOpen={() => show("aside")} />
@@ -250,16 +311,16 @@ export function Inspector({
         historyOnly={historyOnly} accessedFiles={accessedFiles} readTree={readTree}
         readFile={readFile} searchFiles={searchFiles} filePath={filePath}
         focusLine={filePath === focusedFile ? focusLine : undefined}
-        openFile={setFilePath} onKeep={keepFile} changes={changes ?? []} accessCounts={accessCounts}
-        projectName={projectName} projectRoot={executionRoot ?? undefined} openChanges={openChanges} showCall={showCall}
-        onReference={onReference} />
+        openFile={setFilePath} onCloseFile={closePreviewFile} onKeep={keepFile} changes={changes ?? []}
+        accessCounts={accessCounts} projectName={projectName} projectRoot={executionRoot ?? undefined}
+        openChanges={openChanges} showCall={showCall} onReference={onReference} />
     </div>}
     {kept.includes("changes") && <div {...pane("changes")}>
       {historyOnly
         ? resumeStatus ?? <p className="hint">{tr("web.inspector_history_changes")}</p>
         : <ChangesPanel sessionId={sessionId} state={state} onWorkingChanges={setChanges}
           uncommitted={open && shows("changes") ? uncommitted : null} onChanged={onFilesChanged}
-          onFeedback={onFeedback} focus={changesFocus} onOpenFile={showFile} />}
+          onFeedback={onFeedback} focus={changesFocus} onOpenFile={showFile} back={changesBack} />}
     </div>}
     {kept.map((id) => {
       const path = filePathOf(id);
@@ -275,7 +336,8 @@ export function Inspector({
       const url = pageUrlOf(id);
       if (url === null) return null;
       return <div key={id} {...pane(id, "inspector-body in-body page-pane")}>
-        <PagePane url={url} shown={open && shows(id)} onOpen={(next) => tabs.replace(id, `page:${next}`)}
+        <PagePane url={url} shown={open && shows(id)} takesFocus={tabs.touched}
+          onOpen={(next) => tabs.replace(id, `page:${next}`)}
           ports={(state.background_tasks ?? []).flatMap((task) => task.ports)} />
       </div>;
     })}
@@ -292,7 +354,7 @@ export function Inspector({
     {shows("agent") && <div {...pane("agent", "inspector-pane")}>
       <AgentTab shells={shells.shells} calls={calls} onShow={showCall} onFix={onFix} onRun={shells.run} />
     </div>}
-    {shows("permissions") && <div {...pane("permissions")}>
+    {kept.includes("permissions") && <div {...pane("permissions")}>
       {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.inspector_history_permissions")}</p> : <>
       {permissionsError && <p className="form-error" role="alert">{permissionsError}</p>}
       <PermissionsPanel sessionId={sessionId} grants={grants} update={setGrants}
@@ -306,11 +368,13 @@ export function Inspector({
       />
       </>}
     </div>}
-    {shows("aside") && <div {...pane("aside", "inspector-body in-body aside-body")}>
+    {kept.includes("aside") && <div {...pane("aside", "inspector-body in-body aside-body")}>
       {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.history_unavailable")}</p>
-        : <AsidePanel sessionId={sessionId} asides={asides} />}
+        : <AsidePanel sessionId={sessionId} asides={asides} active={open && shows("aside")}
+          takesFocus={tabs.touched || asideFocusRequest > 0} focusRequest={asideFocusRequest}
+          sendWithModifier={sendWithModifier} />}
     </div>}
-    {shows("context") && <div {...pane("context")}>
+    {kept.includes("context") && <div {...pane("context")}>
       <ContextPanel breakdown={breakdown} usage={state.usage} historyOnly={historyOnly} model={state.session.model}
         mcpServers={state.mcp_servers} onCommand={onCommand ?? onFeedback}
         onToggleMcp={(name, enabled) => api.setMcpServer(sessionId, name, enabled)}

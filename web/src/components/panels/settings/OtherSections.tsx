@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatShortcut } from "../../../app/shortcuts";
 import { getLocale } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
 import { Segmented, Switch } from "../capability";
@@ -8,8 +9,9 @@ import { note, present, settingTerms, type Entry, type SectionContext } from "./
 import { choiceLabel, TextSetting } from "./fields";
 import { KnowledgeStatusCard, MemorySummaryCard } from "./KnowledgeAndMemoryCards";
 import { KnowledgeModelPicker } from "./KnowledgeIndexTools";
+import { EDITOR_IDS, EditorLogo, editorLabel, isEditorId } from "../../code/editorMeta";
 import { SegmentedControl } from "../../ui/SegmentedControl";
-import { Select } from "../../ui/Select";
+import { Select, type SelectOption } from "../../ui/Select";
 
 /** A preference row: label, optional hint, control. */
 function plainRow(label: string, control: ReactNode, hint?: string) {
@@ -27,7 +29,7 @@ export function generalEntries(ctx: SectionContext): Entry[] {
         value={(stored ?? ctx.runtime.item("ui.send_key")?.value) === "mod" ? "mod" : "enter"}
         onChange={apply} options={[
           { value: "enter", label: "Enter" },
-          { value: "mod", label: /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘Enter" : "Ctrl Enter" },
+          { value: "mod", label: formatShortcut("Mod+Enter") },
         ]} />,
     }, "sessions"),
     ctx.row("ui.restore_session", {}, "sessions"),
@@ -89,6 +91,42 @@ export function appearanceEntries(ctx: SectionContext): Entry[] {
     },
     ctx.row("ui.mono_font", {}, "text"),
     ctx.row("ui.code_wrap", {}, "text"),
+    ctx.row("ui.file_editor", {
+      control: ({ label, stored, disabled, apply }) => {
+        const value = String(stored ?? ctx.runtime.item("ui.file_editor")?.value ?? "auto");
+        const editors = ctx.runtime.view?.editors;
+        const detected = Boolean(editors);
+        const installed = new Set(editors?.installed ?? []);
+        const autoTarget = editors?.auto ?? null;
+        const autoName = autoTarget ? editorLabel(tr, autoTarget) : tr("web.setting.ui.file_editor.system_default");
+        const options: SelectOption[] = [
+          {
+            value: "auto",
+            label: choiceLabel(tr, "ui.file_editor", "auto"),
+            icon: <EditorLogo id={autoTarget} size={15} />,
+            hint: detected ? tr("web.setting.ui.file_editor.auto_now", { editor: autoName }) : undefined,
+          },
+          ...EDITOR_IDS.map((id): SelectOption => {
+            const available = !detected || installed.has(id);
+            return {
+              value: id,
+              label: editorLabel(tr, id),
+              icon: <EditorLogo id={id} size={15} />,
+              disabled: !available,
+              hint: available ? undefined : tr("web.setting.ui.file_editor.not_found"),
+            };
+          }),
+        ];
+        let valueLabel: string | undefined;
+        if (value === "auto" && detected && autoTarget) {
+          valueLabel = `${choiceLabel(tr, "ui.file_editor", "auto")} (${editorLabel(tr, autoTarget)})`;
+        } else if (isEditorId(value) && detected && !installed.has(value)) {
+          valueLabel = `${editorLabel(tr, value)} (${tr("web.setting.ui.file_editor.not_found")})`;
+        }
+        return <Select className="field-select" ariaLabel={label} value={value} disabled={disabled}
+          align="end" matchWidth onChange={apply} options={options} valueLabel={valueLabel} />;
+      },
+    }, "text"),
     ctx.row("ui.terminal_dock", {
       control: ({ label, stored, disabled, apply }) => {
         const current = stored ?? ctx.runtime.item("ui.terminal_dock")?.value;
@@ -99,7 +137,6 @@ export function appearanceEntries(ctx: SectionContext): Entry[] {
           }))} />;
       },
     }, "terminal"),
-    ctx.row("ui.file_editor", {}, "text"),
     ctx.row("ui.reduce_motion", {}, "motion"),
     {
       id: "thought_style", group: "appearance",
@@ -136,7 +173,8 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
     !ctx.searching && {
       id: "memory-summary",
       terms: ctx.tr("web.memory"),
-      node: <MemorySummaryCard projectId={ctx.projectId} onOpenMemory={ctx.onOpenMemory} />,
+      node: <MemorySummaryCard projectId={ctx.projectId} home={ctx.runtime.view?.paths.home}
+        projectRoot={ctx.runtime.view?.paths.project_root} onOpenMemory={ctx.onOpenMemory} />,
     },
     ctx.row("memory.enabled"),
     ...(memoryOn || ctx.searching

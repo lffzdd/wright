@@ -1,6 +1,6 @@
 import { formatTokens } from "../../numbers";
-import { present, type useT } from "../../i18n";
-import { toolLabel } from "../cards/toolKinds";
+import { present, t, type useT } from "../../i18n";
+import { localizedToolLabel } from "../cards/toolKinds";
 import { arg, commandNote } from "../cards/values";
 import { formatElapsed } from "../../numbers";
 import { formatUsd } from "../panels/settings/fields";
@@ -46,9 +46,9 @@ export function callTarget(args: Record<string, unknown> | undefined): string {
 }
 
 /** What a running subagent is doing now, such as "Read routes.py". */
-export function subagentActivity(agent: SubagentInfo): string {
+export function subagentActivity(agent: SubagentInfo, tr: Tr = t): string {
   const current = agent.status === "running" ? agent.tools.at(-1) : undefined;
-  return current ? `${toolLabel(current.name)} ${callTarget(current.arguments)}`.trim() : "";
+  return current ? `${localizedToolLabel(current.name, tr)} ${callTarget(current.arguments)}`.trim() : "";
 }
 
 export function subagentSteps(agent: SubagentInfo, tr: Tr): string {
@@ -66,7 +66,7 @@ export function subagentElapsed(agent: SubagentInfo, now: number): string {
 export function subagentRunning(agent: SubagentInfo, tr: Tr): string {
   if (agent.status !== "running") return "";
   const tokens = agent.total_tokens ? tr("web.subagent.tokens", { count: formatTokens(agent.total_tokens) }) : "";
-  return [subagentActivity(agent), subagentSteps(agent, tr), tokens].filter(Boolean).join(" · ");
+  return [subagentActivity(agent, tr), subagentSteps(agent, tr), tokens].filter(Boolean).join(" · ");
 }
 
 /** "3 subagents · 2 running · 1 done": `count` includes ones that have not started. */
@@ -101,7 +101,7 @@ export function subagentSummary(agent: SubagentInfo, tr: Tr, now: number): strin
 
 /** "3 steps · 1m 05s · 12k tokens · 89% cached · Read routes.py", for the overview's list. */
 export function subagentProgress(agent: SubagentInfo, tr: Tr, now: number): string {
-  return [subagentSteps(agent, tr), subagentElapsed(agent, now), subagentUsage(agent, tr), subagentActivity(agent)]
+  return [subagentSteps(agent, tr), subagentElapsed(agent, now), subagentUsage(agent, tr), subagentActivity(agent, tr)]
     .filter(Boolean).join(" · ");
 }
 

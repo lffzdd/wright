@@ -65,16 +65,23 @@ html.light .diff-header {
 .changes-panel .diff-table { width: 100%; border-collapse: collapse; font: 12px/1.65 var(--font-mono); }
 .changes-panel .diff-table td { padding: 0 10px 0 0; vertical-align: top; white-space: pre; border: 0; }
 .changes-panel .diff-table tr.add { background: var(--diff-add); }
-.changes-panel .diff-table tr.add .ln { background: var(--diff-add-strong); color: var(--green); }
-.changes-panel .diff-table tr.add .sign { color: var(--green); }
+.changes-panel .diff-table tr.add .ln { background: color-mix(in srgb, var(--ok) 20%, var(--bg-elev)); color: var(--green); }
+.changes-panel .diff-table tr.add .sign { background: color-mix(in srgb, var(--ok) 11%, var(--bg-elev)); color: var(--green); }
 .changes-panel .diff-table tr.del { background: var(--diff-del); }
-.changes-panel .diff-table tr.del .ln { background: var(--diff-del-strong); color: var(--red); }
-.changes-panel .diff-table tr.del .sign { color: var(--red); }
-.changes-panel .diff-table tr.hunk td { background: var(--blue-soft); color: var(--blue); padding: 3px 10px; font-size: 11.5px; }
+.changes-panel .diff-table tr.del .ln { background: color-mix(in srgb, var(--danger) 19%, var(--bg-elev)); color: var(--red); }
+.changes-panel .diff-table tr.del .sign { background: color-mix(in srgb, var(--danger) 10%, var(--bg-elev)); color: var(--red); }
+.changes-panel .diff-table tr.hunk td { background: var(--blue-soft); color: var(--blue); padding: 0; font-size: 11.5px; }
 .changes-panel .diff-code pre { margin: 0; padding: 0; background: transparent; font: inherit; white-space: pre; }
-.changes-panel .diff-hunk-heading { gap: 8px; }
-/* Line feedback floats over its cell so rows keep their 12px/1.65 height. */
-.changes-panel .diff-table .diff-feedback-cell { width: 22px; padding: 0; position: relative; }
+.changes-panel .diff-hunk-heading {
+  position: sticky; left: 0; z-index: 2; width: 100cqi; max-width: 100cqi; box-sizing: border-box;
+  padding: 3px 10px; gap: 8px; flex-wrap: nowrap;
+}
+.changes-panel .diff-hunk-heading > span {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.changes-panel .diff-hunk-actions { flex: none; flex-wrap: nowrap; }
+/* Line feedback sticks to the visible right edge of wide diffs so it stays reachable. */
+.changes-panel .diff-table .diff-feedback-cell { position: sticky; right: 0; width: 26px; min-width: 26px; padding: 0; z-index: 1; }
 .changes-toolbar, .changes-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .changes-view-switch { min-width: 0; }
 .changes-toolbar-actions { flex: 0 0 auto; }
@@ -170,7 +177,10 @@ html.light .diff-header {
 .diff-row:hover .diff-line-feedback, .diff-line-feedback:focus-visible { opacity: 1; }
 
 /* ── .changes-panel ── */
-.changes-panel .diff-line-feedback { position: absolute; top: 0; left: 0; width: 22px; height: 100%; min-height: 0; padding: 0; opacity: 0; }
+.changes-panel .diff-line-feedback {
+  position: absolute; top: 0; left: 2px; width: 22px; height: 100%; min-height: 0; padding: 0; opacity: 0;
+  background: var(--bg-elev); box-shadow: -4px 0 6px var(--bg-elev);
+}
 .changes-panel .diff-row:hover .diff-line-feedback, .changes-panel .diff-line-feedback:focus-visible { opacity: 1; }
 .inspector-body .changes-scope-info { flex: 0 0 auto; width: 24px; height: 24px; cursor: help; }
 .inspector-body .changes-scope-info:hover { color: var(--text-primary); }
@@ -230,6 +240,18 @@ html.light .diff-header {
   font-size: var(--text-xs); color: var(--text-3);
   text-transform: none; letter-spacing: 0; font-weight: 400;
 }
+.changes-return, .files-reveal-return {
+  display: flex; align-items: center; padding: 4px 12px;
+  background: var(--bg-sunken); border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+.changes-return .text-button, .files-reveal-return .text-button {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 6px; margin-left: -6px;
+  font-size: var(--text-xs); color: var(--text-2);
+}
+.changes-return .text-button:hover, .files-reveal-return .text-button:hover { color: var(--text); }
+.changes-return .text-button span, .files-reveal-return .text-button span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 
 .changes-panel .changes-top { background: var(--bg-sunken); }
 
@@ -278,11 +300,26 @@ html.light .diff-header {
 
 .changes-panel .diff-stat .del { color: var(--red); }
 
-.changes-panel .diff-viewer, .changes-panel .diff-viewer.embedded { margin: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; }
+.changes-panel .diff-viewer, .changes-panel .diff-viewer.embedded {
+  margin: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; container-type: inline-size;
+}
+/* Below 390px, short RTL directory stubs steal space from the filename; full path stays in the row tooltip. */
+@container inspector (max-width: 390px) {
+  .changes-panel .diff-file-head .changes-file-dir { display: none; }
+}
 
-.changes-panel .diff-table .ln { width: 1%; min-width: 38px; padding: 0 8px; text-align: right; color: var(--text-3); background: transparent; user-select: none; opacity: .8; }
+.changes-panel .diff-table .ln {
+  position: sticky; z-index: 1; width: 40px; min-width: 40px; max-width: 40px; box-sizing: border-box;
+  padding: 0 8px; text-align: right; color: color-mix(in srgb, var(--text-3) 82%, transparent);
+  background: var(--bg-elev); user-select: none;
+}
+.changes-panel .diff-table .diff-gutter-old { left: 0; }
+.changes-panel .diff-table .diff-gutter-new { left: 40px; }
 
-.changes-panel .diff-table .sign { width: 14px; padding: 0 0 0 4px; user-select: none; color: var(--text-3); }
+.changes-panel .diff-table .sign {
+  position: sticky; left: 80px; z-index: 1; width: 16px; min-width: 16px; box-sizing: border-box;
+  padding: 0 0 0 4px; user-select: none; color: var(--text-3); background: var(--bg-elev);
+}
 
 .changes-panel .diff-hunk-actions .text-button { color: var(--text-2); font-size: 11.5px; }
 

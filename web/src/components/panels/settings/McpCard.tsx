@@ -1,9 +1,11 @@
 import { Icon } from "../../ui/Icon";
 import { api } from "../../../api";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCopyFeedback } from "../../../app/useCopyFeedback";
 import { useT } from "../../../i18n";
 import type { McpServerForm, McpServerRow, McpServerView, McpTransport, SettingScope } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
+import { isImeComposing } from "../../ui/keyboard";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
@@ -21,25 +23,14 @@ export function McpCard({ mcp, hasProject, live }: {
   const tr = useT();
   const [editing, setEditing] = useState<McpServerRow | "new" | null>(null);
   const [autoCheck, setAutoCheck] = useState<(SavedServer & { nonce: number }) | null>(null);
-  const [copyNotice, setCopyNotice] = useState<"ok" | "error" | null>(null);
-  const noticeTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
+  const { status: copyStatus, copy } = useCopyFeedback(1800);
   const view = mcp.data;
   if (!view) return mcp.error ? <p className="settings-problem settings-gated" role="alert">{mcp.error}</p> : null;
   const remove = async (server: McpServerRow) => {
     if (!await confirmDialog({ title: tr("web.mcp.remove_confirm", { name: server.name }), danger: true })) return;
     await mcp.remove(server.scope, server.name);
   };
-  const copyPath = async (path: string) => {
-    window.clearTimeout(noticeTimer.current);
-    try {
-      await navigator.clipboard.writeText(path);
-      setCopyNotice("ok");
-    } catch {
-      setCopyNotice("error");
-    }
-    noticeTimer.current = window.setTimeout(() => setCopyNotice(null), 1800);
-  };
+  const copyPath = (path: string) => { void copy(path); };
   const doneEditing = (saved?: SavedServer) => {
     setEditing(null);
     if (saved) setAutoCheck((prev) => ({ ...saved, nonce: (prev?.nonce ?? 0) + 1 }));
@@ -56,7 +47,7 @@ export function McpCard({ mcp, hasProject, live }: {
       <div>{file.error}</div>
     </div>)}
     <div className="mcp-copy-status" role="status">
-      {copyNotice && tr(copyNotice === "ok" ? "web.copied" : "web.mcp.copy_failed")}
+      {copyStatus !== "idle" && tr(copyStatus === "copied" ? "web.copied" : "web.mcp.copy_failed")}
     </div>
     {editing && <McpForm key={editing === "new" ? "new" : `${editing.scope}-${editing.name}`}
       server={editing === "new" ? null : editing} hasProject={hasProject} mcp={mcp} onDone={doneEditing} />}
@@ -283,28 +274,50 @@ function McpForm({ server, hasProject, mcp, onDone }: {
   const [transport, setTransport] = useState<McpTransport>(server && server.transport !== "unknown" ? server.transport : "stdio");
   const [target, setTarget] = useState(server ? (server.url || [server.command, ...server.args].join("\n")) : "");
   const [pairs, setPairs] = useState<Pair[]>(pairsOf(storedNames(server)));
+  const [pending, setPending] = useState(false);
+  const switchTransport = (next: McpTransport) => {
+    const wasStdio = transport === "stdio";
+    const willBeStdio = next === "stdio";
+    setTransport(next);
+    if (wasStdio !== willBeStdio) {
+      setTarget("");
+      setPairs((current) => current.filter((pair) => !pair.stored));
+    }
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const lines = target.split("\n").map((line) => line.trim()).filter(Boolean);
-    const trimmed = name.trim();
-    const form: McpServerForm = transport === "stdio"
-      ? { scope, transport, command: lines[0] ?? "", args: lines.slice(1), env: recordOf(pairs) }
-      : { scope, transport, url: lines[0] ?? "", headers: recordOf(pairs) };
-    if (server && server.name !== trimmed) form.previous = server.name;
-    if (await mcp.save(trimmed, form)) onDone({ scope, name: trimmed });
+    if (pending) return;
+    setPending(true);
+    try {
+      const lines = target.split("\n").map((line) => line.trim()).filter(Boolean);
+      const trimmed = name.trim();
+      const form: McpServerForm = transport === "stdio"
+        ? { scope, transport, command: lines[0] ?? "", args: lines.slice(1), env: recordOf(pairs) }
+        : { scope, transport, url: lines[0] ?? "", headers: recordOf(pairs) };
+      if (server && server.name !== trimmed) form.previous = server.name;
+      if (await mcp.save(trimmed, form)) onDone({ scope, name: trimmed });
+    } finally {
+      setPending(false);
+    }
   };
   const setPair = (index: number, patch: Partial<Pair>) => setPairs((current) => current.map(
     (pair, at) => at === index ? { ...pair, ...patch } : pair,
   ));
-  return <form className="mcp-form" onSubmit={(event) => { submit(event).catch(() => undefined); }}>
+  return <form className="mcp-form" aria-busy={pending} onSubmit={(event) => { submit(event).catch(() => undefined); }}
+    onKeyDown={(event) => {
+      if (isImeComposing(event) || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onDone();
+    }}>
     <div className="provider-form-grid">
       <Field label={tr("web.mcp.name")}>
-        <input className="mono-input" value={name} spellCheck={false} placeholder="my-server"
+        <input className="mono-input" value={name} spellCheck={false} placeholder="my-server" disabled={pending}
           onChange={(event) => setName(event.target.value)} autoFocus />
       </Field>
       <div className="dialog-field"><span>{tr("web.mcp.transport")}</span>
-        <Select className="field-select" ariaLabel={tr("web.mcp.transport")} value={transport}
-          align="end" matchWidth onChange={(value) => setTransport(value as McpTransport)}
+        <Select className="field-select" ariaLabel={tr("web.mcp.transport")} value={transport} disabled={pending}
+          align="end" matchWidth onChange={(value) => switchTransport(value as McpTransport)}
           options={[{ value: "stdio", label: "stdio" }, { value: "http", label: "HTTP" }, { value: "sse", label: "SSE" }]} />
       </div>
     </div>
@@ -335,8 +348,8 @@ function McpForm({ server, hasProject, mcp, onDone }: {
     </div>
     {scope === "project" && <p className="hint">{tr("web.mcp.project_note")}</p>}
     <div className="provider-form-actions">
-      <button type="button" className="button sbtn" onClick={() => onDone()}>{tr("web.cancel")}</button>
-      <button type="submit" className="button sbtn primary" disabled={!name.trim() || !target.trim()}>{tr("web.mcp.save")}</button>
+      <button type="button" className="button sbtn" disabled={pending} onClick={() => onDone()}>{tr("web.cancel")}</button>
+      <button type="submit" className="button sbtn primary" disabled={pending || !name.trim() || !target.trim()}>{tr("web.mcp.save")}</button>
     </div>
   </form>;
 }

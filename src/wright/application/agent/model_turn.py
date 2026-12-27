@@ -268,7 +268,12 @@ class ModelTurnRunner:
             "summary_chars": len(summary),
         })
         self._report_shorter_context()
-        return {"record_id": record_id, "summarized_messages": len(messages), "context_tokens_before": before}
+        return {
+            "record_id": record_id,
+            "summarized_messages": len(messages),
+            "context_tokens_before": before,
+            "summary": summary,
+        }
 
     def _report_shorter_context(self) -> None:
         """The interfaces show the size of the last request, which a summary has made wrong."""

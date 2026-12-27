@@ -1,5 +1,6 @@
 import { Lightbulb, Paperclip } from "@phosphor-icons/react";
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { MarkdownContent } from "../code/Markdown";
 import { useT } from "../../i18n";
 import type { Attachment } from "../../types";
@@ -92,21 +93,10 @@ function MessageActionButton({ label, onClick, children }: {
 /** Copies a message's raw text; the icon turns into a check for a moment. */
 function MessageCopyButton({ text, label }: { text: string; label: string }) {
   const tr = useT();
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      return;
-    }
-    setCopied(true);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopied(false), 2000);
-  };
+  const { copied, copy } = useCopyFeedback(2000);
   const title = copied ? tr("web.copied") : label;
-  return <button type="button" className="icon-button msg-action" onClick={copy} data-tip={title} aria-label={title}>
+  return <button type="button" className="icon-button msg-action" onClick={() => void copy(text)}
+    data-tip={title} aria-label={title}>
     {copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
   </button>;
 }

@@ -1,11 +1,12 @@
 import { ArrowSquareOut, CaretDown, File, FolderSimple } from "@phosphor-icons/react";
-import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { api } from "../../api";
 import { parseDiff } from "../code/diff";
 import { t, useT } from "../../i18n";
 import { CodeView } from "../code/CodeView";
 import { languageForPath, useHighlight } from "../code/highlight";
 import { useOpenFile } from "../code/openFile";
+import { computeWordDiff, renderDiffLine, type CharRange } from "../code/wordDiff";
 import { Expandable, StructuredOutput, parseJsonOutput } from "./StructuredOutput";
 import { isDirectoryTool, toolCategory } from "./toolKinds";
 import { formatSize, textOf } from "./values";
@@ -20,25 +21,25 @@ const ROW_CLASS: Record<string, string> = { add: "diff-add", del: "diff-del" };
 const ROW_MARK: Record<string, string> = { add: "+", del: "-" };
 const isFileHeader = (line: DiffLine) => line.type === "meta" && /^(---|\+\+\+) /.test(line.content);
 
-function DiffRow({ line, tokens }: { line: DiffLine; tokens?: Token }) {
+function DiffRow({ line, tokens, marks }: { line: DiffLine; tokens?: Token; marks?: CharRange[] }) {
   return <div className={ROW_CLASS[line.type] ?? "diff-ctx"}>
     <span className="diff-line diff-line-old">{line.oldNum ?? ""}</span>
     <span className="diff-line diff-line-new">{line.newNum ?? ""}</span>
     <span className="diff-mark">{ROW_MARK[line.type] ?? " "}</span>
-    <span className="diff-text">{tokens?.length
-      ? tokens.map((token, at) => <span key={at} className="cv-tok" style={token.style as CSSProperties}>{token.content}</span>)
-      : line.content || " "}</span>
+    <span className="diff-text">{renderDiffLine(line.content, tokens, marks, line.type)}</span>
   </div>;
 }
 
 export function DiffBody({ text, limit, path }: { text: string; limit?: number; path?: string }) {
   const tr = useT();
   const [all, setAll] = useState(false);
-  const parsed = parseDiff(text).lines;
+  const parsed = useMemo(() => parseDiff(text).lines, [text]);
+  const wordDiff = useMemo(() => computeWordDiff(parsed), [parsed]);
   // Highlight the code lines as one block so multi-line constructs colour right.
   const codeRows = parsed.filter((line) => line.type !== "hunk" && line.type !== "meta");
   const tokens = useHighlight(codeRows.map((line) => line.content).join("\n"), languageForPath(path));
   const tokenAt = new Map(codeRows.map((line, index) => [line, tokens?.[index]]));
+  const marksAt = new Map(parsed.map((line, index) => [line, wordDiff.get(index)]));
   const lines = text.split(/\r?\n/).filter((line) => line.length > 0);
   const allMarked = lines.length > 0 && lines.every((line) => /^[+\- ]/.test(line));
   const structured = /^@@ /m.test(text) || allMarked;
@@ -53,7 +54,7 @@ export function DiffBody({ text, limit, path }: { text: string; limit?: number; 
   return <div className={`diff-body${emptySide ? ` no-${emptySide}` : ""}`}>
     {(capped ? rows.slice(0, limit) : rows).filter((line) => !isFileHeader(line)).map((line, index) => {
       if (line.type === "hunk" || line.type === "meta") return <div className="diff-meta" key={index}>{line.content}</div>;
-      return <DiffRow key={index} line={line} tokens={tokenAt.get(line)} />;
+      return <DiffRow key={index} line={line} tokens={tokenAt.get(line)} marks={marksAt.get(line)} />;
     })}
     {capped && <button type="button" className="diff-more" onClick={() => setAll(true)}>
       <CaretDown size={11} aria-hidden="true" />{tr("web.diff_show_all", { count: rows.length - limit! })}
@@ -249,15 +250,21 @@ export function compactToolBody(name: string, body: string, result?: Record<stri
     try { return JSON.parse(trimmed) as Record<string, unknown>; } catch { return null; }
   })();
   if (!source) return body;
-  if (typeof source.objective === "string") return source.objective || "No active plan";
-  if (Array.isArray(source.tasks)) return source.tasks.length ? `${source.tasks.length} tasks` : "No tasks";
-  if (Array.isArray(source.schedules)) return source.schedules.length ? `${source.schedules.length} schedules` : "No schedules";
+  if (typeof source.objective === "string") return source.objective || t("web.steps.no_active_plan");
+  if (Array.isArray(source.tasks)) {
+    return source.tasks.length ? t("web.steps.task_count", { count: source.tasks.length }) : t("web.steps.no_tasks");
+  }
+  if (Array.isArray(source.schedules)) {
+    return source.schedules.length
+      ? t("web.steps.schedule_count", { count: source.schedules.length })
+      : t("web.steps.no_schedules");
+  }
   if (Array.isArray(source.memories) || (toolCategory(name) === "memory" && Array.isArray(source.results))) {
     const memories = source.memories as unknown[] | undefined;
     const count = memories?.length ?? (source.results as unknown[] | undefined)?.length ?? 0;
-    return count ? `${count} memories` : "No memories";
+    return count ? t("web.steps.memory_count", { count }) : t("web.steps.no_memories");
   }
-  if (typeof source.count === "number") return `${source.count} results`;
+  if (typeof source.count === "number") return t("web.steps.result_count", { count: source.count });
   return body;
 }
 

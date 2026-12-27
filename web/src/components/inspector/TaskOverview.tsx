@@ -141,6 +141,9 @@ export function TaskOverview({ state, live, changes, files, onTab, activity }: {
   const steps = state.plan.steps ?? [];
   const done = steps.filter((step) => step.status === "completed").length;
   const goal = state.plan.objective || givenGoal(state.session);
+  const hasWork = Boolean(state.history?.length) || Boolean(state.timeline?.some((item) => (
+    item.role === "assistant" || item.kind === "tool" || item.kind === "edit" || item.kind === "shell"
+  )));
   return <div className="inspector-body in-body" role="region" id="inspector-panel-task"
     aria-label={tr("web.tab.task")}>
     <div className="overview-task">
@@ -159,7 +162,7 @@ export function TaskOverview({ state, live, changes, files, onTab, activity }: {
     {activity}
     {files}
     <StatusCard state={state} onTab={onTab} />
-    {!steps.length && !activity
+    {!steps.length && !activity && !hasWork
       && <p className="in-empty inspector-task-empty">{tr("web.inspector_task_empty")}</p>}
   </div>;
 }

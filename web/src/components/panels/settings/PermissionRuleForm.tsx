@@ -3,6 +3,7 @@ import { useT } from "../../../i18n";
 import type { PermissionRuleRow, SettingScope } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
 import { Icon } from "../../ui/Icon";
+import { isImeComposing } from "../../ui/keyboard";
 import { Select } from "../../ui/Select";
 import { Switch } from "../capability";
 import { Field } from "../shared";
@@ -43,13 +44,24 @@ function RestrictRuleForm({ effect, permissions, hasProject, onDone }: {
   const [kind, setKind] = useState<MatchKind>("command");
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SettingScope>(hasProject ? "project" : "user");
+  const [pending, setPending] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (pending) return;
     const pattern = formatRulePattern(kind, text);
     if (!pattern) return;
-    if (await permissions.addRule({ effect, scope, text: pattern })) onDone();
+    setPending(true);
+    try {
+      if (await permissions.addRule({ effect, scope, text: pattern })) onDone();
+    } finally {
+      setPending(false);
+    }
   };
-  return <form className="rule-form" onSubmit={(event) => { submit(event).catch(() => undefined); }}>
+  return <form className="rule-form" aria-busy={pending} onSubmit={(event) => { submit(event).catch(() => undefined); }}
+    onKeyDown={(event) => {
+      if (isImeComposing(event) || event.key !== "Escape") return;
+      event.preventDefault(); event.stopPropagation(); onDone();
+    }}>
     <div className={`rule-form-grid${hasProject ? "" : " single"}`}>
       <div className="dialog-field">
         <span>{tr("web.permissions.match_kind")}</span>
@@ -72,8 +84,8 @@ function RestrictRuleForm({ effect, permissions, hasProject, onDone }: {
         onChange={(event) => setText(event.target.value)} />
     </Field>
     <div className="provider-form-actions">
-      <button type="button" className="button sbtn" onClick={onDone}>{tr("web.cancel")}</button>
-      <button type="submit" className="button sbtn primary" disabled={!text.trim()}>
+      <button type="button" className="button sbtn" disabled={pending} onClick={onDone}>{tr("web.cancel")}</button>
+      <button type="submit" className="button sbtn primary" disabled={pending || !text.trim()}>
         <Icon name="plus" size={14} />{tr("web.permissions.add")}
       </button>
     </div>
@@ -90,26 +102,37 @@ function AllowRuleForm({ permissions, hasProject, onDone }: {
   const [target, setTarget] = useState("");
   const [write, setWrite] = useState(false);
   const [scope, setScope] = useState<SettingScope>(hasProject ? "project" : "user");
+  const [pending, setPending] = useState(false);
   const fileResource = kind === "file" || kind === "directory";
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (pending) return;
     const cleaned = target.trim();
     if (!cleaned) return;
     const operations = write ? ["file_read", "file_write"] : ["file_read"];
-    const confirmed = await confirmDialog({
-      title: tr("web.permissions.allow_confirm"),
-      message: [cleaned, tr(`web.grant_kind.${kind}`), tr(`web.grant_group.${scope}`),
-        fileResource ? operations.map((operation) => tr(`web.operation.${operation}`)).join(", ")
-          : tr(`web.permissions.allow_${kind}_help`)].join(" · "),
-      danger: true,
-    });
-    const resource: Record<string, unknown> = { kind };
-    if (kind === "command") resource.command = cleaned;
-    else if (kind === "network") resource.host = cleaned;
-    else Object.assign(resource, { path: cleaned, operations });
-    if (confirmed && await permissions.addAllow(scope, resource)) onDone();
+    setPending(true);
+    try {
+      const confirmed = await confirmDialog({
+        title: tr("web.permissions.allow_confirm"),
+        message: [cleaned, tr(`web.grant_kind.${kind}`), tr(`web.grant_group.${scope}`),
+          fileResource ? operations.map((operation) => tr(`web.operation.${operation}`)).join(", ")
+            : tr(`web.permissions.allow_${kind}_help`)].join(" · "),
+        danger: true,
+      });
+      const resource: Record<string, unknown> = { kind };
+      if (kind === "command") resource.command = cleaned;
+      else if (kind === "network") resource.host = cleaned;
+      else Object.assign(resource, { path: cleaned, operations });
+      if (confirmed && await permissions.addAllow(scope, resource)) onDone();
+    } finally {
+      setPending(false);
+    }
   };
-  return <form className="rule-form" onSubmit={(event) => void submit(event)}>
+  return <form className="rule-form" aria-busy={pending} onSubmit={(event) => void submit(event)}
+    onKeyDown={(event) => {
+      if (isImeComposing(event) || event.key !== "Escape") return;
+      event.preventDefault(); event.stopPropagation(); onDone();
+    }}>
     <div className={`rule-form-grid${hasProject ? "" : " single"}`}>
       <div className="dialog-field">
         <span>{tr("web.permissions.allow_resource")}</span>
@@ -137,8 +160,8 @@ function AllowRuleForm({ permissions, hasProject, onDone }: {
         <Switch label={tr("web.operation.file_write")} checked={write} onChange={setWrite} />
         <span>{tr("web.permissions.allow_write")}</span>
       </label>}
-      <button type="button" className="button sbtn" onClick={onDone}>{tr("web.cancel")}</button>
-      <button type="submit" className="button sbtn primary" disabled={!target.trim()}>
+      <button type="button" className="button sbtn" disabled={pending} onClick={onDone}>{tr("web.cancel")}</button>
+      <button type="submit" className="button sbtn primary" disabled={pending || !target.trim()}>
         <Icon name="plus" size={14} />{tr("web.permissions.add")}
       </button>
     </div>

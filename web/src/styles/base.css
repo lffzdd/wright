@@ -1,5 +1,6 @@
 /* Tokens, element defaults, shared controls and utilities. */
 :root, html.dark {
+  color-scheme: dark;
   --head-height: 52px;
   --step-read: #60a5fa;
   --step-search: #fbbf24;
@@ -164,6 +165,7 @@ code, pre, .mono, kbd, .diff-table, .diff-code, .diff-body { font-variant-ligatu
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 html.light {
+  color-scheme: light;
   --step-read: #2563eb;
   --step-search: #b26a00;
   --step-shell: #5b5bd6;
@@ -228,16 +230,32 @@ html.light {
 }
 .sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 
-/* ── [data-tip] ── original Loom hover tip (agent-harness-ui). */
+/* Intra-line word-diff emphasis shared by timeline DiffBody and Changes DiffViewer. */
+.diff-word-add { background: var(--diff-add-strong); color: inherit; border-radius: 2px; padding: 0; }
+.diff-word-del { background: var(--diff-del-strong); color: inherit; border-radius: 2px; padding: 0; }
+
+/* ── [data-tip] ── CSS fallback when TooltipHost is not mounted (e.g. isolated tests). */
 [data-tip] { position: relative; }
-[data-tip]:hover::after {
+html:not([data-tip-host]) [data-tip]:is(:hover, :focus-visible)::after {
   content: attr(data-tip); position: absolute; bottom: calc(100% + 7px); left: 50%;
   transform: translateX(-50%); white-space: nowrap; background: var(--text); color: var(--bg);
   font: 400 11.5px/1.4 var(--font); padding: 4px 8px; border-radius: 6px; pointer-events: none; z-index: var(--z-tip);
+  animation: fade-in .12s var(--ease-out) .24s both;
 }
-[data-tip-pos="bottom"]:hover::after { bottom: auto; top: calc(100% + 7px); }
-[aria-expanded="true"][data-tip]:hover::after { display: none; }
-[data-tip-pos="left"]:hover::after { left: auto; right: 0; transform: none; }
+html:not([data-tip-host]) [data-tip]:focus-visible::after { animation-delay: 0s; }
+html:not([data-tip-host]) [data-tip-pos="bottom"]:is(:hover, :focus-visible)::after { bottom: auto; top: calc(100% + 7px); }
+html:not([data-tip-host]) [aria-expanded="true"][data-tip]:is(:hover, :focus-visible)::after { display: none; }
+html:not([data-tip-host]) [data-tip-pos="left"]:is(:hover, :focus-visible)::after { left: auto; right: 0; transform: none; }
+@media (hover: none) {
+  html:not([data-tip-host]) [data-tip]:hover::after { display: none; }
+}
+.ui-tooltip {
+  position: fixed; z-index: var(--z-tip); pointer-events: none;
+  max-width: min(320px, calc(100vw - 16px)); padding: 4px 8px; border-radius: 6px;
+  background: var(--text); color: var(--bg); box-shadow: var(--shadow-sm);
+  font: 400 11.5px/1.4 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: opacity 90ms var(--ease-out);
+}
 .pill, .search-trigger, .select, .icon-button, .button {
   background: var(--bg-card);
   border-radius: var(--radius-md);
@@ -324,7 +342,7 @@ kbd, .kbd {
 .button {
   display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
   border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card);
-  color: var(--text-primary); font-size: var(--text-sm); font-weight: 500; line-height: 1;
+  color: var(--text-primary); font-size: var(--text-sm); font-weight: 500; line-height: 1; text-decoration: none;
 }
 .text-button {
   display: inline-flex; align-items: center; gap: 4px;

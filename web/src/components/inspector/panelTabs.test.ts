@@ -66,3 +66,20 @@ it("moves a page tab to another address in its place", () => {
   expect(again.open).toEqual(["files", "page:http://localhost:1/", "aside"]);
   expect(again.active).toBe("page:http://localhost:1/");
 });
+
+it("splits overview against an opened shell when recent is empty, and merges active-to-lower page replace", () => {
+  const withShell = syncShells(NO_TABS, ["1"]);
+  expect(seen(splitTabs(withShell, "task"))).toEqual({ open: ["shell:1"], active: "shell:1", lower: "task" });
+
+  const splitPage: PanelTabs = {
+    open: ["page:http://localhost:1/", "page:http://localhost:2/"],
+    active: "page:http://localhost:1/",
+    lower: "page:http://localhost:2/",
+    recent: [],
+  };
+  expect(seen(replaceTab(splitPage, "page:http://localhost:1/", "page:http://localhost:2/"))).toEqual({
+    open: ["page:http://localhost:2/"],
+    active: "page:http://localhost:2/",
+    lower: null,
+  });
+});

@@ -752,6 +752,17 @@ export type ChatGPTView = {
   login_error?: string;
 };
 
+export type EditorId = "vscode" | "cursor" | "windsurf" | "zed" | "sublime";
+
+export type EditorDetectionView = {
+  /** Which code editor opens on a plain click, or null for the OS default / uninstalled explicit choice. */
+  resolved: EditorId | null;
+  /** Which code editor `auto` resolves to on this machine. */
+  auto: EditorId | null;
+  /** Supported code editors detected on this machine. */
+  installed: EditorId[];
+};
+
 export type RuntimeSettingsView = {
   /** Installed version and host platform metadata. */
   app?: { version: string; platform: string };
@@ -762,6 +773,8 @@ export type RuntimeSettingsView = {
   models?: ModelOverview;
   /** Local ChatGPT plan connection; never includes tokens. */
   chatgpt?: ChatGPTView;
+  /** Detected desktop code editors for `ui.file_editor` and Open-in-Editor buttons. */
+  editors?: EditorDetectionView;
   /** Process switches that stay environment-only, shown read-only. */
   environment?: Array<{ name: string; value: string | null; description: string }>;
 };

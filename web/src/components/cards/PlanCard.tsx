@@ -5,7 +5,7 @@ import { LatestPlanContext } from "../timeline/latestPlan";
 import { RevealCallContext } from "../timeline/revealCall";
 import { ToolError } from "./ToolCardBody";
 import { StatusGlyph, cardStatus } from "./toolHead";
-import { toolCategory, toolLabel } from "./toolKinds";
+import { localizedToolLabel, toolCategory } from "./toolKinds";
 import { textOf } from "./values";
 
 type PlanStep = { id: string; title: string; status: string; note?: string };
@@ -125,7 +125,7 @@ export function PlanToolCard({ name, phase, args, plan, rejection, body, focusId
     <section className={`tool tool-card plan-tool${open ? " open" : ""}`} data-status={status} data-kind="plan">
       <button type="button" className="tool-card-head tool-head" aria-expanded={open} onClick={() => setToggled(!open)}>
         <span className="tool-ic" aria-hidden="true"><ListChecks size={14} /></span>
-        <span className="tool-name">{toolLabel(name)}</span>
+        <span className="tool-name">{localizedToolLabel(name, tr)}</span>
         {summaryText && <span className="tool-arg" title={summaryText}>{summaryText}</span>}
         <span className="tool-meta">
           {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}

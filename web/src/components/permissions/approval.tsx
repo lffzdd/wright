@@ -15,6 +15,7 @@
 import { Icon } from "../ui/Icon";
 import { canAutoFocusCard, isEditableTarget, isImeComposing } from "../ui/keyboard";
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
+import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { present, useT } from "../../i18n";
 import type { Interaction } from "../../types";
 import { useShellReadiness } from "./useShellReadiness";
@@ -55,7 +56,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const [showGlobal, setShowGlobal] = useState(false);
   const [picked, setPicked] = useState("");
   const [network, setNetwork] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback(1200);
   const sending = useRef(false);
   const card = useRef<HTMLElement>(null);
   const armedAt = useRef(0);
@@ -179,12 +180,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
     window.addEventListener("keydown", listen, true);
     return () => window.removeEventListener("keydown", listen, true);
   }, [compact]);
-  const copyTarget = () => {
-    navigator.clipboard?.writeText(target).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1200);
-    }).catch(() => undefined);
-  };
+  const copyTarget = () => { void copy(target); };
   const readsOpenly = Boolean(interaction.sandbox_reads_openly);
   const sandboxPaths = ((readsOpenly ? interaction.sandbox_writable : interaction.sandbox_readable) ?? [])
     .map((path) => displayPath(path, root))

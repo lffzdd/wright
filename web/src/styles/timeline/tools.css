@@ -62,8 +62,12 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .tool-card-body .diff-body:is(.no-old, .no-new) > div { grid-template-columns: 40px 18px auto; }
 .tool-card-body .no-old .diff-line-old, .tool-card-body .no-new .diff-line-new { display: none; }
 .tool-card-body .diff-body > .diff-more { display: flex; }
-.tool-card-body .diff-line { width: auto; padding-right: 10px; text-align: right; color: var(--text-muted); opacity: .75; }
-.tool-card-body .diff-mark { width: auto; text-align: center; color: var(--text-muted); }
+.tool-card-body .diff-line { width: auto; padding-right: 10px; text-align: right; color: color-mix(in srgb, var(--text-muted) 78%, transparent); }
+.tool-card-body .diff-line-old { position: sticky; left: 0; z-index: 1; background: var(--diff-row-bg, var(--bg-card)); }
+.tool-card-body .diff-line-new { position: sticky; left: 40px; z-index: 1; background: var(--diff-row-bg, var(--bg-card)); }
+.tool-card-body .no-old .diff-line-new { left: 0; }
+.tool-card-body .diff-mark { position: sticky; left: 80px; z-index: 1; width: auto; text-align: center; color: var(--text-muted); background: var(--diff-row-bg, var(--bg-card)); }
+.tool-card-body :is(.no-old, .no-new) .diff-mark { left: 40px; }
 .tool-card-body .diff-text { white-space: pre; }
 .tool-card-body .diff-add .diff-mark { color: var(--ok); }
 .tool-card-body .diff-del .diff-mark { color: var(--danger); }
@@ -185,7 +189,7 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .cv mark { background: color-mix(in srgb, var(--warning) 28%, transparent); color: inherit; border-radius: 2px; }
 
 /* ── .tool-card-body ── */
-.tool-card-body mark { background: color-mix(in srgb, var(--warning) 28%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
+.tool-card-body mark:not(.diff-word-add, .diff-word-del) { background: color-mix(in srgb, var(--warning) 28%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
 /* Code: one component for read results, search hits and the Files preview. */
 .cv { position: relative; overflow: auto; background: var(--cv-bg); font: 12px/1.6 var(--font-mono); tab-size: 4; color: var(--text-primary); outline: none; }
 .cv:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
@@ -310,7 +314,7 @@ a.web-hit-title:hover { color: var(--accent); }
 
 /* ── .tool-card-body ── */
 .tool-card-body .search-results { padding: 6px 0; max-height: none; overflow: visible; }
-.tool-name { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); }
+.tool-name { flex: none; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); }
 
 /* ── Tool rows: a check or spinner says how each call ended ───────────────── */
 
@@ -383,11 +387,11 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .process-fold-item > .msg-row.narration .msg-card { padding-left: 15px; }
 .timeline .process-fold-item > .msg-row.narration .msg-body,
 .timeline .process-fold-item > .msg-row.narration .markdown-body :is(p, li) { color: var(--text-secondary); }
-.conversation-stage .timeline .process-fold-item .tool.tool-card:not(.open) {
+.conversation-stage .timeline .process-fold-item .tool.tool-card:not(.open, .subagent-card, .plan-tool) {
   margin: 0; border-color: transparent; background: transparent; box-shadow: none;
 }
-.conversation-stage .timeline .process-fold-item .tool.tool-card:not(.open) .tool-ic { background: transparent; }
-.conversation-stage .timeline .process-fold-item .tool.tool-card:not(.open) .tool-name {
+.conversation-stage .timeline .process-fold-item .tool.tool-card:not(.open, .subagent-card, .plan-tool) .tool-ic { background: transparent; }
+.conversation-stage .timeline .process-fold-item .tool.tool-card:not(.open, .subagent-card, .plan-tool) .tool-name {
   font-weight: 500; color: var(--text-secondary);
 }
 .conversation-stage .timeline .process-fold-item .tool.tool-card.open {
@@ -464,6 +468,25 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .sum { margin: 14px 0 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elev); overflow: hidden; }
 .timeline .sum .ic { display: block; flex: none; }
 .timeline .sum-head { display: flex; align-items: center; gap: 8px; padding: 9px 8px 9px 14px; font-size: 13px; font-weight: 500; border-bottom: 1px solid var(--border); }
+.timeline .sum-head.sum-single { padding: 4px 6px; gap: 4px; border-bottom: 0; }
+.timeline .sum-single-file {
+  display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; padding: 5px 8px;
+  border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left;
+  font-size: 13px; transition: background .12s;
+}
+.timeline .sum-single-file:hover:not(:disabled) { background: var(--bg-hover); }
+.timeline .sum-single-file .ic { color: var(--text-3); }
+.timeline .sum-single-file .sum-verb { flex: none; color: var(--text-secondary); font-weight: 500; }
+.timeline .sum-single-file .sum-path {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: 12.5px; font-weight: 400; color: var(--text-primary);
+  direction: rtl; text-align: left;
+}
+.timeline .sum-single-file .sum-path::before,
+.timeline .sum-single-file .sum-path::after { content: "\200E"; }
+.timeline .sum-single-file.deleted .sum-path { text-decoration: line-through; color: var(--text-3); }
+.timeline .sum-single-file .fs { flex: none; margin-left: auto; font-family: var(--font-mono); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.timeline .sum-single .sum-view-changes { flex: none; }
 .timeline .sum-head .nums { font-family: var(--font-mono); font-size: 12px; font-weight: 400; }
 .timeline .sum-head .spacer { flex: 1; }
 /* Original is `.btn.ghost.sm`: inherit the head colour, hover only tints the fill. */
@@ -474,16 +497,19 @@ a.web-hit-title:hover { color: var(--accent); }
 }
 .timeline .sum-head .text-button:hover:not(:disabled) { background: var(--bg-hover); color: inherit; }
 .timeline .sum-row {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 14px;
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 14px;
   border: 0; background: none; color: inherit; text-align: inherit;
   font-family: var(--font-mono); font-size: 12.5px; transition: background .12s;
+}
+.timeline .sum-row > span:first-of-type {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .timeline .sum-row:hover:not(:disabled) { background: var(--bg-hover); }
 .timeline .sum-row.deleted > span:first-of-type { text-decoration: line-through; color: var(--text-3); }
 .timeline .sum-note { color: var(--text-3); font-family: var(--font-sans); }
 .timeline .sum-more { color: var(--text-2); font-family: var(--font-sans); }
 .timeline .sum-row .ic { color: var(--text-3); }
-.timeline .sum-row .fs { margin-left: auto; font-size: 12px; }
+.timeline .sum-row .fs { flex: none; margin-left: auto; font-size: 12px; white-space: nowrap; }
 .timeline .sum-pictures { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px 14px; border-top: 1px solid var(--border); }
 .timeline .sum-pictures button {
   display: block; max-width: 100%; padding: 0; border: 1px solid var(--border); border-radius: 8px;
@@ -529,7 +555,7 @@ a.web-hit-title:hover { color: var(--accent); }
 
 /* ── Tool cards in the timeline ───────────────────────────────────────────── */
 :is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card {
-  transition: border-color 0.15s ease, margin 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 :is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head {
   width: 100%;
@@ -579,7 +605,7 @@ a.web-hit-title:hover { color: var(--accent); }
   background: var(--bg-card);
   margin: 4px 0;
 }
-:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact[data-status="running"] { border-color: transparent; background: transparent; }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact[data-status="running"]:not(.open) { border-color: transparent; background: transparent; }
 :is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card:not(.compact) {
   margin: 6px 0;
   border: 1px solid var(--border-subtle);
@@ -612,6 +638,14 @@ a.web-hit-title:hover { color: var(--accent); }
   text-overflow: ellipsis;
   min-width: 0;
   flex: 1 1 auto;
+}
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head .tool-arg.tool-arg-path {
+  direction: rtl;
+  text-align: left;
+}
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head .tool-arg.tool-arg-path > bdi::before,
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head .tool-arg.tool-arg-path > bdi::after {
+  content: "\200E";
 }
 /* A plan update's summary and a subagent's name are words, not arguments. */
 :is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card:is(.plan-tool, .subagent-card) > .tool-card-head .tool-arg { font-family: inherit; font-size: 13px; }
@@ -653,8 +687,7 @@ a.web-hit-title:hover { color: var(--accent); }
   border-radius: 10px;
   overflow: hidden;
 }
-:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact[data-status="running"],
-:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact[data-status="running"].open {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact[data-status="running"]:not(.open) {
   border-color: transparent;
   background: transparent;
 }
@@ -683,17 +716,20 @@ a.web-hit-title:hover { color: var(--accent); }
 .web-hit-snippet { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
 
 /* Tool bodies: code, diff, search hits, file lists and terminal output. */
-.tool-card-body .cv { --cv-bg: transparent; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; max-height: none; }
+.tool-card-body .cv { --cv-bg: var(--bg-card); border: 0 !important; border-radius: 0 !important; background: var(--cv-bg) !important; box-shadow: none !important; max-height: none; }
 
-.tool-card-body .cv-num { box-sizing: border-box; width: 46px; padding: 0 10px 0 0; background: transparent; opacity: .75; }
+.tool-card-body .cv-num { box-sizing: border-box; width: 46px; padding: 0 10px 0 0; color: color-mix(in srgb, var(--text-muted) 78%, transparent); }
 
-.tool-card-body > .tool-toolbar { position: absolute; top: 6px; right: 8px; z-index: 1; padding: 0; border: 0; background: transparent; min-height: 0; opacity: 0; transition: opacity .12s; }
+.tool-card-body > .tool-toolbar { position: absolute; top: 6px; right: 8px; z-index: 2; padding: 0; border: 0; background: transparent; min-height: 0; opacity: 0; transition: opacity .12s; }
+@media (hover: none) {
+  .tool-card-body > .tool-toolbar { opacity: 1; }
+}
 
 .tool-card-body .diff-body { background: transparent !important; padding: 6px 0; font: 12px/1.7 var(--font-mono); width: max-content; min-width: 100%; }
 
-.tool-card-body .diff-add { background: var(--add-bg); }
+.tool-card-body .diff-add { --diff-row-bg: color-mix(in srgb, var(--ok) 11%, var(--bg-card)); background: var(--add-bg); }
 
-.tool-card-body .diff-del { background: var(--del-bg); }
+.tool-card-body .diff-del { --diff-row-bg: color-mix(in srgb, var(--danger) 10%, var(--bg-card)); background: var(--del-bg); }
 
 /* Shell padding lives on `.term` inside the body. */
 .tool-card-body .term-cmd { background: transparent !important; color: var(--text-primary); font: inherit; }

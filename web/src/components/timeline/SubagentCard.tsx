@@ -58,10 +58,12 @@ export function SubagentHead({ title, task, status, tone, meta = [], approval }:
 }
 
 /** Built like any tool card: the outer element carries the ids, which is what a locate highlights. */
-export function SubagentShell({ tone, className = "", children, ...data }: {
-  tone: SubagentTone; className?: string; children: ReactNode; "data-call-id"?: string; "data-agent-task-id"?: string;
+export function SubagentShell({ tone, className = "", enter = false, nested = false, children, ...data }: {
+  tone: SubagentTone; className?: string; enter?: boolean; nested?: boolean; children: ReactNode;
+  "data-call-id"?: string; "data-agent-task-id"?: string;
 }) {
-  return <div className="tl-indent" {...data}>
+  const outer = nested ? "subagent-item" : `tl-indent${enter ? " enter" : ""}`;
+  return <div className={outer} {...data}>
     <section className={`tool tool-card subagent-card${className}`} data-status={CARD_STATUS[tone] ?? tone}>
       {children}
     </section>
@@ -69,7 +71,9 @@ export function SubagentShell({ tone, className = "", children, ...data }: {
 }
 
 /** One delegation as a card like any other step's. Opens to a short preview. */
-export function SubagentCard({ agent }: { agent: SubagentInfo }) {
+export function SubagentCard({ agent, enter = false, nested = false }: {
+  agent: SubagentInfo; enter?: boolean; nested?: boolean;
+}) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   useRevealed(agent, setOpen);
@@ -80,7 +84,7 @@ export function SubagentCard({ agent }: { agent: SubagentInfo }) {
   // While it runs, its steps count up in the line below with what it is doing.
   const meta = [running ? "" : subagentSteps(agent, tr), subagentElapsed(agent, now)];
   const note = stopReason(agent, tr) || subagentRunning(agent, tr);
-  return <SubagentShell tone={subagentTone(agent)} className={open ? " open" : ""}
+  return <SubagentShell tone={subagentTone(agent)} className={open ? " open" : ""} enter={enter} nested={nested}
     data-agent-task-id={agent.task_id} data-call-id={agent.tool_call_id || undefined}>
     <button type="button" className="tool-card-head tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
       <SubagentHead title={subagentTitle(agent)} task={agent.task} status={subagentStatus(agent)}

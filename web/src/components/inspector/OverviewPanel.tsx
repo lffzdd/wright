@@ -10,7 +10,7 @@ import { TaskOverview } from "./TaskOverview";
 
 /** The home of the panel: its cards, or one subagent's details in its place. */
 export function OverviewPanel({
-  state, live, changes, files, subagentId, onOpenSubagent, onTab, onShow, onAsk,
+  state, live, changes, files, subagentId, onOpenSubagent, subagentBack, onTab, onShow, onAsk,
 }: {
   state: ViewState;
   live: boolean;
@@ -20,6 +20,8 @@ export function OverviewPanel({
   subagentId: string | null;
   /** Null goes back to the overview. */
   onOpenSubagent: (taskId: string | null) => void;
+  /** Contextual return target when a subagent was opened from another inspector tab. */
+  subagentBack?: { label: string; onClick: () => void };
   onTab: (tab: InspectorTab) => void;
   /** Scrolls the conversation to a call. */
   onShow?: (target: MessageTarget) => void;
@@ -38,7 +40,7 @@ export function OverviewPanel({
   const startedBy = (taskId: string) => allCalls.find((call) => call.backgroundId === taskId);
   // Kept here, so coming back from a subagent's details finds the list where it was.
   const agentScroll = useRef(0);
-  return <SubagentPanel state={state} taskId={subagentId} onOpen={onOpenSubagent}
+  return <SubagentPanel state={state} taskId={subagentId} onOpen={onOpenSubagent} back={subagentBack}
     onShow={onShow && ((callId, agentTaskId) => onShow({ callId, agentTaskId }))}>
     <TaskOverview state={state} live={live} changes={changes} files={files} onTab={onTab}
       activity={agents.length + calls.length + background.length > 0 && <>

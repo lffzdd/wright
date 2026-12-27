@@ -12,8 +12,8 @@ import { compactToolBody, directoryEntryCount, looksLikeTestFailure, matchCount,
 import { FoldedCardsContext } from "./foldedCards";
 import { ToolCardBody, type ToolView } from "./ToolCardBody";
 import {
-  exitCode, isDirectoryTool, referenceToolCompact, referenceToolKind, toolCategory, toolFamily, toolIcon, toolLabel,
-  withoutExitLine,
+  exitCode, isDirectoryTool, localizedToolLabel, referenceToolCompact, referenceToolKind, toolCategory, toolFamily,
+  toolIcon, withoutExitLine,
 } from "./toolKinds";
 import { arg, asRecord, commandNote, failureText, resultSubject, textOf } from "./values";
 import { formatDuration } from "../../numbers";
@@ -85,6 +85,9 @@ function ToolArg({ family, command, note, pattern, path }: {
     </span> : null;
   }
   if (!pattern && !path) return null;
+  if (!pattern && path.includes("/") && !/^https?:\/\//i.test(path)) {
+    return <span className="tool-arg tool-arg-path mono" title={path}><bdi>{path}</bdi></span>;
+  }
   return <span className="tool-arg mono" title={[pattern, path].filter(Boolean).join(" ")}>
     {pattern}{pattern && path ? <span className="tool-arg-dim"> {path}</span> : path}
   </span>;
@@ -212,7 +215,7 @@ export const ToolCard = memo(function ToolCard({
       <button type="button" className="tool-card-head tool-head" aria-expanded={open}
         onClick={() => setToggled(!(toggled ?? open))}>
         <span className="tool-ic" aria-hidden="true"><Icon size={14} /></span>
-        <span className="tool-name">{toolLabel(name)}</span>
+        <span className="tool-name">{localizedToolLabel(name, tr)}</span>
         <ToolArg family={family} command={command} note={commandNote(args)} pattern={pattern} path={path} />
         <span className="tool-meta">
           {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}

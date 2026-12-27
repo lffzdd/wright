@@ -9,6 +9,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import { scrollBehavior } from "../../app/browser";
 import { useT } from "../../i18n";
 
 /** Keep these in step with the conversation-stage and outline rules in styles/timeline/ and styles/layout.css. */
@@ -225,7 +226,7 @@ export function useTimelineTOC(
       const clampedTop = Math.max(0, targetTop);
 
       if (typeof scroller.scrollTo === "function") {
-        scroller.scrollTo({ top: clampedTop, behavior: "smooth" });
+        scroller.scrollTo({ top: clampedTop, behavior: scrollBehavior() });
       } else {
         scroller.scrollTop = clampedTop;
       }

@@ -850,15 +850,23 @@ def test_a_project_file_opens_in_the_editor_and_nothing_outside_it(tmp_path, mon
     from wright.application.composition import settings as composition
 
     opened = []
-    monkeypatch.setattr(composition.SystemFileOpener, "open_at", lambda self, path, **how: opened.append((path, how)))
+    monkeypatch.setattr(
+        composition.SystemFileOpener,
+        "open_at",
+        lambda self, path, **how: (opened.append((path, how)) or how["editor"]),
+    )
     root = tmp_path / "project"
     root.mkdir()
     (root / "a.py").write_text("x = 1\n")
     (tmp_path / "secret.txt").write_text("no\n")
 
-    composition.open_in_editor(root, "a.py", 3)
-    assert opened == [((root / "a.py").resolve(), {"folder": root.resolve(), "line": 3, "editor": "auto"})]
+    assert composition.open_in_editor(root, "a.py", 3) == "auto"
+    assert composition.open_in_editor(root, "a.py", 3, editor="cursor") == "cursor"
+    assert opened == [
+        ((root / "a.py").resolve(), {"folder": root.resolve(), "line": 3, "editor": "auto"}),
+        ((root / "a.py").resolve(), {"folder": root.resolve(), "line": 3, "editor": "cursor"}),
+    ]
     for path in ("../secret.txt", "missing.py", "."):
         with pytest.raises(ValueError):
             composition.open_in_editor(root, path)
-    assert len(opened) == 1
+    assert len(opened) == 2
