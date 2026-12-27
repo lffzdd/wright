@@ -87,7 +87,12 @@ export function useDrafts() {
   const defaultExecution = useRef<ExecutionMode>("sandbox");
   const permissionChosen = useRef(false);
 
-  const updateDraft: UpdateDraft = useCallback((owner, patch) => {
+  // The project's draft that took over from the local one.
+  const adopted = useRef("");
+
+  const updateDraft: UpdateDraft = useCallback((from, patch) => {
+    // A key pressed just as the project arrives still names the local draft.
+    const owner = from === LOCAL_DRAFT && adopted.current ? adopted.current : from;
     setDrafts((current) => {
       const previous = current[owner] ?? emptyDraft(defaultExecution.current);
       return { ...current, [owner]: patch(previous) };
@@ -108,11 +113,14 @@ export function useDrafts() {
   );
 
   /** What was typed before the project was known goes on as that project's draft. */
-  const adoptLocalDraft = useCallback((owner: string) => setDrafts((current) => {
-    const { [LOCAL_DRAFT]: typed, ...rest } = current;
-    if (!typed || typed.phase !== "idle" || owner === LOCAL_DRAFT || rest[owner]) return current;
-    return { ...rest, [owner]: typed };
-  }), []);
+  const adoptLocalDraft = useCallback((owner: string) => {
+    if (owner !== LOCAL_DRAFT && !draftsRef.current[owner]) adopted.current = owner;
+    setDrafts((current) => {
+      const { [LOCAL_DRAFT]: typed, ...rest } = current;
+      if (!typed || typed.phase !== "idle" || owner === LOCAL_DRAFT || rest[owner]) return current;
+      return { ...rest, [owner]: typed };
+    });
+  }, []);
 
   /** A new default applies to unsent drafts whose execution mode nobody picked. */
   const setDefaultExecution = useCallback((mode: ExecutionMode) => {
