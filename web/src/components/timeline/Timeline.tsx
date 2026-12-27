@@ -97,7 +97,7 @@ export function Timeline({
       timeline: state.timeline?.length,
     },
   });
-  const reveal = useQuoteReveal(scroller, quoteScope, revealCall ?? null);
+  const reveal = useQuoteReveal(scroller, quoteScope, state.session.session_id, revealCall ?? null);
   const revealMissed = useRevealCall(scroller, reveal);
   const timelineLength = state.timeline?.length ?? 0;
   const toc = useTimelineTOC(scroller, {
@@ -143,6 +143,7 @@ export function Timeline({
       className="conversation-scroll"
       data-at-end={stuck || undefined}
       data-quote-scope={quoteScope}
+      data-quote-side={quoteScope === "side" ? state.session.session_id : undefined}
       ref={scroller}
       onScroll={onScroll}
       onClickCapture={(event) => {

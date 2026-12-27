@@ -37,13 +37,16 @@ from ...domain.gateway.session_links import (
     SessionOwner,
 )
 from ...domain.model.llm.model_adapters import process_model_name
-from ...domain.model.session import HistoryRewriteError, Session
+from ...domain.model.session import (
+    INTERACTIVE_SESSION_LABEL,
+    HistoryRewriteError,
+    Session,
+)
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.session.side import (
     is_side_session,
     main_session_id,
-    side_session_id,
 )
 from ...domain.model.settings import SettingsError
 from ...domain.model.workspace.project import ProjectContext
@@ -227,6 +230,9 @@ class SessionDirectory:
             opened for key, opened in self._sessions.items() if not opened.attached and not is_side_session(key)
         ]
 
+    def _open_sides_locked(self, session_id: str) -> list[str]:
+        return [key for key in self._sessions if main_session_id(key) == session_id]
+
     def _make_room(self) -> None:
         """Close the least recently used idle session when capacity is full."""
         with self._lock:
@@ -240,8 +246,10 @@ class SessionDirectory:
                     continue  # someone uses it from another process
                 service = getattr(opened, "service", None)
                 evictable = getattr(service, "is_evictable", None)
-                side = self._sessions.get(side_session_id(opened.session_id))
-                if callable(evictable) and evictable() and (side is None or side.attached or side.service.is_evictable()):
+                sides = [self._sessions[key] for key in self._open_sides_locked(opened.session_id)]
+                if callable(evictable) and evictable() and all(
+                    side.attached or side.service.is_evictable() for side in sides
+                ):
                     candidates.append(opened)
             if not candidates:
                 return
@@ -925,30 +933,66 @@ class SessionDirectory:
         self.checkpoints.save(forked)
         return fork_id
 
-    def side_session(self, session_id: str) -> str:
-        """The id of its side conversation. A saved one is made when there is none yet; open it like any other."""
+    def side_session(self, session_id: str, side_id: str) -> str:
+        """Save an empty side conversation under this id unless there is one; open it like any other session."""
         if is_side_session(session_id):
             raise coded(SessionDirectoryError("a side conversation has none of its own"), "error.side_of_side")
-        side_id = side_session_id(session_id)
+        self._require_side(session_id, side_id)
         with self._request_lock(side_id):
             if not self.checkpoints.exists(side_id):
                 opened = self.active(session_id)
                 if opened is not None and not opened.attached and not self.checkpoints.exists(session_id):
                     opened.service.persist()  # nothing was said in it yet
-                self.checkpoints.save(new_side_session(self._load(session_id)))
+                self.checkpoints.save(new_side_session(self._load(session_id), side_id))
         return side_id
 
-    def delete_side(self, session_id: str) -> None:
-        """Forget its side conversation, if it has one. The directory they share stays as it is."""
-        side_id = side_session_id(session_id)
-        self._close_side(session_id)
+    @staticmethod
+    def _require_side(session_id: str, side_id: str) -> None:
+        if main_session_id(side_id) != session_id:
+            raise SessionDirectoryError("not a side conversation of this session", kind="not_found")
+
+    def side_sessions(self, session_id: str) -> list[dict[str, Any]]:
+        """Its side conversations in which something was asked, the last used first."""
+        listed = []
+        for saved in self.checkpoints.list_side_sessions(session_id):
+            opened = self.active(saved["session_id"])
+            live = {} if opened is None else opened.service.summary()
+            execution = live.get("execution", "idle")
+            if saved["title"] or execution != "idle":
+                title = str(live.get("user_goal") or "")
+                listed.append({
+                    **saved, "title": saved["title"] if title in {"", INTERACTIVE_SESSION_LABEL} else title,
+                    "execution": execution, "pending_interactions": live.get("pending_interactions", 0),
+                })
+        return listed
+
+    def delete_side(self, session_id: str, side_id: str) -> None:
+        """Forget one of its side conversations, if it is there. The directory they share stays as it is."""
+        self._require_side(session_id, side_id)
+        self._close_side(side_id)
         if self.checkpoints.exists(side_id):
             with self._while_closed(side_id):
                 self.checkpoints.delete(side_id)
         delete_session_files(self.project_root, side_id)
 
-    def _close_side(self, session_id: str) -> None:
-        side_id = side_session_id(session_id)
+    def leave_side(self, session_id: str, side_id: str) -> None:
+        """Nobody looks at it any more: it stops taking up memory, unless it still works. An empty one is forgotten."""
+        self._require_side(session_id, side_id)
+        opened = self.active(side_id)
+        if opened is not None and (opened.attached or not opened.service.is_evictable()):
+            return
+        if any(item["session_id"] == side_id for item in self.side_sessions(session_id)):
+            self.close(side_id)
+        else:
+            self.delete_side(session_id, side_id)
+
+    def _side_ids(self, session_id: str) -> list[str]:
+        """All of them: saved ones, and those open that were not saved yet."""
+        with self._lock:
+            opened = self._open_sides_locked(session_id)
+        return list(dict.fromkeys([*opened, *self.checkpoints.side_session_ids(session_id)]))
+
+    def _close_side(self, side_id: str) -> None:
         if (owner := self._owner_elsewhere(side_id)) is not None:
             raise _open_elsewhere(side_id, owner)
         self.close(side_id)
@@ -1024,7 +1068,10 @@ class SessionDirectory:
 
     def close(self, session_id: str) -> dict[str, Any]:
         if not is_side_session(session_id):
-            self.close(side_session_id(session_id))
+            with self._lock:
+                sides = self._open_sides_locked(session_id)
+            for side_id in sides:
+                self.close(side_id)
         with self._lock:
             opened = self._sessions.get(session_id)
         if opened is None:
@@ -1186,7 +1233,8 @@ class SessionDirectory:
                 self.checkpoints.delete(session_id)
             except CheckpointError as exc:
                 raise SessionDirectoryError(str(exc), kind="not_found") from exc
-            self.delete_side(session_id)
+            for side_id in self._side_ids(session_id):
+                self.delete_side(session_id, side_id)
             delete_session_files(self.project_root, session_id)
             self._forget_requests(session_id)
         return result
@@ -1199,7 +1247,8 @@ class SessionDirectory:
         if is_side_session(session_id):
             # It never owns the directory that would be given back here.
             raise SessionDirectoryError("a side conversation goes with its main session")
-        self._close_side(session_id)
+        for side_id in self._side_ids(session_id):
+            self._close_side(side_id)
         self._sharing.expect_end(session_id, reason)
         context = self._closed_context(session_id)
         with self._while_closed(session_id):

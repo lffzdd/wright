@@ -1,9 +1,12 @@
 import type { IconName } from "../ui/Icon";
 
 /** "task" is the overview: always first, never closed. "agent" lists the commands the agent ran. */
-export type InspectorTab = "task" | "files" | "changes" | "permissions" | "context" | "aside" | "agent";
-/** Besides those there is a tab for each file kept open, each of the person's shells and each page being looked at. */
-export type TabId = InspectorTab | `file:${string}` | `shell:${string}` | `page:${string}`;
+export type InspectorTab = "task" | "files" | "changes" | "permissions" | "context" | "agent";
+/**
+ * Besides those there is a tab for each file kept open, each of the person's shells, each page being looked at
+ * and each side conversation.
+ */
+export type TabId = InspectorTab | `file:${string}` | `shell:${string}` | `page:${string}` | `aside:${string}`;
 
 export const TAB_ICONS: Record<InspectorTab, IconName> = {
   task: "list",
@@ -11,7 +14,6 @@ export const TAB_ICONS: Record<InspectorTab, IconName> = {
   files: "folder",
   context: "gauge",
   permissions: "shield",
-  aside: "chat",
   agent: "zap",
 };
 
@@ -32,6 +34,8 @@ export const filePathOf = (id: TabId) => valueOf(id, "file:");
 export const shellIdOf = (id: TabId) => valueOf(id, "shell:");
 /** Empty for a page tab whose address is still to be typed. */
 export const pageUrlOf = (id: TabId) => valueOf(id, "page:");
+/** The session id of a side conversation. */
+export const sideIdOf = (id: TabId) => valueOf(id, "aside:");
 export const isTerminalTab = (id: TabId) => id === "agent" || shellIdOf(id) !== null;
 
 /** The panel's element id; paths may hold characters an id list cannot. */
@@ -83,6 +87,13 @@ export function replaceTab(tabs: PanelTabs, from: TabId, to: TabId): PanelTabs {
   };
 }
 
+/** The side conversation that was looked at last, among those with a tab. */
+export function currentSide({ open, active, lower, recent }: PanelTabs): string | null {
+  const last = [active, ...(lower ? [lower] : []), ...recent, ...[...open].reverse()]
+    .find((id) => sideIdOf(id) !== null);
+  return last ? sideIdOf(last) : null;
+}
+
 /** Matches the shell tabs to the shells there are: any window can open or close one. */
 export function syncShells(tabs: PanelTabs, shellIds: string[]): PanelTabs {
   const gone = tabs.open.filter((id) => {
@@ -108,7 +119,13 @@ const isTabs = (value: PanelTabs | undefined): value is PanelTabs => Boolean(val
 /** The tabs a session was left with, so a reload finds them again. */
 export function loadTabs(sessionId: string): PanelTabs {
   const saved = readStored()[sessionId];
-  return isTabs(saved) ? { ...NO_TABS, ...saved } : NO_TABS;
+  if (!isTabs(saved)) return NO_TABS;
+  // There used to be one side conversation, whose tab had no id.
+  const named = (id: string) => (id === "aside" ? `aside:${sessionId}-side` : id) as TabId;
+  return {
+    open: saved.open.map(named), active: named(saved.active), lower: saved.lower && named(saved.lower),
+    recent: saved.recent.map(named),
+  };
 }
 
 export function saveTabs(sessionId: string, tabs: PanelTabs) {

@@ -1,9 +1,7 @@
 import { CaretRight } from "@phosphor-icons/react";
-import { useContext, type CSSProperties, type ReactNode } from "react";
+import { type CSSProperties, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { GitChange } from "../../types";
-import { sentText } from "../session/sentText";
-import { SideChatContext } from "../side/sideContext";
 import { Icon } from "../ui/Icon";
 import { kindLetter, splitPath, sumStats } from "./changeRows";
 import { TAB_ICONS, type InspectorTab } from "./panelTabs";
@@ -73,15 +71,4 @@ export function FilesCard({ used, onOpen }: { used: number; onOpen: () => void }
   const tr = useT();
   const value = tr(used === 1 ? "web.overview.files_used_one" : "web.overview.files_used", { count: used });
   return <PanelCard tab="files" count={used} onOpen={onOpen} value={used ? value : tr("web.overview.browse")} />;
-}
-
-/** The side conversation, once it is open and something was said: its latest question. */
-export function AsideCard({ onOpen }: { onOpen: () => void }) {
-  const tr = useT();
-  const state = useContext(SideChatContext)?.chat.state;
-  const asked = state?.timeline?.filter((item) => item.kind === "text" && item.role === "user") ?? [];
-  const latest = asked.at(-1);
-  if (!latest) return null;
-  return <PanelCard tab="aside" count={asked.length} onOpen={onOpen}
-    value={state?.active_turn ? tr("web.aside.thinking") : sentText(latest.text ?? "", latest.quotes)} />;
 }

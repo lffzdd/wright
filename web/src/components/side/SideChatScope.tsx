@@ -1,23 +1,20 @@
 import type { ReactNode } from "react";
-import { useSideChat } from "../../app/useSideChat";
+import { useSideChats } from "../../app/useSideChats";
 import { QuoteTargetContext, RevealQuoteContext } from "../quote/quoteContext";
 import { QuotePopover } from "../quote/QuotePopover";
 import { useStableHandler } from "../timeline/stable";
 import { SideChatContext, type SideSettings } from "./sideContext";
 
-/**
- * Holds the side conversation for the parts of the console inside it. What it streams renders the
- * panel only, not the console around it.
- */
-export function SideChatScope({ children, settings, ...chatProps }: {
+/** Holds the side conversations for the parts of the console inside it. Each streams into its own tab. */
+export function SideChatScope({ children, settings, ...props }: {
   children: ReactNode; settings: SideSettings;
-} & Parameters<typeof useSideChat>[0]) {
-  const chat = useSideChat(chatProps);
-  const reveal = useStableHandler(chat.reveal);
-  return <SideChatContext.Provider value={{ chat, settings }}>
+} & Parameters<typeof useSideChats>[0]) {
+  const chats = useSideChats(props);
+  const reveal = useStableHandler(chats.reveal);
+  return <SideChatContext.Provider value={{ chats, settings }}>
     <RevealQuoteContext.Provider value={reveal ?? null}>
-      <QuoteTargetContext.Provider value={chat.quoteTarget}>{children}</QuoteTargetContext.Provider>
-      {chatProps.live && <QuotePopover onQuote={chat.quote} />}
+      <QuoteTargetContext.Provider value={chats.quoteTarget}>{children}</QuoteTargetContext.Provider>
+      {props.live && <QuotePopover onQuote={chats.quote} />}
     </RevealQuoteContext.Provider>
   </SideChatContext.Provider>;
 }

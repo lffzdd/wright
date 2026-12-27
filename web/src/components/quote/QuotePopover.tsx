@@ -24,7 +24,8 @@ function selectedText(): Selected | null {
   if (!scope || start?.closest("textarea, input")) return null;
   // Three clicks select a paragraph up to the start of what comes next, which can be outside.
   if (!scope.contains(range.endContainer) && range.endOffset > 0) return null;
-  const quote = makeQuote(scope.dataset.quoteScope as QuoteSource, selection.toString());
+  const { quoteScope, quoteSide } = scope.dataset;
+  const quote = makeQuote(quoteScope as QuoteSource, selection.toString(), quoteSide ? { side: quoteSide } : {});
   return quote && { quote, range, scope, rect: range.getBoundingClientRect() };
 }
 

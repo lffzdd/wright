@@ -17,7 +17,7 @@ from wright.application.workspace.journal import SessionChangeJournal
 from wright.domain.model.session.side import (
     is_side_session,
     main_session_id,
-    side_session_id,
+    new_side_session_id,
 )
 from wright.interfaces.interaction import InteractionHub
 
@@ -69,8 +69,9 @@ def main(directory):
     return opened
 
 
-def side_of(directory, opened):
-    return directory.open(resume=directory.side_session(opened.session_id), interaction_broker=InteractionHub())
+def side_of(directory, opened, side_id: str = ""):
+    side_id = side_id or f"{opened.session_id}-side-00000001"
+    return directory.open(resume=directory.side_session(opened.session_id, side_id), interaction_broker=InteractionHub())
 
 
 def start(opened, text: str) -> str:
@@ -107,7 +108,8 @@ def question(opened):
 
 
 def test_the_id_names_the_main_session():
-    assert main_session_id(side_session_id("abc")) == "abc"
+    assert main_session_id(new_side_session_id("abc")) == "abc" == main_session_id("abc-side")
+    assert new_side_session_id("abc") != new_side_session_id("abc")
     assert is_side_session("abc-side") and not is_side_session("abc") and not is_side_session("-side")
     assert main_session_id("abc") == ""
 
@@ -175,7 +177,7 @@ def test_it_takes_no_place_and_has_no_side_of_its_own(model, tmp_path):
         side = side_of(directory, opened)
         assert directory.active(opened.session_id) is not None
         with pytest.raises(SessionDirectoryError):
-            directory.side_session(side.session_id)
+            directory.side_session(side.session_id, new_side_session_id(side.session_id))
     finally:
         directory.shutdown()
 
@@ -183,12 +185,52 @@ def test_it_takes_no_place_and_has_no_side_of_its_own(model, tmp_path):
 def test_forgetting_it_starts_over_and_deleting_the_main_one_takes_it_along(directory, main):
     side = side_of(directory, main)
     say(side, "why?")
-    directory.delete_side(main.session_id)
+    directory.delete_side(main.session_id, side.session_id)
     side = side_of(directory, main)
     assert shown(side) == []
     say(side, "again?")
     directory.delete(main.session_id)
     assert not directory.checkpoints.exists(side.session_id)
+
+
+def test_a_session_can_have_several_and_lists_those_with_a_question(directory, main):
+    ids = [f"{main.session_id}-side", *(new_side_session_id(main.session_id) for _ in range(3))]
+    first, second, third, _empty = (side_of(directory, main, side_id) for side_id in ids)
+    for side, text in ((first, "why carts?"), (second, "why blue?"), (third, "why now?")):
+        say(side, text)
+    assert shown(second) == ["why blue?", "heard why blue?"]
+    listed = directory.side_sessions(main.session_id)
+    assert [(item["session_id"], item["title"], item["execution"]) for item in listed] == [
+        (ids[2], "why now?", "idle"), (ids[1], "why blue?", "idle"), (ids[0], "why carts?", "idle")]
+
+    directory.delete_side(main.session_id, second.session_id)
+    assert [item["title"] for item in directory.side_sessions(main.session_id)] == ["why now?", "why carts?"]
+    assert shown(first) == ["why carts?", "heard why carts?"]
+    for other in ("other-side-00000001", main.session_id):
+        with pytest.raises(SessionDirectoryError):
+            directory.delete_side(main.session_id, other)
+        with pytest.raises(SessionDirectoryError):
+            directory.side_session(main.session_id, other)
+
+    directory.close(main.session_id)
+    assert all(directory.active(side_id) is None for side_id in ids)
+    directory.delete(main.session_id)
+    assert not any(directory.checkpoints.exists(side_id) for side_id in ids)
+
+
+def test_leaving_one_keeps_it_unless_nothing_was_asked(directory, main, model):
+    asked, empty, busy = (side_of(directory, main, new_side_session_id(main.session_id)) for _ in range(3))
+    say(asked, "why?")
+    working = start(busy, "go slow")
+    assert model.waiting.wait(5)
+    for side in (asked, empty, busy):
+        directory.leave_side(main.session_id, side.session_id)
+    assert directory.active(asked.session_id) is None and directory.checkpoints.exists(asked.session_id)
+    assert not directory.checkpoints.exists(empty.session_id)
+    listed = {item["session_id"]: item["execution"] for item in directory.side_sessions(main.session_id)}
+    assert listed == {asked.session_id: "idle", busy.session_id: "running"}
+    model.release.set()
+    settle(busy, working)
 
 
 def test_it_never_gives_back_the_worktree_it_shares(directory):
@@ -200,7 +242,7 @@ def test_it_never_gives_back_the_worktree_it_shares(directory):
     for action in (directory.delete, directory.archive):
         with pytest.raises(SessionDirectoryError):
             action(side.session_id)
-    directory.delete_side(opened.session_id)
+    directory.delete_side(opened.session_id, side.session_id)
     assert root.is_dir()
 
 

@@ -17,18 +17,20 @@ import { ShellView } from "../terminal/ShellView";
 import { useTerminalTabs, type PanelTerminal } from "../terminal/useTerminalTabs";
 import { trapTabKey } from "../ui/keyboard";
 import { followPointer } from "../ui/pointerDrag";
+import { SideList } from "../side/SideList";
 import { SidePanel } from "../side/SidePanel";
+import { useSidePanels } from "../side/useSidePanels";
 import { ChangesPanel } from "./ChangesPanel";
 import { ContextPanel } from "./ContextPanel";
 import { FilePreview } from "./FilePreview";
 import { FilesPanel, isWorkUse } from "./FilesPanel";
 import { InspectorTabs } from "./InspectorTabs";
 import { OverviewPanel } from "./OverviewPanel";
-import { AsideCard, ChangesCard, FilesCard } from "./PanelCards";
+import { ChangesCard, FilesCard } from "./PanelCards";
 import { clampSplit, SPLIT_DEFAULT, SplitBar } from "./SplitBar";
 import { mergeAccessed, normalizeRoot, projectRelative } from "./filesModel";
 import { PagePane } from "./PagePane";
-import { filePathOf, pageUrlOf, panelDomId, shellIdOf, type InspectorTab, type TabId } from "./panelTabs";
+import { filePathOf, pageUrlOf, panelDomId, shellIdOf, sideIdOf, type InspectorTab, type TabId } from "./panelTabs";
 import { useInspectorTabs } from "./useInspectorTabs";
 import { useContextLoaders, useGrants, useUncommitted } from "./usePanelData";
 import { usePanelTabItems } from "./usePanelTabItems";
@@ -47,7 +49,7 @@ export type InspectorView = {
 };
 
 /** These keep their place once shown (scroll, open folders, context drill-down, filters, shell screen). */
-const staysMounted = (id: TabId) => id === "files" || id === "changes" || id === "aside"
+const staysMounted = (id: TabId) => id === "files" || id === "changes"
   || id === "context" || id === "permissions" || id.includes(":");
 
 type JumpOrigin = {
@@ -109,20 +111,21 @@ export function Inspector({
   }, [open, narrow]);
   const tabs = useInspectorTabs(sessionId, view?.onTab);
   const { active, lower, show } = tabs;
+  const sides = useSidePanels(sessionId, tabs);
   const shells = useTerminalTabs(terminal, tabs, keepTerminalTabs);
   const { calls, onFix } = useAgentCalls(state, onFeedback);
   const [subagentId, setSubagentId] = useState<string | null>(null);
-  const [asideFocusRequest, setAsideFocusRequest] = useState(0);
   const [jumpOrigin, setJumpOrigin] = useState<JumpOrigin | null>(null);
   // Other parts of the window (the header's context meter) can ask for a tab.
   const answerRequest = useEffectEvent((tab: RequestedTab) => {
     setJumpOrigin(null);
     if (tab === "terminal") shells.show();
     else if (tab === "leave-terminal") tabs.leaveTerminal();
+    else if (tab === "aside") sides.show();
+    else if (sideIdOf(tab) !== null) sides.show(tab);
     else {
       show(tab);
       if (tab === "task") setSubagentId(null);
-      if (tab === "aside") setAsideFocusRequest((count) => count + 1);
     }
   });
   const requestedTab = tabRequest?.tab;
@@ -173,7 +176,7 @@ export function Inspector({
   const historyOnly = !state.session.active;
   const recoverable = state.session.recoverable !== false;
   const resumeStatus = useSessionResume(
-    historyOnly && recoverable && (["changes", "permissions", "aside"] as const).some(shows), recoverable ? onResume : undefined);
+    historyOnly && recoverable && [...tabs.open].some((id) => (id === "changes" || id === "permissions" || sideIdOf(id) !== null) && shows(id)), recoverable ? onResume : undefined);
   const { historyProjectId, canReadFiles, readTree, readFile, searchFiles, readChanges } =
     useWorkspaceFiles(sessionId, historyOnly, {
       root: state.session.execution_root, ownerId: state.session.project_id, recoverable: state.session.recoverable,
@@ -233,7 +236,7 @@ export function Inspector({
   const projectName = normalizeRoot(executionRoot ?? "").split("/").pop() ?? "";
   const workFiles = accessedFiles.filter(isWorkUse).length;
   const panes = usePanelTabItems({
-    tabs, terminal: terminal && shells, onTerminal, onMoveTerminal: terminal?.onMoveOut, filePath,
+    tabs, sides, terminal: terminal && shells, onTerminal, onMoveTerminal: terminal?.onMoveOut, filePath,
     keepFile, uncommitted: uncommitted ?? 0, changes, shortcuts });
   const closeTab = (id: TabId) => {
     const shell = shellIdOf(id);
@@ -241,7 +244,9 @@ export function Inspector({
       shells.close(shell);
       return;
     }
-    tabs.close(id);
+    const side = sideIdOf(id);
+    if (side === null) tabs.close(id);
+    else sides.close(side);
     if (id === "files") setFilePath("");
     if (jumpOrigin && (jumpOrigin.to === id || jumpOrigin.from === id)) setJumpOrigin(null);
   };
@@ -300,7 +305,7 @@ export function Inspector({
         subagentBack={subagentBack} onTab={show} onShow={showMessage} onAsk={onFeedback}
         changes={<ChangesCard changes={changes} uncommitted={uncommitted} onOpen={() => show("changes")}
           onFile={openChanges} />}
-        files={<><AsideCard onOpen={() => show("aside")} />
+        files={<><SideList sides={sides.list} onOpen={(id) => sides.show(`aside:${id}`)} onDelete={sides.remove} />
           <FilesCard used={workFiles} onOpen={() => show("files")} /></>} />
     </div>}
     {/* These stay in place and only their order and size change, so none is drawn anew. */}
@@ -366,11 +371,15 @@ export function Inspector({
       />
       </>}
     </div>}
-    {kept.includes("aside") && <div {...pane("aside", "inspector-body in-body aside-body")}>
-      {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.history_unavailable")}</p>
-        : <SidePanel active={open && shows("aside")} takesFocus={tabs.touched || asideFocusRequest > 0}
-          focusRequest={asideFocusRequest} />}
-    </div>}
+    {kept.map((id) => {
+      const sideId = sideIdOf(id);
+      if (sideId === null) return null;
+      return <div key={id} {...pane(id, "inspector-body in-body aside-body")}>
+        {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.history_unavailable")}</p>
+          : <SidePanel sideId={sideId} active={open && shows(id)}
+            takesFocus={active === id && (tabs.touched || sides.focusRequest > 0)} focusRequest={sides.focusRequest} />}
+      </div>;
+    })}
     {kept.includes("context") && <div {...pane("context")}>
       <ContextPanel breakdown={breakdown} usage={state.usage} historyOnly={historyOnly} model={state.session.model}
         mcpServers={state.mcp_servers} onCommand={onCommand ?? onFeedback}
