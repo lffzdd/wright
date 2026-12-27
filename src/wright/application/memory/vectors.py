@@ -1,7 +1,7 @@
 """Find memories by meaning, beside the word match.
 
 Off unless an embedding model is chosen, because the text of memories and the
-user's question then go to that model's provider. Sensitive facts never do,
+user's question then go to that model's provider. Sensitive ones never do,
 whatever the setting: they stay reachable by their words.
 """
 
@@ -52,7 +52,7 @@ class MemoryVectors:
             return []
         query = query[:MAX_TEXT_CHARS]
         texts = {key: text[:MAX_TEXT_CHARS] for key, text in texts.items() if text.strip()}
-        digests = {key: hashlib.sha256(text.encode()).hexdigest() for key, text in texts.items()}
+        digests = {key: _digest(text) for key, text in texts.items()}
         try:
             known = {
                 key: vector for key, (digest, vector) in self.store.list_vectors(self.model, list(texts)).items()
@@ -82,9 +82,17 @@ class MemoryVectors:
         return [_unit(vector) for vector in vectors]
 
     def _save(self, keys: Sequence[str], vectors: Sequence[Sequence[float]], digests: Mapping[str, str]) -> None:
-        self.store.save_vectors(
-            self.model, {key: (digests[key], vector) for key, vector in zip(keys, vectors, strict=True)},
-        )
+        with self.store.transaction():
+            # Part of a text may have been forgotten while its vector was being computed.
+            self.store.save_vectors(self.model, {
+                key: (digests[key], vector) for key, vector in zip(keys, vectors, strict=True)
+                if self._digest_now(key) == digests[key]
+            })
+
+    def _digest_now(self, key: str) -> str:
+        fact, episode = self.store.get_fact(key), self.store.get_episode(key)
+        text = embedded_texts([fact] if fact else (), [episode] if episode else ()).get(key, "")
+        return _digest(text[:MAX_TEXT_CHARS])
 
     def _pause(self, exc: Exception) -> None:
         self._paused_until = self._clock() + PAUSE_SECONDS
@@ -117,15 +125,21 @@ def fuse(*rankings: Sequence[str]) -> list[str]:
 
 
 def embedded_texts(facts: Sequence[Fact], episodes: Sequence[EpisodeRecord]) -> dict[str, str]:
-    """What is embedded of each memory. A sensitive fact is left out and never sent."""
+    """What is embedded of each memory. One with sensitive text is left out and never sent."""
     texts = {
         fact.id: f"{fact.content} {fact.why}".strip() for fact in facts
         if fact.sensitivity != "sensitive"
     }
     for episode in episodes:
         parts = [episode.goal, *(item.text for item in episode.lessons), episode.outcome]
-        texts[episode.id] = "\n".join(part for part in parts if part)
+        text = "\n".join(part for part in parts if part)
+        if not looks_sensitive(text):
+            texts[episode.id] = text
     return texts
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def _unit(vector: Sequence[float]) -> list[float]:

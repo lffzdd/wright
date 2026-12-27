@@ -97,11 +97,15 @@ CREATE TABLE IF NOT EXISTS vectors (
     digest TEXT NOT NULL,
     vector BLOB NOT NULL
 );
--- A vector tells much of what its text said, so it goes in the same transaction, whoever deletes the text.
+-- A vector tells much of what its text said, so it goes in the same transaction, whoever deletes the text
+-- or takes a part out of it.
 CREATE TRIGGER IF NOT EXISTS facts_drop_vector AFTER DELETE ON facts BEGIN
     DELETE FROM vectors WHERE item_id = OLD.id;
 END;
 CREATE TRIGGER IF NOT EXISTS episodes_drop_vector AFTER DELETE ON episodes BEGIN
+    DELETE FROM vectors WHERE item_id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS episodes_change_vector AFTER UPDATE OF body ON episodes WHEN OLD.body IS NOT NEW.body BEGIN
     DELETE FROM vectors WHERE item_id = OLD.id;
 END;
 """

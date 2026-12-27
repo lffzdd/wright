@@ -9,8 +9,9 @@ from tests.memory.helpers import episode, make_service
 from wright.application.composition import memory_assembly
 from wright.application.memory.dto import WriteRequest
 from wright.application.memory.recall import prepare_turn_context
-from wright.application.memory.vectors import BATCH, MemoryVectors, fuse
+from wright.application.memory.vectors import BATCH, MemoryVectors, embedded_texts, fuse
 from wright.domain.gateway.memory import SelectorChoice
+from wright.domain.model.memory import Lesson
 
 TOPICS = {"deploy": ("上线", "deploy", "release"), "colour": ("颜色", "colour"), "lunch": ("午饭", "lunch")}
 
@@ -166,3 +167,26 @@ def test_off_without_a_model_and_when_it_cannot_be_used(tmp_path, caplog):
         object(), directory=tmp_path / "b", embedding_model="nobody/embed"
     )
     assert manager.service.vectors is None and "keyword-only" in caplog.text
+
+
+@pytest.mark.parametrize("sensitive", [{"goal": "我确诊了糖尿病，安排上线"}, {"goal": "上线脚本", "outcome": "用户确诊了糖尿病"}])
+def test_an_episode_with_sensitive_text_is_never_sent(memory, sensitive):
+    memory.save_episode(episode("ep-1", **sensitive))
+    memory.save_episode(episode("ep-2", goal="发布说明", outcome="好了"))
+    recall(memory, "deploy")
+    assert "糖尿病" not in str(memory.embedder.sent) and "发布说明" in str(memory.embedder.sent)
+    assert rows(memory) == {"ep-2"}
+
+
+def test_a_vector_goes_when_a_lesson_is_taken_out_of_the_text(memory):
+    memory.save_episode(episode("ep-1", goal="午饭统计"))
+    memory.save_episode(episode("ep-2", goal="上线脚本"))
+    memory.add_lessons("ep-2", [Lesson("上线", "先跑测试", "上线前", "success", sources=("ep-1",))])
+    before = embedded_texts((), [memory.get_episode("ep-2")])
+    recall(memory, "deploy")
+    assert rows(memory) == {"ep-1", "ep-2"}
+    memory.discard_episodes(["ep-1"], session_id=episode("ep-1").session_id)
+    assert not memory.get_episode("ep-2").lessons and rows(memory) == set()
+    # Asked for with the old text before it was taken out, answered after.
+    memory.vectors.closest("deploy", before)
+    assert "先跑测试" in str(memory.embedder.sent[-1]) and rows(memory) == set()
