@@ -388,7 +388,7 @@ export default function App() {
         keepTerminalTabs={inspectorCompact && terminal.chosen === "inspector"}
         terminal={terminal.placement === "inspector" ? { projectId: selectedProjectId || null, onCommandEnd: git.refresh, onMoveOut: terminal.switchDock } : null}
         onResume={actions.resumeSelected} onFeedback={appendPrompt} onCommand={setDraftCommand}
-        onReference={(path) => toComposer((current) => withFileReference(current, path, selectedProjectId))}
+        onReference={(path, lines) => toComposer((now) => withFileReference(now, path, selectedProjectId, lines))}
       /></OpenFileContext.Provider></OpenEditorContext> : null}
     </div>
     </SideChatScope>

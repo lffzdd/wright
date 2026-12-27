@@ -264,9 +264,10 @@ export const api = {
     path: string; entries: Array<{ name: string; path: string; kind: string; size: number | null; ignored?: boolean }>;
   }>(sessionRead(sessionId, `tree?path=${encodeURIComponent(path)}`, projectId)),
   pictureUrl: (sessionId: string, path: string, projectId?: string) => sessionRead(sessionId, `picture?path=${encodeURIComponent(path)}`, projectId),
-  file: (sessionId: string, path: string, projectId?: string) => json<{
+  file: (sessionId: string, path: string, projectId?: string, known = "") => json<{
     path: string; content: string; binary: boolean; line_count?: number;
-  }>(sessionRead(sessionId, `file?path=${encodeURIComponent(path)}`, projectId)),
+    version?: string; unchanged?: boolean; truncated?: boolean; size?: number;
+  }>(sessionRead(sessionId, `file?path=${encodeURIComponent(path)}${known && `&known=${encodeURIComponent(known)}`}`, projectId)),
   workspaceInfo: (sessionId: string) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/workspace`),
   policy: (sessionId: string, body: { interaction_mode?: string; permission_mode?: string; execution_mode?: ExecutionMode }) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/policy`, { method: "POST", body: JSON.stringify(body) }),
   /** Leaves Plan mode and sends `prompt`, the go-ahead for the plan. */

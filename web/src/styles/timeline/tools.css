@@ -248,7 +248,11 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .cv-src { flex: 1 0 auto; padding: 0 14px 0 4px; white-space: pre; }
 .cv-wrap .cv-body { width: auto; }
 .cv-wrap .cv-src { flex: 1 1 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cv-link { cursor: pointer; }
+.cv-link, .cv-pick { cursor: pointer; }
+.cv-pick:hover { color: var(--accent); opacity: 1; }
+.cv-marked, .cv-marked .cv-num, .cv-marked:hover, .cv-marked:hover .cv-num {
+  background: color-mix(in srgb, var(--accent) 14%, var(--cv-bg));
+}
 .cv-link:hover .cv-num { color: var(--accent); opacity: 1; }
 .cv-focus, .cv-focus .cv-num, .cv-focus:hover, .cv-focus:hover .cv-num { background: color-mix(in srgb, var(--warning) 16%, var(--cv-bg)); }
 .cv-focus .cv-num { color: var(--text-primary); opacity: 1; }

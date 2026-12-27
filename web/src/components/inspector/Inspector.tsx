@@ -79,7 +79,7 @@ export function Inspector({
   onResume?: () => Promise<unknown>;
   onFeedback?: (feedback: string) => void;
   onCommand?: (command: string) => void;
-  onReference?: (path: string) => void;
+  onReference?: (path: string, lines?: string) => void;
   showCall?: (callId: string) => void;
   showMessage?: (target: MessageTarget) => void;
   /** Set while the terminal sits here, each shell in a tab. */
