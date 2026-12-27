@@ -48,17 +48,19 @@ def deliver_interjections(
     for item in items:
         command_id = str(item.get("command_id", ""))
         prompt = str(item.get("prompt", ""))
-        decision = run_events.emit("user_prompt_submit", {"prompt": prompt, "attachments": []})
+        quotes = list(item.get("quotes") or [])
+        quoted = {"quotes": quotes} if quotes else {}
+        decision = run_events.emit("user_prompt_submit", {"prompt": prompt, "attachments": [], **quoted})
         if decision is not None and decision.decision == "deny":
             inbox.interjection_rejected(
                 command_id, decision.reason or "A lifecycle hook rejected the message",
             )
             continue
         message_index = len(session.message_records)
-        session.append_user_message(prompt, source=USER_INTERJECTION_SOURCE)
+        session.append_user_message(prompt, quotes=quotes, source=USER_INTERJECTION_SOURCE)
         run_events.record(
             "user_input",
-            {"session_run_id": run_id, "prompt": prompt, "attachment_ids": [], "interjection": True},
+            {"session_run_id": run_id, "prompt": prompt, "attachment_ids": [], "interjection": True, **quoted},
             event_key=f"user:{run_id}:{command_id}" if run_id else "",
         )
         if decision is not None and decision.additional_context:

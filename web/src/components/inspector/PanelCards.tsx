@@ -80,8 +80,8 @@ export function AsideCard({ onOpen }: { onOpen: () => void }) {
   const tr = useT();
   const state = useContext(SideChatContext)?.chat.state;
   const asked = state?.timeline?.filter((item) => item.kind === "text" && item.role === "user") ?? [];
-  const latest = asked.at(-1)?.text;
+  const latest = asked.at(-1);
   if (!latest) return null;
   return <PanelCard tab="aside" count={asked.length} onOpen={onOpen}
-    value={state?.active_turn ? tr("web.aside.thinking") : sentText(latest)} />;
+    value={state?.active_turn ? tr("web.aside.thinking") : sentText(latest.text ?? "", latest.quotes)} />;
 }

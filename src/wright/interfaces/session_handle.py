@@ -160,13 +160,14 @@ class SessionHandle:
         self, prompt: str, command_id: str, attachment_ids: list[str] | None = None,
         document_ids: list[str] | None = None,
         references: list[dict[str, Any]] | None = None,
+        quotes: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         if not command_id:
             raise RuntimeManagerError("command_id is required")
         try:
             return send_typed(
                 self.service, prompt, command_id,
-                attachment_ids=attachment_ids, document_ids=document_ids, references=references,
+                attachment_ids=attachment_ids, document_ids=document_ids, references=references, quotes=quotes,
             )
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
@@ -304,6 +305,7 @@ class SessionHandle:
                     "command_id": item["command_id"],
                     "prompt": item["prompt"],
                     **({"attachments": item["attachments"]} if item.get("attachments") else {}),
+                    **({"quotes": item["quotes"]} if item.get("quotes") else {}),
                 }
                 for item in service_snapshot["queued_commands"]
             ]

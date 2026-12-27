@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ...application.workspace.references import shown_words
 from ...domain.model.session.user_text import user_words
 from ..i18n import present, t, tool_error_text
 from ..rendering.permission import (
@@ -308,7 +309,7 @@ def history_updates(timeline: list[Json], cwd: Path, pictures: Callable[[Json], 
     for item in timeline:
         text = str(item.get("text") or "")
         if item["kind"] == "text" and item.get("role") == "user":
-            updates += user_message(str(item["id"]), user_words(text)[0], pictures(item))
+            updates += user_message(str(item["id"]), shown_words(user_words(text)[0], item.get("quotes") or ()), pictures(item))
         elif item["kind"] == "text" and item.get("role") == "assistant" and text:
             updates.append({"sessionUpdate": "agent_message_chunk", "messageId": str(item["id"]), "content": text_block(text)})
         elif item["kind"] == "reasoning" and text:

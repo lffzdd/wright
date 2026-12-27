@@ -7,32 +7,20 @@ import { sentText } from "../session/sentText";
 import { findQuoted, placeOf, rowOf, searchQuoted } from "./findQuote";
 import { QuotePopover } from "./QuotePopover";
 import { RevealQuoteContext } from "./quoteContext";
-import { makeQuote, splitQuotes, withQuotes, type Quote } from "./quotes";
+import { makeQuote, type Quote } from "./quotes";
 
 const quotes: Quote[] = [{ from: "main", text: "one\n\n  two" }, { from: "side", text: "> three" }];
 
 afterEach(() => { cleanup(); document.body.innerHTML = ""; });
 
 describe("quotes in a message", () => {
-  it("come back out of what was sent, and leave the person's own quote lines alone", () => {
-    const sent = withQuotes("> mine\nwhy?", quotes);
-    expect(sent.startsWith("> [main conversation]\n> one\n>\n>   two\n\n> [side conversation]\n> > three")).toBe(true);
-    expect(splitQuotes(sent)).toEqual({ quotes, text: "> mine\nwhy?" });
-    expect(splitQuotes("> mine\nwhy?")).toEqual({ quotes: [], text: "> mine\nwhy?" });
-  });
-
-  it("stand after a command, which has to come first", () => {
-    const sent = withQuotes("/review this", quotes);
-    expect(sent.startsWith("/review this\n\n> [main")).toBe(true);
-    expect(splitQuotes(sent)).toEqual({ quotes, text: "/review this" });
-  });
-
   it("are enough to send, are kept once, and a queued message names its own words", () => {
     const once = withQuote(emptyDraft(), quotes[0]);
     expect(hasDraftContent(once)).toBe(true);
     expect(withQuote(once, { ...quotes[0] })).toBe(once);
     expect(makeQuote("main", " \n ")).toBeNull();
-    expect(sentText(withQuotes("why?", quotes))).toBe("why?");
+    expect(sentText("why?", quotes)).toBe("why?");
+    expect(sentText("", quotes)).toBe("one\n\n  two\n\n> three");
   });
 
   it("can be followed from the box before they are sent, and removed one by one", () => {
@@ -53,10 +41,10 @@ describe("quotes in a message", () => {
   it("show above the words and lead to where they stand", () => {
     const reveal = vi.fn();
     render(<RevealQuoteContext.Provider value={reveal}>
-      <UserMessage text={withQuotes("why?", [quotes[0]])} />
+      <UserMessage text={"> [main conversation]\n> typed"} quotes={[quotes[0]]} />
     </RevealQuoteContext.Provider>);
-    expect(screen.getByText("why?")).toBeTruthy();
-    expect(screen.queryByText(/main conversation/)).toBeNull();
+    // What someone types is never taken for a quote.
+    expect(screen.getByText(/main conversation/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /one/ }));
     expect(reveal).toHaveBeenCalledWith(quotes[0]);
   });
@@ -98,10 +86,7 @@ describe("finding quoted text", () => {
     expect(place).toEqual({ at: "msg_3:text", nth: 2 });
     const range = findQuoted(page, { text: "total", ...place }, rowOf(page, "msg_3:text")!)!;
     expect([range.startContainer, range.startOffset]).toEqual([words, 12]);
-    // The place travels with the message and comes back out of it.
-    const quote = makeQuote("main", "total", place)!;
-    expect(withQuotes("why?", [quote]).split("\n")[0]).toBe("> [main conversation, msg_3:text 2]");
-    expect(splitQuotes(withQuotes("why?", [quote])).quotes).toEqual([quote]);
+    expect(makeQuote("main", "total", place)).toEqual({ from: "main", text: "total", ...place });
   });
 
   it("looks a quote without a place up, in what is open before what is folded", () => {

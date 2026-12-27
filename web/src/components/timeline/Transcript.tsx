@@ -162,7 +162,7 @@ export const Transcript = memo(function Transcript({
     const onEdit = actions && item.id === editableId ? () => actions.edit(item.id, splitSentText(item.text || "").typed) : undefined;
     return <UserMessage key={item.id} text={item.text || ""} userLabel={userLabel} timestamp={timestamp} tocId={item.id}
       interjection={item.interjection} enter={entering(enterKey)} onEdit={onEdit}
-      images={item.attachments} sessionId={sessionId} />;
+      images={item.attachments} quotes={item.quotes} sessionId={sessionId} />;
   };
   const renderAlone = ({ item }: ItemSegment) => {
     if (item.kind === "command") return <OwnCommand key={item.id} item={item} />;
@@ -210,8 +210,9 @@ export const Transcript = memo(function Transcript({
   return <LatestPlanContext.Provider value={latestPlan}>
     {timeline.length > 0 ? <>
       {renderTurnGroups()}
-      {pendingPrompt && <UserMessage text={pendingPrompt} images={state.active_turn?.attachments} sessionId={sessionId}
-        userLabel={userLabel} timestamp={timestamp}
+      {pendingPrompt && <UserMessage text={pendingPrompt}
+        images={state.active_turn?.attachments} quotes={state.active_turn?.quotes}
+        sessionId={sessionId} userLabel={userLabel} timestamp={timestamp}
         tocId={activeTurn ? `${activeTurn}:user` : "pending-user"}
         enter={entering(activeTurn ? `user:${activeTurn}` : "pending-user")} />}
       {(liveSegments.length > 0 || liveText) && <div className="turn">

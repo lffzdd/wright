@@ -361,6 +361,15 @@ def test_files_attached_to_a_message_are_not_the_users_words(tmp_path):
         assert entry["user"] == "read @notes.md" and "not shown" in entry["note"]
 
 
+def test_what_the_user_quotes_is_shown_apart_from_the_users_words(tmp_path):
+    model = Reviewer(ALLOW)
+    setup = Setup(tmp_path / "p", model, prompt="do this")
+    setup.session.message_records[0].message["quotes"] = [{"from": "main", "text": "Shall I tidy the folder?"}]
+    setup.shell()
+    entry = model.evidence["conversation"][0]
+    assert (entry["user"], entry["quoted_by_user"]) == ("do this", "Shall I tidy the folder?")
+
+
 def test_an_editors_attachments_carry_the_header_the_reviewer_cuts_at(tmp_path):
     from wright.domain.model.session.user_text import user_words
     from wright.interfaces.acp.requests import read_prompt

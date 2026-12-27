@@ -137,6 +137,7 @@ async def handle_session_stream(
                             attachment_ids,
                             document_ids,
                             references,
+                            command.get("quotes"),
                         )
                     elif command_type == "turn.cancel":
                         await asyncio.to_thread(handle.cancel, command_id)

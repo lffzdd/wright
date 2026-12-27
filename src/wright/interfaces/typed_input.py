@@ -17,7 +17,7 @@ from ..domain.model.session.user_command import typed_command
 def send_typed(
     service: Any, text: str, command_id: str, images: Sequence[tuple[str, bytes]] = (), **files: list[Any] | None,
 ) -> dict[str, Any]:
-    """Send ``text``. ``files`` are the attachments, documents and references that go with a message.
+    """Send ``text``. ``files`` are the attachments, documents, references and quotes that go with a message.
 
     ``images`` are names and contents of further attachments, stored now.
     """

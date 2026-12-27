@@ -43,7 +43,7 @@ def collect_history_pairs(
 
     pairs: list[tuple[str, str]] = []
     for item in _items(session_state, max_turns=max_turns):
-        user_text = shown_words(str(item.get("user") or ""))
+        user_text = shown_words(str(item.get("user") or ""), item.get("quotes") or ())
         answer = str(item.get("assistant") or "")
         if user_text or answer:
             pairs.append((user_text, answer))
@@ -69,7 +69,7 @@ def collect_history_entries(
             for attachment in item.get("attachments") or []
             if isinstance(attachment, dict)
         )
-        user_text = "\n\n".join(filter(None, (shown_words(str(text or "")) for text in (item.get("user"), *item.get("added", [])))))
+        user_text = "\n\n".join(filter(None, (shown_words(str(item.get("user") or ""), item.get("quotes") or ()), *map(shown_words, item.get("added", [])))))
         answer = str(item.get("assistant") or "")
         if item.get("status") == "cancelled":
             answer = "\n\n".join(filter(None, (answer, t("turn.stopped"))))

@@ -1,4 +1,4 @@
-import { splitQuotes } from "../quote/quotes";
+import type { Quote } from "../quote/quotes";
 
 /** The header lines Wright writes per file; see `_CAPTURE_HEADER` in application/workspace/references.py. */
 const FILE = String.raw`file (.+?) (?:sha256=[0-9a-f]* (?:captured|captured truncated|binary size=\S+|too_large size=\S+)`
@@ -16,9 +16,7 @@ export function splitSentText(text: string): { typed: string; files: string[] } 
 }
 
 /** One text for places without room for the files themselves. */
-export function sentText(text: string): string {
-  const { typed: sent, files } = splitSentText(text);
-  const { quotes, text: own } = splitQuotes(sent);
-  const typed = own || quotes.map((quote) => quote.text).join("\n\n");
-  return [typed, files.join(", ")].filter(Boolean).join("\n\n");
+export function sentText(text: string, quotes: Quote[] = []): string {
+  const { typed, files } = splitSentText(text);
+  return [typed || quotes.map((quote) => quote.text).join("\n\n"), files.join(", ")].filter(Boolean).join("\n\n");
 }

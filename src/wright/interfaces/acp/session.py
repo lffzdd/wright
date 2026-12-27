@@ -23,6 +23,7 @@ from ...application.session_runtime.events import (
     notice_display,
     notice_text,
 )
+from ...application.workspace.references import shown_words
 from ...core.logger import get_logger
 from ...domain.model.session.user_text import user_words
 from ...domain.model.settings import REASONING_EFFORTS
@@ -251,7 +252,7 @@ class AcpSession:
             after_tool = bool(item.get("call_id")) or (after_tool and item["kind"] not in {"text", "reasoning"})
 
     def _show_message(self, message_id: str, text: str, item: Json) -> None:
-        for update in user_message(message_id, user_words(text)[0], self._pictures(item)):
+        for update in user_message(message_id, shown_words(user_words(text)[0], item.get("quotes") or ()), self._pictures(item)):
             self._send(update)
 
     def _pictures(self, item: Json) -> list[Json]:

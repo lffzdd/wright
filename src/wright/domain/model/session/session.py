@@ -30,6 +30,7 @@ from .conversation import (
     UserTurnInput,
 )
 from .environment import ExecutionEnvironment
+from .quotes import clean_quotes, for_model
 from .records import (
     CallId,
     SessionLifecycle,
@@ -327,7 +328,7 @@ class Session:
         return [
             deepcopy({
                 key: value
-                for key, value in record.message.items()
+                for key, value in for_model(record.message).items()
                 if key not in {"parts", "attachments", "provider_state"}
             })
             for record in self.message_records
@@ -335,7 +336,7 @@ class Session:
 
     def conversation_messages(self) -> list[dict[str, Any]]:
         """Return provider-neutral message records without mutable internals."""
-        return [deepcopy(record.message) for record in self.message_records]
+        return [deepcopy(for_model(record.message)) for record in self.message_records]
 
     def append_message(
         self, message: dict[str, Any], *, source: str | None = None,
@@ -357,16 +358,17 @@ class Session:
         self.message_records.append(MessageRecord(
             id=message_id, message=durable_message, source=message_source,
         ))
-        self.context_tokens += estimate_message_tokens(durable_message)
+        self.context_tokens += estimate_message_tokens(for_model(durable_message))
         return message_id
 
     def append_user_message(
         self, prompt: str, attachment_ids: list[str] | tuple[str, ...] = (),
-        *, source: str | None = None,
+        *, quotes: Iterable[dict[str, Any]] = (), source: str | None = None,
     ) -> MessageId:
-        """Append a normalized user message with optional durable image parts."""
+        """Append a normalized user message with optional durable image parts and quotes."""
         turn = UserTurnInput(prompt=prompt, attachment_ids=tuple(attachment_ids))
-        if not turn.prompt.strip() and not turn.attachment_ids:
+        quoted = clean_quotes(list(quotes))
+        if not turn.prompt.strip() and not turn.attachment_ids and not quoted:
             raise ValueError("a user message needs text or an attachment")
         unknown = [item for item in turn.attachment_ids if item not in self.attachments]
         if unknown:
@@ -374,7 +376,8 @@ class Session:
         parts = ([TextPart(turn.prompt)] if turn.prompt else []) + [
             ImagePart(attachment_id) for attachment_id in turn.attachment_ids
         ]
-        return self.append_message(ConversationMessage("user", parts).to_dict(), source=source)  # type: ignore[arg-type]
+        message = ConversationMessage("user", parts).to_dict()  # type: ignore[arg-type]
+        return self.append_message({**message, "quotes": quoted} if quoted else message, source=source)
 
     def attachment_records(
         self, attachment_ids: list[str] | tuple[str, ...],
@@ -567,7 +570,7 @@ class Session:
         # Provider usage is accounting only.  Keep the durable-history estimate
         # separate: it cannot be inferred from a provider's current request.
         self.context_tokens = sum(
-            estimate_message_tokens(record.message)
+            estimate_message_tokens(for_model(record.message))
             for record in self.message_records
         )
         self.add_usage(usage)
@@ -712,7 +715,7 @@ class Session:
         if self.agent_root_turn_id.startswith(prefix) and _turn_index(self.agent_root_turn_id, prefix) >= end:
             self.agent_root_turn_id = ""
         self.active_turn_start_message_index = min(self.active_turn_start_message_index, end)
-        self.context_tokens = sum(estimate_message_tokens(record.message) for record in self.message_records)
+        self.context_tokens = sum(estimate_message_tokens(for_model(record.message)) for record in self.message_records)
         self.request_context_tokens = 0
         self.request_context_breakdown = {}
         self.context_history = []

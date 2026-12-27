@@ -22,6 +22,7 @@ from rich.rule import Rule
 from rich.segment import Segment
 from rich.text import Text
 
+from ...application.workspace.references import shown_words
 from ...domain.model.session.user_command import is_user_command_id
 from ...domain.model.tool import ToolCall
 from ..i18n import format_issues, t
@@ -326,7 +327,7 @@ class ConsoleRenderer(Renderer):
         for item in turn["timeline"] if turn is not None else ():
             text = str(item.get("text") or "")
             if item.get("role") == "user":
-                self._show_question(text)
+                self._show_question(shown_words(text, item.get("quotes") or ()))
             elif item["kind"] == "tool":
                 self._replay_tool(item)
             elif item["kind"] == "wake":
@@ -337,7 +338,7 @@ class ConsoleRenderer(Renderer):
                 (self.on_reasoning_delta if item["kind"] == "reasoning" else self.on_content_delta)(text)
             previous = item["kind"]
         for item in view["queued"]:
-            self.show_submitted_input(str(item.get("prompt") or ""), queued=True)
+            self.show_submitted_input(shown_words(str(item.get("prompt") or ""), item.get("quotes") or ()), queued=True)
 
     def _replay_tool(self, item: dict[str, Any]) -> None:
         call = ToolCall(

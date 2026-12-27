@@ -96,7 +96,7 @@ export function shortPath(path: string, keep = 3): string {
 export function conversationMarkdown(title: string, timeline: TimelineItem[], tr: typeof t): string {
   const blocks = [`# ${title}`];
   for (const item of timeline) {
-    const text = item.role === "user" ? sentText(item.text ?? "") : item.text?.trim();
+    const text = item.role === "user" ? sentText(item.text ?? "", item.quotes) : item.text?.trim();
     if (item.kind !== "text" || !text) continue;
     const speaker = item.role === "user" ? tr("web.you") : "Wright";
     blocks.push(`## ${speaker}`, text);

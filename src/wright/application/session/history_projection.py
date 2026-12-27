@@ -21,9 +21,10 @@ from ...domain.model.session.user_command import (
 from ..session_runtime.attachments import public_attachments
 from ..session_runtime.tool_projection import tool_phase
 from ..session_runtime.wake import WAKE_SOURCE
+from ..workspace.references import shown_words
 
 _USER_SOURCE = "user_input"
-_NO_MESSAGE: dict[str, Any] = {"text": "", "index": 0, "message_id": "", "attachment_ids": []}
+_NO_MESSAGE: dict[str, Any] = {"text": "", "index": 0, "message_id": "", "attachment_ids": [], "quotes": []}
 
 
 def _without_storage(value: Any) -> Any:
@@ -130,6 +131,8 @@ def project_history(
             }
         if attachments:
             item["attachments"] = attachments
+        if user_text["quotes"]:
+            item["quotes"] = user_text["quotes"]
         tools = _run_tools(session, run_id)
         if tools:
             item["tools"] = tools
@@ -157,6 +160,10 @@ def project_history(
             "user": "" if woken else str(run.goal or ""),
             "assistant": assistant,
         }
+        message = records[sent].message if not woken and sent < len(records) else {}
+        if (quotes := message.get("quotes")) and message.get("content") in ("", run.goal):
+            # Without words of the person, the goal repeats what they quoted.
+            item.update(user=message["content"], quotes=quotes)
         if added := _added(records, sent, end):
             item["added"] = added
         tools = _run_tools(session, run_id)
@@ -216,6 +223,7 @@ def _user_text(records: list[Any], start: int) -> dict[str, Any]:
             "index": index,
             "message_id": record.id,
             "attachment_ids": attachment_ids if isinstance(attachment_ids, list) else [],
+            "quotes": message.get("quotes") or [],
         }
     return _NO_MESSAGE
 
@@ -236,7 +244,7 @@ def _next_message(records: list[Any], index: int) -> int:
 def _added(records: list[Any], start: int, end: int) -> list[str]:
     """What the person wrote while the run worked."""
     texts = (
-        str(record.message.get("content") or "").strip()
+        shown_words(str(record.message.get("content") or ""), record.message.get("quotes") or ()).strip()
         for record in records[start:end] if getattr(record, "source", "") == USER_INTERJECTION_SOURCE
     )
     return [text for text in texts if text]

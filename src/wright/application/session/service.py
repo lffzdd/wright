@@ -31,6 +31,7 @@ from ...domain.model.llm.model_names import takes_reasoning_effort
 from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_prompt_usage
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
+from ...domain.model.session.quotes import clean_quotes
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.session.side import is_side_session
 from ...domain.model.session.user_command import USER_COMMAND_PREFIX
@@ -49,6 +50,7 @@ from ..workspace.modes import ceiling_for
 from ..workspace.references import (
     attached_part,
     capture_turn_references,
+    shown_words,
     split_captures,
 )
 from ..workspace.session_commands import close_path, open_path, opened_paths
@@ -186,10 +188,15 @@ def _queue_flags(payload: dict[str, Any]) -> dict[str, bool]:
     return {name: True for name in ("own_turn", "shell") if payload.get(name)}
 
 
+def _quoted(quotes: list[dict[str, Any]] | None) -> dict[str, Any]:
+    return {"quotes": quotes} if quotes else {}
+
+
 def _joins_a_turn(item: dict[str, Any]) -> bool:
     """Plain text can join the running turn; anything else starts its own."""
     prompt = str(item.get("prompt") or "").strip()
-    return bool(prompt) and not prompt.startswith("/") and not item.get("attachments") and not item.get("own_turn")
+    said = bool(prompt or item.get("quotes"))
+    return said and not prompt.startswith("/") and not item.get("attachments") and not item.get("own_turn")
 
 
 class SessionService:
@@ -344,6 +351,7 @@ class SessionService:
                     "prompt": str(payload.get("prompt", "")),
                     "attachments": attachments,
                     "references": list(payload.get("references") or []),
+                    **_quoted(payload.get("quotes")),
                     **_queue_flags(payload),
                 }
             self.runtime.event_queue.put((
@@ -353,6 +361,7 @@ class SessionService:
                     "command_id": command_id,
                     "attachment_ids": attachment_ids,
                     "references": list(payload.get("references") or []),
+                    **_quoted(payload.get("quotes")),
                     **_queue_flags(payload),
                 },
             ))
@@ -394,6 +403,7 @@ class SessionService:
         attachments: list[dict[str, object]],
         references: list[dict[str, Any]] | None = None,
         flags: dict[str, bool] | None = None,
+        quotes: list[dict[str, Any]] | None = None,
     ) -> None:
         references = list(references or [])
         store = getattr(self.runtime, "autonomy_store", None)
@@ -418,6 +428,7 @@ class SessionService:
                     "prompt": prompt,
                     "attachments": attachments,
                     "references": references,
+                    **_quoted(quotes),
                     **(flags or {}),
                 }
         if already:
@@ -429,6 +440,7 @@ class SessionService:
                 "command_id": command_id,
                 "attachment_ids": attachment_ids,
                 "references": references,
+                **_quoted(quotes),
                 **(flags or {}),
             },
         ))
@@ -553,12 +565,17 @@ class SessionService:
         document_ids: list[str] | None = None,
         references: list[dict[str, Any]] | None = None,
         *,
+        quotes: list[dict[str, Any]] | None = None,
         own_turn: bool = False,
     ) -> dict[str, Any]:
         """Queue a message. With ``own_turn`` it never becomes part of the turn in progress."""
         self._require_accepting_input()
         self.touch()
         cleaned = self._with_mcp_prompt(prompt.strip())
+        try:
+            quoted = clean_quotes(quotes)
+        except ValueError as exc:
+            raise SessionServiceError(str(exc)) from exc
         attachment_ids = list(attachment_ids or [])
         attachments = self._attachments(attachment_ids)
         from ..workspace.documents import (
@@ -593,10 +610,10 @@ class SessionService:
             )
         except ReferenceError as exc:
             raise SessionServiceError(str(exc)) from exc
-        if not cleaned and not attachments and not prepared:
+        if not cleaned and not attachments and not prepared and not quoted:
             raise SessionServiceError("prompt or attachment is required")
         accepted = self._accept_input(
-            command_id, cleaned, attachment_ids, attachments, prepared, {"own_turn": True} if own_turn else {},
+            command_id, cleaned, attachment_ids, attachments, prepared, {"own_turn": True} if own_turn else {}, quoted,
         )
         if references is None and not accepted["payload"]["duplicate"]:
             with self._lock:
@@ -643,17 +660,19 @@ class SessionService:
         attachments: list[dict[str, object]],
         prepared: list[dict[str, Any]],
         flags: dict[str, bool],
+        quotes: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         command_id = command_id or uuid4().hex
         record, fresh = self._accept_command(command_id, {
             "command": "turn.submit", "prompt": cleaned,
             "attachment_ids": attachment_ids,
             "references": prepared,
+            **_quoted(quotes),
             **flags,
         })
         queued = not self.runtime.agent_idle.is_set() or not self.runtime.event_queue.empty()
         if fresh or record.get("status") == "accepted":
-            self._queue_input(command_id, cleaned, attachment_ids, attachments, prepared, flags)
+            self._queue_input(command_id, cleaned, attachment_ids, attachments, prepared, flags, quotes)
         return self.publisher.publish(
             "command.accepted",
             {
@@ -662,6 +681,7 @@ class SessionService:
                 "prompt": cleaned,
                 "attachments": attachments,
                 "references": prepared,
+                **_quoted(quotes),
                 "queued": queued,
                 "duplicate": not fresh,
             },
@@ -721,8 +741,9 @@ class SessionService:
         for record in list(self.runtime.session_state.message_records):
             if record.source == USER_INPUT_SOURCE and record.message.get("role") == "user":
                 text, _files = split_captures(str(record.message.get("content") or ""))
+                quotes = record.message.get("quotes") or []
                 points.append({
-                    "number": len(points) + 1, "message_id": record.id, "prompt": text,
+                    "number": len(points) + 1, "message_id": record.id, "prompt": text or (quotes[0]["text"] if quotes else ""),
                     "images": len(record.message.get("attachments") or []),
                 })
         return points
@@ -731,8 +752,8 @@ class SessionService:
         self, message_id: str, command_id: str, prompt: str | None = None, *, files_revision: str | None = None,
     ) -> dict[str, Any]:
         """Forget the turn started by ``message_id`` and everything after it,
-        then send that message again, or ``prompt`` in its place. Files and
-        images attached to it are sent again either way.
+        then send that message again, or ``prompt`` in its place. Files,
+        images and quotes that came with it are sent again either way.
 
         With the ``revision`` of :meth:`rewind_files`, the files it lists go
         back to how they were before that turn. Without it files stay as they are.
@@ -740,23 +761,25 @@ class SessionService:
         self._require_accepting_input()
         if prompt is not None and not prompt.strip():
             raise SessionServiceError("prompt cannot be empty")
-        original, attachment_ids, _restored = self._drop_from(message_id, files_revision)
+        original, attachment_ids, quotes, _restored = self._drop_from(message_id, files_revision)
         files = attached_part(original)
         if prompt is not None and files and not attached_part(prompt):
             prompt = f"{prompt.rstrip()}\n\n{files}"
         return self.submit(
-            original if prompt is None else prompt, command_id, attachment_ids, references=[],
+            original if prompt is None else prompt, command_id, attachment_ids, references=[], quotes=quotes,
         )
 
     def take_back(self, message_id: str, *, files_revision: str | None = None) -> dict[str, Any]:
         """Like :meth:`rewind`, but give the message back to be changed instead of sending it again.
 
-        Its images wait for the next message. ``files`` names what else was
+        Its images wait for the next message and its quotes stand as lines above the
+        text, where they can be changed too. ``files`` names what else was
         added to it and has to be added again.
         """
         self._require_accepting_input()
-        original, attachment_ids, restored = self._drop_from(message_id, files_revision)
-        prompt, files = split_captures(original)
+        original, attachment_ids, quotes, restored = self._drop_from(message_id, files_revision)
+        typed, files = split_captures(original)
+        prompt = shown_words(typed, quotes)
         drafts = getattr(self.runtime, "draft_attachments", None)
         images = drafts.put_back(attachment_ids) if drafts is not None and attachment_ids else []
         self.touch()
@@ -765,8 +788,8 @@ class SessionService:
             "images": [record.filename for record in images],
         }
 
-    def _drop_from(self, message_id: str, files_revision: str | None) -> tuple[str, list[str], list[str]]:
-        """Cut the history before ``message_id``; its text, its images and the files that were restored."""
+    def _drop_from(self, message_id: str, files_revision: str | None) -> tuple[str, list[str], list[dict[str, Any]], list[str]]:
+        """Cut the history before ``message_id``; its text, images and quotes, and the files that were restored."""
         restored: list[str] = []
         with self._lock:
             if not self.is_evictable():
@@ -786,6 +809,7 @@ class SessionService:
             attachment_ids = [
                 str(item) for item in message.get("attachments") or [] if isinstance(item, str)
             ]
+            quotes = list(message.get("quotes") or [])
             if files_revision is not None:
                 # First, so a refused restore leaves the conversation alone.
                 kept, dropped = state.calls_split_at(index)
@@ -807,7 +831,7 @@ class SessionService:
             state.request_context_breakdown = self._preview_context() or {}
             self.publisher.history_rewritten()
             self._checkpoint()
-        return original, attachment_ids, restored
+        return original, attachment_ids, quotes, restored
 
     def interjection_waiting(self) -> bool:
         """Whether ``take_interjections`` would hand over a message now."""
@@ -857,8 +881,10 @@ class SessionService:
                 self.interjection_rejected(command_id, f"could not read a referenced file: {exc}")
                 continue
             with self._lock:
-                self._interjected[command_id] = {"prompt": prompt, "references": captured, "run_id": run_id}
-            delivered.append({"command_id": command_id, "prompt": prompt})
+                self._interjected[command_id] = {
+                    "prompt": prompt, "references": captured, "run_id": run_id, **_quoted(item.get("quotes")),
+                }
+            delivered.append({"command_id": command_id, "prompt": prompt, **_quoted(item.get("quotes"))})
         return delivered
 
     def interjection_delivered(self, command_id: str, message_index: int) -> None:
@@ -871,6 +897,7 @@ class SessionService:
             "command_id": command_id,
             "prompt": str(info.get("prompt", "")),
             "message_index": message_index,
+            **_quoted(info.get("quotes")),
         }
         if info.get("references"):
             payload["references"] = info["references"]
@@ -1414,7 +1441,10 @@ class SessionService:
         # Its first message still waits, for example for another session in the same directory.
         with self._lock:
             waiting = self._starting or next(iter(self._queued.values()), None)
-        return request_title(str(waiting["prompt"])) if waiting and waiting.get("prompt") else title
+        if not waiting:
+            return title
+        quoted = waiting["quotes"][0]["text"] if waiting.get("quotes") else ""
+        return request_title(str(waiting.get("prompt") or quoted)) or title
 
     def touch(self) -> None:
         """Record that someone used or looked at this session."""

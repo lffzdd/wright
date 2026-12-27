@@ -3,14 +3,15 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { Composer } from "./Composer";
+import type { Quote } from "../quote/quotes";
 import { emptyDraft, type Draft } from "./draft";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-function mount(prompt = "Hello") {
+function mount(prompt = "Hello", more: Partial<Draft> = {}) {
   const submit = vi.fn<(...args: unknown[]) => Promise<"accepted">>(async () => "accepted");
   function Harness() {
-    const [draft, setDraft] = useState<Draft>({ ...emptyDraft(), prompt });
+    const [draft, setDraft] = useState<Draft>({ ...emptyDraft(), prompt, ...more });
     return <Composer sessionId="session-a" connection="connected" draft={draft}
       updateDraft={(_, patch) => setDraft(patch)} submit={submit} cancel={async () => undefined} running={false} />;
   }
@@ -109,7 +110,15 @@ describe("composer input", () => {
     await act(async () => { finish({ id: "a", filename: "example.png" } as Awaited<ReturnType<typeof api.uploadAttachment>>); });
     fireEvent.keyDown(box, { key: "Enter" });
     await act(async () => undefined);
-    expect(submit).toHaveBeenCalledWith(expect.any(String), "Hello", ["a"], [], []);
+    expect(submit).toHaveBeenCalledWith(expect.any(String), "Hello", ["a"], [], [], []);
+  });
+
+  it("sends quotes beside the text, not in it", async () => {
+    const quotes: Quote[] = [{ from: "side", text: "a hint", at: "msg_2:text", nth: 1 }];
+    const { box, submit } = mount("use this", { quotes });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await act(async () => undefined);
+    expect(submit).toHaveBeenCalledWith(expect.any(String), "use this", [], [], [], quotes);
   });
 
   it("never selects previous-query results while the new mention lookup is pending", async () => {

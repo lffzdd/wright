@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord
+from ...domain.model.session.quotes import for_model
 from ...utils import estimate_message_tokens, estimate_tools_tokens
 from .reminders import PlacedReminder
 
@@ -459,7 +460,7 @@ class ContextBuilder:
         history: list[ContextEntry] = []
         for record in since_last_summary(records):
             if not _is_persisted_memory_recall(record.message) and not _is_persisted_skill_catalog(record.message):
-                history.append(ContextEntry(record.id, deepcopy(record.message), record.source))
+                history.append(ContextEntry(record.id, deepcopy(for_model(record.message)), record.source))
             history.extend(_reminder_entry(note) for note in reminders if note.after == record.id)
         history.extend(_reminder_entry(note) for note in reminders if not note.after)
         # Apply the current system context before budgeting and compaction.

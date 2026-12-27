@@ -86,6 +86,8 @@ def project_timeline(
             }
             if images := public_attachments(session, message.get("attachments")):
                 item["attachments"] = images
+            if quotes := message.get("quotes"):
+                item["quotes"] = quotes
             if source == USER_INTERJECTION_SOURCE:
                 # Sent while the turn ran; it belongs to that turn's Run.
                 item["interjection"] = True
