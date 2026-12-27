@@ -262,11 +262,14 @@ export type TimelineItem = {
   /** What the person quoted with this message. */
   quotes?: Quote[];
   output?: string;
-  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command" | "wake";
+  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command" | "wake" | "moved";
   status?: string;
   /** A shell command the person ran with `!`; `note` says what else there is to know about its end. */
   command?: string;
   exit_code?: number | null;
+  /** Where a session that moved went on, and with which branch. */
+  environment?: "local" | "worktree";
+  branch?: string;
   note?: string;
   /** Set on a resolved approval record in the transcript. */
   decision?: ApprovalDecision;

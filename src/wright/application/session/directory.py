@@ -43,6 +43,7 @@ from ...domain.model.session import (
     Session,
 )
 from ...domain.model.session.errors import CheckpointError
+from ...domain.model.session.moved import SESSION_MOVED_SOURCE, moved_message
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.session.side import (
     is_side_session,
@@ -74,7 +75,7 @@ from ..composition.stores import (
     saved_attachment_path,
     worktree_setup,
 )
-from ..execution.directory import DirectoryExecutionCoordinator
+from ..execution.directory import DirectoryExecutionCoordinator, DirectoryWaitCancelled
 from ..permission.defaults import PermissionDefaultsError
 from ..session_runtime.interaction import DeniedPrompter
 from ..session_runtime.publisher import EventPublisher
@@ -197,6 +198,8 @@ class SessionDirectory:
         self._opened_any = False
         self.coordinator = coordinator or directory_coordinator()
         self.worktrees = project_worktrees(self.project_root)
+        # Sessions that moved to a new worktree and were not opened there yet.
+        self._unprepared: set[str] = set()
         self.checkpoints = project_checkpoints(self.project_root)
         self._assemble = assemble
         self.interface = interface
@@ -700,7 +703,10 @@ class SessionDirectory:
             except CheckpointError:
                 logger.exception("could not clear the archive mark of %s", saved.session_id)
         self._sharing.share(opened, claim)
-        if created_worktree:
+        with self._lock:
+            unprepared = created_worktree or session_id in self._unprepared
+            self._unprepared.discard(session_id)
+        if unprepared:
             self._prepare(opened)
         return opened
 
@@ -949,6 +955,8 @@ class SessionDirectory:
             )
         if forked.documents:
             forked.documents = copy_documents(self.project_root, fork_id, forked.documents)
+        # The branch a session brought from its worktree stays with that session.
+        forked.branch_name = forked.base_commit = forked.base_branch = None
         self.checkpoints.save(forked)
         return fork_id
 
@@ -1258,6 +1266,80 @@ class SessionDirectory:
             self._forget_requests(session_id)
         return result
 
+    def move(self, session_id: str, environment: str, *, carry: bool = True) -> None:
+        """Take a session with its branch and uncommitted work to the project checkout or to a worktree of its own.
+
+        A refusal changes nothing, and an open session stays open. Otherwise it is closed; opening it again goes on
+        in the other directory.
+        """
+        if environment not in {"local", "worktree"}:
+            raise SessionDirectoryError("environment must be local or worktree")
+        if is_side_session(session_id):
+            raise SessionDirectoryError("a side conversation goes with its main session")
+        if (owner := self._owner_elsewhere(session_id)) is not None:
+            raise _open_elsewhere(session_id, owner)
+        sides = self._side_ids(session_id)
+        for open_id in (session_id, *sides):
+            opened = self.active(open_id)
+            if opened is None:
+                continue
+            if opened.attached or not opened.service.is_evictable():
+                raise coded(
+                    SessionDirectoryError("wait until the session is idle, with nothing running in the background", kind="conflict"),
+                    "error.move_busy",
+                )
+            opened.service.persist()
+        old = self._saved_context(session_id)
+        if old.environment == environment:
+            raise SessionDirectoryError("the session works there already", kind="conflict")
+        worktree = self.worktrees.path_of(session_id)
+        fresh = environment == "worktree" and not worktree.is_dir() and not old.branch_name
+        with self._holding(session_id, self.project_root, worktree):
+            if environment == "local":
+                self._close_host(old.execution_root.resolve())
+            try:
+                new = self.worktrees.move(session_id, old, environment, carry=carry)
+            except WorktreeError as exc:
+                raise SessionDirectoryError(str(exc), kind="conflict") from exc
+            for side_id in sides:
+                self._close_side(side_id)
+            self._closed_context(session_id)
+            for saved_id in (session_id, *sides):
+                with self._while_closed(saved_id):
+                    saved = self._load(saved_id)
+                    saved.relocate(new)
+                    if saved.message_records:
+                        saved.append_message({"role": "user", "content": moved_message(
+                            environment, old.execution_root, new.execution_root, branch=new.branch_name or "", carried=carry,
+                        )}, source=SESSION_MOVED_SOURCE)
+                    self.checkpoints.save(saved)
+        if fresh:
+            with self._lock:
+                self._unprepared.add(session_id)
+
+    @contextmanager
+    def _holding(self, session_id: str, *roots: Path) -> Iterator[None]:
+        """Keep everybody from working in these directories; refuses when somebody does."""
+        at_once = threading.Event()
+        at_once.set()
+        leases = []
+        try:
+            for root in roots:
+                try:
+                    leases.append(self.coordinator.acquire(
+                        root, kind="move", holder_id=f"move:{session_id}", session_id=session_id,
+                        label=f"session {session_id}", cancel=at_once,
+                    ))
+                except DirectoryWaitCancelled as exc:
+                    raise coded(
+                        SessionDirectoryError(f"somebody is working in {root}", kind="conflict"),
+                        "error.move_in_use", path=root,
+                    ) from exc
+            yield
+        finally:
+            for lease in leases:
+                lease.release()
+
     @contextmanager
     def _released(self, session_id: str, reason: str) -> Iterator[ArchiveResult]:
         """Close a session, give back its execution directory, and keep everyone from opening it meanwhile."""
@@ -1273,6 +1355,25 @@ class SessionDirectory:
         with self._while_closed(session_id):
             yield self._release(session_id, context)
 
+    def _close_host(self, root: Path) -> None:
+        """End what runs the schedules of a worktree that is about to go."""
+        with self._lock:
+            host = self._hosts.get(root)
+        if host is None:
+            return
+        if host.has_active_work():
+            raise SessionDirectoryError(
+                "worktree is still referenced by an active automation host",
+                kind="busy",
+            )
+        if not host.close():
+            raise SessionDirectoryError(
+                "worktree automation host is still closing", kind="busy",
+            )
+        with self._lock:
+            if self._hosts.get(root) is host:
+                self._hosts.pop(root, None)
+
     def _closed_context(self, session_id: str) -> ProjectContext:
         """Close the session if it runs here. Returns where it worked."""
         with self._lock:
@@ -1287,19 +1388,22 @@ class SessionDirectory:
                         kind="busy",
                     )
         else:
-            try:
-                saved = self.checkpoints.load(session_id)
-            except CheckpointError as exc:
-                raise SessionDirectoryError(str(exc), kind="not_found") from exc
-            context = ProjectContext(
-                project_root=saved.project_root or self.project_root,
-                execution_root=saved.workspace_dir,
-                environment=saved.environment,
-                base_commit=saved.base_commit,
-                base_branch=saved.base_branch,
-                branch_name=saved.branch_name,
-            )
+            context = self._saved_context(session_id)
         return context
+
+    def _saved_context(self, session_id: str) -> ProjectContext:
+        try:
+            saved = self.checkpoints.load(session_id)
+        except CheckpointError as exc:
+            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        return ProjectContext(
+            project_root=saved.project_root or self.project_root,
+            execution_root=saved.workspace_dir,
+            environment=saved.environment,
+            base_commit=saved.base_commit,
+            base_branch=saved.base_branch,
+            branch_name=saved.branch_name,
+        )
 
     def _release(self, session_id: str, context: ProjectContext) -> ArchiveResult:
         """Give back the execution directory of a closed session, refusing while it is in use."""
@@ -1310,9 +1414,10 @@ class SessionDirectory:
                 item.session_id for item in self._sessions.values()
                 if item.execution_root == root
             ]
-            host = self._hosts.get(root)
         if context.environment != "worktree":
             # A checkout is never removed, and its host runs the schedules of the project: leave both.
+            if context.branch_name:
+                self.worktrees.remove_left_behind(session_id)
             return self.worktrees.archive(context)
         if users:
             raise SessionDirectoryError(
@@ -1324,19 +1429,7 @@ class SessionDirectory:
             raise SessionDirectoryError(
                 "worktree still has an executing task", kind="busy",
             )
-        if host is not None:
-            if host.has_active_work():
-                raise SessionDirectoryError(
-                    "worktree is still referenced by an active automation host",
-                    kind="busy",
-                )
-            if not host.close():
-                raise SessionDirectoryError(
-                    "worktree automation host is still closing", kind="busy",
-                )
-            with self._lock:
-                if self._hosts.get(root) is host:
-                    self._hosts.pop(root, None)
+        self._close_host(root)
         lock = host_lock(task_db_path(self.project_root), root)
         try:
             lock.acquire()

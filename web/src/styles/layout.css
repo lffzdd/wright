@@ -136,6 +136,8 @@
 .branch-pill { background: var(--hover); border-color: transparent; font-family: var(--font-mono); }
 .conversation-head .branch-pill { flex: 0 1 auto; min-width: 0; overflow: hidden; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--hover); font: 12px var(--font-mono); color: var(--text-secondary); }
 .conversation-head .branch-pill > svg { flex: none; }
+.conversation-head button.branch-pill { cursor: pointer; }
+.conversation-head button.branch-pill:hover, .conversation-head button.branch-pill[aria-expanded="true"] { color: var(--text-primary); }
 .conversation-head .branch-pill > span:first-of-type { flex: 0 1 auto; min-width: 3ch; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: inherit; }
 .conversation-head .branch-pill .dirty { flex: 0 50 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; background: transparent; color: var(--warning); font-family: var(--font-sans); }
 /* Folded step group: a thinking-style summary line. */

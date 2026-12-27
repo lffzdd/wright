@@ -293,7 +293,19 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     },
   } : undefined;
 
+  /** Lets a session go on in the project checkout or in a worktree; the server opens it there. */
+  const move = async (sessionId: string, environment: "local" | "worktree", carry: boolean) => {
+    try {
+      await api.moveSession(sessionId, environment, carry);
+      list.showSession(sessionId, true);
+      refreshLater();
+    } catch (error) {
+      fail(error);
+    }
+  };
+
   return {
+    move,
     beginTurn, resumeSelected, changeModel, changeEffort, updatePolicy, startPlan, archiveSession, restoreSession,
     deleteSession, closeSession, renameSession, selectSession, findSession, messageActions,
   };

@@ -24,6 +24,15 @@ The commands run in the new worktree, outside the sandbox. Their output opens th
 
 Commands that come with a repository need your approval first, and again when they change. In a terminal, `wright worktrees` shows them, and `wright worktrees trust` or `wright worktrees distrust` answers.
 
+## Move a session
+
+Click the branch name at the top of an idle session:
+
+- **Move to an isolated worktree** frees the project directory. The session goes on in its own directory and branch, with the uncommitted changes unless you leave them behind. The project directory returns to the branch it was on.
+- **Move to this checkout** switches the project directory to the session's branch and brings its uncommitted changes, so you can try them there. The project directory must have no uncommitted changes of its own.
+
+The conversation continues, and moving back uses the same worktree. Ignored files such as `.env` stay where they are. If a move is not possible, Wright says why and leaves both directories as they were.
+
 ## Review before committing
 
 Open **Changes**. The Git view includes everyone's uncommitted edits in this checkout. A partially staged file appears twice. Inspect both diffs and check **all staged changes** before committing. Discarding unstaged changes restores the index version and can delete new files.

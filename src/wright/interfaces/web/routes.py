@@ -85,6 +85,12 @@ class RewindRequest(BaseModel):
     files_revision: str | None = None
 
 
+class MoveRequest(BaseModel):
+    environment: Literal["local", "worktree"]
+    # Whether what is not committed goes along when it leaves the project checkout.
+    carry: bool = True
+
+
 class ForkRequest(BaseModel):
     # Omitted: copy the whole conversation.
     message_id: str | None = None
@@ -402,6 +408,15 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         _require_auth(request, auth)
         try:
             return manager.fork(session_id, body.message_id).snapshot()
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/move")
+    def move_session(session_id: str, body: MoveRequest, request: Request) -> dict[str, Any]:
+        """Let it go on in the project checkout or in a worktree of its own."""
+        _require_auth(request, auth)
+        try:
+            return manager.move(session_id, body.environment, carry=body.carry).snapshot()
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 

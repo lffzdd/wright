@@ -11,7 +11,10 @@ import pytest
 from tests.test_session_switching import model as model_fixture
 from tests.test_worktrees import _git, _repo
 from wright.application.composition.stores import project_worktrees, worktree_setup
-from wright.application.session.directory import SessionDirectory
+from wright.application.session.directory import SessionDirectory, SessionDirectoryError
+from wright.application.workspace.timeline import project_timeline
+from wright.common.errors import error_display
+from wright.domain.model.session.moved import SESSION_MOVED_SOURCE
 from wright.domain.model.session.user_command import USER_COMMAND_SOURCE
 from wright.domain.model.workspace.worktree import WorktreeError
 from wright.infrastructure.workspace.worktree_files import included_files
@@ -179,10 +182,21 @@ def ran(opened):
     return [str(item.message["content"]) for item in records if item.source == USER_COMMAND_SOURCE]
 
 
-def notes(opened):
+def until(true):
+    deadline = time.monotonic() + 15
+    while not true():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+def until_idle(opened):
+    until(opened.service.is_evictable)
+
+
+def notes(opened, count=1):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
-        if found := ran(opened):
+        if len(found := ran(opened)) >= count:
             return found
         time.sleep(0.02)
     raise AssertionError("the commands did not run")
@@ -227,6 +241,67 @@ def test_unanswered_commands_do_not_run(directory, root):
     time.sleep(0.3)
     assert ran(opened) == [] and not (opened.execution_root / "ran").exists()
     assert "touch ran" in waiting_text(opened.service)
+
+
+def test_a_session_moves_and_goes_on(directory, root):
+    opened = directory.open(environment="local", interaction_broker=InteractionHub())
+    session_id = opened.session_id
+    opened.service.run_user_command("echo hello > new.txt")
+    notes(opened)
+    worktree_setup(root).save(["touch prepared"], [])
+    until_idle(opened)
+
+    directory.move(session_id, "worktree")
+    moved = directory.open(resume=session_id, interaction_broker=InteractionHub())
+    notes(moved, 2)
+    until_idle(moved)
+
+    assert moved.execution_root == directory.worktrees.path_of(session_id)
+    assert (moved.execution_root / "new.txt").is_file() and (moved.execution_root / "prepared").is_file()
+    assert not (root / "new.txt").exists()
+    [note] = [item for item in moved.runtime.session_state.message_records if item.source == SESSION_MOVED_SOURCE]
+    assert str(moved.execution_root) in note.message["content"]
+    [shown] = [item for item in project_timeline(moved.runtime.session_state) if item["kind"] == "moved"]
+    assert (shown["environment"], shown["branch"]) == ("worktree", f"wright/{session_id}")
+
+    directory.move(session_id, "local")
+    back = directory.open(resume=session_id, interaction_broker=InteractionHub())
+    assert back.execution_root == root and (root / "new.txt").is_file()
+    assert _git(root, "branch", "--show-current") == f"wright/{session_id}"
+    assert len(ran(back)) == 2  # made ready once
+
+    # A copy does not take the branch along, and archiving removes what was left behind.
+    assert directory.checkpoints.load(directory.fork(session_id)).branch_name is None
+    left = directory.worktrees.path_of(session_id)
+    assert left.is_dir()
+    (root / "new.txt").unlink()
+    directory.archive(session_id)
+    assert not left.exists() and _git(root, "branch", "--list", f"wright/{session_id}")
+
+
+def test_a_refused_move_leaves_the_session_open(directory, root):
+    opened = directory.open(environment="worktree", interaction_broker=InteractionHub())
+    put(root, "tracked.txt", "mine")
+    with pytest.raises(SessionDirectoryError) as caught:
+        directory.move(opened.session_id, "local")
+    assert error_display(caught.value)[0] == "error.move_dirty"
+    assert directory.active(opened.session_id) is opened
+
+
+def test_nobody_is_moved_from_under_running_work(directory, root):
+    opened = directory.open(environment="local", interaction_broker=InteractionHub())
+    other = directory.open(environment="local", interaction_broker=InteractionHub())
+    lease = directory.coordinator.acquire(root, kind="turn", holder_id="x", session_id=other.session_id, label="session x")
+    with pytest.raises(SessionDirectoryError) as caught:
+        directory.move(opened.session_id, "worktree")
+    lease.release()
+    assert caught.value.display_code == "error.move_in_use"
+    opened.service.run_user_command("sleep 5")
+    until(lambda: not opened.service.is_evictable())
+    with pytest.raises(SessionDirectoryError) as caught:
+        directory.move(opened.session_id, "worktree")
+    assert caught.value.display_code == "error.move_busy"
+    opened.service.stop_current()
 
 
 def test_the_branch_it_came_from_is_saved(directory, root):

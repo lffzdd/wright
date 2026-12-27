@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.core.paths import user_instructions_path
@@ -74,12 +75,12 @@ class FakeManager:
         pass
 
 
-def _authenticated_client(tmp_path):
+def _authenticated_client(tmp_path, manager=None):
     static = tmp_path / "static"
     static.mkdir(parents=True)
     (static / "index.html").write_text("<main>Wright</main>")
     auth = BootstrapAuth("bootstrap-secret")
-    client = TestClient(create_app(FakeManager(), auth, static_dir=static))
+    client = TestClient(create_app(manager or FakeManager(), auth, static_dir=static))
     response = client.post(
         "/api/v1/auth/exchange",
         json={"token": "bootstrap-secret"},
@@ -150,6 +151,42 @@ def test_websocket_replays_events_after_authenticated_connect(tmp_path):
         event = websocket.receive_json()
         assert event["type"] == "system.notice"
         assert event["seq"] == 1
+
+
+def test_a_stream_ends_when_its_session_is_closed(tmp_path):
+    """The page then connects to the session that was opened in its place."""
+    manager = FakeManager()
+    client, _auth = _authenticated_client(tmp_path, manager)
+    with client.websocket_connect(
+        "/api/v1/sessions/session/stream?last_seq=0", headers={"origin": "http://testserver"},
+    ) as websocket:
+        websocket.receive_json()
+        manager.handle.closed = True
+        with pytest.raises(WebSocketDisconnect) as ended:
+            websocket.receive_json()
+    assert ended.value.code == 1012
+
+
+def test_move_endpoint_opens_the_session_there_or_says_why_not(tmp_path):
+    manager = FakeManager()
+    client, _auth = _authenticated_client(tmp_path, manager)
+    asked = []
+
+    def move(session_id, environment, *, carry):
+        asked.append((session_id, environment, carry))
+        if environment == "local":
+            raise RuntimeManagerError("2 uncommitted changes", status_code=409)
+        return manager.handle
+
+    manager.move = move
+    headers = {"origin": "http://testserver"}
+    url = "/api/v1/sessions/session/move"
+    moved = client.post(url, json={"environment": "worktree", "carry": False}, headers=headers)
+    assert moved.status_code == 200 and "stream_id" in moved.json()
+    refused = client.post(url, json={"environment": "local"}, headers=headers)
+    assert refused.status_code == 409 and "2 uncommitted changes" in refused.text
+    assert client.post(url, json={"environment": "elsewhere"}, headers=headers).status_code == 422
+    assert asked == [("session", "worktree", False), ("session", "local", True)]
 
 
 def test_set_model_endpoint(tmp_path):

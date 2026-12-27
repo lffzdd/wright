@@ -37,7 +37,8 @@ import { CapabilityTopbar } from "./components/panels/CapabilityTopbar";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { SidebarResizeHandle } from "./components/session/SidebarResizeHandle";
 import type { SectionId } from "./components/panels/settings/entries";
-import { BranchChip, ConversationHeader, RailToggle } from "./components/session/ConversationHeader";
+import { ConversationHeader, RailToggle } from "./components/session/ConversationHeader";
+import { SessionBranch } from "./components/session/SessionBranch";
 import { WelcomePane } from "./components/session/WelcomePane";
 import { SessionTerminal } from "./components/terminal/SessionTerminal";
 import { useShellsBusy } from "./components/terminal/useShellsBusy";
@@ -206,10 +207,9 @@ export default function App() {
     shortcut={resolvedShortcut("sidebar", ui.shortcuts)} onToggle={toggleRail} />;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
-  const branchChip = <BranchChip branch={git.branch} uncommitted={git.uncommitted} />;
+  const branchChip = <SessionBranch session={state?.session} repo={project?.git} git={git} move={actions.move} />;
   const inspectorToggle = selected
-    ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) }
-    : undefined;
+    ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) } : undefined;
   const navRow = (target: Exclude<Page, null>, NavIcon: typeof Brain) => {
     const count = capabilityCounts[target];
     return <button type="button" className={`nav-row${page === target ? " selected" : ""}`} aria-current={page === target ? "page" : undefined} onClick={() => { setPage(target); setRailOpen(false); }}><NavIcon size={14} />{tr(`web.${target}`)}{count !== null && count > 0 && <span className="nav-count">{count}</span>}</button>;

@@ -247,6 +247,9 @@ export const api = {
   ),
   rewind: (id: string, body: { message_id: string; command_id: string; prompt?: string; files_revision?: string }) => json<Record<string, unknown>>(`/api/v1/sessions/${id}/rewind`, { method: "POST", body: JSON.stringify(body) }),
   fork: (id: string, messageId?: string) => json<Snapshot>(`/api/v1/sessions/${id}/fork`, { method: "POST", body: JSON.stringify(messageId ? { message_id: messageId } : {}) }),
+  moveSession: (id: string, environment: "local" | "worktree", carry: boolean) => json<Snapshot>(
+    `/api/v1/sessions/${id}/move`, { method: "POST", body: JSON.stringify({ environment, carry }) },
+  ),
   setEffort: (id: string, effort: ReasoningEffort) => json<SessionSummary>(`/api/v1/sessions/${id}/effort`, { method: "POST", body: JSON.stringify({ effort }) }),
   setModel: (id: string, model: string) => json<SessionSummary>(`/api/v1/sessions/${id}/model`, { method: "POST", body: JSON.stringify({ model }) }),
   commandStatus: (id: string, commandId: string) => json<{ command_id: string; status: string }>(`/api/v1/sessions/${id}/commands/${commandId}`),

@@ -10,6 +10,7 @@ from ...core.git import git_command, head_branch
 from ...core.paths import project_id, wright_home
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.model.workspace.worktree import ArchiveResult, WorktreeError
+from .handoff import to_checkout, to_worktree
 from .worktree_files import copy_included
 
 MAX_BRANCHES = 200
@@ -77,12 +78,7 @@ class WorktreeManager:
             return ProjectContext.local(self.project_root)
         base_commit = self._start(branch) if branch else self.current_head
         branch_name = f"wright/{session_id}"
-        destination = (
-            wright_home()
-            / "worktrees"
-            / project_id(self.project_root)
-            / session_id
-        ).resolve()
+        destination = self.path_of(session_id)
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists():
             raise WorktreeError(f"worktree path already exists: {destination}")
@@ -104,6 +100,27 @@ class WorktreeManager:
             branch_name=branch_name,
             base_branch=branch or head_branch(self.project_root),
         )
+
+    def path_of(self, session_id: str) -> Path:
+        """Where the worktree of a session is, or would be."""
+        return (wright_home() / "worktrees" / project_id(self.project_root) / session_id).resolve()
+
+    def move(self, session_id: str, context: ProjectContext, environment: str, *, carry: bool = True) -> ProjectContext:
+        """Take a session with its branch and uncommitted work to the project checkout, or to a worktree of its own."""
+        if not self.is_git:
+            raise WorktreeError("workspace is not a git repository")
+        if environment == "worktree":
+            return to_worktree(
+                self.project_root, context, self.path_of(session_id), lambda: self.create(session_id), carry=carry,
+            )
+        self.validate(context)
+        return to_checkout(self.project_root, context)
+
+    def remove_left_behind(self, session_id: str) -> None:
+        """Remove the worktree a session moved out of, unless somebody worked there since."""
+        path = self.path_of(session_id)
+        if path.is_dir() and head_branch(path) is None and not _git(path, "status", "--porcelain", check=False):
+            _git(self.project_root, "worktree", "remove", str(path), check=False)
 
     def validate(self, context: ProjectContext) -> None:
         """Reject a worktree context that Wright did not create for this project."""

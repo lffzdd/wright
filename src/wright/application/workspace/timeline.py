@@ -20,6 +20,7 @@ from ...domain.model.session import (
     DelegatedTranscript,
     compact_summary_text,
 )
+from ...domain.model.session.moved import SESSION_MOVED_SOURCE, moved_fields
 from ...domain.model.session.side import MAIN_CONVERSATION_SOURCE
 from ...domain.model.session.user_command import USER_COMMAND_SOURCE, parse_user_command
 from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
@@ -71,6 +72,9 @@ def project_timeline(
             command = parse_user_command(message.get("content"))
             if command is not None:
                 items.append({**command.item(), "order": index})
+        elif source == SESSION_MOVED_SOURCE:
+            if (moved := moved_fields(message.get("content"))) is not None:
+                items.append({"id": getattr(record, "id", f"moved:{index}"), "kind": "moved", **moved, "order": index})
         elif source == WAKE_SOURCE:
             items.append({
                 "id": getattr(record, "id", f"wake:{index}"), "kind": "wake",
@@ -282,8 +286,8 @@ def _turn_positions(items: list[dict[str, Any]]) -> list[int]:
 
 
 def _turn_end(items: list[dict[str, Any]], end: int) -> int:
-    """A turn ends before a compaction marker or a command of the person that follows it; those belong to no turn."""
-    while end > 0 and items[end - 1].get("kind") in {"compaction", "command"}:
+    """A turn ends before a compaction marker, a move or a command of the person after it; those belong to no turn."""
+    while end > 0 and items[end - 1].get("kind") in {"compaction", "command", "moved"}:
         end -= 1
     return end
 

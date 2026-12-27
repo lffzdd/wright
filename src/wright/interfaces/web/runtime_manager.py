@@ -559,6 +559,15 @@ class RuntimeManager:
             interaction_mode=None, permission_mode=None, execution_mode=None,
         )
 
+    def move(self, session_id: str, environment: str, *, carry: bool = True) -> SessionHandle | AttachedHandle:
+        """Let a session go on in the project checkout or in a worktree, and open it there."""
+        directory = self._owning_directory(session_id)
+        try:
+            directory.move(session_id, environment, carry=carry)
+        except SessionDirectoryError as exc:
+            raise RuntimeManagerError(str(exc), status_code=404 if exc.kind == "not_found" else 409) from exc
+        return self._open_on(directory, environment=None, model=None, prompt=None, resume=session_id)
+
     def _owning_directory(self, session_id: str) -> SessionDirectory:
         with self._lock:
             handle = self._handles.get(session_id)

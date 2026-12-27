@@ -107,7 +107,7 @@ def _scripted_open_runtime(session_id: str, root: Path, host, broker, publisher)
     runtime.interaction_broker = broker
     if publisher is not None:
         runtime.publisher = publisher
-    runtime.project_context = SimpleNamespace(execution_root=root, environment="local")
+    runtime.project_context = SimpleNamespace(execution_root=root, environment="local", branch_name=None)
     return runtime
 
 
