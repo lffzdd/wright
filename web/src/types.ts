@@ -819,35 +819,38 @@ export type PermissionDefaultsView = {
   read_only_commands?: boolean;
 };
 
-export type KnowledgeFile =
-  | { path: string; status: "indexed"; chunks: number }
-  | { path: string; status: "skipped"; reason: "too_large" | "binary" | "unreadable" };
-
+/** Documents of the open project, or of all of them. */
+export type KnowledgeWhere = "project" | "everywhere";
+export type KnowledgeSourceView = {
+  id: string;
+  /** `path` is read where it is; `file` and `page` are Wright's copies. */
+  kind: "path" | "file" | "page";
+  name: string; path: string; folder: boolean; url?: string;
+  /** Seconds since 1970. */
+  fetched: number | null;
+  size: number | null;
+  state: "ready" | "working" | "waiting" | "problem"; reason: string;
+  documents: number; passages: number;
+  /** Files of a folder that cannot be searched; `skipped_count` counts them all. */
+  skipped: Array<{ path: string; reason: string }>; skipped_count: number;
+};
+export type KnowledgeScopeView = {
+  sources: KnowledgeSourceView[]; truncated: boolean;
+  job: { running: boolean; done: number; total: number; error: string };
+};
 export type KnowledgeStatusView = {
-  enabled: boolean;
-  ready: boolean;
-  search: "keyword" | "hybrid";
-  /** Why a configured embedding model is not used; indexed when every chunk has its vectors. */
-  embedding?: { model: string; problem: string; indexed: boolean };
-  rerank?: { model: string; problem: string; active: boolean };
-  index: { path: string; exists: boolean; documents: number; chunks: number };
-  files?: KnowledgeFile[];
-  sources: Array<{ entry: string; path: string; ok: boolean; reason: "" | "missing" | "outside_project" }>;
+  enabled: boolean; search: "keyword" | "hybrid";
+  embedding: { model: string; problem: string };
+  rerank: { model: string; problem: string; active: boolean };
+  /** Null without an open project. */
+  project: KnowledgeScopeView | null;
+  everywhere: KnowledgeScopeView;
 };
-
 export type KnowledgeHitView = {
-  content: string; score: number; source: string; line: number | null;
-  chunk_index: number | null; chunk_total: number | null;
+  content: string; score: number; source: string; line: number | null; page?: number;
+  chunk_index: number | null; chunk_total: number | null; methods: Array<"keyword" | "vector">;
 };
-
-export type KnowledgeSearchView = {
-  mode: "keyword" | "hybrid"; reranked?: boolean; note: string; hits: KnowledgeHitView[];
-};
-
-export type KnowledgeRebuildView = {
-  report: { added: string[]; updated: string[]; removed: string[]; unchanged: number; truncated: boolean };
-  status: KnowledgeStatusView;
-};
+export type KnowledgeSearchView = { mode: "keyword" | "hybrid"; reranked: boolean; note: string; hits: KnowledgeHitView[] };
 
 export type MemorySummaryView = {
   facts: number;

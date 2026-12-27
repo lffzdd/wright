@@ -10,9 +10,13 @@ class DocumentTextExtractor(Protocol):
 
     #: Lower-case file suffixes this extractor reads, such as ``.pdf``.
     suffixes: frozenset[str]
+    #: The file type its text is split into passages as; ``.md`` when it keeps headings.
+    text_suffix: str
+    #: Whether ``[page N]`` lines in the text say where each page starts.
+    paged: bool
 
     def extract(self, data: bytes) -> str:
-        """The document's text; raises ValueError when it cannot be read."""
+        """The document's text; empty when there is none, and ValueError when it cannot be read."""
         ...
 
 

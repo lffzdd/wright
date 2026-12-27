@@ -39,7 +39,7 @@ def test_settings_reopening_and_failed_save(page):
     timeout.press("Enter")
     expect(dialog.get_by_role("alert")).to_contain_text("at least 0")
     expect(dialog.locator(".set-head .set-saved.show")).to_have_count(0)
-    for section in ("Models", "MCP servers", "Context & cost", "Memory", "Knowledge search", "Advanced"):
+    for section in ("Models", "MCP servers", "Context & cost", "Memory", "Knowledge", "Advanced"):
         dialog.get_by_role("tab", name=section, exact=True).click()
         expect(dialog.get_by_role("tabpanel", name=section, exact=True)).to_be_visible()
     dialog.get_by_role("button", name="Close settings").click()

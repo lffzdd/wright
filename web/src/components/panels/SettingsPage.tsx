@@ -10,7 +10,7 @@ import {
 } from "./settings/entries";
 import { SettingRow, useSettingText } from "./settings/fields";
 import { contextEntries, modelsEntries } from "./settings/ModelsSection";
-import { advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries, memorySwitch } from "./settings/OtherSections";
+import { advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries, sectionSwitch } from "./settings/OtherSections";
 import { permissionsEntries } from "./settings/PermissionsSection";
 import {
   useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useReloadOnChange, useSecrets, useSkillSwitches,
@@ -100,6 +100,7 @@ export function SettingsPage({
   const ctx: SectionContext = {
     tr, projectId, searching: Boolean(needle), providersFirst, runtime, run: status.run, field,
     secrets, permissions, skills, mcp, plugins, hooks, showKeys, liveMcp, onOpenMemory, onOpenSkills,
+    openSection: (id) => go(id),
     configurationApplied: () => {
       runtime.reload();
       permissions.reload();
@@ -155,7 +156,7 @@ export function SettingsPage({
   };
   return <SettingsFrame
     shown={shown} section={section} title={title} notice={status.notice} search={search} searching={Boolean(needle)}
-    control={!needle && section === "memory" ? memorySwitch(ctx) : undefined}
+    control={!needle && (section === "memory" || section === "knowledge") ? sectionSwitch(ctx, section) : undefined}
     onEscape={escape} onClose={onClose}
     navigation={<div className="set-tabs" role="tablist" aria-orientation="vertical" onKeyDown={(event) => {
       const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];

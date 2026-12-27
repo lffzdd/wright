@@ -55,17 +55,20 @@ function baseView(overrides: Record<string, Partial<RuntimeSetting>> = {}, envAc
   };
 }
 
+const idle = { running: false, done: 0, total: 0, error: "" };
+const knowledge: KnowledgeStatusView = {
+  enabled: true, search: "keyword", embedding: { model: "", problem: "" }, rerank: { model: "", problem: "", active: false },
+  project: { truncated: false, job: idle, sources: [{
+    id: "setting:docs", kind: "path", name: "docs", path: "/repo/docs", folder: true, fetched: null, size: null,
+    state: "ready", reason: "", documents: 3, passages: 12, skipped: [], skipped_count: 0,
+  }] },
+  everywhere: { truncated: false, job: idle, sources: [] },
+};
+
 type Call = { url: string; method: string; body?: unknown };
 
 function stubApi({
   settings = baseView(),
-  knowledgeStatuses = [{
-    enabled: true,
-    ready: true,
-    search: "keyword",
-    index: { path: "/home/.wright/projects/p/knowledge.sqlite3", exists: false, documents: 0, chunks: 0 },
-    sources: [{ entry: "docs", path: "/repo/docs", ok: true, reason: "" }],
-  }],
   memorySummary = {
     facts: 4, episodes: 2, commitments: 1, storage_dir: "/home/.wright/memory", scope: "project",
   },
@@ -73,11 +76,9 @@ function stubApi({
 }: {
   permissions?: Partial<PermissionDefaultsView>;
   settings?: RuntimeSettingsView;
-  knowledgeStatuses?: KnowledgeStatusView[];
   memorySummary?: MemorySummaryView;
 } = {}) {
   const calls: Call[] = [];
-  let knowledgeIdx = 0;
   const secretsPayload: SecretsView = {
     path: "/home/.wright/.env",
     secrets: [{ name: "SILICONFLOW_API_KEY", group: "knowledge", source: "file" }],
@@ -108,9 +109,8 @@ function stubApi({
       response = { key: "keys", path: "/home/.wright/.env", exists: true, masked: true,
         text: "OPENAI_API_KEY=••••••••1234\n", truncated: false };
     }
-    else if (url.includes("/settings/knowledge/status")) {
-      response = knowledgeStatuses[Math.min(knowledgeIdx, knowledgeStatuses.length - 1)];
-      knowledgeIdx += 1;
+    else if (url.includes("/settings/knowledge/")) {
+      response = knowledge;
     } else if (url.includes("/settings/memory/summary")) response = memorySummary;
     else if (url.includes("/settings/providers")) response = { id: "siliconflow", name: "SiliconFlow", status: "ready" };
     else if (url.includes("/settings/configuration")) {
@@ -130,29 +130,14 @@ const openSection = (name: string) =>
 beforeEach(() => setLocale("en"));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); setLocale("en"); });
 
-it("shows each indexed path, what the index holds, and no embedding key", async () => {
-  const status: KnowledgeStatusView = {
-    enabled: true,
-    ready: true,
-    search: "keyword",
-    index: { path: "/home/.wright/projects/p/knowledge.sqlite3", exists: true, documents: 3, chunks: 12 },
-    sources: [
-      { entry: "docs", path: "/repo/docs", ok: true, reason: "" },
-      { entry: "../notes", path: "/notes", ok: false, reason: "outside_project" },
-    ],
-  };
-  stubApi({
-    settings: baseView({ "knowledge.enabled": { value: true, user_value: true, source: "user" } }),
-    knowledgeStatuses: [status],
-  });
+it("shows the documents once the knowledge base is on", async () => {
+  stubApi({ settings: baseView({ "knowledge.enabled": { value: true, user_value: true, source: "user" } }) });
   const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
-  openSection("Knowledge search");
+  openSection("Knowledge");
 
-  expect(await screen.findByText("Ready for knowledge_search")).toBeTruthy();
-  expect(screen.getByText(/3 documents, 12 passages indexed/)).toBeTruthy();
-  expect(screen.getByText("Outside the project, ignored")).toBeTruthy();
-  expect(container.querySelector('[data-setting="knowledge.paths"]')).toBeTruthy();
-  expect(container.querySelector('[data-secret="SILICONFLOW_API_KEY"]')).toBeNull();
+  expect(await screen.findByText("Folder · 3 documents")).toBeTruthy();
+  expect(screen.getByRole("switch", { name: "Knowledge base" }).getAttribute("aria-checked")).toBe("true");
+  expect(container.querySelector('[data-setting="knowledge.paths"]')).toBeNull();
 });
 
 it("lists the kinds of memory with their counts and opens the page on one", async () => {

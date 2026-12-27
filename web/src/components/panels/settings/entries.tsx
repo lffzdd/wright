@@ -12,7 +12,7 @@ import type { Run, RuntimeSettingsState } from "./useRuntimeSettings";
 export const SECTION_ICONS = {
   general: "sliders", appearance: "brush", models: "cpu", permissions: "shield", tools: "terminal",
   mcp: "plug", plugins: "box", shortcuts: "keyboard", usage: "card",
-  context: "gauge", memory: "sparkle", knowledge: "search", advanced: "wrench", about: "info",
+  context: "gauge", memory: "sparkle", knowledge: "book", advanced: "wrench", about: "info",
 } as const satisfies Record<string, IconName>;
 export type SectionId = keyof typeof SECTION_ICONS;
 export const SECTION_GROUPS: ReadonlyArray<{ id: string; sections: readonly SectionId[] }> = [
@@ -40,6 +40,7 @@ export type SectionContext = {
   configurationApplied: () => void;
   onOpenMemory?: (kind: MemoryKind) => void;
   onOpenSkills?: () => void;
+  openSection: (section: SectionId) => void;
   searching: boolean;
   /** Nothing was connected when Settings opened: providers come before the roles their models take. */
   providersFirst: boolean;

@@ -1,10 +1,10 @@
 """The knowledge index in one SQLite file: FTS5 keyword search plus optional vectors.
 
-FTS5 uses the trigram tokenizer, so text without spaces (Chinese, Japanese)
-matches by substring as well as English does. A query is split into words;
-words of three or more characters, and every three-character piece of a CJK
-run, are OR'ed and ranked by BM25. A query whose words are all shorter falls
-back to ``LIKE``.
+The keyword index holds each passage as the words ``lexical.tokenize`` makes of
+it: identifiers in parts, and text without spaces (Chinese, Japanese) as pairs
+of characters. So a question finds a passage that shares some of its words.
+A query's words are OR'ed and ranked by BM25; one that matches none of them
+falls back to ``LIKE``, which finds a part of a word.
 
 Vectors are stored as float32 blobs and compared in Python. That is fine for
 the few thousand chunks a project's documents make; a larger index wants a
@@ -27,38 +27,33 @@ from pathlib import Path
 
 from ...core.sqlite_wal import use_wal
 from ...domain.model.knowledge import KnowledgeChunk, StoredDocument
+from ...domain.policy.memory.lexical import tokenize
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 _LIKE_LIMIT = 200
-_CJK = r"぀-ヿ㐀-䶿一-鿿가-힯豈-﫿"
-_RUNS = re.compile(f"[{_CJK}]+|[^\\W_{_CJK}]+")
+_MAX_TERMS = 64
+_WORDS = re.compile(r"\w+")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS documents (
-    path TEXT PRIMARY KEY, hash TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL
+    path TEXT PRIMARY KEY, hash TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL,
+    model TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS chunks (
     id INTEGER PRIMARY KEY, path TEXT NOT NULL, idx INTEGER NOT NULL, line INTEGER,
-    content TEXT NOT NULL, embedding BLOB
+    page INTEGER, content TEXT NOT NULL, embedding BLOB
 );
 CREATE INDEX IF NOT EXISTS chunks_path ON chunks(path);
-CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(content, tokenize='trigram');
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(words, tokenize='porter unicode61');
 """
 
 
-def query_terms(query: str) -> tuple[list[str], list[str]]:
-    """Words FTS can match (three characters or more) and the shorter ones."""
-    long: list[str] = []
-    short: list[str] = []
-    for run in _RUNS.findall(query.lower()):
-        if len(run) < 3:
-            short.append(run)
-        elif re.match(f"[{_CJK}]", run):
-            long.extend(run[index:index + 3] for index in range(len(run) - 2))
-        else:
-            long.append(run)
-    return list(dict.fromkeys(long)), list(dict.fromkeys(short))
+def query_terms(query: str) -> list[str]:
+    """The words to look for; single Chinese characters only when there is nothing longer."""
+    terms = list(dict.fromkeys(tokenize(query)))
+    longer = [term for term in terms if len(term) > 1 or term.isascii()]
+    return (longer or terms)[:_MAX_TERMS]
 
 
 class SqliteKnowledgeStore:
@@ -112,9 +107,9 @@ class SqliteKnowledgeStore:
         with self._connect() as db:
             counts = dict(db.execute("SELECT path, COUNT(*) FROM chunks GROUP BY path").fetchall())
             return {
-                path: StoredDocument(path, digest, size, mtime_ns, counts.get(path, 0))
-                for path, digest, size, mtime_ns in db.execute(
-                    "SELECT path, hash, size, mtime_ns FROM documents"
+                path: StoredDocument(path, digest, size, mtime_ns, counts.get(path, 0), model)
+                for path, digest, size, mtime_ns, model in db.execute(
+                    "SELECT path, hash, size, mtime_ns, model FROM documents"
                 )
             }
 
@@ -122,17 +117,18 @@ class SqliteKnowledgeStore:
         with self._connect() as db:
             self._delete(db, [document.path])
             db.execute(
-                "INSERT INTO documents (path, hash, size, mtime_ns) VALUES (?, ?, ?, ?)",
-                (document.path, document.hash, document.size, document.mtime_ns),
+                "INSERT INTO documents (path, hash, size, mtime_ns, model) VALUES (?, ?, ?, ?, ?)",
+                (document.path, document.hash, document.size, document.mtime_ns, document.model),
             )
             for chunk in chunks:
                 blob = array("f", chunk.embedding).tobytes() if chunk.embedding else None
                 cursor = db.execute(
-                    "INSERT INTO chunks (path, idx, line, content, embedding) VALUES (?, ?, ?, ?, ?)",
-                    (document.path, chunk.index, chunk.line, chunk.content, blob),
+                    "INSERT INTO chunks (path, idx, line, page, content, embedding) VALUES (?, ?, ?, ?, ?, ?)",
+                    (document.path, chunk.index, chunk.line, chunk.page, chunk.content, blob),
                 )
                 db.execute(
-                    "INSERT INTO chunks_fts (rowid, content) VALUES (?, ?)", (cursor.lastrowid, chunk.content),
+                    "INSERT INTO chunks_fts (rowid, words) VALUES (?, ?)",
+                    (cursor.lastrowid, " ".join(tokenize(chunk.content))),
                 )
 
     def touch_document(self, document: StoredDocument) -> None:
@@ -159,26 +155,27 @@ class SqliteKnowledgeStore:
             db.execute("DELETE FROM documents WHERE path = ?", (path,))
 
     def keyword_search(self, query: str, limit: int) -> list[tuple[KnowledgeChunk, float]]:
-        long, short = query_terms(query)
+        terms = query_terms(query)
+        if not terms:
+            return []
         with self._connect() as db:
-            if long:
-                expression = " OR ".join(f'"{term}"' for term in long)
-                rows = db.execute(
-                    "SELECT c.path, c.idx, c.line, c.content, bm25(chunks_fts) FROM chunks_fts "
-                    "JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? "
-                    "ORDER BY bm25(chunks_fts) LIMIT ?",
-                    (expression, limit),
-                ).fetchall()
-                return [(KnowledgeChunk(path, idx, content, line), -rank) for path, idx, line, content, rank in rows]
-            if not short:
-                return []
-            clauses = " AND ".join("content LIKE ? ESCAPE '\\'" for _ in short)
-            patterns = [f"%{_escape_like(term)}%" for term in short]
             rows = db.execute(
-                f"SELECT path, idx, line, content FROM chunks WHERE {clauses} ORDER BY path, idx LIMIT ?",
-                (*patterns, min(limit, _LIKE_LIMIT)),
+                "SELECT c.path, c.idx, c.line, c.page, c.content, -bm25(chunks_fts) FROM chunks_fts "
+                "JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? "
+                "ORDER BY bm25(chunks_fts) LIMIT ?",
+                (" OR ".join(f'"{term}"' for term in terms), limit),
             ).fetchall()
-            return [(KnowledgeChunk(path, idx, content, line), 1.0) for path, idx, line, content in rows]
+            if not rows:
+                words = _WORDS.findall(query)
+                clauses = " AND ".join("content LIKE ? ESCAPE '\\'" for _ in words)
+                rows = db.execute(
+                    f"SELECT path, idx, line, page, content, 1.0 FROM chunks WHERE {clauses} ORDER BY path, idx LIMIT ?",
+                    (*(f"%{_escape_like(word)}%" for word in words), min(limit, _LIKE_LIMIT)),
+                ).fetchall()
+            return [
+                (KnowledgeChunk(path, idx, content, line, page=page), score)
+                for path, idx, line, page, content, score in rows
+            ]
 
     def vector_search(self, vector: Sequence[float], limit: int) -> list[tuple[KnowledgeChunk, float]]:
         query = list(vector)
@@ -187,8 +184,8 @@ class SqliteKnowledgeStore:
             return []
         scored: list[tuple[KnowledgeChunk, float]] = []
         with self._connect() as db:
-            for path, idx, line, content, blob in db.execute(
-                "SELECT path, idx, line, content, embedding FROM chunks WHERE embedding IS NOT NULL"
+            for path, idx, line, page, content, blob in db.execute(
+                "SELECT path, idx, line, page, content, embedding FROM chunks WHERE embedding IS NOT NULL"
             ):
                 stored = array("f")
                 stored.frombytes(blob)
@@ -198,13 +195,17 @@ class SqliteKnowledgeStore:
                 if not norm:
                     continue
                 score = sum(a * b for a, b in zip(query, stored, strict=True)) / (query_norm * norm)
-                scored.append((KnowledgeChunk(path, idx, content, line), score))
+                scored.append((KnowledgeChunk(path, idx, content, line, page=page), score))
         scored.sort(key=lambda item: item[1], reverse=True)
         return scored[:limit]
 
     def chunk_counts(self) -> dict[str, int]:
         with self._connect() as db:
             return dict(db.execute("SELECT path, COUNT(*) FROM chunks GROUP BY path").fetchall())
+
+    def models(self) -> set[str]:
+        with self._connect() as db:
+            return {row[0] for row in db.execute("SELECT DISTINCT model FROM documents")}
 
     def get_meta(self, key: str) -> str:
         with self._connect() as db:

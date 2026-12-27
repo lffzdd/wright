@@ -813,8 +813,8 @@ describe("SettingsPage navigation", () => {
   it("searches across sections and hides gated options until turned on", async () => {
     stubServer();
     page();
-    openSection("Knowledge search");
-    expect(await screen.findByText(/Turn on knowledge search/)).toBeTruthy();
+    openSection("Knowledge");
+    expect(await screen.findByText(/Turn on the knowledge base/)).toBeTruthy();
     expect(document.querySelector('[data-setting="knowledge.paths"]')).toBeNull();
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "indexed paths" } });

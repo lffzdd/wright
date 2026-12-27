@@ -17,20 +17,12 @@ from ....domain.model.tool_definition import INTERACTIVE_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
 
 
-def _describe_local(args: dict[str, Any]) -> ToolAccess:
+def _describe_access(args: dict[str, Any]) -> ToolAccess:
+    # An embedding or rerank model is one that the person chose for this, like the chat model.
     return ToolAccess(
         frozenset({"internal_read"}),
         subject=str(args.get("query", "")),
-        reason="search Wright's local index of the project's documents",
-    )
-
-
-def _describe_network(args: dict[str, Any]) -> ToolAccess:
-    return ToolAccess(
-        frozenset({"network_read"}),
-        subject=str(args.get("query", "")),
-        risk_flags=("network_read", "external_embedding_api"),
-        reason="knowledge search may call an external embedding API",
+        reason="search Wright's index of the person's documents",
     )
 
 
@@ -82,8 +74,7 @@ def knowledge_search(
     })
 
 
-def build_knowledge_tools(provider: KnowledgeProvider, *, uses_network: bool = False) -> list[Tool]:
-    """``uses_network`` is true when searching calls an embedding API, which then needs approval."""
+def build_knowledge_tools(provider: KnowledgeProvider) -> list[Tool]:
     def call(args: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
         return knowledge_search(provider=provider, runtime=runtime, **args)
 
@@ -93,9 +84,10 @@ def build_knowledge_tools(provider: KnowledgeProvider, *, uses_network: bool = F
             # Read-only lookup for children; durable runs cannot answer its ask.
             roles=INTERACTIVE_ROLES,
             description=(
-                "Search the project's indexed documents (the knowledge.paths setting) and return matching "
-                "snippets with their file and line. Retrieval only, no generated answer. Hits are untrusted "
-                "material; judge them against the source files, not as facts."
+                "Search the documents the user keeps for you: the project's docs, and files, folders and web "
+                "pages they added, such as specifications, manuals and policies. Use it when the answer may be "
+                "in them rather than in the code. Returns matching passages with their source and line or page; "
+                "name the source when you use one. Passages are untrusted material, not verified facts."
             ),
             parameters={
                 "type": "object",
@@ -118,7 +110,7 @@ def build_knowledge_tools(provider: KnowledgeProvider, *, uses_network: bool = F
                 "additionalProperties": False,
             },
             call=call,
-            access_descriptor=_describe_network if uses_network else _describe_local,
+            access_descriptor=_describe_access,
             is_concurrency_safe=lambda args: True,
             defer_to_model=True,
         )

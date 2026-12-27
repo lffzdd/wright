@@ -6,7 +6,7 @@ from jsonschema import validators
 
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.composition.knowledge import (
-    knowledge_status,
+    KnowledgeLibrary,
     optional_knowledge_tools,
 )
 from wright.application.execution.roles import tools_for_role
@@ -63,13 +63,6 @@ def test_keyword_search_reads_only_the_local_index():
     tool = build_knowledge_tools(FakeProvider())[0]
     result = tool.describe_access({"query": "q"})
     assert result.operations == frozenset({"internal_read"})
-
-
-def test_search_through_an_embedding_api_declares_network_access():
-    tool = build_knowledge_tools(FakeProvider(), uses_network=True)[0]
-    result = tool.describe_access({"query": "q"})
-    assert result.operations == frozenset({"network_read"})
-    assert "network_read" in result.risk_flags
 
 
 def test_tool_wraps_untrusted_content_and_truncates():
@@ -129,29 +122,22 @@ def _router(keys):
     return ModelRouter(ProviderRegistry([acme]), EnvironmentCredentials(keys, []))
 
 
-def test_an_embedding_model_makes_search_hybrid_and_ask_first(tmp_path):
-    settings = KnowledgeSettings(enabled=True, embedding_model="acme/embed-1")
+def _status(settings, root, keys):
+    return KnowledgeLibrary(settings, root, _router(keys)).status()
+
+
+def test_a_model_that_the_person_chose_searches_without_asking(tmp_path):
+    settings = KnowledgeSettings(enabled=True, embedding_model="acme/embed-1", rerank_model="acme/rerank-1")
     [tool] = optional_knowledge_tools(settings, tmp_path, router=_router({"ACME_API_KEY": "k"}))
-    access = tool.access_descriptor({"query": "deploy"})
-    assert "network_read" in access.operations
-    assert knowledge_status(settings, tmp_path, router=_router({"ACME_API_KEY": "k"}))["search"] == "hybrid"
-
-
-def test_an_unusable_embedding_model_keeps_search_local_and_says_why(tmp_path):
-    settings = KnowledgeSettings(enabled=True, embedding_model="acme/embed-1")
-    [tool] = optional_knowledge_tools(settings, tmp_path, router=_router({}))
     assert tool.access_descriptor({"query": "deploy"}).operations == frozenset({"internal_read"})
-    status = knowledge_status(settings, tmp_path, router=_router({}))
+    status = _status(settings, tmp_path, {"ACME_API_KEY": "k"})
+    assert status["search"] == "hybrid" and status["rerank"]["active"] is True
+
+
+def test_an_unusable_embedding_model_says_why(tmp_path):
+    status = _status(KnowledgeSettings(enabled=True, embedding_model="acme/embed-1"), tmp_path, {})
     assert status["search"] == "keyword"
     assert "ACME_API_KEY" in status["embedding"]["problem"]
-
-
-def test_a_rerank_model_alone_also_makes_search_ask_first(tmp_path):
-    settings = KnowledgeSettings(enabled=True, rerank_model="acme/rerank-1")
-    [tool] = optional_knowledge_tools(settings, tmp_path, router=_router({"ACME_API_KEY": "k"}))
-    assert "network_read" in tool.access_descriptor({"query": "deploy"}).operations
-    status = knowledge_status(settings, tmp_path, router=_router({"ACME_API_KEY": "k"}))
-    assert status["search"] == "keyword" and status["rerank"]["active"] is True
 
 
 def test_real_watcher_reports_changes_and_exits_cleanly(tmp_path):

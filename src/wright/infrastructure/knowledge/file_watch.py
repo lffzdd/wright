@@ -60,17 +60,6 @@ class _SharedWatcher:
 
 _WATCHERS: dict[tuple[Path, ...], _SharedWatcher] = {}
 _LOCK = threading.Lock()
-_STOP = threading.Event()
-
-
-@atexit.register
-def _stop_watchers() -> None:
-    # Let watchfiles return from native code before Python tears down daemon threads.
-    with _LOCK:
-        _STOP.set()
-        watchers = list(_WATCHERS.values())
-    for watcher in watchers:
-        watcher._thread.join()
 
 
 @atexit.register

@@ -1,4 +1,4 @@
-# Skills and document search
+# Skills
 
 [User guide](README.md) · [简体中文](zh-CN/skills.md)
 
@@ -41,6 +41,6 @@ To change one, put your own skill of the same name in the project or in `~/.wrig
 
 **Skills** in the sidebar of the web console lists every skill the project can use, those of [plugins](plugins.md) included. The switch beside a skill turns it off for this project. Click a name to read its `SKILL.md`, and edit it if it is yours. **Copy and customize** puts one of Wright's own skills in `~/.wright/skills`, where you can change it. A skill that does not load is listed with the reason, so you can repair it there. Deleting a skill removes its whole folder.
 
-## Find a passage
+## Search documents
 
-Run `wright --with-rag` to enable document search for this run. Ask *“Search the knowledge base for installation instructions and cite the source file.”* By default Wright indexes `docs/` and `README.md`. Use [knowledge.paths](configuration.md) to choose files and folders within the project. Hidden directories and large or binary files may be skipped. Scanned PDFs need a text layer.
+The [knowledge base](knowledge.md) lets the agent look things up in your documents.

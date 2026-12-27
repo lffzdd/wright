@@ -40,6 +40,10 @@ class KnowledgeStore(Protocol):
         """Chunks per document path."""
         ...
 
+    def models(self) -> set[str]:
+        """The embedding models the documents' vectors came from; empty text for documents without vectors."""
+        ...
+
     def get_meta(self, key: str) -> str:
         """A stored value, or an empty string."""
         ...

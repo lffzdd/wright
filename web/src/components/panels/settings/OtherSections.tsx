@@ -7,8 +7,8 @@ import { SettingsEnvRow, SettingsFileRow, type SettingsFile } from "./AdvancedDe
 import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, SettingRow, TextSetting } from "./fields";
-import { KnowledgeStatusCard, MemoryKinds } from "./KnowledgeAndMemoryCards";
-import { KnowledgeModelPicker } from "./KnowledgeIndexTools";
+import { KnowledgeSection } from "./KnowledgeSection";
+import { MemoryKinds } from "./MemoryKinds";
 import { modelRoleEntry } from "./ModelsSection";
 import { EDITOR_IDS, EditorLogo, editorLabel, isEditorId } from "../../code/editorMeta";
 import { SegmentedControl } from "../../ui/SegmentedControl";
@@ -167,9 +167,9 @@ export function appearanceEntries(ctx: SectionContext): Entry[] {
   ]);
 }
 
-/** Turns memory as a whole on or off, beside the title of its section. */
-export function memorySwitch(ctx: SectionContext): ReactNode {
-  const item = ctx.runtime.item("memory.enabled");
+/** Turns memory or the knowledge base as a whole on or off, beside the title of its section. */
+export function sectionSwitch(ctx: SectionContext, section: "memory" | "knowledge"): ReactNode {
+  const item = ctx.runtime.item(`${section}.enabled`);
   return item && <SettingRow key={ctx.projectId ?? ""} item={item} ctx={ctx.field} showHeading={false} />;
 }
 
@@ -191,35 +191,12 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
   ]);
 }
 
-function knowledgeModelRow(ctx: SectionContext, kind: "embedding" | "rerank"): Entry | null {
-  const key = `knowledge.${kind}_model`;
-  const item = ctx.runtime.item(key);
-  if (!item) return null;
-  const models = ctx.runtime.view?.models?.[`${kind}_models`] ?? [];
-  return ctx.row(key, {
-    showMenu: false,
-    control: ({ label, stored, disabled, apply }) => <KnowledgeModelPicker kind={kind} label={label}
-      value={String(stored ?? item.value ?? "")} models={models} disabled={disabled} apply={apply} />,
-  });
-}
-
 export function knowledgeEntries(ctx: SectionContext): Entry[] {
-  const knowledgeOn = Boolean(ctx.runtime.item("knowledge.enabled")?.value);
-  const paths = ctx.runtime.item("knowledge.paths")?.value;
-  const models = ["embedding", "rerank"].map((kind) => ctx.runtime.item(`knowledge.${kind}_model`)?.value ?? null);
-  const statusCard: Entry | false = knowledgeOn && !ctx.searching && {
-    id: "knowledge-status",
-    terms: "",
-    node: <KnowledgeStatusCard projectId={ctx.projectId}
-      refreshKey={JSON.stringify([paths ?? null, ...models])} />,
-  };
-  return present([
-    ctx.row("knowledge.enabled"),
-    statusCard,
-    ...(knowledgeOn || ctx.searching
-      ? [ctx.row("knowledge.paths"), knowledgeModelRow(ctx, "embedding"), knowledgeModelRow(ctx, "rerank")]
-      : [note("knowledge-off", ctx.tr("web.settings.knowledge_off"))]),
-  ]);
+  if (ctx.searching) {
+    return present(["enabled", "paths", "embedding_model", "rerank_model"].map((name) => ctx.row(`knowledge.${name}`)));
+  }
+  if (!ctx.runtime.item("knowledge.enabled")?.value) return [note("knowledge-off", ctx.tr("web.settings.knowledge_off"))];
+  return [{ id: "knowledge", terms: "", node: <KnowledgeSection ctx={ctx} /> }];
 }
 
 export function advancedEntries(ctx: SectionContext): Entry[] {

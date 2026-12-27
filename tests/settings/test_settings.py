@@ -413,29 +413,22 @@ def test_a_broken_hooks_path_is_an_error_not_a_silent_loss_of_hooks():
 
 
 def test_knowledge_status_resolves_paths_and_reads_the_index(tmp_path, monkeypatch):
-    from wright.application.composition.knowledge import (
-        knowledge_status,
-        open_knowledge_base,
-    )
+    from wright.application.composition.knowledge import KnowledgeLibrary
     from wright.domain.model.settings import KnowledgeSettings
 
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
     project = tmp_path / "project"
     (project / "docs").mkdir(parents=True)
     (project / "docs" / "guide.md").write_text("how to deploy\n", encoding="utf-8")
-    knowledge = KnowledgeSettings(enabled=True, paths=("docs", "missing", "../outside"))
+    library = KnowledgeLibrary(KnowledgeSettings(enabled=True, paths=("docs", "missing", "../outside")), project)
 
-    before = knowledge_status(knowledge, project)
-    assert before["ready"] is True
-    assert before["index"]["exists"] is False
-    assert [(item["entry"], item["ok"], item["reason"]) for item in before["sources"]] == [
-        ("docs", True, ""), ("missing", False, "missing"), ("../outside", False, "outside_project"),
+    rows = library.status()["project"]["sources"]
+    assert [(row["name"], row["state"], row["reason"]) for row in rows] == [
+        ("docs", "waiting", ""), ("missing", "problem", "missing"), ("../outside", "problem", "outside_project"),
     ]
-
-    open_knowledge_base(knowledge, project).refresh()
-    after = knowledge_status(knowledge, project)
-    assert after["index"]["exists"] is True
-    assert (after["index"]["documents"], after["index"]["chunks"]) == (1, 1)
+    library.refresh()
+    [docs, *_] = library.status()["project"]["sources"]
+    assert (docs["state"], docs["documents"], docs["passages"]) == ("ready", 1, 1)
 
 
 def test_describe_hides_unset_internal_test_env_hook(tmp_path):

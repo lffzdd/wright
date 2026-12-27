@@ -16,7 +16,6 @@ from wright.domain.policy.permission.types import PermissionResponse
 from wright.infrastructure.config.permission_store import FilePermissionRepository
 from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
 from wright.infrastructure.tools.command import execute_command_tool
-from wright.infrastructure.tools.knowledge import build_knowledge_tools
 from wright.infrastructure.tools.web_search import optional_web_search_tools
 
 pytestmark = pytest.mark.usefixtures("asks_first")
@@ -131,7 +130,7 @@ def test_remembered_program_respects_existing_mode_ceilings(boundary, permission
     assert result.resolution.decision == ("allow" if allowed else "deny")
 
 
-@pytest.mark.parametrize("tool", [web_search_tool, build_knowledge_tools(object(), uses_network=True)[0]], ids=["web", "knowledge"])
+@pytest.mark.parametrize("tool", [web_search_tool], ids=["web"])
 def test_named_search_rule_is_revocable(boundary, tool):
     session, service, backend = boundary
     call = ToolCall(tool.name, {"query": "first"}, "search")
