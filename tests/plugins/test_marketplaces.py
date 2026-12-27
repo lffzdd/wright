@@ -159,3 +159,24 @@ def test_the_command_line_searches_and_installs_by_name(home, market, capsys):
     capsys.readouterr()
     run_plugin_command(["search", "list"])
     assert "inside@team  (installed)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("origin", [{"source": []}, {"source": {"a": 1}}, {"source": "github", "repo": ["x"]}])
+def test_a_malformed_entry_does_not_hide_the_others(client, market, origin):
+    client.post(MARKETS, json={"source": market(plugins=[
+        {"name": "broken", "source": origin}, {"name": "inside", "source": "./plugins/inside"}])})
+    broken, inside = _named(client)["plugins"]
+    assert broken["unavailable"] and not inside["unavailable"]
+
+
+def test_a_name_that_is_new_in_the_list_is_found_once_the_copy_is_old(client, market, make, tmp_path, monkeypatch):
+    now = time.time()
+    client.post(MARKETS, json={"source": market()})
+    make("later", root=tmp_path / "market" / "plugins" / "later")
+    market(plugins=[{"name": "later", "source": "./plugins/later"}])
+    monkeypatch.setattr(time, "time", (now + 90_000).__float__)
+    assert client.post(f"{URL}/preview", json={"source": "later@team"}).json()["plugin"]["name"] == "later"
+    # Without a network the old copy still does.
+    monkeypatch.setattr(time, "time", (now + 190_000).__float__)
+    (tmp_path / "market").rename(tmp_path / "gone")
+    assert client.post(f"{URL}/preview", json={"source": "later@team"}).json()["plugin"]["name"] == "later"

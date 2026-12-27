@@ -181,7 +181,7 @@ class PluginService:
         searched = [markets.get(market_name)] if market_name else markets.all()
         found = []
         for market in searched:
-            fresh = market if market.updated else markets.refresh(market.name)
+            fresh = markets.newest(market.name)
             if any(entry["name"] == wanted for entry in markets.entries(fresh)):
                 found.append(fresh)
         if len(found) > 1:

@@ -115,14 +115,17 @@ class MarketplaceStore:
     def checkout(self, source: str, older_than: float = MAX_AGE_SECONDS) -> Marketplace | None:
         """The copy of a source that is one of the lists. An old one will do when no newer one can be had."""
         market = next((item for item in self.all() if not item.is_folder and same_repository(item.source, source)), None)
-        if market is None:
-            return None
+        return None if market is None else self.newest(market.name, older_than)
+
+    def newest(self, name: str, older_than: float = MAX_AGE_SECONDS) -> Marketplace:
+        """The list, downloaded again when it is old. An old copy will do when no newer one can be had."""
+        market = self.get(name)
         try:
-            return self.refresh(market.name, older_than)
+            return self.refresh(name, older_than)
         except PluginError:
             if not market.updated:
                 raise
-            logger.warning("the marketplace %s could not be refreshed", market.name, exc_info=True)
+            logger.warning("the marketplace %s could not be refreshed", name, exc_info=True)
             return market
 
     def entries(self, market: Marketplace) -> list[dict[str, Any]]:
