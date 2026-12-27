@@ -42,6 +42,28 @@
 .menu.select-popover:not(.wide) { min-width: 0; padding: 4px; border-radius: 10px; }
 .menu-h { padding: 5px 9px 3px; font-size: 11px; color: var(--text-3); }
 
+.menu-head { display: flex; align-items: center; justify-content: space-between; padding-right: 3px; }
+.menu-head-action { width: 24px; height: 24px; }
+/* The list scrolls and the footer stays. */
+.menu.with-footer.show, .menu.with-footer { display: flex; flex-direction: column; overflow: hidden; }
+.menu.with-footer > .menu-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.menu.with-footer > :not(.menu-scroll) { flex: none; }
+.effort-slider { margin: 5px -5px -5px; padding: 10px 14px 12px; border-top: 1px solid var(--border-subtle); }
+.effort-head { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 12px; color: var(--text-3); }
+.effort-head output { color: var(--text); font-weight: 500; }
+.effort-slider .rng {
+  appearance: none; display: block; width: 100%; height: 4px; margin: 0; padding: 0; border: 0; border-radius: 99px;
+  background: linear-gradient(var(--accent), var(--accent)) 0 / var(--p, 50%) 100% no-repeat, var(--border-strong);
+  outline: none; cursor: pointer;
+}
+.effort-stops { position: relative; height: 16px; margin-top: 6px; font-size: 11px; color: var(--text-3); }
+.effort-stops > span { position: absolute; left: calc(8px + (100% - 16px) * var(--at)); transform: translateX(-50%); white-space: nowrap; }
+.effort-stops > .on { color: var(--accent); }
+.effort-stops > .standard::after {
+  content: ""; position: absolute; left: 50%; bottom: -4px; width: 4px; height: 4px; margin-left: -2px;
+  border-radius: 50%; background: currentColor;
+}
+
 /* ── .menu-item ── */
 .menu-item {
   width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 9px;

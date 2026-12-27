@@ -33,6 +33,10 @@ export type SessionSummary = {
   reasoning_effort?: ReasoningEffort;
   /** Whether the current model has a reasoning effort to set. */
   takes_effort?: boolean;
+  /** The levels the current model takes, from the least to the most. */
+  effort_levels?: ReasoningEffort[];
+  /** The level it uses when none is chosen; empty when its provider does not publish it. */
+  default_effort?: ReasoningEffort | "";
   interaction_mode?: "agent" | "plan" | "ask";
   permission_mode?: string | null;
   environment?: "local" | "worktree";
@@ -49,7 +53,7 @@ export type SessionSummary = {
   saved_at?: string;
 };
 
-export const REASONING_EFFORTS = ["default", "low", "medium", "high", "max"] as const;
+export const REASONING_EFFORTS = ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 export type ApprovalDecision = "allow" | "session" | "always" | "deny" | "abort";
@@ -724,6 +728,9 @@ export type CatalogModelInfo = {
   capabilities?: ModelCapability[];
   source: "catalog" | "listed" | "manual";
   enabled?: boolean;
+  /** Its reasoning effort levels; empty when it has none. */
+  efforts?: ReasoningEffort[];
+  default_effort?: ReasoningEffort | "";
 };
 
 export type ModelOverview = {

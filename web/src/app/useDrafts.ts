@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emptyDraft, type Draft } from "../components/composer/draft";
 import type { Quote } from "../components/quote/quotes";
-import type { ExecutionMode, FileReference } from "../types";
+import type { ExecutionMode, FileReference, ReasoningEffort } from "../types";
 
-/** Choices made on the new-session screen; `model` stays unset until someone picks one. */
-export type DraftPolicy = { interaction_mode: string; permission_mode: string; model?: string };
+/** Choices made on the new-session screen; `model` and `effort` stay unset until someone picks one. */
+export type DraftPolicy = {
+  interaction_mode: string; permission_mode: string; model?: string; effort?: ReasoningEffort;
+};
 /** Where the composer keeps its text until the project is known. */
 export const LOCAL_DRAFT = "draft:local";
 export type UpdateDraft = (owner: string, patch: (current: Draft) => Draft) => void;

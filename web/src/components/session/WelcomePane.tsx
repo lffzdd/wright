@@ -6,6 +6,8 @@ import { Composer, ComposerHints, EnvironmentChoice } from "../composer/Composer
 import { ProjectHooksApproval } from "../composer/HooksApproval";
 import { ProjectMcpApproval } from "../composer/McpApproval";
 import type { Draft } from "../composer/draft";
+import { draftEffort } from "../composer/effort";
+import type { ReasoningEffort, RuntimeSettingsView } from "../../types";
 import { LogoMark } from "../ui/chromeIcons";
 
 const STARTERS = [
@@ -28,7 +30,7 @@ function ConnectModel({ onConnect }: { onConnect?: () => void }) {
 
 /** The new-session screen: starters, where the work runs, and the first prompt. Nothing is created until it is sent. */
 export function WelcomePane({
-  draftKey, draft, updateDraft, projectName, railToggle, branchChip, git, workLabel, composer,
+  draftKey, draft, updateDraft, projectName, railToggle, branchChip, git, workLabel, composer, view, effort,
 }: {
   draftKey: string;
   draft: Draft;
@@ -38,8 +40,11 @@ export function WelcomePane({
   branchChip: ReactNode;
   git: boolean;
   workLabel: string;
+  view?: RuntimeSettingsView | null;
+  /** The reasoning effort chosen here, if any. */
+  effort?: ReasoningEffort;
   composer: Pick<ComposerProps,
-    "sendWithModifier" | "projectId" | "models" | "currentModel" | "modelOverview" | "onModel" | "onManageModels"
+    "sendWithModifier" | "projectId" | "models" | "currentModel" | "modelOverview" | "onModel" | "onEffort" | "onManageModels"
     | "interactionMode" | "permissionMode" | "onPolicy" | "submit">;
 }) {
   const tr = useT();
@@ -86,6 +91,7 @@ export function WelcomePane({
               <Composer
                 key={draftKey}
                 {...composer}
+                effort={draftEffort(view, chosen, effort)}
                 sessionId={draftKey}
                 deferUploads
                 connection="connected"

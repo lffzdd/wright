@@ -30,6 +30,7 @@ import { useTurnCancel } from "./app/useTurnCancel";
 import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
 import { hasDraftContent, withFileReference } from "./components/composer/draft";
+import { effortOf } from "./components/composer/effort";
 import { ComposerBars } from "./components/composer/ComposerBars";
 import { Composer } from "./components/composer/Composer";
 import { CapabilityTopbar } from "./components/panels/CapabilityTopbar";
@@ -233,14 +234,14 @@ export default function App() {
     projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt}
     onCommandEnd={git.refresh} /> : null;
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
-    draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName}
-    railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
+    draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName} view={settingsView}
+    railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)} effort={drafts.draftPolicy.effort}
     workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
     composer={{
       sendWithModifier: ui.sendWithModifier, projectId: projectKey() || null, models,
-      currentModel: drafts.draftPolicy.model || defaultModel,
-      modelOverview: settingsView?.models, onManageModels: () => openSettings("models"),
-      onModel: (model) => drafts.chooseDraftPolicy({ model }),
+      currentModel: drafts.draftPolicy.model || defaultModel, modelOverview: settingsView?.models,
+      onManageModels: () => openSettings("models"), onModel: (model) => drafts.chooseDraftPolicy({ model }),
+      onEffort: (effort) => drafts.chooseDraftPolicy({ effort }),
       interactionMode: drafts.draftPolicy.interaction_mode, permissionMode: drafts.draftPolicy.permission_mode,
       onPolicy: async (body) => drafts.chooseDraftPolicy(body),
       submit: (commandId, prompt, attachmentIds, documentIds, references, quotes) =>
@@ -348,8 +349,7 @@ export default function App() {
               modelOverview={settingsView?.models}
               onManageModels={() => openSettings("models")}
               onModel={(model) => actions.changeModel(model).catch(fail)}
-              effort={state.session.takes_effort ? state.session.reasoning_effort : undefined}
-              onEffort={(effort) => { actions.changeEffort(effort).catch(fail); }}
+              effort={effortOf(state.session)} onEffort={(effort) => { actions.changeEffort(effort).catch(fail); }}
               interactionMode={state.session.interaction_mode ?? "agent"}
               permissionMode={state.session.permission_mode ?? "default"}
               executionMode={state.session.execution_mode ?? "sandbox"}
