@@ -330,7 +330,7 @@ def _rank_episodes(terms: list[str], episodes: list[EpisodeRecord]) -> list[Epis
     documents = []
     for episode in episodes:
         pieces = episode_fact_pieces(episode)
-        text = " ".join([episode.goal] * 3 + [episode.outcome] * 2 + [pieces["errors"], pieces["objects"]] * 2 + [pieces["names"]])
+        text = " ".join([episode.goal] * 3 + [episode.outcome] * 2 + [pieces["errors"], pieces["objects"]] * 2 + [pieces["names"]] + [pieces["lessons"]] * 2)
         documents.append(tokenize(text))
     scores = bm25_scores(documents, terms) if terms else [0.0] * len(episodes)
     hits = [EpisodeSearchHit(episode, score) for episode, score in zip(episodes, scores, strict=True)]

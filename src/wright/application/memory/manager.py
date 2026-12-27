@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -41,6 +42,7 @@ from ...domain.policy.memory.write import (
 from .dto import MemoryContextDTO, WriteOutcome, WriteRequest
 from .episode import episode_id_for_root_run, snapshot_from_session
 from .extract import ExtractionTurn, ExtractOutcome, extract_batch, prepare_extraction
+from .lessons import LESSON_SYSTEM_PROMPT, lesson_packet, save_lessons, worth_asking
 from .llm_util import metered_events, run_side_query
 from .meter import MemoryMeter
 from .prompt import PAUSED_NOTICE, build_memory_instructions
@@ -810,9 +812,26 @@ class MemoryManager:
                 turns.append(turn)
         if not turns:
             return 0
-        outcome = extract_batch(turns, query=self._side_query, service=self.service)
+        # Asked at the same time, so that a session closing on its last batch waits once.
+        with ThreadPoolExecutor(1, thread_name_prefix="wright-lessons") as pool:
+            packet, sources = lesson_packet(turns) if worth_asking(turns) else ("", {})
+            lessons = pool.submit(self._side_query, LESSON_SYSTEM_PROMPT, packet) if packet else None
+            outcome = extract_batch(turns, query=self._side_query, service=self.service)
         self._record_extraction(session_state, [t.root_run_id for t in turns], outcome)
+        if lessons is not None:
+            self._save_lessons(lessons, sources)
         return outcome.written
+
+    def _save_lessons(self, answer: Future, sources: dict[str, Any]) -> None:
+        try:
+            outcome = save_lessons(answer.result(), sources, self.service)
+        except Exception as exc:
+            logger.info("memory_lessons failure_type=%s", type(exc).__name__)
+            outcome = ExtractOutcome("failed", (type(exc).__name__,), attempted=True)
+        self.meter.record_model_call(
+            "lessons", status=outcome.status, reason_codes=outcome.reason_codes, attempts=1,
+            duration_ms=outcome.duration_ms, model=outcome.model, usage=outcome.usage, written=outcome.written,
+        )
 
     def _record_extraction(self, session_state: Any, roots: list[str], outcome: ExtractOutcome) -> None:
         # Charge the batch once, on its closing turn.

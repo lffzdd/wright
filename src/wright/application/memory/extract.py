@@ -102,6 +102,7 @@ class ExtractionTurn:
     project_id: str
     evidence: tuple[dict[str, Any], ...]
     handled_facts: tuple[str, ...] = ()
+    status: str = "completed"
 
     @property
     def tokens(self) -> int:
@@ -140,7 +141,7 @@ def prepare_extraction(snapshot: dict[str, Any], service, policy: ExtractPolicy)
     return ExtractionTurn(
         episode_id=str(episode.get("id") or ""), root_run_id=str(episode.get("root_run_id") or ""),
         session_id=str(episode.get("session_id") or ""), project_id=project_id, evidence=tuple(evidence),
-        handled_facts=handled,
+        handled_facts=handled, status=str(episode.get("status") or "completed"),
     )
 
 
@@ -388,7 +389,7 @@ def _packet(
     return text, tuple(ref for ref, _ in entries if ref in selected), tuple(offered)
 
 
-def _locator_token(item: dict[str, Any], turn: ExtractionTurn) -> str | None:
+def locator_token(item: dict[str, Any], turn: ExtractionTurn) -> str | None:
     """Map one short id onto the session that actually produced it."""
     session_id, root_run_id = turn.session_id, turn.root_run_id
     if item.get("session_id") not in (None, "", session_id) or item.get("root_run_id") not in (None, "", root_run_id):
@@ -538,7 +539,7 @@ def _save_memories(
         for ref in review.source_refs:
             turn, source = sources[ref]
             episode_ids.append(turn.episode_id)
-            token = _locator_token(source, turn)
+            token = locator_token(source, turn)
             if token is None:
                 incomplete = True
                 break

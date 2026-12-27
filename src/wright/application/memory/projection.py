@@ -58,7 +58,12 @@ def candidate_summary(episode: EpisodeRecord, *, char_budget: int = 700) -> str:
     if char_budget <= len(header) + 8:
         return header[:char_budget]
     remaining = char_budget - len(header)
+    lessons = " ; ".join(f"{item.lesson} (when: {item.applies_when})" for item in episode.lessons)
     fields = [
+        ("goal", episode.goal),
+        ("lesson", lessons),
+        ("outcome", episode.outcome),
+    ] if lessons else [
         ("goal", episode.goal),
         ("objects", facts["objects"]),
         ("errors", facts["errors"]),
@@ -155,6 +160,10 @@ def render_episode_for_budget(episode: EpisodeRecord, *, token_limit: int) -> st
     outcome = _one_line(episode.outcome, 4_000)
     verification = verification_summary(episode)
     tools = _tool_trace(episode)
+    taught = _with_lessons(base, episode, token_limit)
+    if taught != base:
+        # What was learned stands in for the raw record, which is one memory_read away.
+        return taught
     optional = [
         ("outcome", outcome),
         ("verification", verification),
@@ -183,6 +192,19 @@ def render_episode_for_budget(episode: EpisodeRecord, *, token_limit: int) -> st
         if fitted is not None:
             return fitted
     return base if _fits(base, token_limit) else None
+
+
+def _with_lessons(base: str, episode: EpisodeRecord, token_limit: int) -> str:
+    """Add each lesson that fits, whole: half an instruction can say the opposite."""
+    for item in episode.lessons:
+        core = [f"lesson: {item.lesson}", f"applies when: {item.applies_when}"]
+        tried = [f"tried ({item.outcome}): {item.actions}"] if item.actions else []
+        for lines in ([*core, *tried], core):
+            candidate = _join(base, lines)
+            if _fits(candidate, token_limit):
+                base = candidate
+                break
+    return base
 
 
 def recall_overhead_tokens() -> int:

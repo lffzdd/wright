@@ -25,6 +25,7 @@ from ...domain.model.memory import (
     FACT_SUBJECTS,
     GLOBAL_SPACE_ID,
     MAX_COMMITMENT_CHARS,
+    MAX_EPISODE_LESSONS,
     MAX_FACT_CHARS,
     MAX_WHY_CHARS,
     SENSITIVITIES,
@@ -35,6 +36,7 @@ from ...domain.model.memory import (
     CommitmentError,
     EpisodeRecord,
     Fact,
+    Lesson,
     Space,
     SpaceError,
     episode_fact_pieces,
@@ -823,6 +825,7 @@ class MemoryService:
                     self.store.purge_fact(item)
                 self.store.scrub_changes(item)
                 self._log(actor, "forget", item, None, None, scope=scope)
+            self._drop_lessons_from(removed, episodes)
             revision = uuid.uuid4().hex
             self.store.set_meta("last_forget", revision)
         self._last_forget = revision
@@ -865,6 +868,34 @@ class MemoryService:
         self._bump()
         return saved
 
+    def add_lessons(self, episode_id: str, lessons: Sequence[Lesson]) -> int:
+        """Attach lessons to a stored episode. Returns how many were kept."""
+        with self.store.transaction():
+            episode = self.store.get_episode(episode_id)
+            known = {item.lesson for item in episode.lessons} if episode is not None else set()
+            fresh = [
+                item for item in lessons
+                if item.lesson not in known and not any(self.was_forgotten(source_id(ref)) for ref in item.sources)
+            ]
+            if episode is None or not fresh:
+                return 0
+            kept = (*episode.lessons, *fresh)[:MAX_EPISODE_LESSONS]
+            self.store.replace_episode(replace(episode, lessons=kept))
+        self._bump()
+        return len(kept) - len(episode.lessons)
+
+    def _drop_lessons_from(self, removed: Sequence[str], episodes: Sequence[EpisodeRecord]) -> None:
+        """A lesson goes with any episode it was learned from, wherever it is kept."""
+        gone = set(removed)
+        for episode in episodes:
+            if episode.id in gone:
+                continue
+            kept = tuple(item for item in episode.lessons if not gone & {source_id(ref) for ref in item.sources})
+            if len(kept) != len(episode.lessons):
+                self.store.replace_episode(replace(episode, lessons=kept))
+                # A compaction logged a full copy that undoing it would bring back.
+                self.store.scrub_changes(episode.id)
+
     def discard_episodes(self, episode_ids: Sequence[str], *, session_id: str) -> list[str]:
         """Delete this session's episodes of turns the user rewound. Facts stay.
 
@@ -872,6 +903,7 @@ class MemoryService:
         forget marker moves so other sessions drop recall they cached.
         """
         removed: list[str] = []
+        projects: set[str] = set()
         with self.store.transaction():
             for episode_id in dict.fromkeys(episode_ids):
                 episode = self.store.get_episode(episode_id)
@@ -879,7 +911,9 @@ class MemoryService:
                     # Compaction logged a full snapshot that a revert could restore.
                     self.store.scrub_changes(episode_id)
                     removed.append(episode_id)
+                    projects.add(episode.project_id)
             if removed:
+                self._drop_lessons_from(removed, self.store.list_episodes(project_ids=sorted(projects)))
                 revision = uuid.uuid4().hex
                 self.store.set_meta("last_forget", revision)
         if removed:
@@ -1051,7 +1085,7 @@ class MemoryService:
             for episode in self.store.list_episodes(project_ids=project_ids):
                 pieces = episode_fact_pieces(episode)
                 summary = f"{episode.created_at[:10]} {episode.status}: {' '.join(episode.goal.split())[:110]}"
-                text = " ".join([episode.goal, episode.goal, episode.outcome, pieces["errors"], pieces["objects"], pieces["names"]])
+                text = " ".join([episode.goal, episode.goal, episode.outcome, pieces["errors"], pieces["objects"], pieces["names"], pieces["lessons"]])
                 documents.append((SearchHit(episode.id, "episode", episode.space_id, summary, 0.0, episode.created_at, episode.status), text))
         if "commitment" in types:
             statuses = None if include_inactive else ["open"]

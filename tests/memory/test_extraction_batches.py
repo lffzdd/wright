@@ -11,6 +11,7 @@ from tests.memory.test_extraction import _finished_turn
 from tests.memory.test_tools_and_manager import _session, _setup
 from wright.application.composition.memory_assembly import assemble_memory_manager
 from wright.application.memory.dto import WriteRequest
+from wright.application.memory.extract import EXTRACT_SYSTEM_PROMPT
 from wright.application.memory.llm_util import SideQueryResult
 from wright.domain.model.memory import parse_locator
 from wright.domain.model.tool import ToolCall, ToolResult
@@ -193,7 +194,8 @@ def test_unverified_retry_cannot_be_written_as_a_recovery(tmp_path, intervention
     }))
     manager.finalize_turn(session, "done", extract_semantic=True)
     assert manager.flush_extraction(session) == int(intervention == "start-db")
-    manager._side_query.assert_called_once()
+    asked = [call.args[0] for call in manager._side_query.call_args_list]
+    assert asked.count(EXTRACT_SYSTEM_PROMPT) == 1
 
 
 def test_long_tool_history_does_not_hide_later_user_statements(tmp_path):
