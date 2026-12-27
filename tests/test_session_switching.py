@@ -389,7 +389,7 @@ def test_the_console_goes_back_to_a_running_session(terminal, model):
     terminal.lines.put("queued one")
     terminal.lines.put("/new")
     terminal.wait(lambda: terminal.controller.service is not first.service, "the new session")
-    assert terminal.renderer._content == ""
+    terminal.wait(lambda: terminal.renderer._content == "", "a clear screen")
     terminal.lines.put(f"/resume {first.session_id}")
     terminal.wait(lambda: terminal.controller.service is first.service, "the first session")
     terminal.wait(lambda: "Queued: queued one" in terminal.output.getvalue(), "the queue")

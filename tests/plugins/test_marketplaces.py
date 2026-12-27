@@ -15,7 +15,6 @@ from wright.interfaces.web.plugin_routes import add_plugin_routes
 
 URL = "/settings/plugins"
 MARKETS = "/settings/marketplaces"
-NOW = time.time()
 
 
 @pytest.fixture
@@ -92,16 +91,17 @@ def test_parts_that_do_not_work_here_are_shown_before_installing(client, make):
 
 
 def test_an_update_sees_the_newest_list_and_an_old_copy_will_do_without_a_network(client, market, make, commit, tmp_path, monkeypatch):
+    now = time.time()  # not when the file was loaded: a long run gets here much later
     source = market()
     client.post(MARKETS, json={"source": source})
     client.post(URL, json={"source": source, "name": "inside"})
     root = tmp_path / "market"
     make("inside", root=root / "plugins" / "inside", **{".claude-plugin/plugin.json": {"name": "inside", "version": "2.0"}})
     commit(root)
-    monkeypatch.setattr(time, "time", (NOW + 120).__float__)
+    monkeypatch.setattr(time, "time", (now + 120).__float__)
     done = client.post(f"{URL}/inside/update", json={}).json()
     assert done["status"] == "updated" and done["plugin"]["version"] == "2.0"
-    monkeypatch.setattr(time, "time", (NOW + 90_000).__float__)
+    monkeypatch.setattr(time, "time", (now + 90_000).__float__)
     root.rename(tmp_path / "gone")
     assert _named(client)["stale"] and client.post(f"{MARKETS}/team/refresh").status_code == 400
     assert client.post(f"{URL}/preview", json={"source": source, "name": "inside"}).json()["plugin"]["version"] == "2.0"
