@@ -15,7 +15,7 @@ import type { TurnFileChange, TurnSummary } from "./turnSummary";
  * same row. Copy/fork/regenerate appear on hover.
  */
 export function TurnFooter({
-  summary, latest, enter, reply, onViewChanges, onSuggest, onRegenerate, onFork, onViewRequests,
+  summary, latest, enter, reply, onViewChanges, onSuggest, onRegenerate, onFork, onViewRequests, onToMain,
 }: {
   summary: TurnSummary;
   latest?: boolean;
@@ -25,6 +25,7 @@ export function TurnFooter({
   onSuggest?: (text: string) => void;
   onRegenerate?: () => void;
   onFork?: () => void;
+  onToMain?: () => void;
   /** Opens what was sent to the model in this turn. */
   onViewRequests?: () => void;
 }) {
@@ -43,7 +44,8 @@ export function TurnFooter({
     {hasFoot && <div className="turn-foot">
       <TurnResult summary={summary} />
       {reply !== undefined && <span className="tf-actions">
-        <ReplyActions text={reply} onFork={onFork} onRegenerate={onRegenerate} onViewRequests={onViewRequests} />
+        <ReplyActions text={reply} onFork={onFork} onRegenerate={onRegenerate} onViewRequests={onViewRequests}
+          onToMain={onToMain} />
       </span>}
     </div>}
   </div>;

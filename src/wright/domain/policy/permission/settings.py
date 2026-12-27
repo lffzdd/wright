@@ -81,6 +81,8 @@ class MatchContext:
     read_only: bool = False
     # Every file outside the session's folders is one that a sandboxed command can read as well.
     open_read: bool = False
+    # The call comes from a side conversation while the main task works in the same directory.
+    beside_task: bool = False
     # Ports of this computer the command asks to listen on.
     ports: tuple[str, ...] = ()
     # What a hook answered for this call ("allow" or "ask"), and why.

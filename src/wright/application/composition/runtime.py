@@ -192,6 +192,8 @@ class WrightRuntime:
     owns_application_host: bool = True
     # Reply text of a turn that ended with the process that ran it, as far as it was seen here.
     unsaved_reply: str = ""
+    # Called when a turn has begun and before it reads the conversation.
+    before_turn: Callable[[], None] | None = None
     unsubscribe_reminders: Callable[[], None] | None = None
     shutdown_lock: threading.Lock = field(default_factory=threading.Lock)
     shutdown_complete: threading.Event = field(default_factory=threading.Event)

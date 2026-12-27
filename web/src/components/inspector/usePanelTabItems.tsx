@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { resolvedShortcut, type Shortcut } from "../../app/shortcuts";
 import { useT } from "../../i18n";
 import type { GitChange, UserTerminal } from "../../types";
 import type { useTerminalTabs } from "../terminal/useTerminalTabs";
+import { SideChatContext } from "../side/sideContext";
 import { Icon } from "../ui/Icon";
 import type { MenuEntry } from "../ui/Menu";
 import { splitPath, sumStats } from "./changeRows";
@@ -44,6 +45,10 @@ export function usePanelTabItems({
     ? { id: "files", icon: "folder", label: nameOf(filePath), title: `${tr("web.tab.files")} · ${filePath}`,
       temporary: true, onKeep: () => keepFile(filePath) }
     : { id: "files", icon: "folder", label: tr("web.tab.files") });
+  // A question in the side conversation waits there unseen, so its tab says so.
+  const counts: Partial<Record<TabId, number>> = {
+    changes: uncommitted, aside: useContext(SideChatContext)?.chat.state?.pending_interactions.length,
+  };
   const itemOf = (id: TabId): TabItem => {
     const path = filePathOf(id);
     if (path !== null) return { id, icon: "file", label: nameOf(path), title: path };
@@ -54,7 +59,7 @@ export function usePanelTabItems({
     if (id === "files") return filesItem();
     const tab = id as InspectorTab;
     return { id, icon: TAB_ICONS[tab], label: tr(`web.tab.${tab}`),
-      count: id === "changes" ? uncommitted : undefined, menu: id === "agent" ? moveOut : undefined };
+      count: counts[id], menu: id === "agent" ? moveOut : undefined };
   };
   const listed = changes ?? [];
   const extras: Partial<Record<InspectorTab, ReactNode>> = {

@@ -29,6 +29,7 @@ from ...domain.model.mcp import mcp_server_of, mcp_tool_enabled
 from ...domain.model.memory import EgressHit, EgressVerdict
 from ...domain.model.publication import PublicationError
 from ...domain.model.session import ToolExecutionRecord
+from ...domain.model.session.side import is_side_session
 from ...domain.model.tool import (
     ToolCall,
     ToolExecutionOutcome,
@@ -162,6 +163,8 @@ class ToolDispatchService:
         self.message_check: Callable[[], bool] | None = None
         # The runner sets it: the request the model answered with the calls being run.
         self.last_request: Callable[[], LastRequest | None] | None = None
+        # Set for a side conversation: whether something else works in the directory right now.
+        self.works_beside: Callable[[], bool] = lambda: False
         self.on_tool_output = on_tool_output
         self.lifecycle = lifecycle
         self.runtime = ToolRuntime(
@@ -272,6 +275,11 @@ class ToolDispatchService:
             return tool_call, ToolResult.fail(
                 mode_blocked_message(tool.name, self.session),
                 data={"reason_code": "permission.ask_denied"},
+            )
+        if tool.name == SPAWN_AGENT and self.session is not None and is_side_session(self.session.session_id):
+            return tool_call, ToolResult.fail(
+                "Subagents are not available in a side conversation. Look it up yourself.",
+                code="error.side_no_subagents",
             )
         disabled = self._mcp_disabled_result(tool.name)
         if disabled is not None:
@@ -479,6 +487,7 @@ class ToolDispatchService:
                           private_memory=None if egress is None else _private_memory(egress),
                           commands_reach_local_servers=self.permissions.sandbox_local_servers,
                           commands_reach_registries=self.permissions.commands_reach_registries,
+                          works_beside=self.works_beside,
                           **({} if commands is None else {"served_ports": commands.served_ports}))
         try:
             invocation = self.permissions.authorize(self.session, effective_call, subject, backend=backend,

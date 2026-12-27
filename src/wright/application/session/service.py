@@ -32,6 +32,7 @@ from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_promp
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
+from ...domain.model.session.side import is_side_session
 from ...domain.model.session.user_command import USER_COMMAND_PREFIX
 from ...domain.model.session.user_text import request_title
 from ...domain.model.settings import REASONING_EFFORTS, SettingsError
@@ -52,10 +53,10 @@ from ..workspace.references import (
 )
 from ..workspace.session_commands import close_path, open_path, opened_paths
 from ..workspace.timeline import project_subagent_timeline
-from .aside import Asides
 from .history_projection import project_history, seed_ids
 from .notices import EndedMeanwhile
 from .runner import RuntimeShutdown, SessionRunner
+from .side import drop_responses_state
 from .title import first_user_request, generate_title, is_unlabeled
 
 logger = get_logger(__name__)
@@ -115,6 +116,8 @@ def set_session_model(runtime: WrightRuntime, model: str) -> tuple[str, str]:
         except ValueError as exc:
             raise SessionServiceError(str(exc)) from exc
         transport = getattr(runtime.llm, "transport_name", None)
+        if transport != "responses" and is_side_session(runtime.session_state.session_id):
+            drop_responses_state(runtime.session_state)
         if transport != "responses" and has_responses_state(
             record.message for record in getattr(runtime.session_state, "message_records", ())
         ):
@@ -282,7 +285,6 @@ class SessionService:
             agent.on_run_started = persist_run_id
             agent.interjection_inbox = self
             agent.ended_meanwhile = EndedMeanwhile(runtime)
-        self.asides = Asides(runtime, self._require_accepting_input)
         self.runner = SessionRunner(runtime, self._consume, shutdown=shutdown)
 
     @property
@@ -1699,7 +1701,6 @@ class SessionService:
         if agent is not None and not self.runtime.cancellation_event.is_set():
             agent.closing = True
         self.runtime.cancellation_event.set()
-        self.asides.stop()
         self._cancel_interactions(close=True)
         # A close is not a request to run the rest of a now-detached queue.
         # Events remain in FIFO order, but are rejected by _consume before they

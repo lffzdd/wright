@@ -14,7 +14,9 @@ export type MessageActions = {
   regenerate: (userMessageId: string) => void;
   retry?: (userMessageId: string) => void;
   edit: (userMessageId: string, text: string) => void;
-  fork: (replyId: string) => void;
+  fork?: (replyId: string) => void;
+  /** Quotes a reply of the side conversation in the main one. */
+  toMain?: (reply: string) => void;
   modelSettings?: () => void;
 };
 
@@ -87,7 +89,8 @@ function TurnReply({ item, narration, turn }: { item: TimelineItem; narration: b
     actionsInFooter={hasFooter && reply?.id === item.id}
     narration={narration}
     onRegenerate={canRegenerate ? () => actions.regenerate(regenerateFrom) : undefined}
-    onFork={actions && persisted(item.id) ? () => actions.fork(item.id) : undefined} />;
+    onToMain={actions?.toMain && (() => actions.toMain?.(item.text || ""))}
+    onFork={actions?.fork && persisted(item.id) ? () => actions.fork?.(item.id) : undefined} />;
 }
 
 function TurnSegment({ segment, narration, turn }: { segment: Segment; narration: boolean; turn: TurnBlockProps }) {
@@ -189,7 +192,8 @@ export const TurnBlock = memo(function TurnBlock(turn: TurnBlockProps) {
       onViewChanges={turn.onViewChanges}
       onSuggest={turn.onSuggest}
       onRegenerate={actions && regenerateFrom ? () => actions.regenerate(regenerateFrom) : undefined}
-      onFork={reply && actions && persisted(reply.id) ? () => actions.fork(reply.id) : undefined}
+      onFork={reply && actions?.fork && persisted(reply.id) ? () => actions.fork?.(reply.id) : undefined}
+      onToMain={reply && actions?.toMain && (() => actions.toMain?.(reply.text || ""))}
       onViewRequests={ordinal !== undefined ? () => turn.onViewRequests(ordinal) : undefined}
     />}
   </div>;

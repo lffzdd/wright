@@ -3,7 +3,7 @@ import { api, ApiError } from "../api";
 import { parseEvent } from "../protocol";
 import { t } from "../i18n";
 import { applyEvent } from "../reducer";
-import type { SessionSummary, Snapshot, ViewState } from "../types";
+import type { FileReference, SessionSummary, Snapshot, ViewState } from "../types";
 import { emptyDraft, type Draft } from "../components/composer/draft";
 
 type StreamEvent = Parameters<typeof applyEvent>[1];
@@ -319,6 +319,20 @@ export function useSessionStream({
     });
   }, []);
 
+  const submitTurn = useCallback((
+    commandId: string, prompt: string, attachmentIds: string[], documentIds: string[] = [],
+    references: FileReference[] = [],
+  ) => sendCommand({
+    type: "turn.submit", command_id: commandId, prompt, attachment_ids: attachmentIds, document_ids: documentIds,
+    references,
+  }), [sendCommand]);
+
+  /** Takes a message that waits out of the queue. */
+  const cancelQueued = useCallback((target: string) => {
+    sendCommand({ type: "turn.cancel_queued", command_id: crypto.randomUUID(), target_command_id: target })
+      .catch(() => undefined);
+  }, [sendCommand]);
+
   /** Answers an approval or question; a retry reuses the first command id. */
   const respondToInteraction = useCallback((requestId: string, answer: unknown) => {
     const pending = pendingResponses.current.get(requestId);
@@ -334,5 +348,5 @@ export function useSessionStream({
     return response;
   }, [sendCommand]);
 
-  return { state, setState, stateRef, epoch, sendCommand, respondToInteraction };
+  return { state, setState, stateRef, epoch, sendCommand, submitTurn, cancelQueued, respondToInteraction };
 }

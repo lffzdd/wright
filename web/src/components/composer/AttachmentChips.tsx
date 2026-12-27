@@ -1,4 +1,4 @@
-import { X } from "@phosphor-icons/react";
+import { Quotes, X } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
@@ -30,7 +30,7 @@ function LocalPicture({ file }: { file: File }) {
 
 export function hasAttachments(draft: Draft): boolean {
   return Boolean(draft.attachments.length || draft.documents?.length || draft.references?.length
-    || draft.localFiles?.length || draft.command);
+    || draft.localFiles?.length || draft.quotes?.length || draft.command);
 }
 
 /** What goes along with the message being written; pictures show as themselves. */
@@ -49,6 +49,11 @@ export function AttachmentChips({ sessionId, draft, updateDraft }: {
   };
   if (!hasAttachments(draft)) return null;
   return <div className="attachments chips">
+    {draft.quotes?.map((quote) => <Chip key={`${quote.from}:${quote.text}`} className="quote-chip"
+      name={tr("web.quote.one")} title={quote.text}
+      onRemove={() => change((current) => ({ quotes: current.quotes?.filter((item) => item.text !== quote.text) }))}>
+      <Quotes size={12} weight="fill" aria-hidden="true" /><span>{quote.text}</span>
+    </Chip>)}
     {draft.attachments.map((image) => <Chip key={image.id} className="att picture" name={image.filename}
       title={image.filename} onRemove={() => { removeUploaded(image); }}>
       <img src={api.attachmentThumbnailUrl(sessionId, image.id)} alt="" />

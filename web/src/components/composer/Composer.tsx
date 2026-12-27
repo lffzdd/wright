@@ -8,6 +8,7 @@ import { formatShortcut } from "../../app/shortcuts";
 import { useT } from "../../i18n";
 import { commandAfter } from "../../protocol";
 import type { Attachment, ExecutionMode, FileReference, McpServerView, ReasoningEffort, ViewState } from "../../types";
+import { withQuotes } from "../quote/quotes";
 import { AttachmentChips } from "./AttachmentChips";
 import { emptyDraft, hasDraftContent, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
@@ -86,7 +87,7 @@ export function Composer({
   waitingQuestion = false, models = [], currentModel = "", modelOverview, interactionMode = "agent",
   permissionMode = "default", executionMode = "sandbox", onPermissionPanel, onModel, effort, onEffort,
   onManageModels, onPolicy, projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment,
-  git = false, workLabel = "", context, mcpServers,
+  git = false, workLabel = "", context, mcpServers, placeholder,
 }: {
   sessionId: string;
   connection: ViewState["connection"];
@@ -121,6 +122,8 @@ export function Composer({
   workLabel?: string;
   /** Context usage meter, shown beside the mode and model it depends on. */
   context?: ReactNode;
+  /** Said in the empty box in place of the usual words. */
+  placeholder?: string;
   /** Their prompts are offered as commands. */
   mcpServers?: McpServerView[];
 }) {
@@ -183,7 +186,8 @@ export function Composer({
     try {
       const commandId = current.commandId && current.phase !== "rejected" ? current.commandId : crypto.randomUUID();
       const commandPrefix = current.command ? `/${current.command.replace(/^\/+/, "")}` : "";
-      const prompt = [commandPrefix, current.prompt.trim()].filter(Boolean).join(" ");
+      const typed = [commandPrefix, current.prompt.trim()].filter(Boolean).join(" ");
+      const prompt = withQuotes(typed, current.quotes ?? []);
       updateDraft(sessionId, (item) => ({ ...item, commandId, phase: "awaiting", reason: "" }));
       const outcome = await submit(
         commandId, prompt, current.attachments.map((item) => item.id),
@@ -279,7 +283,7 @@ export function Composer({
         workLabel={workLabel} />
     )}
     <AttachmentChips sessionId={sessionId} draft={draft} updateDraft={updateDraft} />
-    <textarea ref={box} aria-label={tr("web.message")} rows={2} value={draft.prompt} placeholder={tr(placeholderKey)} onChange={(event) => {
+    <textarea ref={box} aria-label={tr("web.message")} rows={2} value={draft.prompt} placeholder={(!running && placeholder) || tr(placeholderKey)} onChange={(event) => {
       const value = event.target.value;
       updateDraft(sessionId, (item) => ({ ...item, prompt: value }));
       refresh(value, event.target.selectionStart);

@@ -27,6 +27,7 @@ from typing import Any
 from ...core.file_lock import FileLock
 from ...core.git import git_command
 from ...core.paths import session_dir
+from ...domain.model.session.side import main_session_id
 from ...domain.model.workspace.review import ChangeHead, disposition, preflight
 from . import known_files
 from .change_lock import workspace_change_lock
@@ -110,7 +111,9 @@ class SessionChangeJournal:
         self.project_root = project.expanduser().resolve()
         self.execution_root = Path(session.workspace_dir).expanduser().resolve()
         owner = getattr(session, "changes_owner", None)
-        self.session_id = str(owner[0] if owner else session.session_id)
+        own = str(session.session_id)
+        # What a side conversation changes is reviewed with the changes of its main session.
+        self.session_id = str(owner[0]) if owner else main_session_id(own) or own
         self._owner_call = str(owner[1]) if owner else ""
         if not self.session_id or self.session_id in {".", ".."} or Path(self.session_id).name != self.session_id or "\\" in self.session_id:
             raise ChangeJournalError("invalid session id")

@@ -51,6 +51,7 @@ import { TooltipHost } from "./components/ui/TooltipHost";
 import { Icon } from "./components/ui/Icon";
 import { InteractionDock, Timeline } from "./components/timeline/Timeline";
 import { OpenEditorContext, OpenFileContext } from "./components/code/openFile";
+import { SideChatScope } from "./components/side/SideChatScope";
 import { OpenSubagentContext } from "./components/timeline/subagentIndex";
 
 type Panel = null | "search";
@@ -109,7 +110,7 @@ export default function App() {
   const { counts: capabilityCounts, refresh: refreshCounts } = useCapabilityCounts(selectedProjectId, page !== null);
   const focus = useFocusRequests(selected);
 
-  const { state, setState, epoch, sendCommand, respondToInteraction } = useSessionStream({
+  const { state, setState, epoch, sendCommand, submitTurn, cancelQueued, respondToInteraction } = useSessionStream({
     selected, browsing, setBrowsing: list.setBrowsing, sessions, workspaceId, refreshSessions,
     draftsRef: drafts.draftsRef, updateDraft, setFatal,
   });
@@ -165,8 +166,7 @@ export default function App() {
   };
   const openSession = async (sessionId: string) => {
     const session = await actions.findSession(sessionId);
-    if (!session) { setFatal(tr("web.session_gone")); return; }
-    selectSession(session); setPanel(null);
+    if (session) { selectSession(session); setPanel(null); } else setFatal(tr("web.session_gone"));
   };
   const renameSession = (session: { session_id: string; user_goal?: string }, title: string) => {
     setRenaming(null);
@@ -248,6 +248,14 @@ export default function App() {
     }} />;
   return <div className="app-viewport" data-code-wrap={ui.codeWrap || undefined}
     style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}><CodeWrapContext value={ui.codeWrap}>
+    <SideChatScope mainId={selected} live={browsing === "live" && Boolean(state)} drafts={drafts} toMain={toComposer}
+      showSide={() => showInspectorTab("aside")} showMain={() => { if (inspectorCompact) closeInspector(); }}
+      onFilesChanged={git.refreshNow} onMissing={() => setToast(tr("web.quote.missing"))}
+      settings={{
+        projectId: selectedProjectId || null, models, modelOverview: settingsView?.models,
+        sendWithModifier: ui.sendWithModifier, onManageModels: () => openSettings("models"),
+        onViewChanges: () => showInspectorTab("changes"),
+      }}>
     <div className="workspace-grid" inert={settings.shown}
       data-inspector={!page && state && selected && inspectorOpen ? "open" : "closed"}
       data-sidebar={sidebarOpen ? "open" : "closed"}
@@ -302,7 +310,7 @@ export default function App() {
           <Timeline
             key={state.session.session_id}
             state={state}
-            restoreScroll={ui.restoreSession} queuedBehind={titleOf(sessions, state.session.queue_name, tr)}
+            quoteScope="main" restoreScroll={ui.restoreSession} queuedBehind={titleOf(sessions, state.session.queue_name, tr)}
             followSeq={submitSeq}
             revealCall={focus.callFocus?.sessionId === state.session.session_id ? focus.callFocus : null}
             messageActions={actions.messageActions && { ...actions.messageActions, modelSettings: () => openSettings("models") }}
@@ -325,9 +333,7 @@ export default function App() {
               hideWaitingStatus={cardWaits}
               onOpenSubagents={() => showInspectorTab("task")}
               onStop={hasDraftContent(draft) ? () => { cancelTurn().catch(() => undefined); } : undefined}
-              onCancelQueued={(target) => {
-                sendCommand({ type: "turn.cancel_queued", command_id: crypto.randomUUID(), target_command_id: target }).catch(() => undefined);
-              }} onStartPlan={actions.startPlan} onError={fail} />
+              onCancelQueued={cancelQueued} onStartPlan={actions.startPlan} onError={fail} />
             <Composer
               key={state.session.session_id}
               sendWithModifier={ui.sendWithModifier}
@@ -351,12 +357,7 @@ export default function App() {
               onPermissionPanel={() => showInspectorTab("permissions")}
               submit={(commandId, prompt, attachmentIds, documentIds, references) => {
                 markSubmitted();
-                if (browsing === "live") {
-                  return sendCommand({
-                    type: "turn.submit", command_id: commandId, prompt, attachment_ids: attachmentIds,
-                    document_ids: documentIds ?? [], references: references ?? [],
-                  });
-                }
+                if (browsing === "live") return submitTurn(commandId, prompt, attachmentIds, documentIds, references);
                 return actions.beginTurn(
                   composerOwner, commandId, prompt, attachmentIds, documentIds ?? [], references ?? [],
                 );
@@ -384,12 +385,13 @@ export default function App() {
         uncommitted={git.uncommitted} onFilesChanged={git.refreshNow} tabRequest={focus.tabRequest}
         subagentRequest={focus.subagentFocus} showCall={(callId) => showMessage({ callId })}
         showMessage={showMessage} onTerminal={terminal.show} shortcuts={ui.shortcuts}
-        sendWithModifier={ui.sendWithModifier} keepTerminalTabs={inspectorCompact && terminal.chosen === "inspector"}
+        keepTerminalTabs={inspectorCompact && terminal.chosen === "inspector"}
         terminal={terminal.placement === "inspector" ? { projectId: selectedProjectId || null, onCommandEnd: git.refresh, onMoveOut: terminal.switchDock } : null}
         onResume={actions.resumeSelected} onFeedback={appendPrompt} onCommand={setDraftCommand}
         onReference={(path) => toComposer((current) => withFileReference(current, path, selectedProjectId))}
       /></OpenFileContext.Provider></OpenEditorContext> : null}
     </div>
+    </SideChatScope>
     {railOpen && <button className="sidebar-backdrop" aria-label={tr("web.close_sessions")} onClick={() => setRailOpen(false)} />}
     {state && selected && inspectorOpen && narrowInspector && inspectorCompact && <button className="inspector-backdrop" aria-label={tr("web.close_inspector")} onClick={closeInspector} tabIndex={-1} />}
     {fatal && project && <div className="toast" role="alert"><Warning size={16} /><span>{fatal}</span><button className="icon-button" onClick={() => setFatal("")} aria-label={tr("web.dismiss")}><X size={14} /></button></div>}

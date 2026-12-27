@@ -20,6 +20,7 @@ from ...domain.model.publication import (
     PublicationRequest,
 )
 from ...domain.model.session.authorization import AuthorizationState
+from ...domain.model.session.side import main_session_id
 from ...domain.model.tool import AccessTarget, ToolAccess, ToolCall
 from ...domain.model.tool_names import SHELL
 from ...domain.policy.permission.egress import decide_egress
@@ -304,7 +305,9 @@ class PermissionService:
     def _temporary(self, session, protected) -> tuple[Path, ...]:
         """``protected`` as the repository gives them, without links."""
         own = {Path(session.workspace_dir), Path(session.project_root or session.workspace_dir)}
-        return self.temporary_roots(session.authorization.conversation_id(), (*(path.resolve() for path in own), *map(Path, protected)))
+        conversation = session.authorization.conversation_id()
+        # A side conversation uses the folder of its main session.
+        return self.temporary_roots(main_session_id(conversation) or conversation, (*(path.resolve() for path in own), *map(Path, protected)))
 
     def _token(self, session):
         nodes = session.authorization.lineage()

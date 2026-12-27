@@ -47,6 +47,8 @@ class PermissionSubject:
     commands_reach_local_servers: Callable[[], bool] = lambda: False
     # Whether a sandboxed command can connect to package registries without a question.
     commands_reach_registries: Callable[[], bool] = lambda: False
+    # Whether the main task works in the directory while this side conversation wants to act.
+    works_beside: Callable[[], bool] = lambda: False
     # The diff of a file edit, from its arguments and the resolved path, or why it would fail.
     proposed_change: Callable[[dict, ExecutionPath], dict | ToolResult] | None = None
     # What the call would send out of long-term memory: ``code`` and ``params``.

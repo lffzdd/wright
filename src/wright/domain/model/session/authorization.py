@@ -11,6 +11,7 @@ from weakref import WeakMethod
 
 from ...policy.permission.settings import PermissionRule
 from ...policy.permission.user_links import links_in
+from .side import is_side_session
 
 InteractionMode = Literal["agent", "plan", "ask"]
 PermissionMode = Literal["default", "acceptEdits", "auto", "bypass", "plan"]
@@ -178,9 +179,13 @@ class SessionAuthorization:
         self._user_texts = WeakMethod(read)
 
     def user_links(self) -> tuple[str, ...]:
-        """Links the user wrote. A subagent's task is written by the agent, so its links do not count."""
-        read = self.owner()._user_texts()
-        return links_in(read()) if read is not None else ()
+        """Links the user wrote. A subagent's task is written by the agent, so its links do not count.
+
+        In a side conversation the person writes too, so its own count beside the main one's.
+        """
+        owner = self.owner()
+        written = [item._user_texts() for item in self.lineage() if item is owner or is_side_session(item.session_id)]
+        return tuple(dict.fromkeys(link for read in written if read is not None for link in links_in(read())))
 
     def snapshot(self) -> AuthorizationState:
         with self._lock:

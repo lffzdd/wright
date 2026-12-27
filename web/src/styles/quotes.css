@@ -1,0 +1,26 @@
+/* Quoted text: the buttons over a selection, the chip in the composer and the block in a sent message. */
+.quote-popover {
+  position: fixed; z-index: var(--z-popover); display: flex; align-items: center; gap: 2px; padding: 3px;
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev); box-shadow: var(--shadow);
+}
+.quote-popover .text-button {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: var(--radius-sm);
+  color: var(--text-primary); font-size: var(--text-sm); white-space: nowrap; text-decoration: none;
+}
+.quote-popover .text-button:hover { background: var(--bg-hover); }
+.quote-popover svg { flex: none; color: var(--text-muted); }
+.composer .quote-chip { font-family: var(--font-sans); }
+.composer .quote-chip svg { flex: none; }
+.composer .quote-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sent-quote {
+  display: flex; align-items: flex-start; gap: 7px; width: 100%; margin: 0 0 6px; padding: 5px 9px; border: 0;
+  border-left: 2px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-hover);
+  color: var(--text-secondary); font: var(--text-sm)/1.5 var(--font-sans); text-align: left; cursor: pointer;
+}
+.sent-quote:not(:disabled):hover { color: var(--text-primary); }
+.sent-quote:disabled { cursor: default; }
+.sent-quote svg { flex: none; margin-top: 4px; }
+.sent-quote > span {
+  display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+}

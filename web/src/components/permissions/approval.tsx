@@ -165,6 +165,8 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   };
   const onGlobalApprovalKey = useEffectEvent((event: KeyboardEvent) => {
     if (compact || event.defaultPrevented || isImeComposing(event)) return;
+    // The side conversation can wait in a panel tab that is not shown: nobody agrees to what they cannot see.
+    if (card.current?.closest("[hidden], [inert]")) return;
     if (!event.altKey || event.key !== "Enter" || !onceId) return;
     const inCardCheckbox = event.target instanceof HTMLInputElement
       && event.target.type === "checkbox"

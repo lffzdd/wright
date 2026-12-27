@@ -222,33 +222,72 @@ def test_the_composer_fits_a_narrow_page(stack, console, width):
         console.page.set_viewport_size(size)
 
 
-def test_a_side_question_is_answered_while_the_task_runs(stack, console):
+def test_a_side_chat_works_beside_the_task_and_both_quote_each_other(stack, console):
     page = console.page
     console.new_task()
+    side = page.locator(".aside-chat")
+    box = side.get_by_role("textbox")
     stack.script([
         {"content": "Working on it, slowly.", "hold": "release-task", "finish_reason": "stop"},
-        {"content": "I am still **working**.", "finish_reason": "stop"},
+        {"tool_calls": [tool_call("s1", "read", {"file": "hello.txt"})]},
+        {"content": "The file greets **you**.", "finish_reason": "stop"},
+        {"tool_calls": [tool_call("s2", "shell", {"command": "touch made-beside.txt"})]},
+        {"content": "It is there now.", "finish_reason": "stop"},
     ])
     console.send("a long task")
-    stop = page.get_by_role("button", name="Stop", exact=False).first
+    stop = page.locator("main").get_by_role("button", name="Stop", exact=False).first
     stop.wait_for()
     try:
         page.get_by_role("button", name="Open in a tab").click()
-        page.get_by_role("menuitem", name="Side question").click()
-        page.get_by_role("textbox", name="Ask on the side").fill("What are you doing?")
+        page.get_by_role("menuitem", name="Side chat").click()
+        side.locator(".aside-intro").wait_for()
+        # The model is shown, and can be chosen for this chat alone.
+        side.get_by_role("combobox", name="Model").or_(side.locator(".select-model")).first.wait_for()
+        page.locator(".timeline").get_by_text("Working on it, slowly.").first.click(click_count=3)
+        page.get_by_role("button", name="Ask in side chat").click()
+        side.locator(".quote-chip").wait_for()
+        box.fill("What does hello.txt say?")
         page.keyboard.press("Enter")
-        page.locator(".aside-answer").get_by_text("I am still working.").wait_for()
+        side.get_by_text("The file greets you.").wait_for()
+        # What it quotes leads back to the main conversation.
+        side.locator(".sent-quote").click()
+        page.locator("main [data-reveal]").get_by_text("Working on it, slowly.").wait_for()
+        # A command that may change files asks while the task works in the same folder.
+        box.fill("Make that file")
+        page.keyboard.press("Enter")
+        side.locator(".interaction-dock").get_by_role("button", name="Allow once").click()
+        side.get_by_text("It is there now.").wait_for()
+        assert (stack.workspace / "made-beside.txt").exists()
+        assert stop.is_visible()
+        # The key that stops a turn stops the one it is pressed in.
+        stack.script([{"content": "A long answer.", "hold": "release-side", "finish_reason": "stop"}])
+        box.fill("Tell me more")
+        page.keyboard.press("Enter")
+        side.get_by_text("A long answer.").wait_for()
+        box.press("ControlOrMeta+.")
+        side.locator(".send-button.stop").wait_for(state="hidden")
         assert stop.is_visible()
     finally:
+        stack.release("release-side")
         stack.release("release-task")
-    page.locator(".timeline").get_by_text("Working on it, slowly.").wait_for()
-    # It stays beside the conversation, also after a reload, and never becomes part of it.
+        (stack.workspace / "made-beside.txt").unlink(missing_ok=True)
+    stop.wait_for(state="hidden")
+    assert "What does hello.txt say?" not in console.timeline()
+    # It is saved with the session, and listed nowhere.
+    count = len(console.sessions())
     page.reload()
-    page.locator(".timeline").get_by_text("Working on it, slowly.").wait_for()
-    assert "What are you doing?" not in console.timeline()
+    page.locator("main .timeline").get_by_text("Working on it, slowly.").wait_for()
     if not page.locator("#workspace-inspector").is_visible():
         page.get_by_role("button", name="Open inspector").click()
-    page.locator(".aside-question").get_by_text("What are you doing?").wait_for()
-    page.get_by_role("button", name="Clear", exact=True).click()
-    page.locator(".aside-intro").wait_for()
+    side.get_by_text("The file greets you.").wait_for()
+    assert len(console.sessions()) == count
+    side.get_by_text("The file greets you.").click(click_count=3)
+    page.get_by_role("toolbar").get_by_role("button", name="Quote in main chat").click()
+    stack.script([{"content": "Thanks for the hint.", "finish_reason": "stop"}])
+    console.send("Use this")
+    page.locator("main .sent-quote").get_by_text("The file greets you.").wait_for()
+    page.locator("main").get_by_text("Thanks for the hint.").wait_for()
+    side.get_by_role("button", name="Clear", exact=True).click()
+    page.get_by_role("alertdialog").get_by_role("button", name="Clear", exact=True).click()
+    side.locator(".aside-intro").wait_for()
     page.get_by_role("tab", name="Overview").click()

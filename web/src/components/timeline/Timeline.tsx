@@ -15,6 +15,7 @@ import { useStableActions, useStableHandler } from "./stable";
 import { RequestHistoryDialog } from "../inspector/RequestHistoryDialog";
 import { ConversationOutline } from "./ConversationOutline";
 import { OUTLINE_DOCK_MIN_ITEMS, TimelineTOC, useTimelineTOC } from "./toc";
+import type { QuoteSource } from "../quote/quotes";
 import { sentText } from "../session/sentText";
 
 export type { MessageActions } from "./TurnBlock";
@@ -50,12 +51,16 @@ export function QueuedCommands({ items, onCancel }: {
 
 export function Timeline({
   state, userLabel, timestamp, children, revealCall, messageActions, onViewChanges, onSuggest, restoreScroll = false,
-  queuedBehind, followSeq = 0,
+  queuedBehind, followSeq = 0, quoteScope, empty,
 }: {
   state: ViewState;
   /** The title of the session that this one waits for. */
   queuedBehind?: string;
   restoreScroll?: boolean;
+  /** Which conversation it is; text selected in it can be quoted. */
+  quoteScope?: QuoteSource;
+  /** Shown while nothing was said yet. */
+  empty?: ReactNode;
   /** Incremented whenever the user sends or resends a message so the view follows it. */
   followSeq?: number;
   /** Opens the Changes view from a turn's summary line. */
@@ -135,6 +140,7 @@ export function Timeline({
     <div
       className="conversation-scroll"
       data-at-end={stuck || undefined}
+      data-quote-scope={quoteScope}
       ref={scroller}
       onScroll={onScroll}
       onClickCapture={(event) => {
@@ -147,7 +153,7 @@ export function Timeline({
     <div className="timeline">
     <TimelineTOC {...toc} />
     {!timelineLength && !state.history.length && !state.active_turn && state.session.execution !== "queued"
-      && <p className="empty-small">{tr("web.empty_timeline")}</p>}
+      && (empty ?? <p className="empty-small">{tr("web.empty_timeline")}</p>)}
     <Transcript state={state} userLabel={userLabel} timestamp={timestamp} entering={entering}
       messageActions={stableActions} onViewChanges={viewChanges} onSuggest={suggest}
       onViewRequests={setRequestsTurn} queuedBehind={queuedBehind} />

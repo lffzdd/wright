@@ -1,3 +1,4 @@
+import type { Quote } from "../quote/quotes";
 import type { Attachment, ExecutionMode, FileReference } from "../../types";
 
 export type Draft = {
@@ -5,6 +6,8 @@ export type Draft = {
   attachments: Attachment[];
   documents?: Array<{ id: string; filename: string }>;
   references?: FileReference[];
+  /** Text taken from this conversation or the one beside it. */
+  quotes?: Quote[];
   command?: string | null;
   mentions?: string[];
   commandId: string | null;
@@ -28,7 +31,8 @@ export const emptyDraft = (execution_mode: ExecutionMode = "sandbox"): Draft => 
 export function hasDraftContent(draft: Draft): boolean {
   return Boolean(
     draft.prompt.trim() || draft.command || draft.attachments.length
-    || (draft.documents ?? []).length || (draft.references ?? []).length || (draft.localFiles ?? []).length,
+    || (draft.documents ?? []).length || (draft.references ?? []).length || (draft.quotes ?? []).length
+    || (draft.localFiles ?? []).length,
   );
 }
 
@@ -38,4 +42,11 @@ export function withFileReference(draft: Draft, path: string, projectId: string)
   if (references.some((item) => item.path === path)) return draft;
   const name = path.split("/").pop() || path;
   return { ...draft, references: [...references, { kind: "file", path, name, project_id: projectId }] };
+}
+
+/** The draft with a text quoted; the same one is not quoted twice. */
+export function withQuote(draft: Draft, quote: Quote | null): Draft {
+  const quotes = draft.quotes ?? [];
+  if (!quote || quotes.some((item) => item.from === quote.from && item.text === quote.text)) return draft;
+  return { ...draft, quotes: [...quotes, quote] };
 }

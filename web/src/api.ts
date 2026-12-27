@@ -287,13 +287,9 @@ export const api = {
   recordedRequest: (sessionId: string, requestId: string) => json<RecordedRequest>(`/api/v1/sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`),
   skills: (sessionId: string) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills`),
   setSkill: (sessionId: string, skillId: string, enabled: boolean) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills/${encodeURIComponent(skillId)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
-  /** Asks beside the conversation; the answer arrives as `aside.*` events. */
-  askAside: (sessionId: string, question: string) => json<Record<string, unknown>>(
-    `/api/v1/sessions/${sessionId}/asides`, { method: "POST", body: JSON.stringify({ question }) }),
-  stopAside: (sessionId: string) => json<Record<string, unknown>>(
-    `/api/v1/sessions/${sessionId}/asides/stop`, { method: "POST" }),
-  clearAsides: (sessionId: string) => json<Record<string, unknown>>(
-    `/api/v1/sessions/${sessionId}/asides`, { method: "DELETE" }),
+  /** The side conversation of a session: opened when there is one, else started. */
+  openSide: (sessionId: string) => json<{ session_id: string }>(`/api/v1/sessions/${sessionId}/side`, { method: "POST" }),
+  deleteSide: (sessionId: string) => json<{ deleted: boolean }>(`/api/v1/sessions/${sessionId}/side`, { method: "DELETE" }),
   setMcpServer: (sessionId: string, name: string, enabled: boolean) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
   trustMcpServer: (sessionId: string, name: string, approved: boolean) => json<Record<string, unknown>>(
     `/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}/trust`,

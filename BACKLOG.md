@@ -85,11 +85,11 @@
 - 什么时候做：优先级很低，主流编程 Agent 基本不做。要做的话：设置项默认关；回合结束后用便宜的模型另起一次调用生成，不让主模型在回复末尾顺带写（会污染回复和上下文）；接到现有 `suggestions` 口
 - 相关：`web/src/components/timeline/TurnFooter.tsx`、`web/src/types.ts`（`TimelineItem.suggestions`）
 
-### 旁问只有网页有，也不能查文件
+### 旁问只有网页有
 
-- 现状：网页里可以边跑任务边问（`Asides`、`application/agent/aside.py`），回答只根据对话里已有的内容，不调用工具，关掉会话就没了。TUI 没有入口。
-- 为什么没做：先看用得多不多；让它读文件要另开一套只读工具循环，和主任务同时跑还要考虑审批。
-- 什么时候做：有人在终端里需要，或回答经常是“对话里没有这个信息”时。TUI 用 `/btw 问题`，接同一个 `service.asides`。
+- 现状：网页里的旁问是主会话的子会话（`application/session/side.py`），能读文件、改文件。TUI 没有入口。
+- 为什么没做：终端里一次只显示一个会话，要先定好怎么切过去、怎么回来。
+- 什么时候做：有人在终端里需要时。TUI 用 `/btw`，打开 `directory.side_session` 返回的会话，做法参考 Codex 的 `/side`。
 
 ## 浏览器
 

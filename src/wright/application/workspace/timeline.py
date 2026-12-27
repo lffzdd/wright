@@ -20,6 +20,7 @@ from ...domain.model.session import (
     DelegatedTranscript,
     compact_summary_text,
 )
+from ...domain.model.session.side import MAIN_CONVERSATION_SOURCE
 from ...domain.model.session.user_command import USER_COMMAND_SOURCE, parse_user_command
 from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ..session_runtime.attachments import public_attachments
@@ -56,6 +57,8 @@ def project_timeline(
         message = getattr(record, "message", {}) or {}
         role = message.get("role")
         source = getattr(record, "source", "")
+        if source == MAIN_CONVERSATION_SOURCE:
+            continue
         if source == COMPACT_SUMMARY_SOURCE:
             # Everything above was summarized; requests start here.
             items.append({
@@ -553,6 +556,8 @@ def turn_message_ids(session: Any, start: int | None = None) -> list[dict[str, s
         start = int(getattr(session, "active_turn_start_message_index", 0) or 0)
     ids: list[dict[str, str]] = []
     for record in records[start:]:
+        if getattr(record, "source", "") == MAIN_CONVERSATION_SOURCE:
+            continue
         message = getattr(record, "message", {}) or {}
         role = message.get("role")
         if role == "user" and getattr(record, "source", "") in USER_AUTHORED_SOURCES:

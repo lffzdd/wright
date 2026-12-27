@@ -17,13 +17,16 @@ export function useStableActions(actions: MessageActions | undefined): MessageAc
   const latest = useRef(actions);
   latest.current = actions;
   const offered = actions !== undefined;
+  const forks = actions?.fork !== undefined;
+  const toMain = actions?.toMain !== undefined;
   return useMemo(() => offered ? {
     regenerate: (id) => latest.current?.regenerate(id),
     retry: (id) => (latest.current?.retry ?? latest.current?.regenerate)?.(id),
     edit: (id, text) => latest.current?.edit(id, text),
-    fork: (id) => latest.current?.fork(id),
+    fork: forks ? (id) => latest.current?.fork?.(id) : undefined,
+    toMain: toMain ? (reply) => latest.current?.toMain?.(reply) : undefined,
     modelSettings: () => latest.current?.modelSettings?.(),
-  } : undefined, [offered]);
+  } : undefined, [offered, forks, toMain]);
 }
 
 /** The previous list while the new one holds the same values. */

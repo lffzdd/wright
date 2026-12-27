@@ -1,4 +1,4 @@
-import { Lightbulb, Paperclip } from "@phosphor-icons/react";
+import { Lightbulb, Paperclip, Quotes } from "@phosphor-icons/react";
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { MarkdownContent } from "../code/Markdown";
@@ -7,6 +7,8 @@ import type { Attachment } from "../../types";
 import { CheckIcon, CopyIcon, EditIcon, ForkIcon, RegenerateIcon, RequestsIcon } from "../ui/chromeIcons";
 import { splitSentText } from "../session/sentText";
 import { RevealCallContext } from "../timeline/revealCall";
+import { splitQuotes } from "../quote/quotes";
+import { SentQuotes } from "../quote/SentQuotes";
 import { MessageImages } from "./MessageImages";
 import { MessageEditor } from "./MessageEditor";
 import { useMessageEdit } from "./messageEdit";
@@ -22,12 +24,13 @@ export const UserMessage = memo(function UserMessage({
   onEdit?: () => void;
 }) {
   const tr = useT();
-  const { typed, files } = splitSentText(text);
+  const { typed: sent, files } = splitSentText(text);
+  const { quotes, text: typed } = splitQuotes(sent);
   const edit = useMessageEdit(sessionId, tocId);
   return <div className={`msg-row user-msg${enter ? " enter" : ""}${edit ? " editing" : ""}`} data-toc-id={tocId}>
     <div className="msg-actions">
       {onEdit && <MessageActionButton label={tr("web.edit_resend")} onClick={onEdit}><EditIcon size={15} /></MessageActionButton>}
-      <MessageCopyButton text={typed || files.join(", ")} label={tr("web.copy_message")} />
+      <MessageCopyButton text={sent || files.join(", ")} label={tr("web.copy_message")} />
     </div>
     <div className="msg-card">
       <div className="msg-card-head">
@@ -36,6 +39,7 @@ export const UserMessage = memo(function UserMessage({
       </div>
       {images && images.length > 0 && sessionId && <MessageImages images={images} sessionId={sessionId} />}
       {edit && <MessageEditor edit={edit} />}
+      {!edit && <SentQuotes quotes={quotes} />}
       {!edit && typed && <SentText text={typed} />}
       {files.length > 0 && <div className="msg-files">
         {files.map((name) => <span key={name} title={name}><Paperclip size={12} /><span>{name}</span></span>)}
@@ -50,10 +54,10 @@ export const UserMessage = memo(function UserMessage({
  * its way to more steps: it sits between them without actions of its own.
  */
 export const AssistantMessage = memo(function AssistantMessage({
-  text, enter, onRegenerate, onFork, streaming, contextId, actionsInFooter, narration,
+  text, enter, onRegenerate, onFork, streaming, contextId, actionsInFooter, narration, onToMain,
 }: {
   text: string; enter?: boolean; streaming?: boolean; contextId?: string;
-  onRegenerate?: () => void; onFork?: () => void; actionsInFooter?: boolean; narration?: boolean;
+  onRegenerate?: () => void; onFork?: () => void; onToMain?: () => void; actionsInFooter?: boolean; narration?: boolean;
 }) {
   const className = ["msg-row assistant-msg", enter && "enter", streaming && "streaming", narration && "narration"]
     .filter(Boolean).join(" ");
@@ -61,19 +65,22 @@ export const AssistantMessage = memo(function AssistantMessage({
     <div className="msg-card">
       <div className="msg-body"><MarkdownContent content={text} streaming={streaming} /></div>
       {!actionsInFooter && !narration && <div className="msg-actions">
-        <ReplyActions text={text} onRegenerate={onRegenerate} onFork={onFork} />
+        <ReplyActions text={text} onRegenerate={onRegenerate} onFork={onFork} onToMain={onToMain} />
       </div>}
     </div>
   </div>;
 });
 
 /** Copy, fork and regenerate for one reply, in that order. */
-export function ReplyActions({ text, onRegenerate, onFork, onViewRequests }: {
-  text: string; onRegenerate?: () => void; onFork?: () => void; onViewRequests?: () => void;
+export function ReplyActions({ text, onRegenerate, onFork, onViewRequests, onToMain }: {
+  text: string; onRegenerate?: () => void; onFork?: () => void; onViewRequests?: () => void; onToMain?: () => void;
 }) {
   const tr = useT();
   return <>
     <MessageCopyButton text={text} label={tr("web.copy_reply")} />
+    {onToMain && <MessageActionButton label={tr("web.quote.to_main")} onClick={onToMain}>
+      <Quotes size={15} />
+    </MessageActionButton>}
     {onFork && <MessageActionButton label={tr("web.fork_here")} onClick={onFork}><ForkIcon size={15} /></MessageActionButton>}
     {onRegenerate && <MessageActionButton label={tr("web.regenerate")} onClick={onRegenerate}>
       <RegenerateIcon size={15} />
