@@ -92,6 +92,15 @@ it("follows a quote to the one it stands in, unless that was deleted", async () 
   expect(onMissing).toHaveBeenCalledTimes(1);
 });
 
+it("follows a quote from the time when there was only one to that one", async () => {
+  have(side(1), side(2, { session_id: "s-side", title: "The only one" }));
+  render(console_(undefined, 1, <SentQuotes quotes={[{ from: "side", text: "old words" }]} />));
+  fireEvent.click(await screen.findByRole("button", { name: /^Question 1/ }));
+  fireEvent.click(screen.getByText("old words"));
+  expect(showSide).toHaveBeenLastCalledWith("s-side");
+  expect(onMissing).not.toHaveBeenCalled();
+});
+
 it("finds the tab of the time when there was only one", () => {
   have();
   localStorage.setItem("wright.inspector.tabs", JSON.stringify({

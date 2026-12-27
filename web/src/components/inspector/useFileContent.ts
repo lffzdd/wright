@@ -28,6 +28,7 @@ export function useFileContent(path: string, canRead: boolean, readFile: ReadFil
   useEffect(() => {
     let current = true;
     let reading = false;
+    let failed = false;
     known.current = undefined;
     setPreview({ path });
     if (!canRead) return;
@@ -36,6 +37,7 @@ export function useFileContent(path: string, canRead: boolean, readFile: ReadFil
       reading = true;
       readFile(path, known.current).then((file) => {
         if (!current || file.unchanged) return;
+        failed = false;
         known.current = file.version;
         setPreview({
           path, text: file.binary ? "" : file.content, binary: !!file.binary, truncated: file.truncated, size: file.size,
@@ -45,12 +47,13 @@ export function useFileContent(path: string, canRead: boolean, readFile: ReadFil
       }).catch((error) => {
         if (!current) return;
         known.current = undefined;
+        failed = true;
         setPreview({ path, error: error instanceof Error ? error.message : String(error) });
       }).finally(() => { reading = false; });
     };
     const follow = () => {
-      // Without a version every look would send the whole file.
-      if (document.visibilityState === "visible" && known.current) read();
+      // Without a version every look would send the whole file. One that could not be read may be back.
+      if (document.visibilityState === "visible" && (known.current || failed)) read();
     };
     read();
     const timer = window.setInterval(follow, FOLLOW_MS);

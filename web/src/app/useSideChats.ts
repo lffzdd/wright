@@ -68,7 +68,8 @@ export function useSideChats({
   };
   const reveal = (item: Quote) => {
     if (item.from === "side") {
-      const sideId = item.side ?? current.current;
+      // One without an id is from the time when a session had only one, with this name.
+      const sideId = item.side ?? (mainId && `${mainId}-side`);
       if (!sideId || !(sideId === current.current || sides.some((side) => side.session_id === sideId))) {
         onMissing();
         return;
