@@ -176,6 +176,13 @@ html.light .code-block pre code {
 }
 .markdown-body pre, .code-block pre { margin: 0; overflow: auto; font: var(--text-sm)/1.5 var(--font-mono); }
 
+/* ── Diagrams and formulas ── */
+.code-block .diagram { overflow: auto; padding: 14px; text-align: center; }
+.code-block .diagram img { max-width: 100%; height: auto; vertical-align: top; }
+.formula.display { display: block; margin: 0 0 12px; overflow: auto hidden; }
+.formula.display > .katex-display { margin: 4px 0; }
+.formula.as-written { font: 0.9em var(--font-mono); white-space: pre-wrap; }
+
 /* ── .code-block ── */
 .code-block pre { padding: 12px 14px; font-size: 12.5px; line-height: 1.65; }
 /* Replies read as the page. */

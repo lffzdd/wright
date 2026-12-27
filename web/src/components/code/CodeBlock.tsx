@@ -1,5 +1,5 @@
 import { ArrowBendDownLeft, ArrowsInLineVertical, ArrowsOutLineVertical } from "@phosphor-icons/react";
-import { memo, useMemo, useState, type CSSProperties } from "react";
+import { memo, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { useT } from "../../i18n";
 import { Icon } from "../ui/Icon";
@@ -11,7 +11,15 @@ const COLLAPSE_MIN_LINES = 25;
 /** Lines kept visible with a bottom fade while a long code block is collapsed. */
 const COLLAPSE_PREVIEW_LINES = 6;
 
-export const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string; lang?: string }) {
+export const CodeBlock = memo(function CodeBlock({ code, lang, note, actions, picture }: {
+  code: string; lang?: string;
+  /** Said beside the language. */
+  note?: string;
+  /** Buttons before the block's own. */
+  actions?: ReactNode;
+  /** Shown instead of the text, which can still be copied. */
+  picture?: ReactNode;
+}) {
   const tr = useT();
   const { copied, copy } = useCopyFeedback(2000);
   // A block's own wrap switch lasts while it is on screen; until used, the block follows the setting.
@@ -22,7 +30,7 @@ export const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string;
 
   const rawLines = useMemo(() => (code ? code.replace(/\n$/, "").split("\n") : []), [code]);
   const lineCount = rawLines.length;
-  const collapsible = lineCount >= COLLAPSE_MIN_LINES;
+  const collapsible = !picture && lineCount >= COLLAPSE_MIN_LINES;
   const grammar = languageForFence(lang);
   const tokens = useHighlight(code, grammar);
   const shownTokens = collapsed && tokens ? tokens.slice(0, COLLAPSE_PREVIEW_LINES) : tokens;
@@ -38,8 +46,10 @@ export const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string;
         <span className="code-meta">
           {label && <span className="code-lang">{label}</span>}
           {collapsible && <span className="code-lines">{tr("web.n_lines", { count: lineCount })}</span>}
+          {note && <span className="code-lines">{note}</span>}
         </span>
         <span className="code-actions">
+          {actions}
           {collapsible && <button type="button" className={`icon-button code-collapse${collapsed ? " on" : ""}`}
             onClick={() => setCollapsed((value) => !value)} aria-expanded={!collapsed}
             aria-label={foldLabel} data-tip={foldLabel}>
@@ -47,7 +57,7 @@ export const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string;
               ? <ArrowsOutLineVertical size={13} aria-hidden="true" />
               : <ArrowsInLineVertical size={13} aria-hidden="true" />}
           </button>}
-          {!collapsed && <button type="button" className={`icon-button code-wrap${wrap ? " on" : ""}`}
+          {!collapsed && !picture && <button type="button" className={`icon-button code-wrap${wrap ? " on" : ""}`}
             onClick={() => setOwnWrap(!wrap)} aria-pressed={wrap} aria-label={tr("web.code.wrap")}
             data-tip={tr("web.code.wrap")}>
             <ArrowBendDownLeft size={13} aria-hidden="true" />
@@ -63,12 +73,12 @@ export const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string;
           </button>
         </span>
       </div>
-      <pre className={wrap ? "wrap" : undefined}><code>{shownTokens
+      {picture ?? <pre className={wrap ? "wrap" : undefined}><code>{shownTokens
         ? shownTokens.map((line, index) => <span key={index} className="code-line">
           {line.map((token, at) => <span key={at} className="cv-tok" style={token.style as CSSProperties}>{token.content}</span>)}
           {index < shownTokens.length - 1 ? "\n" : ""}
         </span>)
-        : shownCode}</code></pre>
+        : shownCode}</code></pre>}
       {collapsed && <button type="button" className="code-expand-bar" onClick={() => setCollapsed(false)}>
         <Icon name="chevDown" size={12} />
         {tr("web.code.show_more", { count: hiddenLines })}

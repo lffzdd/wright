@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../i18n";
 import { MarkdownContent } from "./Markdown";
@@ -64,6 +64,7 @@ it("splits a growing text into the same blocks as the whole of it", () => {
   const text = [
     "# Title", "para\n***bold** on", "- a\n- b\n\n  more\n\n      code", "```ts\nlet a\n\nlet b\n```", "| a |\n|---|\n| 1 |",
     "1. x\n\n   ```sh\n   ls\n   ```", "Heading\n===", "> quote\nlazy", "<div>\n\nin **it**\n\n</div>", "[l][r] end", "[r]: https://e.com",
+    "$$\nx\n\n- y\n$$", "sum:\n\\[\na\n= b\n\\] so", "\\[ c \\]",
   ].join("\n\n");
   for (let end = 1; end <= text.length; end += 1) {
     const grown = markdownBlocks(text.slice(0, end));
@@ -71,4 +72,54 @@ it("splits a growing text into the same blocks as the whole of it", () => {
     const fresh = markdownBlocks(`\u2028${end}\n\n${text.slice(0, end)}`).slice(1);
     expect(grown, JSON.stringify(text.slice(0, end))).toEqual(fresh);
   }
+});
+
+const formulas = (box: HTMLElement) => [...box.querySelectorAll(".formula")]
+  .map((node) => [node.classList.contains("display"), node.querySelector("annotation")?.textContent ?? node.textContent]);
+
+it("draws formulas in the ways models write them", async () => {
+  const box = draw("A $E=mc^2$ and \\(a_1\\), then $$b$$.\n\n\\[\nx\n= y\n\\]\n\n```math\nz\n```\n\n$\\nope{$ end");
+  await waitFor(() => expect(box.querySelectorAll(".katex").length).toBe(5));
+  expect(formulas(box)).toEqual([
+    [false, "E=mc^2"], [false, "a_1"], [true, "b"], [true, "x\n= y"], [true, "z"], [false, "\\nope{"],
+  ]);
+});
+
+it("leaves money, shell variables and code alone", () => {
+  for (const text of ["From $5 to $10", "$5/月，$10/月", "$HOME:$PATH and $HOME/$USER", "costs $ 5 $", "$5 with `x` for $"]) {
+    const box = draw(text);
+    expect(box.querySelector(".formula"), text).toBeNull();
+    expect(box.textContent).toBe(text.replaceAll("`", ""));
+    cleanup();
+  }
+});
+
+it("shows a formula as it is written until its end has come", () => {
+  expect(draw("Then\n\n$$\n\\frac{a", true).querySelector(".as-written")?.textContent).toBe("\\frac{a");
+});
+
+it("reads brackets after a backslash as brackets in a file", () => {
+  const { container } = render(<MarkdownContent content={"See \\[draft\\] and $x$"} breaks={false} />);
+  expect(container.textContent).toContain("[draft]");
+  expect(formulas(container)).toEqual([[false, "x"]]);
+});
+
+it("draws a diagram, with its text one click away", async () => {
+  const box = draw("```mermaid\nflowchart LR\n  A --> B\n```");
+  expect(box.querySelector("pre")?.textContent).toContain("A --> B");
+  const picture = await screen.findByRole("img", { name: "Diagram" });
+  expect(picture.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+  expect(box.querySelector("pre")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show the source" }));
+  expect(box.querySelector("pre")?.textContent).toContain("A --> B");
+  fireEvent.click(screen.getByRole("button", { name: "Show the diagram" }));
+  fireEvent.click(screen.getByRole("button", { name: "Enlarge" }));
+  expect(screen.getByRole("dialog", { name: "Diagram" })).toBeTruthy();
+});
+
+it("keeps the text of a diagram that is wrong or not finished", async () => {
+  const box = draw("```mermaid\nflowchart LR\n  A --\n```\n\n```mermaid\nflowchart LR\n  C --> D", true);
+  expect(await screen.findByText("This diagram cannot be drawn")).toBeTruthy();
+  expect(box.querySelectorAll("pre")).toHaveLength(2);
+  expect(screen.queryByRole("img")).toBeNull();
 });

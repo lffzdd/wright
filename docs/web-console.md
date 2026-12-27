@@ -14,6 +14,8 @@ Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free
 
 To run a command yourself, start the message with `!`, for example `!git status`. It runs in your own shell without approval or sandbox. The agent sees the output with your next message.
 
+Mermaid code blocks in answers and Markdown files are drawn as diagrams. You can enlarge one or switch back to its source. Formulas are written as `$x$`, `$$x$$` or a ` ```math ` block, and in answers also as `\(x\)` and `\[x\]`. A diagram or formula that cannot be drawn shows its text.
+
 ## The side panel
 
 **Overview** is always there. Everything else is a tab, opened from a card on the overview, a link in the conversation or the **+** menu. Each session keeps its tabs across a reload.

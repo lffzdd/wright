@@ -1,7 +1,8 @@
 import type { Element, ElementContent } from "hast";
 import { createContext, useContext, useEffect, useState, type ComponentProps, type MouseEvent } from "react";
 import type { Components, ExtraProps } from "react-markdown";
-import { CodeBlock } from "./CodeBlock";
+import { FencedBlock } from "./FencedBlock";
+import { Formula } from "./Formula";
 import { headingSlug, isPicture, parseFileLink, parseFileReference, type FileReference } from "./fileRef";
 import { useFileContext, useOpenFile } from "./openFile";
 
@@ -74,7 +75,7 @@ function Link({ href = "", children, id, className, "aria-label": label }: Props
 }
 
 /** Code that names a file opens it; an address written as code is a link, as models do with a server they started. */
-function InlineCode({ children }: Props<"code">) {
+function InlineCode({ children }: { children?: React.ReactNode }) {
   const text = typeof children === "string" ? children : "";
   const inside = useContext(InsideLink);
   const file = inside ? null : parseFileReference(text);
@@ -82,6 +83,12 @@ function InlineCode({ children }: Props<"code">) {
   if (file) return <code className="md-file-ref" {...target}>{children}</code>;
   const code = <code>{children}</code>;
   return !inside && /^https?:\/\/[^\s/]\S*$/i.test(text) ? <WebLink href={text}>{code}</WebLink> : code;
+}
+
+function CodeOrFormula({ children, className = "" }: Props<"code">) {
+  if (className === "formula-unfinished") return <span className="formula display as-written">{children}</span>;
+  if (!className.startsWith("formula-") || typeof children !== "string") return <InlineCode>{children}</InlineCode>;
+  return <Formula tex={children} display={className === "formula-display"} />;
 }
 
 /** A picture in the project is drawn once the server found it; until then its name stands for it. */
@@ -128,7 +135,7 @@ function fenceLanguage(code: Element): string | undefined {
 function Pre({ node, children }: Props<"pre">) {
   const code = node?.children.find((child) => child.type === "element" && child.tagName === "code");
   if (code?.type !== "element") return <pre>{children}</pre>;
-  return <CodeBlock code={textOf(code).replace(/\n$/, "")} lang={fenceLanguage(code)} />;
+  return <FencedBlock code={textOf(code).replace(/\n$/, "")} lang={fenceLanguage(code)} />;
 }
 
 /** The mark of a task as text: it cannot be ticked here. */
@@ -141,5 +148,5 @@ function Table({ children }: Props<"table">) {
 }
 
 export const MARKDOWN_ELEMENTS: Components = {
-  a: Link, code: InlineCode, img: Picture, input: TaskMark, pre: Pre, table: Table,
+  a: Link, code: CodeOrFormula, img: Picture, input: TaskMark, pre: Pre, table: Table,
 };

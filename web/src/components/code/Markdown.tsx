@@ -7,18 +7,23 @@ import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
 import remend from "remend";
 import { useT } from "../../i18n";
-import { CodeBlock } from "./CodeBlock";
+import { FencedBlock } from "./FencedBlock";
 import { parseFileLink } from "./fileRef";
 import { GFM_OPTIONS, markdownBlocks } from "./markdownBlocks";
 import { MARKDOWN_ELEMENTS } from "./markdownElements";
 import { useOpenFile } from "./openFile";
+import { FORMULA_CLASSES, remarkFormula } from "./remarkFormula";
 import { remarkPlainAddress } from "./remarkPlainAddress";
 
-const PLUGINS: Options["remarkPlugins"] = [[remarkGfm, GFM_OPTIONS], remarkCjkFriendly, remarkPlainAddress];
-const CHAT_PLUGINS: Options["remarkPlugins"] = [...PLUGINS, remarkBreaks];
+const COMMON_PLUGINS = [[remarkGfm, GFM_OPTIONS], remarkCjkFriendly, remarkPlainAddress] satisfies Options["remarkPlugins"];
+const PLUGINS: Options["remarkPlugins"] = [...COMMON_PLUGINS, [remarkFormula, { brackets: false }]];
+const CHAT_PLUGINS: Options["remarkPlugins"] = [...COMMON_PLUGINS, [remarkFormula, { brackets: true }], remarkBreaks];
 
 /** HTML in a text keeps what GitHub keeps. Addresses are judged by `safeUrl`, which knows the files of a project. */
-const SCHEMA = { ...defaultSchema, protocols: {}, tagNames: defaultSchema.tagNames?.filter((name) => name !== "source") };
+const SCHEMA: typeof defaultSchema = {
+  ...defaultSchema, protocols: {}, tagNames: defaultSchema.tagNames?.filter((name) => name !== "source"),
+  attributes: { ...defaultSchema.attributes, code: [["className", /^language-./, ...FORMULA_CLASSES]] },
+};
 const HTML_PLUGINS: Options["rehypePlugins"] = [rehypeRaw, [rehypeSanitize, SCHEMA]];
 const HAS_HTML = /<[a-z!/]/i;
 
@@ -74,14 +79,16 @@ const TextBlock = memo(function TextBlock({ text, breaks }: { text: string; brea
 export const MarkdownContent = memo(function MarkdownContent({ content, breaks = true, streaming = false }: {
   content: string; breaks?: boolean; streaming?: boolean;
 }) {
-  const blocks = useMemo(() => markdownBlocks(content), [content]);
+  const blocks = useMemo(() => markdownBlocks(content, breaks), [content, breaks]);
   const openFile = useOpenFile();
 
   if (!content) return null;
 
   return <div className="markdown-body" data-can-open={openFile ? "true" : undefined}>
     {blocks.map((block, index) => {
-      if (block.code !== undefined) return <CodeBlock key={`code-${index}`} code={block.code} lang={block.lang} />;
+      if (block.code !== undefined) {
+        return <FencedBlock key={`code-${index}`} code={block.code} lang={block.lang} closed={block.closed} />;
+      }
       const growing = streaming && index === blocks.length - 1;
       return <TextBlock key={`text-${index}`} text={growing ? finish(block.text) : block.text} breaks={breaks} />;
     })}
