@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emptyDraft, type Draft } from "../components/composer/draft";
+import type { Quote } from "../components/quote/quotes";
 import type { ExecutionMode, FileReference } from "../types";
 
 /** Choices made on the new-session screen; `model` stays unset until someone picks one. */
@@ -15,6 +16,7 @@ type StoredDraft = {
   prompt?: string;
   command?: string | null;
   references?: FileReference[];
+  quotes?: Quote[];
   environment?: "local" | "worktree";
   execution_mode?: ExecutionMode;
   executionModeChosen?: boolean;
@@ -22,7 +24,7 @@ type StoredDraft = {
 
 function hasStoredContent(draft: Draft): boolean {
   return Boolean(
-    draft.prompt || draft.command || (draft.references?.length ?? 0) > 0
+    draft.prompt || draft.command || (draft.references?.length ?? 0) > 0 || (draft.quotes?.length ?? 0) > 0
     || draft.environment === "worktree" || draft.executionModeChosen,
   );
 }
@@ -41,6 +43,7 @@ function loadStoredDrafts(): Record<string, Draft> {
         prompt: typeof saved.prompt === "string" ? saved.prompt : "",
         command: typeof saved.command === "string" ? saved.command : null,
         references: Array.isArray(saved.references) ? saved.references : [],
+        quotes: Array.isArray(saved.quotes) ? saved.quotes : [],
         environment: saved.environment === "worktree" ? "worktree" : "local",
         execution_mode: mode,
         ...(saved.executionModeChosen ? { executionModeChosen: true } : {}),
@@ -61,6 +64,7 @@ function persistDrafts(drafts: Record<string, Draft>) {
         ...(draft.prompt ? { prompt: draft.prompt } : {}),
         ...(draft.command ? { command: draft.command } : {}),
         ...(draft.references?.length ? { references: draft.references } : {}),
+        ...(draft.quotes?.length ? { quotes: draft.quotes } : {}),
         ...(draft.environment === "worktree" ? { environment: "worktree" } : {}),
         ...(draft.executionModeChosen ? { execution_mode: draft.execution_mode, executionModeChosen: true } : {}),
       }]);

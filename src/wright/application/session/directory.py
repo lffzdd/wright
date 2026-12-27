@@ -37,9 +37,14 @@ from ...domain.gateway.session_links import (
     SessionOwner,
 )
 from ...domain.model.llm.model_adapters import process_model_name
-from ...domain.model.session import HistoryRewriteError
+from ...domain.model.session import HistoryRewriteError, Session
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
+from ...domain.model.session.side import (
+    is_side_session,
+    main_session_id,
+    side_session_id,
+)
 from ...domain.model.settings import SettingsError
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.model.workspace.worktree import ArchiveResult, WorktreeError
@@ -83,6 +88,7 @@ from .opening import (
 )
 from .service import SessionService, SessionServiceError
 from .sharing import SessionOperations, SessionSharing, ask_summary
+from .side import follow_main, new_side_session
 from .wire import unpack, unpack_error
 
 logger = logging.getLogger(__name__)
@@ -216,8 +222,10 @@ class SessionDirectory:
                 self._sessions.pop(key, None)
 
     def _running_here_locked(self) -> list[OpenSession | AttachedSession]:
-        """The sessions that take up capacity. One that runs elsewhere does not."""
-        return [opened for opened in self._sessions.values() if not opened.attached]
+        """The sessions that take up capacity. One that runs elsewhere does not, nor does a side conversation."""
+        return [
+            opened for key, opened in self._sessions.items() if not opened.attached and not is_side_session(key)
+        ]
 
     def _make_room(self) -> None:
         """Close the least recently used idle session when capacity is full."""
@@ -232,7 +240,8 @@ class SessionDirectory:
                     continue  # someone uses it from another process
                 service = getattr(opened, "service", None)
                 evictable = getattr(service, "is_evictable", None)
-                if callable(evictable) and evictable():
+                side = self._sessions.get(side_session_id(opened.session_id))
+                if callable(evictable) and evictable() and (side is None or side.attached or side.service.is_evictable()):
                     candidates.append(opened)
             if not candidates:
                 return
@@ -527,15 +536,16 @@ class SessionDirectory:
     ) -> OpenSession:
         """Run a session in this process. The caller has its claim, and releases it if this fails.
 
-        A session that was ``attached`` keeps its place, also beyond the capacity.
+        A session that was ``attached`` keeps its place, also beyond the capacity. A side conversation needs none.
         """
         created_worktree = False
         context: ProjectContext | None = None
-        if attached is None:
+        needs_place = attached is None and not is_side_session(session_id)
+        if needs_place:
             self._make_room()
         with self._lock:
             self._prune_closed_locked()
-            if attached is None and len(self._running_here_locked()) >= self.capacity:
+            if needs_place and len(self._running_here_locked()) >= self.capacity:
                 raise SessionDirectoryError(
                     f"All {self.capacity} session slots are busy with running work; "
                     "stop or close one before opening another",
@@ -613,6 +623,8 @@ class SessionDirectory:
                 raise SessionDirectoryError("runtime did not construct ApplicationHost")
             runtime.owns_application_host = False
             runtime.unsaved_reply = unsaved_reply
+            if is_side_session(session_id):
+                self._work_beside_main(runtime, root)
             if getattr(interaction_broker, "publisher", runtime.publisher) is None:
                 interaction_broker.publisher = runtime.publisher
             try:
@@ -649,7 +661,7 @@ class SessionDirectory:
             with self._lock:
                 self._prune_closed_locked()
                 conflict = attached is None and session_id in self._sessions
-                over_capacity = attached is None and len(self._running_here_locked()) >= self.capacity
+                over_capacity = needs_place and len(self._running_here_locked()) >= self.capacity
                 if not conflict and not over_capacity:
                     if attached is None:
                         self._sessions[session_id] = opened
@@ -913,6 +925,73 @@ class SessionDirectory:
         self.checkpoints.save(forked)
         return fork_id
 
+    def side_session(self, session_id: str) -> str:
+        """The id of its side conversation. A saved one is made when there is none yet; open it like any other."""
+        if is_side_session(session_id):
+            raise coded(SessionDirectoryError("a side conversation has none of its own"), "error.side_of_side")
+        side_id = side_session_id(session_id)
+        with self._request_lock(side_id):
+            if not self.checkpoints.exists(side_id):
+                opened = self.active(session_id)
+                if opened is not None and not opened.attached and not self.checkpoints.exists(session_id):
+                    opened.service.persist()  # nothing was said in it yet
+                self.checkpoints.save(new_side_session(self._load(session_id)))
+        return side_id
+
+    def delete_side(self, session_id: str) -> None:
+        """Forget its side conversation, if it has one. The directory they share stays as it is."""
+        side_id = side_session_id(session_id)
+        self._close_side(session_id)
+        if self.checkpoints.exists(side_id):
+            with self._while_closed(side_id):
+                self.checkpoints.delete(side_id)
+        delete_session_files(self.project_root, side_id)
+
+    def _close_side(self, session_id: str) -> None:
+        side_id = side_session_id(session_id)
+        if (owner := self._owner_elsewhere(side_id)) is not None:
+            raise _open_elsewhere(side_id, owner)
+        self.close(side_id)
+        with self._lock:
+            if side_id in self._sessions:
+                raise SessionDirectoryError("the side conversation is still closing", kind="busy")
+
+    def _work_beside_main(self, runtime: WrightRuntime, root: Path) -> None:
+        """Let a side conversation see the main one, share its permissions, and know when its commands may disturb it."""
+        side = runtime.session_state
+        main_id = main_session_id(side.session_id)
+        # Limits of the command line, which every session opened here got.
+        for_this_run = next(iter(side.authorization.lineage()[1:]), None)
+
+        def copy_files(main: Session, target: Session) -> None:
+            target.attachments = copy_session_attachments(
+                self.project_root, main_id, target.session_id, main.attachments,
+            )
+            target.documents = copy_documents(self.project_root, target.session_id, main.documents)
+
+        def running_main() -> WrightRuntime | None:
+            opened = self.active(main_id)
+            return None if opened is None or opened.attached else opened.runtime
+
+        def share_permissions(main: Session) -> None:
+            here = running_main()
+            if here is None and for_this_run is not None:
+                main.authorization.bind_parent(for_this_run)
+            # What the person allows in either conversation holds in both, and the mode is the main one's.
+            side.authorization.bind_parent((main if here is None else here.session_state).authorization)
+            if side.execution_mode != main.execution_mode:
+                runtime.permissions.set_modes(side, execution_mode=main.execution_mode)
+
+        def before_turn() -> None:
+            main, here = self._load(main_id), running_main()
+            share_permissions(main)
+            working = self.coordinator.occupied(root) if here is None else not here.agent_idle.is_set()
+            follow_main(side, main, copy_files, working=working)
+
+        share_permissions(self._load(main_id))
+        runtime.before_turn = before_turn
+        runtime.agent.tool_dispatcher.works_beside = lambda: self.coordinator.occupied(root)
+
     def search_references(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
         """Search the project checkout. Does not create a session or a worktree."""
 
@@ -939,11 +1018,13 @@ class SessionDirectory:
     def other_active(self, session_id: str) -> OpenSession | None:
         """Another session still open here, the last used first."""
         with self._lock:
-            open_ids = [key for key in self._sessions if key != session_id]
+            open_ids = [key for key in self._sessions if key != session_id and not is_side_session(key)]
         others = [opened for key in open_ids if (opened := self.active(key)) is not None]
         return max(others, key=lambda opened: opened.service.last_activity, default=None)
 
     def close(self, session_id: str) -> dict[str, Any]:
+        if not is_side_session(session_id):
+            self.close(side_session_id(session_id))
         with self._lock:
             opened = self._sessions.get(session_id)
         if opened is None:
@@ -968,14 +1049,14 @@ class SessionDirectory:
         """Sessions for the main list, or with ``archived`` only the archived ones."""
         with self._lock:
             self._prune_closed_locked()
-            opened = dict(self._sessions)
+            opened = {key: value for key, value in self._sessions.items() if not is_side_session(key)}
         active = {}
         for key, value in opened.items():
             active[key] = {**value.service.summary(), "recoverable": True}
             if value.attached:
                 active[key]["running_in"] = _running_in(value.owner)
         for owner in self.links.owners():
-            if owner.session_id not in active and self.checkpoints.exists(owner.session_id):
+            if owner.session_id not in active and not is_side_session(owner.session_id) and self.checkpoints.exists(owner.session_id):
                 active[owner.session_id] = self._summary_elsewhere(owner)
         results = list(active.values())
         if archived:
@@ -1105,6 +1186,7 @@ class SessionDirectory:
                 self.checkpoints.delete(session_id)
             except CheckpointError as exc:
                 raise SessionDirectoryError(str(exc), kind="not_found") from exc
+            self.delete_side(session_id)
             delete_session_files(self.project_root, session_id)
             self._forget_requests(session_id)
         return result
@@ -1114,6 +1196,10 @@ class SessionDirectory:
         """Close a session, give back its execution directory, and keep everyone from opening it meanwhile."""
         if (owner := self._owner_elsewhere(session_id)) is not None:
             raise _open_elsewhere(session_id, owner)
+        if is_side_session(session_id):
+            # It never owns the directory that would be given back here.
+            raise SessionDirectoryError("a side conversation goes with its main session")
+        self._close_side(session_id)
         self._sharing.expect_end(session_id, reason)
         context = self._closed_context(session_id)
         with self._while_closed(session_id):

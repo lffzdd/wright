@@ -17,7 +17,7 @@ import { ShellView } from "../terminal/ShellView";
 import { useTerminalTabs, type PanelTerminal } from "../terminal/useTerminalTabs";
 import { trapTabKey } from "../ui/keyboard";
 import { followPointer } from "../ui/pointerDrag";
-import { AsidePanel } from "./AsidePanel";
+import { SidePanel } from "../side/SidePanel";
 import { ChangesPanel } from "./ChangesPanel";
 import { ContextPanel } from "./ContextPanel";
 import { FilePreview } from "./FilePreview";
@@ -61,7 +61,7 @@ export function Inspector({
   onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
   focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onCommand, onReference, showCall,
   showMessage, terminal = null, keepTerminalTabs = false, onTerminal, uncommitted = null, onFilesChanged, view,
-  shortcuts, sendWithModifier = false,
+  shortcuts,
 }: {
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
@@ -95,7 +95,6 @@ export function Inspector({
   view?: InspectorView;
   /** Shortcuts the person changed. */
   shortcuts?: Partial<Record<Shortcut, string>>;
-  sendWithModifier?: boolean;
 }) {
   const tr = useT();
   const panelRef = useRef<HTMLElement>(null);
@@ -230,7 +229,6 @@ export function Inspector({
   const openFocusedFile = useEffectEvent((path: string) => showFile(projectRelative(path, executionRoot) ?? path));
   useEffect(() => { if (focusPath) openFocusedFile(focusPath); }, [focusPath, sessionId, focusRequest]);
   const breakdown = state.context_breakdown;
-  const asides = state.asides ?? [];
   const { files: accessedFiles, counts: accessCounts } = mergeAccessed(state.accessed_files ?? [], executionRoot);
   const projectName = normalizeRoot(executionRoot ?? "").split("/").pop() ?? "";
   const workFiles = accessedFiles.filter(isWorkUse).length;
@@ -302,7 +300,7 @@ export function Inspector({
         subagentBack={subagentBack} onTab={show} onShow={showMessage} onAsk={onFeedback}
         changes={<ChangesCard changes={changes} uncommitted={uncommitted} onOpen={() => show("changes")}
           onFile={openChanges} />}
-        files={<><AsideCard asides={asides} onOpen={() => show("aside")} />
+        files={<><AsideCard onOpen={() => show("aside")} />
           <FilesCard used={workFiles} onOpen={() => show("files")} /></>} />
     </div>}
     {/* These stay in place and only their order and size change, so none is drawn anew. */}
@@ -370,9 +368,8 @@ export function Inspector({
     </div>}
     {kept.includes("aside") && <div {...pane("aside", "inspector-body in-body aside-body")}>
       {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.history_unavailable")}</p>
-        : <AsidePanel sessionId={sessionId} asides={asides} active={open && shows("aside")}
-          takesFocus={tabs.touched || asideFocusRequest > 0} focusRequest={asideFocusRequest}
-          sendWithModifier={sendWithModifier} />}
+        : <SidePanel active={open && shows("aside")} takesFocus={tabs.touched || asideFocusRequest > 0}
+          focusRequest={asideFocusRequest} />}
     </div>}
     {kept.includes("context") && <div {...pane("context")}>
       <ContextPanel breakdown={breakdown} usage={state.usage} historyOnly={historyOnly} model={state.session.model}

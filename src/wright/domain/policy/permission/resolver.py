@@ -235,6 +235,14 @@ def _hook_asks(call: _Call) -> _Outcome | None:
     return "ask", f"A hook wants you to decide: {reason}".rstrip(": "), "hook", "permission.hook_ask", {"reason": reason}
 
 
+def _beside_task(call: _Call) -> _Outcome | None:
+    """What a command changes is not known beforehand, and the other task may need the same files."""
+    if call.context is None or not call.context.beside_task or call.context.read_only or call.mode == "bypass":
+        return None
+    return ("ask", "Another task is working in this directory, and this command may change files it uses", "policy",
+            "permission.beside_task", {})
+
+
 def _hook_allows(call: _Call) -> _Outcome | None:
     """A hook answers for the person, inside the session's scope and after every rule that asks or refuses."""
     if call.context is None or call.context.hook_answer[0] != "allow" or not call.in_scope:
@@ -417,7 +425,7 @@ def _default(call: _Call) -> _Outcome:
 
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
-_STAGES = (_ceiling, _restrictions, _hook_asks, _publication, _git_control, _sandbox_network, _unknown_effects,
+_STAGES = (_ceiling, _restrictions, _hook_asks, _beside_task, _publication, _git_control, _sandbox_network, _unknown_effects,
            _allow_rules, _hook_allows, _named_link, _documentation, _local_service, _package_registry, _read_only_command,
            _open_read, _session_temp, _mode_fallback, _bypass_network)
 
@@ -653,6 +661,8 @@ class PermissionResolver:
             context = replace(context, open_read=_commands_read(resolved, backend))
         if "shell" in access.operations and self.execution_mode == "sandbox":
             context = replace(context, read_only=_reads_only(access_subject, backend, fixed_cwd, scope))
+        if "shell" in access.operations:
+            context = replace(context, beside_task=getattr(subject, "works_beside", bool)())
         all_rules = (*session_rules, *(self.policy.settings.allow if self.policy.settings else ()))
         missing_command_rules: tuple[PermissionRule, ...] = ()
         applied_rules = session_rules

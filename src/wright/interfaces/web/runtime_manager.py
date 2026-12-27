@@ -20,6 +20,7 @@ from ...application.session_runtime.publisher import EventPublisher
 from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import project_id
+from ...domain.model.session.side import side_session_id
 from ...domain.model.workspace.worktree import ArchiveResult
 from ..interaction import InteractionBroker
 from ..session_handle import RuntimeManagerError, SessionHandle, session_handle
@@ -554,6 +555,27 @@ class RuntimeManager:
             references=None, attachment_ids=None, document_ids=None,
             interaction_mode=None, permission_mode=None, execution_mode=None,
         )
+
+    def open_side(self, session_id: str) -> SessionHandle | AttachedHandle:
+        """The side conversation of a session, started when it has none yet."""
+        with self._lock:
+            handle = self._handles.get(session_id)
+        directory = getattr(handle, "owner", None) or self._ui_directory()
+        try:
+            side_id = directory.side_session(session_id)
+        except SessionDirectoryError as exc:
+            raise RuntimeManagerError(str(exc), status_code=404 if exc.kind == "not_found" else 409) from exc
+        return self._open_on(directory, environment=None, model=None, prompt=None, resume=side_id)
+
+    def delete_side(self, session_id: str) -> None:
+        with self._lock:
+            handle = self._handles.get(session_id)
+            self._handles.pop(side_session_id(session_id), None)
+        directory = getattr(handle, "owner", None) or self._ui_directory()
+        try:
+            directory.delete_side(session_id)
+        except SessionDirectoryError as exc:
+            raise RuntimeManagerError(str(exc), status_code=409) from exc
 
     def can_open_run(self, registered_id: str, run_id: str) -> bool:
         return self._directory_for(registered_id).can_open_run(run_id)

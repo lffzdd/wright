@@ -19,6 +19,7 @@ from ....core.logger import get_logger
 from ....domain.gateway.session_repository import ISessionRepository
 from ....domain.model.session import INTERACTIVE_SESSION_LABEL, Session
 from ....domain.model.session.errors import CheckpointError as _CheckpointError
+from ....domain.model.session.side import is_side_session
 from ....domain.model.session.user_text import request_title
 from ...permission_transaction import (
     atomic_write,
@@ -212,6 +213,7 @@ class FileSessionRepository(ISessionRepository):
             for path in self.directory.glob("*.json")
             if _SESSION_ID_PATTERN.fullmatch(path.stem)
             and path.stem not in _NON_CHECKPOINT_STEMS
+            and not is_side_session(path.stem)  # reached through its main session only
         ]
 
     def latest_session_id(self) -> str | None:

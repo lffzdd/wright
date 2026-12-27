@@ -1,7 +1,9 @@
 import { CaretRight } from "@phosphor-icons/react";
-import type { CSSProperties, ReactNode } from "react";
+import { useContext, type CSSProperties, type ReactNode } from "react";
 import { useT } from "../../i18n";
-import type { Aside, GitChange } from "../../types";
+import type { GitChange } from "../../types";
+import { sentText } from "../session/sentText";
+import { SideChatContext } from "../side/sideContext";
 import { Icon } from "../ui/Icon";
 import { kindLetter, splitPath, sumStats } from "./changeRows";
 import { TAB_ICONS, type InspectorTab } from "./panelTabs";
@@ -73,11 +75,13 @@ export function FilesCard({ used, onOpen }: { used: number; onOpen: () => void }
   return <PanelCard tab="files" count={used} onOpen={onOpen} value={used ? value : tr("web.overview.browse")} />;
 }
 
-/** The side conversation, once there is one: its latest question. */
-export function AsideCard({ asides, onOpen }: { asides: Aside[]; onOpen: () => void }) {
+/** The side conversation, once it is open and something was said: its latest question. */
+export function AsideCard({ onOpen }: { onOpen: () => void }) {
   const tr = useT();
-  const latest = asides.at(-1);
+  const state = useContext(SideChatContext)?.chat.state;
+  const asked = state?.timeline?.filter((item) => item.kind === "text" && item.role === "user") ?? [];
+  const latest = asked.at(-1)?.text;
   if (!latest) return null;
-  return <PanelCard tab="aside" count={asides.length} onOpen={onOpen}
-    value={latest.status === "running" ? tr("web.aside.thinking") : latest.question} />;
+  return <PanelCard tab="aside" count={asked.length} onOpen={onOpen}
+    value={state?.active_turn ? tr("web.aside.thinking") : sentText(latest)} />;
 }

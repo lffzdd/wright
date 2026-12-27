@@ -27,6 +27,7 @@ from ...domain.model.llm.model_errors import (
 )
 from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.session import MessageRecord, Session
+from ...domain.model.session.side import main_session_id
 from ...domain.model.tool_runtime import LastRequest
 from ...domain.protocol import encode_tools
 from ...utils.token_counter import estimate_message_tokens
@@ -604,16 +605,10 @@ class ModelTurnRunner:
             metadata={
                 "interaction_mode": self.session_state.authorization.interaction_mode,
                 # One key per session (a subagent has its own) keeps its requests on its cached prefix.
-                "cache_key": self.session_state.session_id,
+                # A side conversation begins like the main one, and shares its key.
+                "cache_key": main_session_id(self.session_state.session_id) or self.session_state.session_id,
             },
         )
-
-    def view_for_aside(self):
-        """What a side question is asked behind, and the text of the reply that is being written."""
-        in_flight = self._in_flight_view
-        if in_flight is None:
-            return self._preview_view(), ""
-        return in_flight, "".join(self._partial_content)
 
     def _stream_model_response(
         self,

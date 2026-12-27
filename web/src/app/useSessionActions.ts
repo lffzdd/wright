@@ -1,18 +1,16 @@
-import type { Dispatch, MutableRefObject, ReactNode, SetStateAction } from "react";
+import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { api, ApiError } from "../api";
 import { useT } from "../i18n";
 import type { FileReference, ReasoningEffort, SessionSummary, ViewState } from "../types";
 import type { Draft } from "../components/composer/draft";
-import { rewindEntries, rewindImpact, rewindNotes, sessionTitle } from "../components/session/session";
-import { editMessage } from "../components/cards/messageEdit";
+import { sessionTitle } from "../components/session/session";
 import type { MessageActions } from "../components/timeline/Timeline";
-import { confirmDialog, type CheckOption } from "../components/ui/dialogs";
-import { rewindDetailsNode } from "../components/ui/RewindDetails";
+import { confirmDialog } from "../components/ui/dialogs";
 import type { DraftPolicy, UpdateDraft } from "./useDrafts";
+import { useMessageRewrite } from "./useMessageRewrite";
 import type { useSessionList } from "./useSessionList";
 import type { useWorkspaces } from "./useWorkspaces";
 
-type RewindDialog = { message: string; body?: ReactNode; check?: CheckOption };
 type Outcome = "accepted" | "rejected" | "unknown";
 
 /**
@@ -268,60 +266,15 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     return liveId;
   };
 
-  /**
-   * Asks with ``ask``, then drops the turn and sends it again. ``ask`` gets the
-   * dialog text and resolves to null when dismissed; "" resends the original.
-   */
-  const rewind = async (
-    messageId: string,
-    ask: (dialog: RewindDialog, clean: boolean) => Promise<string | null>,
-  ) => {
-    if (!state) return;
-    const impact = rewindImpact(state.timeline ?? [], messageId);
-    const liveId = await ensureLive(state.session.session_id);
-    const plan = await api.rewindFiles(liveId, messageId);
-    const { message, restorable } = rewindNotes(impact, plan);
-    const display = rewindEntries(impact, plan, tr);
-    const clean = !restorable && display.blocked.length === 0 && !display.shell;
-    let restore = restorable;
-    const check = { label: tr("web.rewind_restore"), initial: true, onChange: (value: boolean) => { restore = value; } };
-    const body = !clean ? rewindDetailsNode(display) : undefined;
-    const prompt = await ask({ message, body, check: restorable ? check : undefined }, clean);
-    if (prompt === null) return;
-    await api.rewind(liveId, {
-      message_id: messageId, command_id: crypto.randomUUID(),
-      ...(prompt ? { prompt } : {}),
-      ...(restore ? { files_revision: plan.revision } : {}),
-    });
-    onRewound?.();
-    refreshLater();
-  };
-
   const fail = (error: unknown) => setFatal(String(error));
+  const rewrite = useMessageRewrite({
+    state, ensureLive, fail, onRewound: () => { onRewound?.(); refreshLater(); },
+  });
   // A preview can rewind and fork too, unless its execution directory is gone.
   const recoverable = listed(selected)?.recoverable !== false;
   const canRewrite = browsing === "live" || (browsing === "preview" && recoverable);
   const messageActions: MessageActions | undefined = state && canRewrite ? {
-    regenerate: (messageId) => {
-      rewind(messageId, async (dialog) => {
-        const ok = await confirmDialog({ title: tr("web.regenerate_title"), ...dialog, confirmLabel: tr("web.regenerate") });
-        return ok ? "" : null;
-      }).catch(fail);
-    },
-    retry: (messageId) => {
-      rewind(messageId, async (dialog, clean) => {
-        // A clean failed turn (e.g. HTTP 500 with no file/shell side-effects) retries directly without a scary confirm.
-        if (clean) return "";
-        const ok = await confirmDialog({ title: tr("web.retry_title"), ...dialog, confirmLabel: tr("web.retry") });
-        return ok ? "" : null;
-      }).catch(fail);
-    },
-    edit: (messageId, text) => {
-      rewind(messageId, async (dialog) => {
-        const edited = await editMessage({ sessionId: state.session.session_id, messageId, text, ...dialog });
-        return edited === text ? "" : edited;
-      }).catch(fail);
-    },
+    ...rewrite,
     fork: (replyId) => {
       const sessionId = state.session.session_id;
       confirmDialog({ title: tr("web.fork_title"), message: tr("web.fork_help"), confirmLabel: tr("web.fork") })

@@ -17,6 +17,7 @@ from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
 from ...domain.model.attachment import MAX_ATTACHMENTS_PER_TURN, AttachmentError
 from ...domain.model.command import STOPPED_BY_USER
+from ...domain.model.session.side import is_side_session
 from ...domain.model.session.user_command import typed_command
 from ..composition.job_runner import launch_job_run
 from ..composition.runtime import WrightRuntime
@@ -410,12 +411,22 @@ def _run_turn(
     when it starts and how it ends. ``opening`` says what started it.
     """
     session_state = rt.session_state
+    rt.agent_idle.clear()
+    unprepared: Exception | None = None
+    if (before_turn := getattr(rt, "before_turn", None)) is not None:
+        try:
+            before_turn()
+        except Exception as exc:  # reported below, as a turn that failed
+            unprepared = exc
     first_message = len(session_state.message_records)
     turn_id = f"{session_state.session_id}:{first_message}"
-    coordinator = getattr(rt, "directory_coordinator", None)
+    # A side conversation works beside whatever has the directory.
+    beside = is_side_session(session_state.session_id)
+    coordinator = None if beside else getattr(rt, "directory_coordinator", None)
     lease = None
     token = None
-    rt.agent_idle.clear()
+    if beside:
+        _publish_execution(rt, "running")
     if coordinator is not None:
         try:
             lease = coordinator.acquire(
@@ -440,6 +451,8 @@ def _run_turn(
             turn_id=turn_id,
         )
         try:
+            if unprepared is not None:
+                raise unprepared
             work()
             _publish_turn_terminal(rt, command_id, turn_id, first_message=first_message)
         except Exception as exc:
@@ -461,7 +474,7 @@ def _run_turn(
         # Before the event: a client that reads the session on seeing "idle"
         # would otherwise be told "running", and no later event corrects it.
         rt.agent_idle.set()
-        if coordinator is not None:
+        if coordinator is not None or beside:
             _publish_execution(rt, "idle")
 
 

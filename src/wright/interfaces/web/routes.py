@@ -83,10 +83,6 @@ class RewindRequest(BaseModel):
     files_revision: str | None = None
 
 
-class AsideRequest(BaseModel):
-    question: str
-
-
 class ForkRequest(BaseModel):
     # Omitted: copy the whole conversation.
     message_id: str | None = None
@@ -404,31 +400,24 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
-    @router.post("/sessions/{session_id}/asides")
-    def ask_aside(session_id: str, body: AsideRequest, request: Request) -> dict[str, Any]:
-        """Ask about the conversation without adding to it. The answer arrives as ``aside.*`` events."""
+    @router.post("/sessions/{session_id}/side")
+    def open_side(session_id: str, request: Request) -> dict[str, Any]:
+        """Open the side conversation of a session, which is a session of its own from there on."""
         _require_auth(request, auth)
         try:
-            return manager.get(session_id).ask_aside(body.question)
+            return {"session_id": manager.open_side(session_id).session_id}
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
-    @router.post("/sessions/{session_id}/asides/stop")
-    def stop_aside(session_id: str, request: Request) -> dict[str, Any]:
+    @router.delete("/sessions/{session_id}/side")
+    def delete_side(session_id: str, request: Request) -> dict[str, Any]:
+        """Forget the side conversation; an answer being written stops."""
         _require_auth(request, auth)
         try:
-            return manager.get(session_id).stop_aside()
+            manager.delete_side(session_id)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
-
-    @router.delete("/sessions/{session_id}/asides")
-    def clear_asides(session_id: str, request: Request) -> dict[str, Any]:
-        """Forget the side questions; one being answered stops."""
-        _require_auth(request, auth)
-        try:
-            return manager.get(session_id).clear_asides()
-        except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+        return {"deleted": True}
 
     @router.post("/sessions/{session_id}/mcp/{name}")
     def set_mcp_server(session_id: str, name: str, body: McpServerRequest, request: Request) -> dict[str, Any]:
