@@ -1,73 +1,55 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { modelFields } from "../components/composer/effort";
-import type { QuoteTarget } from "../components/quote/quoteContext";
-import { makeQuote, type Quote, type QuoteSource } from "../components/quote/quotes";
-import { withQuote, type Draft } from "../components/composer/draft";
+import { makeQuote } from "../components/quote/quotes";
+import { withQuote } from "../components/composer/draft";
 import type { MessageActions } from "../components/timeline/TurnBlock";
 import type { ReasoningEffort, SessionSummary, ViewState } from "../types";
-import type { useDrafts } from "./useDrafts";
 import { useMessageRewrite } from "./useMessageRewrite";
 import { useSessionStream } from "./useSessionStream";
+import type { SideChats } from "./useSideChats";
 import { useTurnCancel } from "./useTurnCancel";
 
-/** The server makes the same id; see domain/model/session/side.py. */
-export const sideSessionId = (sessionId: string) => `${sessionId}-side`;
-
 const NO_SESSIONS: SessionSummary[] = [];
-const noList = async () => NO_SESSIONS;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/**
- * The side conversation of the open session: a session of its own, opened when its tab is first
- * shown. Also moves quotes between the two conversations.
- */
-export function useSideChat({ mainId, live, drafts, toMain, showSide, showMain, onFilesChanged, onMissing }: {
-  mainId: string | null;
-  live: boolean;
-  drafts: Pick<ReturnType<typeof useDrafts>, "draftFor" | "draftsRef" | "updateDraft">;
-  /** Changes the draft of the main conversation and shows it. */
-  toMain: (patch: (current: Draft) => Draft) => void;
-  showSide: () => void;
-  showMain: () => void;
-  onFilesChanged: () => void;
-  /** The quoted text is no longer on the page. */
-  onMissing: () => void;
-}) {
+/** One side conversation: a session of its own, opened when its tab is first shown. */
+export function useSideChat(sideId: string, {
+  mainId, live, drafts, toMain, load, onFilesChanged,
+}: SideChats) {
   const { updateDraft } = drafts;
-  const [opened, setOpened] = useState<{ main: string; side: string } | null>(null);
-  const [wanted, setWanted] = useState<string | null>(null);
-  const [clearing, setClearing] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const [wanted, setWanted] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(0);
-  const [quoteTarget, setQuoteTarget] = useState<QuoteTarget | null>(null);
   const project = useRef<string | null>(null);
-  const sideId = live && opened?.main === mainId ? opened.side : null;
   // The server closed it, for example with the main session: opened again while its tab is shown.
-  const lost = useCallback(() => setOpened(null), []);
+  const lost = useCallback(() => setOpened(false), []);
+  // What the list says of it changes with its turns.
+  const refresh = useCallback(async () => { await load(); return NO_SESSIONS; }, [load]);
   const stream = useSessionStream({
-    selected: sideId, browsing: "live", setBrowsing: lost, sessions: NO_SESSIONS, workspaceId: project,
-    refreshSessions: noList, draftsRef: drafts.draftsRef, updateDraft, setFatal: setError,
+    selected: live && opened ? sideId : null, browsing: "live", setBrowsing: lost, sessions: NO_SESSIONS,
+    workspaceId: project, refreshSessions: refresh, draftsRef: drafts.draftsRef, updateDraft, setFatal: setError,
   });
   const { sendCommand, setState } = stream;
-  const state = sideId && stream.state?.session.session_id === sideId ? stream.state : null;
-  const opening = live && mainId !== null && wanted === mainId && !sideId && !error && !clearing;
+  const state = live && opened && stream.state?.session.session_id === sideId ? stream.state : null;
+  const opening = live && mainId !== null && wanted && !opened && !error;
   useEffect(() => {
     if (!opening) return;
     let current = true;
-    api.openSide(mainId).then(({ session_id }) => { if (current) setOpened({ main: mainId, side: session_id }); })
+    api.openSide(mainId, sideId).then(() => { if (current) setOpened(true); })
       .catch((reason) => { if (current) setError(messageOf(reason)); });
     return () => { current = false; };
-  }, [opening, mainId]);
-  const open = useCallback(() => { setError(""); setWanted(mainId); }, [mainId]);
+  }, [opening, mainId, sideId]);
+  const open = useCallback(() => { setError(""); setWanted(true); }, []);
 
   const finished = state?.timeline?.filter((item) => item.kind === "tool" && item.phase !== "running").length ?? 0;
-  const seen = useRef({ sideId, finished });
+  const seen = useRef(finished);
   useEffect(() => {
     const before = seen.current;
-    seen.current = { sideId, finished };
-    if (before.sideId === sideId && finished > before.finished) onFilesChanged();
-  }, [sideId, finished, onFilesChanged]);
+    seen.current = finished;
+    if (finished > before) onFilesChanged();
+  }, [finished, onFilesChanged]);
 
   const cancelTurn = useTurnCancel(sendCommand);
   const fail = useCallback((reason: unknown) => setError(messageOf(reason)), []);
@@ -76,26 +58,13 @@ export function useSideChat({ mainId, live, drafts, toMain, showSide, showMain, 
   const rewrite = useMessageRewrite({
     state, ensureLive: async (id) => id, onRewound: () => setSent((count) => count + 1), fail,
   });
-  const draftKey = mainId ? sideSessionId(mainId) : "";
-  const quote = (item: Quote, target: QuoteSource) => {
-    if (!mainId) return;
-    const add = (current: Draft) => withQuote(current, item);
-    if (target === "main") { toMain(add); return; }
-    updateDraft(draftKey, add);
-    showSide();
-  };
-  const reveal = (item: Quote) => {
-    if (item.from === "side") showSide();
-    else showMain();
-    setQuoteTarget({ quote: item, request: Date.now(), onMissing });
-  };
   const messageActions: MessageActions | undefined = state ? {
     ...rewrite,
-    toMain: (text, id) => toMain((current) => withQuote(current, makeQuote("side", text, { at: `${id}:text`, nth: 1 }))),
+    toMain: (text, id) => toMain((current) => withQuote(current, makeQuote("side", text, { at: `${id}:text`, nth: 1, side: sideId }))),
   } : undefined;
   return {
-    state, error, sent, open, quote, reveal, quoteTarget, messageActions, updateDraft, cancelTurn, fail,
-    draft: drafts.draftFor(draftKey),
+    state, error, sent, open, messageActions, updateDraft, cancelTurn, fail,
+    draft: drafts.draftFor(sideId),
     respond: stream.respondToInteraction,
     cancelQueued: stream.cancelQueued,
     submit: (...turn: Parameters<typeof stream.submitTurn>) => {
@@ -104,19 +73,10 @@ export function useSideChat({ mainId, live, drafts, toMain, showSide, showMain, 
       return stream.submitTurn(...turn);
     },
     changeModel: (model: string) => {
-      if (!sideId) return;
       api.setModel(sideId, model).then((changed) => patchSession({ ...modelFields(changed), model })).catch(fail);
     },
     changeEffort: (effort: ReasoningEffort) => {
-      if (!sideId) return;
       api.setEffort(sideId, effort).then(({ reasoning_effort }) => patchSession({ reasoning_effort })).catch(fail);
-    },
-    /** Forgets what was said and starts an empty one. */
-    clear: () => {
-      if (!mainId) return;
-      setOpened(null);
-      setClearing(true);
-      api.deleteSide(mainId).then(open).catch(fail).finally(() => setClearing(false));
     },
   };
 }

@@ -550,6 +550,10 @@ export type Grants = {
 /** A snapshot without the conversation, for a page that already follows the event stream. */
 export type SessionPanels = Omit<Snapshot, "history" | "timeline" | "active_turn">;
 
+/** A side conversation of a session, as the overview lists it. */
+export type SideSummary = {
+  session_id: string; title: string; saved_at: string; execution: string; pending_interactions: number;
+};
 export type BackgroundTask = {
   number: number; kind: "command" | "agent"; id: string; name: string; started_at: number | null; ports: number[];
   /** What a command runs; ``name`` may be the agent's own words for it. */

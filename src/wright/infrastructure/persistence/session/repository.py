@@ -19,7 +19,7 @@ from ....core.logger import get_logger
 from ....domain.gateway.session_repository import ISessionRepository
 from ....domain.model.session import INTERACTIVE_SESSION_LABEL, Session
 from ....domain.model.session.errors import CheckpointError as _CheckpointError
-from ....domain.model.session.side import is_side_session
+from ....domain.model.session.side import is_side_session, main_session_id
 from ....domain.model.session.user_text import request_title
 from ...permission_transaction import (
     atomic_write,
@@ -216,6 +216,28 @@ class FileSessionRepository(ISessionRepository):
             and not is_side_session(path.stem)  # reached through its main session only
         ]
 
+    def side_session_ids(self, session_id: str) -> list[str]:
+        """The saved side conversations of a session, the last used first."""
+        if not self.directory.is_dir():
+            return []
+        paths = [path for path in self.directory.glob("*-side*.json") if main_session_id(path.stem) == session_id]
+        return [path.stem for path in sorted(paths, key=_changed_at, reverse=True)]
+
+    def list_side_sessions(self, session_id: str) -> list[dict[str, Any]]:
+        """Each with its title, empty while nothing was asked in it."""
+        listed: list[dict[str, Any]] = []
+        for side_id in self.side_session_ids(session_id):
+            try:
+                data = json.loads(self.path_for(side_id).read_text(encoding="utf-8"))
+                title = _checkpoint_title(data["session"])
+                listed.append({
+                    "session_id": side_id, "saved_at": data.get("saved_at", ""),
+                    "title": "" if title == INTERACTIVE_SESSION_LABEL else title,
+                })
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                logger.debug("skip unreadable checkpoint %s", side_id, exc_info=True)
+        return listed
+
     def latest_session_id(self) -> str | None:
         if not self.directory.is_dir():
             return None
@@ -282,6 +304,13 @@ class FileSessionRepository(ISessionRepository):
                 logger.debug("skip unreadable checkpoint %s", path, exc_info=True)
                 continue
         return results
+
+
+def _changed_at(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0  # deleted since it was listed
 
 
 def _saved_branch(session_info: dict[str, Any], saved_time: float | None) -> str | None:

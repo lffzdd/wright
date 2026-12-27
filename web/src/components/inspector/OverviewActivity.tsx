@@ -14,8 +14,12 @@ import { Icon, type IconName } from "../ui/Icon";
 import { useNow } from "../ui/useNow";
 
 /** One subagent or command: its state as a mark, what it is, how it went; on hover, the way to it in the chat. */
-function ActivityRow({ tone, status, title, code = false, expanded, children, onClick, onLocate }: {
+export function ActivityRow({
+  tone, mark, status, title, code = false, expanded, children, onClick, onLocate, onDelete,
+}: {
   tone: SubagentTone;
+  /** In place of the mark of its tone. */
+  mark?: IconName;
   status: string;
   title: string;
   code?: boolean;
@@ -24,17 +28,21 @@ function ActivityRow({ tone, status, title, code = false, expanded, children, on
   children: ReactNode;
   onClick: () => void;
   onLocate?: () => void;
+  onDelete?: () => void;
 }) {
   const tr = useT();
+  const deleteLabel = `${tr("web.delete_session")}: ${title}`;
   const locateLabel = tr("web.terminal.show_call");
   return <div className="activity-item" data-tone={tone}>
     <button type="button" className="activity-row" onClick={onClick} title={title} aria-expanded={expanded}>
-      <SubagentGlyph tone={tone} />
+      {mark ? <Icon name={mark} size={14} className="activity-mark" /> : <SubagentGlyph tone={tone} />}
       <span className={`activity-name${code ? " mono" : ""}`}>{children}</span>
       <span className="activity-status">{status}</span>
     </button>
     {onLocate && <button type="button" className="icon-button activity-locate" onClick={onLocate}
       aria-label={locateLabel} title={locateLabel}><Icon name="locate" size={14} /></button>}
+    {onDelete && <button type="button" className="icon-button activity-locate" onClick={onDelete}
+      aria-label={deleteLabel} title={tr("web.delete_session")}><Icon name="trash" size={14} /></button>}
   </div>;
 }
 

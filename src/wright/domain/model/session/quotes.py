@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from .side import is_side_session
+
 QUOTE_SOURCES = ("main", "side")
 MAX_QUOTES = 50
 MAX_QUOTE_CHARS = 10_000
@@ -19,7 +21,8 @@ def clean_quotes(value: Any) -> list[dict[str, Any]]:
     """Quotes as they are stored, from what an interface sent. Raises ``ValueError`` for anything else.
 
     ``at`` is the message, reasoning or tool call a quote was taken from, and
-    ``nth`` which time its text occurs there.
+    ``nth`` which time its text occurs there. ``side`` is the id of the side
+    conversation it stands in, as there can be several.
     """
     if value is None:
         return []
@@ -37,6 +40,11 @@ def clean_quotes(value: Any) -> list[dict[str, Any]]:
             if not isinstance(at, str) or not at or len(at) > 200:
                 raise ValueError("the place of a quote must be an id")
             quote["at"] = at
+        side = item.get("side")
+        if side is not None:
+            if not isinstance(side, str) or not is_side_session(side) or len(side) > 200:
+                raise ValueError("the side conversation of a quote must be an id")
+            quote["side"] = side
         if nth is not None:
             if not isinstance(nth, int) or isinstance(nth, bool) or nth < 1:
                 raise ValueError("a quote occurs for the first time or a later one")

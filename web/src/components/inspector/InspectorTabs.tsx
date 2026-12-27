@@ -21,6 +21,8 @@ export type TabItem = {
   onRename?: (title: string) => void;
   /** Entries of its right-click menu, before Close. */
   menu?: MenuEntry[];
+  /** Deletes what it shows for good, where closing the tab keeps it. */
+  onDelete?: () => void;
 };
 
 function TabMark({ item }: { item: TabItem }) {
@@ -106,6 +108,8 @@ export function InspectorTabs({
     const right = strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 2;
     setOverflow((current) => current.left === left && current.right === right ? current : { left, right });
   };
+  // A tab grows when what it shows gets its title.
+  const labels = items.map((item) => item.label).join("\n");
   useEffect(() => {
     const strip = stripRef.current;
     if (!strip) return;
@@ -120,7 +124,7 @@ export function InspectorTabs({
     const observer = new ResizeObserver(keepActiveVisible);
     observer.observe(strip);
     return () => observer.disconnect();
-  }, [active, open, items.length]);
+  }, [active, open, labels]);
   useEffect(() => {
     if (!restoreTabFocus.current) return;
     restoreTabFocus.current = false;
@@ -137,6 +141,7 @@ export function InspectorTabs({
     ...(item.id === lower ? [{ label: tr("web.panel.unsplit"), onSelect: () => onSplit(null) }]
       : [{ label: tr("web.panel.move_below"), onSelect: () => onSplit(item.id), disabled: items.length < 2 }]),
     ...(item.id === "task" ? [] : ["separator" as const, { label: tr("web.close"), onSelect: () => closeWithFocus(item.id) }]),
+    ...(item.onDelete ? [{ label: tr("web.delete_session"), danger: true, onSelect: item.onDelete }] : []),
   ];
   const splitLabel = lower ? tr("web.split_close", { name: lowerName ?? "" }) : tr("web.panel.split");
   return <div className="inspector-head">

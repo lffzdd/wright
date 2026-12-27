@@ -23,14 +23,15 @@ function asReveal(scope: HTMLElement, { quote, request, onMissing }: QuoteTarget
 
 /** What a conversation goes to: a quote of it that was clicked, or what another view asked for since. */
 export function useQuoteReveal(
-  scroller: RefObject<HTMLElement | null>, scope: QuoteSource | undefined, asked: RevealCall | null,
+  scroller: RefObject<HTMLElement | null>, scope: QuoteSource | undefined, sessionId: string, asked: RevealCall | null,
 ): RevealCall | null {
   const target = useContext(QuoteTargetContext);
   const [clicked, setClicked] = useState<{ reveal: RevealCall; insteadOf: RevealCall | null } | null>(null);
   useEffect(() => {
     if (!target || target.quote.from !== scope || !scroller.current || followed.has(target)) return;
+    if (target.quote.side && target.quote.side !== sessionId) return;
     followed.add(target);
     setClicked({ reveal: asReveal(scroller.current, target), insteadOf: asked });
-  }, [target, scope, scroller, asked]);
+  }, [target, scope, sessionId, scroller, asked]);
   return clicked && clicked.insteadOf === asked ? clicked.reveal : asked;
 }

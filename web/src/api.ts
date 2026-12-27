@@ -6,7 +6,7 @@ import type {
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView,
   PluginOutcome, PluginRow, ProjectHooksView, ProviderForm,
   ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
-  SessionPanels, SessionSummary,
+  SessionPanels, SessionSummary, SideSummary,
   SettingScope, SkillFileRow, SkillFileView,
   SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
 } from "./types";
@@ -288,9 +288,16 @@ export const api = {
   recordedRequest: (sessionId: string, requestId: string) => json<RecordedRequest>(`/api/v1/sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`),
   skills: (sessionId: string) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills`),
   setSkill: (sessionId: string, skillId: string, enabled: boolean) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills/${encodeURIComponent(skillId)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
-  /** The side conversation of a session: opened when there is one, else started. */
-  openSide: (sessionId: string) => json<{ session_id: string }>(`/api/v1/sessions/${sessionId}/side`, { method: "POST" }),
-  deleteSide: (sessionId: string) => json<{ deleted: boolean }>(`/api/v1/sessions/${sessionId}/side`, { method: "DELETE" }),
+  /** The side conversations of a session in which something was asked. */
+  sides: (sessionId: string) => json<{ sides: SideSummary[] }>(`/api/v1/sessions/${sessionId}/sides`),
+  /** Opens one, or starts it under the id given here. */
+  openSide: (sessionId: string, sideId: string) => json<{ session_id: string }>(
+    `/api/v1/sessions/${sessionId}/sides/${sideId}`, { method: "POST" }),
+  /** Its tab was closed: it is kept, unless nothing was asked in it. */
+  leaveSide: (sessionId: string, sideId: string) => json<{ left: boolean }>(
+    `/api/v1/sessions/${sessionId}/sides/${sideId}/leave`, { method: "POST" }),
+  deleteSide: (sessionId: string, sideId: string) => json<{ deleted: boolean }>(
+    `/api/v1/sessions/${sessionId}/sides/${sideId}`, { method: "DELETE" }),
   setMcpServer: (sessionId: string, name: string, enabled: boolean) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
   trustMcpServer: (sessionId: string, name: string, approved: boolean) => json<Record<string, unknown>>(
     `/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}/trust`,

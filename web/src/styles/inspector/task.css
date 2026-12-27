@@ -173,6 +173,7 @@
   border-radius: inherit; background: none; color: var(--text-primary); font: var(--text-sm)/1.4 var(--font-sans);
   text-align: left; cursor: pointer;
 }
+.activity-mark { flex: none; color: var(--text-muted); }
 .activity-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity-name.mono { font: var(--text-xs)/1.5 var(--font-mono); }
 .activity-status {

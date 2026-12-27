@@ -17,10 +17,9 @@ from ...domain.model.llm.model_adapters import has_responses_state
 from ...domain.model.session import MessageRecord, Session
 from ...domain.model.session.conversation import USER_AUTHORED_SOURCES
 from ...domain.model.session.quotes import for_model
-from ...domain.model.session.session import CUT_OFF_REPLY
+from ...domain.model.session.session import CUT_OFF_REPLY, INTERACTIVE_SESSION_LABEL
 from ...domain.model.session.side import (
     MAIN_CONVERSATION_SOURCE,
-    side_session_id,
 )
 from ..agent.context import since_last_summary
 
@@ -56,10 +55,10 @@ _MESSAGE_LIMIT = 4_000
 _RESULT_LIMIT = 600
 
 
-def new_side_session(main: Session) -> Session:
+def new_side_session(main: Session, side_id: str) -> Session:
     """An empty side conversation, in the directory and with the model of ``main``."""
     side = Session.create(
-        f"{main.display_title()} (side)", main.workspace_dir, main.max_steps, session_id=side_session_id(main.session_id),
+        INTERACTIVE_SESSION_LABEL, main.workspace_dir, main.max_steps, session_id=side_id,
         project_root=main.project_root, environment=main.environment, execution_mode=main.execution_mode,
         base_commit=main.base_commit, branch_name=main.branch_name,
     )

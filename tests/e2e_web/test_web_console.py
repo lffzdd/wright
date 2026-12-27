@@ -371,7 +371,21 @@ def test_a_side_chat_works_beside_the_task_and_both_quote_each_other(stack, cons
     console.send("Use this")
     page.locator("main .sent-quote").get_by_text("The file greets you.").wait_for()
     page.locator("main").get_by_text("Thanks for the hint.").wait_for()
-    side.get_by_role("button", name="Clear", exact=True).click()
-    page.get_by_role("alertdialog").get_by_role("button", name="Clear", exact=True).click()
-    side.locator(".aside-intro").wait_for()
+    # Another one beside it knows nothing of the first, which stays in the overview when its tab is closed.
+    page.get_by_role("button", name="Open in a tab").click()
+    page.get_by_role("menuitem", name="Side chat").click()
+    page.locator(".aside-chat:visible .aside-intro").wait_for()
+    tabs = page.locator(".panel-tab-close")
+    while tabs.count():
+        tabs.first.click()
+    listed = page.locator(".activity-card", has=page.get_by_role("heading", name="Side chat")).locator(".activity-item")
+    assert listed.count() == 1
+    listed.locator(".activity-row").click()
+    side.get_by_text("The file greets you.").wait_for()
+    page.get_by_role("tab", name="Overview").click()
+    listed.hover()
+    listed.locator(".activity-locate").click()
+    page.get_by_role("alertdialog").get_by_role("button", name="Delete", exact=True).click()
+    listed.wait_for(state="detached")
+    assert side.count() == 0
     page.get_by_role("tab", name="Overview").click()

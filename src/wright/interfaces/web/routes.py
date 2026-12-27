@@ -402,21 +402,37 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
-    @router.post("/sessions/{session_id}/side")
-    def open_side(session_id: str, request: Request) -> dict[str, Any]:
-        """Open the side conversation of a session, which is a session of its own from there on."""
+    @router.get("/sessions/{session_id}/sides")
+    def side_sessions(session_id: str, request: Request) -> dict[str, Any]:
+        """The side conversations in which something was asked."""
+        _require_auth(request, auth)
+        return {"sides": manager.side_sessions(session_id)}
+
+    @router.post("/sessions/{session_id}/sides/{side_id}")
+    def open_side(session_id: str, side_id: str, request: Request) -> dict[str, Any]:
+        """Open a side conversation, or start it under this id. It is a session of its own from there on."""
         _require_auth(request, auth)
         try:
-            return {"session_id": manager.open_side(session_id).session_id}
+            return {"session_id": manager.open_side(session_id, side_id).session_id}
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
-    @router.delete("/sessions/{session_id}/side")
-    def delete_side(session_id: str, request: Request) -> dict[str, Any]:
-        """Forget the side conversation; an answer being written stops."""
+    @router.post("/sessions/{session_id}/sides/{side_id}/leave")
+    def leave_side(session_id: str, side_id: str, request: Request) -> dict[str, Any]:
+        """Its tab was closed. It goes on with an answer, and is kept unless nothing was asked in it."""
         _require_auth(request, auth)
         try:
-            manager.delete_side(session_id)
+            manager.leave_side(session_id, side_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+        return {"left": True}
+
+    @router.delete("/sessions/{session_id}/sides/{side_id}")
+    def delete_side(session_id: str, side_id: str, request: Request) -> dict[str, Any]:
+        """Forget a side conversation; an answer being written stops."""
+        _require_auth(request, auth)
+        try:
+            manager.delete_side(session_id, side_id)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
         return {"deleted": True}

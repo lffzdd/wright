@@ -40,15 +40,17 @@
 
 ## 旁问
 
-旁问是主会话的子会话：自己的消息、模型和回合，和主会话共用目录、权限和变更记录。`POST /sessions/{id}/side` 打开（没有就新建）并返回它的 ID，`DELETE` 删掉它；其余操作走普通会话的接口。
+旁问是主会话的子会话：自己的消息、模型和回合，和主会话共用目录、权限和变更记录。一个会话可以有多个旁问，它们互相看不到。
 
-- ID 固定是 `<主会话 ID>-side`，由 `domain/model/session/side.py` 判断。它不出现在会话列表里，不占运行名额，随主会话关闭、归档和删除，不能再开旁问，也不能用子 Agent。
+- 接口都在 `/sessions/{id}/sides` 下：`GET` 列出问过话的旁问；`POST .../{旁问 ID}` 打开（没有就用这个 ID 新建）；`POST .../{旁问 ID}/leave` 在关掉标签时调用；`DELETE .../{旁问 ID}` 删掉。其余操作走普通会话的接口。
+- 关掉标签不会删掉旁问：还在回答的继续回答，空闲的结束运行、留下记录，什么都没问过的直接删掉。概览的“旁问”卡片列出全部，可以重新打开或删除。
+- ID 是 `<主会话 ID>-side-<8 位十六进制>`，由网页生成，`domain/model/session/side.py` 判断；早先每个会话只有一个，ID 是 `<主会话 ID>-side`，仍然认得。旁问不出现在会话列表里，不占运行名额，随主会话关闭、归档和删除，不能再开旁问，也不能用子 Agent。
 - 第一个回合前，`application/session/side.py` 把主会话上次压缩之后的消息原样抄过来，再加一条说明边界的消息；前缀和 `cache_key` 与主会话一致，能用上厂商的缓存。以后每个回合前只补一段“主会话这期间发生了什么”。这些消息的来源是 `main_conversation`，不在界面上显示。
 - 主任务运行时它不排队（不取执行目录的租约）。读文件和编辑照常，主任务改过的文件要重新读才能编辑；可能改动文件的命令先询问，见 [权限](permissions.md)。
 - 权限模式、规则和“本次会话内允许”直接取自主会话，两边改动互相可见。它改的文件记在主会话的变更里。
-- 前端：`useSideChat` 用同一个 `useSessionStream` 连它，`SideChatScope` 把它提供给面板，流式输出只重绘面板。面板复用主对话的 `Timeline`、`Composer` 和 `InteractionDock`。
+- 前端：`useSideChats` 管列表、引用和删除，由 `SideChatScope` 提供给面板；每个标签自己用 `useSideChat` 连一个旁问，流式输出只重绘那个标签。面板复用主对话的 `Timeline`、`Composer` 和 `InteractionDock`。
 
-两边互相引用：选中文字后出现按钮（`QuotePopover`），引用存在草稿里，和图片一样随消息单独发送、单独保存（消息的 `quotes` 字段，由 `domain/model/session/quotes.py` 检查），不写进用户的文字。每条记录来自哪边（`from`）、原文（`text`）和出处：`at` 是哪条消息、思考或工具调用，`nth` 是文字在其中第几次出现。组装模型请求时，`for_model` 才把它转成“The user quotes this from the main conversation:”加引用行，模型看不到出处；新增把消息交给模型的代码时也要经过它。引用不算用户自己说的话：记忆和权限规则只看用户打的字，自动审批另列为 `quoted_by_user`。终端和导出把引用显示在文字上方。
+两边互相引用：选中文字后出现按钮（`QuotePopover`），引用存在草稿里，和图片一样随消息单独发送、单独保存（消息的 `quotes` 字段，由 `domain/model/session/quotes.py` 检查），不写进用户的文字。每条记录来自哪边（`from`）、原文（`text`）和出处：`at` 是哪条消息、思考或工具调用，`nth` 是文字在其中第几次出现；来自旁问时，`side` 是哪一个旁问。组装模型请求时，`for_model` 才把它转成“The user quotes this from the main conversation:”加引用行，模型看不到出处；新增把消息交给模型的代码时也要经过它。引用不算用户自己说的话：记忆和权限规则只看用户打的字，自动审批另列为 `quoted_by_user`。终端和导出把引用显示在文字上方。
 
 点击引用（发出前后都行）走和“跳到某次工具调用”同一套 `RevealCall`：先展开收起的内容，再滚过去标出那几个字；浏览器不支持标文字时框住所在段落。没有出处或出处已不在页面上时按文字查找，优先找没收起的；都找不到就提示。
 
@@ -56,7 +58,7 @@
 
 概览固定在第一个，不能关闭；其余都是标签。状态是一个值：`{open, active, lower, recent}`，规则写成纯函数，放在 `web/src/components/inspector/panelTabs.ts`。
 
-- 标签 ID：固定的几种用名字（`changes`、`files`、`aside` 等，各一个），文件是 `file:<路径>`，终端是 `shell:<id>`。加新的一类时，图标和名称写在 `usePanelTabItems.tsx`，内容写在 `Inspector.tsx`。
+- 标签 ID：固定的几种用名字（`changes`、`files` 等，各一个），文件是 `file:<路径>`，终端是 `shell:<id>`，旁问是 `aside:<旁问 ID>`。加新的一类时，图标和名称写在 `usePanelTabItems.tsx`，内容写在 `Inspector.tsx`。
 - 按会话存在浏览器的 `localStorage`，只留最近 30 个会话。终端标签以服务端实际还开着的 Shell 为准（`syncShells`）。
 - 变更、文件、单个文件和终端打开过就一直挂着，切走再回来滚动位置和终端画面都在；其余的只在显示时挂载。分屏只改顺序和高度，不重新挂载。
 - 终端设在对话下方时，面板里没有终端标签，“终端”快捷键打开的是下方那块。
