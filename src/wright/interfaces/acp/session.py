@@ -26,10 +26,9 @@ from ...application.session_runtime.events import (
 from ...application.workspace.references import shown_words
 from ...core.logger import get_logger
 from ...domain.model.session.user_text import user_words
-from ...domain.model.settings import REASONING_EFFORTS
 from ..cli.startup import joined_text
 from ..command_names import mcp_prompt_commands, skill_commands
-from ..i18n import error_text, failure_text, present, t
+from ..i18n import effort_options, error_text, failure_text, present, t
 from ..session_handle import RuntimeManagerError, session_handle
 from ..session_operations import AttachedHandle, run_on_session
 from .commands import answer_to, editor_commands, refusal
@@ -482,8 +481,8 @@ class AcpSession:
                 "id": "effort", "name": t("acp.effort"), "category": "thought_level", "type": "select",
                 "currentValue": effort,
                 "options": [
-                    {"value": value, "name": t(f"effort.name.{value}"), "description": t(f"effort.hint.{value}")}
-                    for value in REASONING_EFFORTS
+                    {"value": value, "name": name, "description": hint}
+                    for value, name, hint in effort_options(summary)
                 ],
             })
         return options

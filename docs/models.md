@@ -14,7 +14,7 @@ Run `wright --chatgpt-login`, complete sign-in in the browser and check `wright 
 
 ## Set the reasoning effort
 
-OpenAI's GPT-5 and later and its o series can reason more or less before answering. Higher effort helps with hard problems, takes longer and uses more tokens. Set it for one conversation with `/effort high` in the terminal, or in the model menu under the message box in the Web console. `default` leaves the choice to the provider. The choice is saved with the conversation. **Settings → Models → Reasoning effort** sets it for new conversations.
+Many models can reason more or less before answering. The levels differ by model, and Wright shows only the ones the chosen model has, with its own default marked. Higher effort helps with hard problems, takes longer and uses more tokens. Set it for one conversation with `/effort high` in the terminal, or with the slider in the model menu under the message box in the Web console. `default` leaves the choice to the provider. The choice is saved with the conversation. **Settings → Models → Reasoning effort** sets it for new conversations.
 
 ## Connect a compatible server
 

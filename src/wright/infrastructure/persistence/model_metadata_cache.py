@@ -14,8 +14,11 @@ from ...domain.model.llm.metadata import (
     ModelCapability,
     ModelMetadata,
 )
+from ...domain.model.llm.model_names import known_efforts
 from ...domain.model.llm.pricing import ModelPrice
 
+# Raised when more is read from the catalog: an unchanged one would answer 304 and never fill it in.
+_VERSION = 2
 _VALID_CAPS: frozenset[str] = frozenset({"vision", "tools", "reasoning"})
 
 
@@ -45,11 +48,12 @@ class JsonModelMetadataCache:
                         providers[str(provider_id).lower()] = parsed_table
             raw_models = data.get("models")
             models = decode_metadata_map(raw_models) if isinstance(raw_models, dict) else {}
+            current = data.get("version") == _VERSION
             return MetadataSnapshot(
                 providers=providers,
                 models=models,
-                fetched_at=float(data.get("fetched_at") or 0.0),
-                etag=str(data.get("etag") or ""),
+                fetched_at=float(data.get("fetched_at") or 0.0) if current else 0.0,
+                etag=str(data.get("etag") or "") if current else "",
             )
         except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError):
             # A cache is only a cache: an unreadable one is the same as none.
@@ -59,6 +63,7 @@ class JsonModelMetadataCache:
         path = self._path()
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
+            "version": _VERSION,
             "fetched_at": snapshot.fetched_at,
             "etag": snapshot.etag,
             "providers": {
@@ -101,6 +106,10 @@ def encode_metadata(item: ModelMetadata) -> dict[str, Any]:
         row["caps"] = list(item.capabilities)
     if item.release_date:
         row["rel"] = item.release_date
+    if item.efforts is not None:
+        row["eff"] = list(item.efforts)
+    if item.default_effort:
+        row["eff_default"] = item.default_effort
     return row
 
 
@@ -113,7 +122,12 @@ def decode_metadata(row: Mapping[str, Any]) -> ModelMetadata | None:
     if isinstance(caps_raw, list):
         caps = tuple(cap for cap in caps_raw if isinstance(cap, str) and cap in _VALID_CAPS)  # type: ignore[misc]
     rel = str(row.get("rel") or "").strip()
-    item = ModelMetadata(context_window=ctx, price=price, capabilities=caps, release_date=rel)
+    eff_raw = row.get("eff")
+    item = ModelMetadata(
+        context_window=ctx, price=price, capabilities=caps, release_date=rel,
+        efforts=known_efforts(eff_raw) if isinstance(eff_raw, list) else None,
+        default_effort=next(iter(known_efforts([row.get("eff_default")])), ""),
+    )
     return None if item.is_empty() else item
 
 

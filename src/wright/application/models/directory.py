@@ -168,6 +168,7 @@ class ModelDirectory:
             listed_context=self._listed_context(registry),
             metadata=metadata if metadata is not None else self._metadata_catalog(),
             listed_capabilities=self._listed_capabilities(registry),
+            listed_metadata=self._listed_metadata(registry),
         )
 
     def price_book(self, llm: LlmSettings, registry: ProviderRegistry | None = None) -> PriceBook:
@@ -491,6 +492,7 @@ class ModelDirectory:
                 seen.setdefault(name.lower(), name)
             names = list(seen.values())
 
+        protocol = router.protocol(provider, router.state(provider).credential)
         sortable: list[tuple[SortableModel, dict[str, Any]]] = []
         for name in names:
             ref = router.display_ref(provider.id, name)
@@ -507,6 +509,7 @@ class ModelDirectory:
             context_window = router.context_override(ref) or merged.context_window
             price_obj = prices.price_for(name, provider=provider.id)
             tool_capable = merged.capabilities is None or "tools" in merged.capabilities
+            efforts, default_effort = router.efforts(provider, name, protocol)
             row = {
                 "ref": ref,
                 "name": name,
@@ -517,6 +520,8 @@ class ModelDirectory:
                 "capabilities": list(merged.capabilities) if merged.capabilities is not None else [],
                 "source": "manual" if name.lower() in manual_lower else ("listed" if has_live else "catalog"),
                 "enabled": router.model_enabled(provider.id, name),
+                "efforts": list(efforts),
+                "default_effort": default_effort,
                 "_tool_capable": tool_capable,
             }
             sortable.append((
@@ -639,6 +644,10 @@ class ModelDirectory:
                     name: item.capabilities for name, item in listed.metadata.items() if item.capabilities is not None
                 }
         return found
+
+    def _listed_metadata(self, registry: ProviderRegistry) -> dict[str, dict[str, ModelMetadata]]:
+        cached = {provider.id: self.cache.load(provider.id) for provider in registry.providers}
+        return {provider_id: dict(listed.metadata) for provider_id, listed in cached.items() if listed is not None}
 
     def _listed(self, registry: ProviderRegistry) -> dict[str, tuple[str, ...]]:
         listed = {}

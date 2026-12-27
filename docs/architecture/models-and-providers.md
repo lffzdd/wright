@@ -143,6 +143,22 @@ Active refreshes and stale background refreshes also revalidate the public
 release dates in `~/.wright/cache/models-metadata.json`. Failures are logged
 and keep the previous cache or built-in fallback.
 
+## Reasoning effort
+
+The levels are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`; each model
+takes some of them. `ModelRouter.efforts` finds which: from the provider's own list (ChatGPT's
+has `supported_reasoning_levels`), then that provider's table in `models.dev`, then, for a
+gateway neither knows, by name: OpenAI's reasoning models get low, medium and high, others
+none. A model whose thinking can only be switched on and off has no levels.
+
+`default` sends nothing, so the model uses its own level. That level is known from
+ChatGPT's list and, for Claude, from Anthropic's documentation (`_CLAUDE_MEDIUM` in `catalog.py`);
+elsewhere menus say it is not published.
+
+A chosen level stays with the conversation when its model changes. A model without it works at
+the next lower level it has, or its lowest (`nearest_effort`). It goes out as
+`reasoning_effort` (chat), `reasoning.effort` (responses) or `output_config.effort` (messages).
+
 ## Context windows and pricing
 
 A session's context window (and what Settings shows) comes from, in order:

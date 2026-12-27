@@ -49,6 +49,10 @@ class ModelMetadata:
     capabilities: tuple[ModelCapability, ...] | None = None
     # ISO date ``YYYY-MM-DD`` when known, empty string otherwise.
     release_date: str = ""
+    # Reasoning effort levels it takes; ``None`` when the source does not say, ``()`` when it takes none.
+    efforts: tuple[str, ...] | None = None
+    # The level it uses when none is asked for, empty when not published.
+    default_effort: str = ""
 
     def is_empty(self) -> bool:
         return (
@@ -56,6 +60,7 @@ class ModelMetadata:
             and self.price is None
             and self.capabilities is None
             and not self.release_date
+            and self.efforts is None
         )
 
 
@@ -86,6 +91,8 @@ def merge_metadata(*layers: ModelMetadata | None) -> ModelMetadata:
     price: ModelPrice | None = None
     capabilities: tuple[ModelCapability, ...] | None = None
     release_date = ""
+    efforts: tuple[str, ...] | None = None
+    default_effort = ""
     for layer in layers:
         if layer is None:
             continue
@@ -97,11 +104,17 @@ def merge_metadata(*layers: ModelMetadata | None) -> ModelMetadata:
             capabilities = layer.capabilities
         if not release_date and layer.release_date:
             release_date = layer.release_date
+        if efforts is None and layer.efforts is not None:
+            efforts = layer.efforts
+        if not default_effort and layer.default_effort:
+            default_effort = layer.default_effort
     return ModelMetadata(
         context_window=context_window,
         price=price,
         capabilities=capabilities,
         release_date=release_date,
+        efforts=efforts,
+        default_effort=default_effort,
     )
 
 

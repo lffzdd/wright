@@ -247,7 +247,7 @@ def test_effort_config_option_is_only_offered_for_models_that_take_it(acp):
     effort = next(option for option in changed["configOptions"] if option["id"] == "effort")
     assert effort["category"] == "thought_level"
     assert effort["currentValue"] == "default"
-    assert [item["value"] for item in effort["options"]] == ["default", "low", "medium", "high", "max"]
+    assert [item["value"] for item in effort["options"]] == ["default", "low", "medium", "high"]
 
     updated = client.call("session/set_config_option", sessionId=session, configId="effort", value="high")
     assert next(option for option in updated["configOptions"] if option["id"] == "effort")["currentValue"] == "high"
