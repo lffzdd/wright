@@ -57,7 +57,7 @@ export function SettingsFileRow({ file, projectId, home, projectRoot }: {
     api.openConfigFile(projectId, file.key).catch((failure) => { setViewing(true); setError(message(failure)); });
   };
   const named = (key: string) => tr(key, { name: file.label });
-  return <div className="settings-file-entry settings-gated">
+  return <div className="settings-file-entry">
     <div className="settings-row srow">
       <div className="row-txt">
         <span className="settings-label row-t">{file.label}</span>
@@ -83,7 +83,7 @@ export function SettingsEnvRow({ item }: { item: { name: string; value: string |
   const tr = useT();
   const key = `web.settings.env.${item.name}`;
   const description = tr(key) === key ? item.description : tr(key);
-  return <div className="settings-row srow settings-gated settings-env-row">
+  return <div className="settings-row srow settings-env-row">
     <div className="row-txt">
       <span className="settings-label row-t"><code>{item.name}</code></span>
       {description && <p className="hint">{description}</p>}

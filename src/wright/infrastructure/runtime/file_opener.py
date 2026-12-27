@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ...domain.gateway.file_opener import FileOpenError
+from ...domain.gateway.file_opener import EditorDetection, FileOpenError
 from .host import person_environment
 
 # Setting value -> the command, and where a macOS app keeps it when it was never put on the PATH.
@@ -36,23 +36,32 @@ class SystemFileOpener:
         else:
             self._open(path)
 
-    def open_at(self, path: Path, *, folder: Path, line: int | None, editor: str) -> None:
+    def open_at(self, path: Path, *, folder: Path, line: int | None, editor: str) -> str | None:
         chosen = [editor] if editor in _EDITORS else _editor_order()
         for name in chosen:
             if (command := _command(name)) is None:
                 continue
             place = f"{path}:{line}" if line else str(path)
             self._run([command, str(folder), "--goto", place] if name in _LIKE_VSCODE else [command, place])
-            return
+            return name
         if editor in _EDITORS:
             raise FileOpenError(f"{_EDITORS[editor][0]} is not installed")
         # What a system opens by a file's type may run it, so only a program for text comes next.
         if sys.platform == "darwin":
             self.open_text(path)
+            return None
         elif sys.platform == "win32":
             self._run(["notepad.exe", str(path)])
+            return None
         else:
             raise FileOpenError(f"none of these editors is installed: {', '.join(name for name, _ in _EDITORS.values())}")
+
+    def detect_editors(self, editor: str) -> EditorDetection:
+        installed = tuple(name for name in _EDITORS if _command(name) is not None)
+        installed_set = frozenset(installed)
+        auto = next((name for name in _editor_order() if name in installed_set), None)
+        resolved = (editor if editor in installed_set else None) if editor in _EDITORS else auto
+        return EditorDetection(resolved=resolved, auto=auto, installed=installed)
 
     def show_folder(self, path: Path) -> None:
         if sys.platform == "darwin":

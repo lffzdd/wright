@@ -113,7 +113,8 @@ function CommitmentComposer({ projectId, run, onClose }: { projectId: string; ru
       onClose();
     }}>
     <input aria-label={tr("web.memory.commitment.content")} placeholder={tr("web.memory.commitment.placeholder")} value={content} autoFocus
-      onChange={(event) => setContent(event.target.value)} />
+      onChange={(event) => setContent(event.target.value)}
+      onKeyDown={(event) => { if (isImeComposing(event) && event.key === "Enter") event.preventDefault(); }} />
     <div className="mem-composer-foot">
       <label className="mem-date">
         <CalendarBlank size={14} aria-hidden="true" />

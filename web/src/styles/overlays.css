@@ -66,6 +66,7 @@
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
+.menu-item:disabled .editor-logo { filter: grayscale(1); }
 .menu-icon, .menu-item > .ic { flex: 0 0 15px; width: 15px; display: grid; place-items: center; color: var(--text-3); }
 .menu-icon > .pmark.sm { width: 15px; height: 15px; }
 .menu-item.danger, .menu-item.danger .menu-label, .menu-item.danger > .ic, .menu-item.danger .menu-icon {

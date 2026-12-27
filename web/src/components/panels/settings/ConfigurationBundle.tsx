@@ -4,6 +4,7 @@ import { downloadText } from "../../../app/browser";
 import { useT } from "../../../i18n";
 import { Icon } from "../../ui/Icon";
 import { confirmDialog } from "../../ui/dialogs";
+import { isImeComposing } from "../../ui/keyboard";
 import { PanelNotice, noteOf, type Notice } from "../shared";
 
 const CATEGORIES = ["preferences", "settings", "permissions", "providers", "mcp", "hooks"] as const;
@@ -150,7 +151,12 @@ export function ConfigurationBundle({ projectId, onApplied }: { projectId: strin
     return tr("web.saved");
   });
 
-  return <fieldset className="configuration-bundle" disabled={busy}>
+  return <fieldset className="configuration-bundle" disabled={busy} onKeyDown={(event) => {
+    if (isImeComposing(event) || event.key !== "Escape" || !mode) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeDrawer();
+  }}>
     <legend className="sr-only">{tr("web.settings.bundle")}</legend>
     <input ref={input} type="file" accept="application/json,.json" hidden onChange={(event) => {
       const file = event.target.files?.[0];

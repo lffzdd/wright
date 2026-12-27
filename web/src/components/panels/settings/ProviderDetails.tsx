@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { useT } from "../../../i18n";
 import type { CatalogModelInfo, ChatGPTView, ProviderStatus } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
+import { isImeComposing } from "../../ui/keyboard";
 import type { SectionContext } from "./entries";
 import { useChatGPTSignIn, type ProviderActions } from "./providers";
 import { ProviderModels, type Availability } from "./ProviderModels";
@@ -23,6 +24,9 @@ export function ProviderDetails({ provider, models, ctx, actions, availability, 
   </div>;
   const ready = provider.status === "ready";
   const local = provider.id === "ollama";
+  let endpointHint = "web.providers.custom_endpoint_hint";
+  if (local) endpointHint = "web.providers.ollama_endpoint_hint";
+  else if (provider.builtin) endpointHint = "web.providers.endpoint_hint";
   return <div className="prov-body">
     {provider.status === "key_refused" && <RefusedNotice provider={provider} ctx={ctx} checking={checking} onRetry={onRefresh} />}
     {provider.key_env && <KvRow label={tr("web.providers.api_key")}
@@ -33,8 +37,7 @@ export function ProviderDetails({ provider, models, ctx, actions, availability, 
           else void ctx.runtime.reload();
         }} />
     </KvRow>}
-    <KvRow label={tr("web.providers.base_url")} hint={tr(local
-      ? "web.providers.ollama_endpoint_hint" : "web.providers.endpoint_hint")}>
+    <KvRow label={tr("web.providers.base_url")} hint={tr(endpointHint)}>
       <EndpointField key={provider.base_url ?? ""} provider={provider} actions={actions} />
       {(local || (ready && !provider.key_env)) && <button type="button" className="button sbtn"
         disabled={checking || !provider.base_url} onClick={onRefresh}>
@@ -64,13 +67,15 @@ function KvRow({ label, hint, children }: { label: string; hint?: string; childr
   </div>;
 }
 
-/** The base URL, always editable like Loom's field: it saves when left or on Enter. */
+/** The base URL, always editable like Loom's field: it saves when left or on Enter; Escape reverts without saving. */
 function EndpointField({ provider, actions }: { provider: ProviderStatus; actions: ProviderActions }) {
   const tr = useT();
   const current = provider.base_url ?? "";
   const [value, setValue] = useState(current);
   const sent = useRef(current);
+  const reverted = useRef(false);
   const commit = () => {
+    if (reverted.current) { reverted.current = false; return; }
     const next = value.trim();
     if (!next || next === sent.current) { setValue(sent.current); return; }
     sent.current = next;
@@ -80,7 +85,17 @@ function EndpointField({ provider, actions }: { provider: ProviderStatus; action
     autoFocus={provider.needs_base_url && !current}
     aria-label={tr("web.providers.endpoint_for", { name: provider.name })}
     onChange={(event) => setValue(event.target.value)} onBlur={commit}
-    onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />;
+    onKeyDown={(event) => {
+      if (isImeComposing(event)) return;
+      if (event.key === "Enter") { event.currentTarget.blur(); return; }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        reverted.current = true;
+        setValue(sent.current);
+        event.currentTarget.blur();
+      }
+    }} />;
 }
 
 /** Remove a provider the person added. */

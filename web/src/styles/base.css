@@ -1,5 +1,6 @@
 /* Tokens, element defaults, shared controls and utilities. */
 :root, html.dark {
+  color-scheme: dark;
   --head-height: 52px;
   --step-read: #60a5fa;
   --step-search: #fbbf24;
@@ -164,6 +165,7 @@ code, pre, .mono, kbd, .diff-table, .diff-code, .diff-body { font-variant-ligatu
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 html.light {
+  color-scheme: light;
   --step-read: #2563eb;
   --step-search: #b26a00;
   --step-shell: #5b5bd6;

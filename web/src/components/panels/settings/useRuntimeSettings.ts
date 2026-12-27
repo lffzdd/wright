@@ -1,10 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
 import { useT } from "../../../i18n";
-import type { RuntimeSetting, RuntimeSettingsView, SettingScope } from "../../../types";
+import type { EditorDetectionView, EditorId, RuntimeSetting, RuntimeSettingsView, SettingScope } from "../../../types";
+import { isEditorId } from "../../code/editorMeta";
 import type { Notice } from "../shared";
 
 export type { Notice };
+
+function asEditors(value: unknown): EditorDetectionView | undefined {
+  const candidate = value as Partial<EditorDetectionView> | null | undefined;
+  if (!candidate || !Array.isArray(candidate.installed)) return undefined;
+  return {
+    resolved: isEditorId(candidate.resolved) ? candidate.resolved : null,
+    auto: isEditorId(candidate.auto) ? candidate.auto : null,
+    installed: candidate.installed.filter((id): id is EditorId => isEditorId(id)),
+  };
+}
 
 /** Accept only a well-formed view, so an old server or a stub cannot break the page. */
 export function asView(value: unknown): RuntimeSettingsView | null {
@@ -28,6 +39,7 @@ export function asView(value: unknown): RuntimeSettingsView | null {
       email: typeof chatgpt.email === "string" ? chatgpt.email : "",
       usage_url: typeof chatgpt.usage_url === "string" ? chatgpt.usage_url : "",
     } : undefined,
+    editors: asEditors(candidate.editors),
     environment: Array.isArray(candidate.environment) ? candidate.environment : [],
   };
 }

@@ -67,3 +67,22 @@ def test_linux_without_a_code_editor_says_so(started, monkeypatch):
     with pytest.raises(FileOpenError, match="code, cursor"):
         _open()
     assert started == []
+
+
+def test_detect_editors_reports_installed_and_resolved(started, monkeypatch):
+    _installed(monkeypatch, "cursor", "zed")
+    monkeypatch.setenv("EDITOR", "zed --wait")
+    opener = SystemFileOpener()
+    auto = opener.detect_editors("auto")
+    assert auto.installed == ("cursor", "zed")
+    assert auto.auto == "zed"
+    assert auto.resolved == "zed"
+
+    chosen = opener.detect_editors("cursor")
+    assert chosen.resolved == "cursor"
+    assert chosen.auto == "zed"
+
+    missing = opener.detect_editors("windsurf")
+    assert missing.resolved is None
+    assert missing.auto == "zed"
+    assert opener.open_at(FILE, folder=FOLDER, line=None, editor="cursor") == "cursor"

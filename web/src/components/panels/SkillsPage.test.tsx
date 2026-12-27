@@ -68,3 +68,9 @@ it("copies a built-in skill to change it", async () => {
   await waitFor(() => expect((screen.getByRole("textbox") as HTMLTextAreaElement).readOnly).toBe(false));
   expect(save).toHaveBeenCalledWith("ws", "commit", { scope: "user", text: "old text", expected_revision: undefined });
 });
+
+it("clears the loading notice when no project is selected", () => {
+  render(<SkillsPage projectId={null} />);
+  expect(screen.getByText("No project is selected.")).toBeTruthy();
+  expect(screen.queryByText("Loading…")).toBeNull();
+});

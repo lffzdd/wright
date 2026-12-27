@@ -129,7 +129,7 @@ export default function App() {
   });
   const cancelTurn = useTurnCancel(sendCommand);
 
-  const openInEditor = useOpenInEditor(selected, state?.session.project_id, setToast);
+  const openInEditor = useOpenInEditor(selected, state?.session.project_id, settingsView?.editors, setToast);
   const startDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
 
   useGlobalShortcuts({

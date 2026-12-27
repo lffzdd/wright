@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useT } from "../../../i18n";
 import type { KnowledgeFile, KnowledgeSearchView } from "../../../types";
 import { Icon } from "../../ui/Icon";
+import { isImeComposing } from "../../ui/keyboard";
 import { Select } from "../../ui/Select";
 
 /** Every file under knowledge.paths: indexed with its passage count, or skipped with why. */
@@ -39,7 +40,8 @@ export function KnowledgeTrySearch({ result, searching, onSearch }: {
   return <div className="ksearch">
     <form className="ksearch-form" onSubmit={(event) => { event.preventDefault(); onSearch(query); }}>
       <input className="input" value={query} placeholder={tr("web.knowledge.try_placeholder")}
-        aria-label={tr("web.knowledge.try_label")} onChange={(event) => setQuery(event.target.value)} />
+        aria-label={tr("web.knowledge.try_label")} onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => { if (isImeComposing(event) && event.key === "Enter") event.preventDefault(); }} />
       <button type="submit" className="button" disabled={searching || !query.trim()}>
         <Icon name="search" size={13} />{tr(searching ? "web.knowledge.searching" : "web.knowledge.try")}
       </button>
@@ -81,7 +83,7 @@ export function KnowledgeModelPicker({ kind, label, value, models, disabled, app
     { value: "", label: tr(`web.knowledge.${kind}_off`) },
     ...listed.map((ref) => ({ value: ref, label: ref })),
   ];
-  return <Select className="select" ariaLabel={label} value={value} disabled={disabled} options={options}
-    placeholder={models.length ? undefined : tr(`web.knowledge.${kind}_none_listed`)}
+  return <Select className="field-select" ariaLabel={label} value={value} disabled={disabled} options={options}
+    align="end" matchWidth placeholder={models.length ? undefined : tr(`web.knowledge.${kind}_none_listed`)}
     onChange={(next) => apply(next || null)} />;
 }

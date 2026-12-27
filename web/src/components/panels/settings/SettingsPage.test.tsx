@@ -954,3 +954,62 @@ it("charts tokens when no day has a price", async () => {
   const chart = await screen.findByRole("list", { name: "Daily tokens · last 14 days" });
   expect(chart.querySelector(".ubar.today")?.getAttribute("aria-label")).toMatch(/30(,000|k)/i);
 });
+
+it("shows detected code editors, disables missing ones, and labels Automatic with the resolved IDE", async () => {
+  const base = view();
+  const withEditors: RuntimeSettingsView = {
+    ...base,
+    settings: [
+      ...base.settings,
+      setting("ui.file_editor", {
+        kind: "choice", default: "auto", value: "auto",
+        choices: ["auto", "vscode", "cursor", "windsurf", "zed", "sublime"],
+      }),
+    ],
+    editors: { resolved: "cursor", auto: "cursor", installed: ["cursor", "vscode"] },
+  };
+  stubServer({ settings: [withEditors] });
+  page();
+  openSection("Appearance");
+  const trigger = await screen.findByRole("button", { name: "Code editor" });
+  expect(trigger.textContent).toContain("Automatic (Cursor)");
+  fireEvent.click(trigger);
+  const windsurf = await screen.findByRole("menuitemradio", { name: /Windsurf/ });
+  expect((windsurf as HTMLButtonElement).disabled).toBe(true);
+  expect(windsurf.textContent).toContain("Not detected");
+  const cursor = screen.getByRole("menuitemradio", { name: /^Cursor$/ });
+  expect((cursor as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("reports inline shortcut conflicts naming the conflicting action and catches the Mod+N alias", async () => {
+  const base = view();
+  const withShortcuts: RuntimeSettingsView = {
+    ...base,
+    settings: [
+      ...base.settings,
+      setting("ui.shortcuts", { kind: "list", default: [], value: [] }),
+    ],
+  };
+  stubServer({ settings: [withShortcuts] });
+  page();
+  openSection("Shortcuts");
+  const palette = await screen.findByRole("button", { name: /Open command palette/ });
+  fireEvent.click(palette);
+  fireEvent.keyDown(palette, { key: "n", code: "KeyN", ctrlKey: true, metaKey: true });
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("New conversation");
+});
+
+it("reverts a provider endpoint edit on Escape without saving or closing Settings", async () => {
+  const calls = stubServer();
+  const onClose = vi.fn();
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId={null} onClose={onClose} />);
+  openSection("Models");
+  fireEvent.click(await screen.findByRole("button", { name: /Anthropic/ }));
+  const input = await screen.findByLabelText("Endpoint of Anthropic") as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "https://partial.invalid" } });
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(input.value).not.toBe("https://partial.invalid");
+  expect(onClose).not.toHaveBeenCalled();
+  expect(writes(calls)).toEqual([]);
+});

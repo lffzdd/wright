@@ -1,4 +1,6 @@
-import { CaretDoubleUp, CaretRight, ArrowClockwise, Eye, EyeSlash, MagnifyingGlass, PencilSimple, X } from "@phosphor-icons/react";
+import {
+  ArrowClockwise, CaretDoubleUp, CaretLeft, CaretRight, Eye, EyeSlash, MagnifyingGlass, PencilSimple, X,
+} from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { markRevealed } from "../ui/revealMark";
@@ -37,7 +39,7 @@ const rowClass = (...parts: Array<string | false | undefined>) => ["tree-row fil
 
 export function FilesPanel({
   sessionKey, canReadFiles, historyOnly, accessedFiles, accessCounts, readTree, readFile, searchFiles, filePath,
-  focusLine, openFile, changes, openChanges, projectName, projectRoot, showCall, onReference, onKeep,
+  focusLine, openFile, onCloseFile, changes, openChanges, projectName, projectRoot, showCall, onReference, onKeep,
 }: {
   sessionKey: string;
   canReadFiles: boolean;
@@ -53,6 +55,8 @@ export function FilesPanel({
   /** A line to scroll to and mark in the open file. */
   focusLine?: number;
   openFile: (path: string) => void;
+  /** Closes the previewed file (may also return to the origin tab if jumped here). */
+  onCloseFile?: () => void;
   /** Working-tree changes with their git status (M, A, D, ?? …). */
   changes: Array<{ path: string; status: string }>;
   openChanges: (path: string) => void;
@@ -76,6 +80,7 @@ export function FilesPanel({
   const [showCache, setShowCacheState] = useState(() => readFlag("wright.files.showCache"));
   const setShowCache = (next: boolean) => { setShowCacheState(next); writeFlag("wright.files.showCache", next); };
   const [revealPath, setRevealPath] = useState<string | null>(null);
+  const [returnFromReveal, setReturnFromReveal] = useState<{ mode: "search"; query: string } | { mode: "session" } | null>(null);
   const generation = useRef(0);
   const [spinning, setSpinning] = useState(false);
   // The header switches the body between the project tree and the files this session used.
@@ -126,7 +131,7 @@ export function FilesPanel({
     const saved = expandedBySession.get(sessionKey) ?? [];
     if (switched) {
       setBranches({}); setExpanded(new Set(saved)); setQuery(""); setSearchOpen(false); setResults(null);
-      setRevealPath(null); setView("tree");
+      setRevealPath(null); setReturnFromReveal(null); setView("tree");
     }
     if (canReadFiles) { load(""); for (const path of saved) load(path); }
   }, [sessionKey, canReadFiles, load]);
@@ -194,8 +199,18 @@ export function FilesPanel({
       if (!branches[folder] || branches[folder].status === "error") load(folder);
     }
     updateExpanded(next);
+    if (query.trim()) setReturnFromReveal({ mode: "search", query });
+    else if (view === "session") setReturnFromReveal({ mode: "session" });
+    else setReturnFromReveal(null);
     setQuery(""); setResults(null); setSearchOpen(false); setView("tree");
     setRevealPath(path);
+  };
+  const goBackFromReveal = () => {
+    if (!returnFromReveal) return;
+    const target = returnFromReveal;
+    setReturnFromReveal(null);
+    if (target.mode === "search") { setQuery(target.query); setSearchOpen(true); }
+    else setView("session");
   };
 
   const closeSearch = () => {
@@ -338,7 +353,8 @@ export function FilesPanel({
   const file = filePath ? <FilePreview path={filePath} canRead={canReadFiles} readFile={readFile} focusLine={focusLine}
     takesFocus={false} status={changeStatus.get(filePath)}
     usage={accessedFiles.find((item) => item.path === filePath && item.access !== "list")}
-    showCall={showCall} onKeep={onKeep && (() => onKeep(filePath))} onClose={() => openFile("")} openChanges={openChanges} onReference={onReference} /> : undefined;
+    showCall={showCall} onKeep={onKeep && (() => onKeep(filePath))}
+    onClose={onCloseFile ?? (() => openFile(""))} openChanges={openChanges} onReference={onReference} /> : undefined;
   const browser = <>
     {historyOnly && !canReadFiles && <p className="hint">{tr("web.inspector_history_files")}</p>}
     <div className={`pane-head files-project-head${searchVisible ? " searching" : ""}`}>
@@ -353,7 +369,8 @@ export function FilesPanel({
         <button type="button" className="files-filter-clear" onMouseDown={(event) => event.preventDefault()} onClick={closeSearch} aria-label={tr("web.files.clear_filter")} title={tr("web.files.clear_filter")}><X size={12} /></button>
       </label> : <>
         {sessionFiles.length > 0
-          ? <SegmentedControl className="files-view-switch" value={sessionView ? "session" : "tree"} ariaLabel={tr("web.files.view")} onChange={setView}
+          ? <SegmentedControl className="files-view-switch" value={sessionView ? "session" : "tree"} ariaLabel={tr("web.files.view")}
+            onChange={(next) => { setReturnFromReveal(null); setView(next); }}
             options={[
               { value: "tree", label: projectName || tr("web.files.project"), title: tr("web.files.project") },
               { value: "session", label: `${tr("web.files.view.session")} ${sessionFiles.length}`, title: tr("web.files.session") },
@@ -367,11 +384,17 @@ export function FilesPanel({
       <span className="grow" />
       <span className="files-head-actions">
         <button type="button" className={`files-cache-toggle${showCache ? " on" : ""}`} onClick={() => setShowCache(!showCache)} aria-pressed={showCache} aria-label={tr(showCache ? "web.files.hide_cache" : "web.files.show_cache")} data-tip={tr(showCache ? "web.files.hide_cache" : "web.files.show_cache")} data-tip-pos="bottom">{showCache ? <Eye size={13} /> : <EyeSlash size={13} />}</button>
-        {!searchVisible && <button type="button" ref={searchButtonRef} className="icon-button" onClick={() => setSearchOpen(true)} disabled={!canReadFiles} aria-label={tr("web.files.filter")} data-tip={`${tr("web.files.filter")} (/)`} data-tip-pos="bottom"><MagnifyingGlass size={13} /></button>}
+        {!searchVisible && <button type="button" ref={searchButtonRef} className="icon-button" onClick={() => { setReturnFromReveal(null); setSearchOpen(true); }} disabled={!canReadFiles} aria-label={tr("web.files.filter")} data-tip={`${tr("web.files.filter")} (/)`} data-tip-pos="bottom"><MagnifyingGlass size={13} /></button>}
         <button type="button" className="icon-button" onClick={collapseAll} disabled={!canReadFiles || sessionView || expanded.size === 0} aria-label={tr("web.files.collapse_all")} data-tip={tr("web.files.collapse_all")} data-tip-pos="bottom"><CaretDoubleUp size={13} /></button>
         <button type="button" className="icon-button" onClick={refresh} disabled={!canReadFiles} aria-busy={spinning} aria-label={tr("web.files.refresh")} data-tip={tr("web.files.refresh")} data-tip-pos="bottom"><ArrowClockwise size={13} className={spinning ? "files-spin" : undefined} /></button>
       </span>
     </div>
+    {returnFromReveal && !searchVisible && !sessionView && <div className="files-reveal-return">
+      <button type="button" className="text-button" onClick={goBackFromReveal}>
+        <CaretLeft size={12} aria-hidden="true" />
+        <span>{tr(returnFromReveal.mode === "search" ? "web.files.back_to_search" : "web.files.back_to_session")}</span>
+      </button>
+    </div>}
     {body()}
   </>;
   return <div className={`files-panel${file ? " has-file" : ""}`} onKeyDown={onPanelKey}

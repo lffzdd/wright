@@ -31,6 +31,7 @@ export function SecretControl({ name, secrets, onChanged, inline = false, busy =
   </button>;
   if (source === "env") {
     return <span className="secret-control">
+      {inline && <code className="prov-key-mask">{name}</code>}
       <Tag>{tr("web.secret.set_outside")}</Tag>
       {recheck}
     </span>;

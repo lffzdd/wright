@@ -34,39 +34,47 @@ function ShortcutGroup({ name, hint, children }: { name: string; hint?: string; 
   </section>;
 }
 
-function ShortcutRow({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="srow">
-    <span className="row-t row-txt">{label}</span>
-    <div className="row-ctl">{children}</div>
+function ShortcutRow({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
+  return <div className="shortcut-row-wrap">
+    <div className="srow">
+      <span className="row-t row-txt">{label}</span>
+      <div className="row-ctl">{children}</div>
+    </div>
+    {error && <p className="shortcut-row-error" role="alert">{error}</p>}
   </div>;
 }
 
 function ShortcutEditor({ stored, disabled, apply, sendKey }: ControlProps & { sendKey: string }) {
   const tr = useT();
   const [recording, setRecording] = useState<Shortcut | null>(null);
-  const [error, setError] = useState("");
+  const [conflict, setConflict] = useState<{ target: Shortcut; text: string } | null>(null);
   const custom = readShortcuts(stored);
   const active = { ...DEFAULT_SHORTCUTS, ...custom };
   const names = Object.keys(DEFAULT_SHORTCUTS) as Shortcut[];
+  const conflictWith = (target: Shortcut, next: string) => names.find((other) => other !== target && (
+    active[other] === next || (other === "newSession" && !custom.newSession && next === "Mod+KeyN")
+  ));
   const save = (next: Partial<Record<Shortcut, string>>) =>
     apply(Object.entries(next).map(([action, keys]) => `${action}=${keys}`));
   const reset = (name: Shortcut) => {
-    if (names.some((other) => other !== name && active[other] === DEFAULT_SHORTCUTS[name])) {
-      setError(tr("web.shortcut.conflict"));
+    const clash = conflictWith(name, DEFAULT_SHORTCUTS[name]);
+    if (clash) {
+      setConflict({ target: name, text: tr("web.shortcut.conflict_with", { name: tr(`web.shortcut.${clash}`) }) });
       return;
     }
     const next = { ...custom };
     delete next[name];
-    setError("");
+    setConflict(null);
     save(next);
   };
   const editableRow = (name: Shortcut) => {
     const label = tr(`web.shortcut.${name}`);
     const binding = active[name];
     const isRecording = recording === name;
-    return <ShortcutRow label={label} key={name}>
+    const resetLabel = tr("web.shortcut.reset", { name: label });
+    return <ShortcutRow label={label} error={conflict?.target === name ? conflict.text : undefined} key={name}>
       {custom[name] && <button type="button" className="icon-button kb-reset" disabled={disabled}
-        aria-label={tr("web.shortcut.reset", { name: label })} onClick={() => reset(name)}>
+        aria-label={resetLabel} data-tip={resetLabel} onClick={() => reset(name)}>
         <Icon name="undo" size={14} />
       </button>}
       <button type="button"
@@ -76,7 +84,7 @@ function ShortcutEditor({ stored, disabled, apply, sendKey }: ControlProps & { s
         onClick={(event) => {
           event.currentTarget.focus();
           setRecording(name);
-          setError("");
+          setConflict(null);
         }}
         onBlur={() => setRecording(null)}
         onKeyDown={(event) => {
@@ -85,10 +93,12 @@ function ShortcutEditor({ stored, disabled, apply, sendKey }: ControlProps & { s
           if (event.key === "Escape") { setRecording(null); return; }
           const next = keyCombination(event.nativeEvent);
           if (!recordable(next)) return;
-          if (names.some((other) => other !== name && active[other] === next)) {
-            setError(tr("web.shortcut.conflict")); return;
+          const clash = conflictWith(name, next);
+          if (clash) {
+            setConflict({ target: name, text: tr("web.shortcut.conflict_with", { name: tr(`web.shortcut.${clash}`) }) });
+            return;
           }
-          setError("");
+          setConflict(null);
           save({ ...custom, [name]: next });
           setRecording(null);
         }}>
@@ -100,7 +110,6 @@ function ShortcutEditor({ stored, disabled, apply, sendKey }: ControlProps & { s
     <span className="kb-fixed"><Keycaps binding={binding} /></span>
   </ShortcutRow>;
   return <div className="shortcut-editor">
-    {error && <p className="settings-problem" role="alert">{error}</p>}
     <ShortcutGroup name="general" hint={tr("web.shortcut.hint")}>
       {editableRow("palette")}
       {editableRow("settings")}
@@ -123,6 +132,6 @@ function ShortcutEditor({ stored, disabled, apply, sendKey }: ControlProps & { s
       {fixedRow("permission.choice.deny", "Esc")}
     </ShortcutGroup>
     {Object.keys(custom).length > 0 && <button type="button" className="button sbtn kb-reset-all" disabled={disabled}
-      onClick={() => { setError(""); save({}); }}><Icon name="undo" size={14} />{tr("web.shortcut.reset_all")}</button>}
+      onClick={() => { setConflict(null); save({}); }}><Icon name="undo" size={14} />{tr("web.shortcut.reset_all")}</button>}
   </div>;
 }

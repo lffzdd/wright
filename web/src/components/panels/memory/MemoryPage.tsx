@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Brain, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
 import { CapabilityPage, EmptyState, Tabs } from "../capability";
 import { PageNotice, noteOf, type Notice } from "../shared";
@@ -83,18 +83,32 @@ export function MemoryPage({ projectId, onChanged }: { projectId: string | null;
   const [query, setQuery] = useState("");
   const [space, setSpace] = useState("all");
   const [composing, setComposing] = useState(false);
+  const generation = useRef(0);
+  const pendingRef = useRef(false);
 
   const load = useCallback(async (quiet = false) => {
-    if (!projectId) return;
+    const request = ++generation.current;
+    if (!projectId) { setNotice({ tone: "idle", text: "" }); return; }
     if (!quiet) setNotice({ tone: "busy", text: tr("web.panel.loading") });
     try {
-      setData(normalize(await api.memory(projectId)));
+      const snapshot = normalize(await api.memory(projectId));
+      if (request !== generation.current) return;
+      setData(snapshot);
       setNotice({ tone: "idle", text: "" });
-    } catch (error) { setNotice(noteOf(error)); }
+    } catch (error) {
+      if (request === generation.current) setNotice(noteOf(error));
+    }
   }, [projectId, tr]);
-  useEffect(() => { setData(null); setComposing(false); setQuery(""); setSpace("all"); load().catch(() => undefined); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    generation.current += 1;
+    pendingRef.current = false;
+    setData(null); setComposing(false); setQuery(""); setSpace("all");
+    load().catch(() => undefined);
+  }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run: RunAction = async (action) => {
+    if (pendingRef.current) return false;
+    pendingRef.current = true;
     setNotice({ tone: "busy", text: tr("web.saving") });
     try {
       await action();
@@ -104,20 +118,23 @@ export function MemoryPage({ projectId, onChanged }: { projectId: string | null;
     } catch (error) {
       setNotice(noteOf(error));
       return false;
+    } finally {
+      pendingRef.current = false;
     }
   };
 
   const switchTab = (next: MemoryTab) => { setTab(next); setComposing(false); };
   const facts = data?.facts ?? [];
   const pending = facts.filter((item) => item.status === "quarantined").length;
-  const canCompose = tab === "facts" || tab === "commitments";
+  const canCompose = (tab === "facts" || tab === "commitments") && !composing;
 
-  const actions = projectId && canCompose && <button type="button" className="button primary" disabled={composing}
+  const actions = projectId && canCompose && <button type="button" className="button primary"
     onClick={() => setComposing(true)}>
     <Plus size={12} weight="bold" />{tab === "facts" ? tr("web.memory.new_fact") : tr("web.memory.new_commitment")}
   </button>;
   const spaces = data?.spaces ?? [];
   const usedSpaces = spaces.filter((item) => facts.some((fact) => fact.space_id === item.id));
+  const activeSpace = usedSpaces.some((item) => item.id === space) ? space : "all";
   // Search applies to every tab; the space filter only to facts.
   const toolbar = <div className="mem-toolbar">
     <label className="mem-search">
@@ -134,7 +151,7 @@ export function MemoryPage({ projectId, onChanged }: { projectId: string | null;
         onClick={() => setQuery("")}><X size={12} /></button>}
     </label>
     {tab === "facts" && usedSpaces.length > 1 && <Select className="field-select mem-space-filter"
-      ariaLabel={tr("web.memory.filter.space")} value={space} onChange={setSpace}
+      ariaLabel={tr("web.memory.filter.space")} value={activeSpace} onChange={setSpace}
       options={[{ value: "all", label: tr("web.memory.filter.all_spaces") },
         ...usedSpaces.map((item) => ({ value: item.id, label: spaceName(tr, item.id, spaces) }))]} />}
   </div>;
@@ -149,7 +166,7 @@ export function MemoryPage({ projectId, onChanged }: { projectId: string | null;
         { value: "changes", label: tr("web.memory.tab.changes") },
       ]} />
       {toolbar}
-      {data && tab === "facts" && <FactsView projectId={projectId} facts={facts} spaces={data.spaces} space={space} query={query} composing={composing} onCloseComposer={() => setComposing(false)} run={run} />}
+      {data && tab === "facts" && <FactsView projectId={projectId} facts={facts} spaces={data.spaces} space={activeSpace} query={query} composing={composing} onCloseComposer={() => setComposing(false)} run={run} />}
       {data && tab === "episodes" && <EpisodesView projectId={projectId} episodes={data.episodes} query={query} run={run} />}
       {data && tab === "commitments" && <CommitmentsView projectId={projectId} commitments={data.commitments} query={query} composing={composing} onCloseComposer={() => setComposing(false)} run={run} />}
       {data && tab === "changes" && <ChangesView projectId={projectId} changes={data.changes} query={query} run={run} />}

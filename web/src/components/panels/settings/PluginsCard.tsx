@@ -4,6 +4,7 @@ import { useT } from "../../../i18n";
 import type { PluginOutcome, PluginRow } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
 import { Icon } from "../../ui/Icon";
+import { isImeComposing } from "../../ui/keyboard";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
 import { Switch, Tag } from "../capability";
@@ -90,10 +91,14 @@ export function PluginsCard({ plugins, onChanged }: { plugins: PluginsState; onC
       </button>
     </div>
     <div className="mcp-copy-status" role="status">{notice}</div>
-    {adding && !question && <form className="mcp-form" onSubmit={submit}>
+    {adding && !question && <form className="mcp-form" onSubmit={submit} onKeyDown={(event) => {
+      if (isImeComposing(event)) return;
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+    }}>
       <Field label={tr("web.plugins.source")}>
         <input className="mono-input" value={source} spellCheck={false} autoFocus disabled={Boolean(busy)}
-          placeholder={tr("web.plugins.source_placeholder")} onChange={(event) => changeSource(event.target.value)} />
+          placeholder={tr("web.plugins.source_placeholder")} onChange={(event) => changeSource(event.target.value)}
+          onKeyDown={(event) => { if (isImeComposing(event) && event.key === "Enter") event.preventDefault(); }} />
       </Field>
       {names.length > 0 && <div className="dialog-field"><span>{tr("web.plugins.which")}</span>
         <Select className="field-select" ariaLabel={tr("web.plugins.which")} value={name} matchWidth onChange={setName}
@@ -108,7 +113,11 @@ export function PluginsCard({ plugins, onChanged }: { plugins: PluginsState; onC
         </button>
       </div>
     </form>}
-    {question && <div className="mcp-form" role="group" aria-label={tr("web.plugins.trust", { name: question.plugin.name })}>
+    {question && <div className="mcp-form" role="group" aria-label={tr("web.plugins.trust", { name: question.plugin.name })}
+      onKeyDown={(event) => {
+        if (isImeComposing(event) || event.key !== "Escape") return;
+        event.preventDefault(); event.stopPropagation(); close();
+      }}>
       <b>{tr("web.plugins.trust", { name: question.plugin.name })}</b>
       {question.plugin.description && <p className="hint">{question.plugin.description}</p>}
       <p className="hint">{tr("web.plugins.trust_hint")}</p>

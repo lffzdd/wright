@@ -105,7 +105,12 @@ def model_directory() -> ModelDirectory:
 
 
 def settings_service(project_root: Path | None) -> SettingsService:
-    return SettingsService(JsonSettingsStore(project_root), models=model_directory(), chatgpt=chatgpt_service())
+    return SettingsService(
+        JsonSettingsStore(project_root),
+        models=model_directory(),
+        chatgpt=chatgpt_service(),
+        file_opener=SystemFileOpener(),
+    )
 
 
 def secrets_service() -> SecretsService:
@@ -154,12 +159,15 @@ def config_files(project_root: Path | None) -> ConfigFiles:
     }, SystemFileOpener())
 
 
-def open_in_editor(root: Path, relative: str, line: int | None = None) -> None:
-    """Open a file under ``root`` in the code editor that ``ui.file_editor`` names."""
+def open_in_editor(
+    root: Path, relative: str, line: int | None = None, *, editor: str | None = None,
+) -> str | None:
+    """Open a file under ``root`` in ``editor``, or the code editor that ``ui.file_editor`` names."""
     path = resolve_inside(root, relative)
     if not path.is_file():
         raise PathRejected("path is not a file")
-    SystemFileOpener().open_at(path, folder=root.resolve(), line=line, editor=settings_service(None).load().ui.file_editor)
+    chosen = editor or settings_service(None).load().ui.file_editor
+    return SystemFileOpener().open_at(path, folder=root.resolve(), line=line, editor=chosen)
 
 
 def mcp_config_service(project_root: Path | None) -> McpConfigService:

@@ -137,6 +137,10 @@ export function SettingsPage({
         setQuery(event.target.value);
         if (body.current) body.current.scrollTop = 0;
       }} />
+    {query && <button type="button" className="set-search-clear" aria-label={tr("web.settings.search_clear")}
+      onClick={() => { setQuery(""); searchInput.current?.focus({ preventScroll: true }); }}>
+      <Icon name="x" size={12} />
+    </button>}
   </label>;
   const total = visible.reduce((count, group) => count + group.items.length, 0);
   const title = needle ? tr("web.settings.result_count", { count: total }) : tr(`web.settings.section.${section}`);

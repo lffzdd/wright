@@ -75,6 +75,7 @@ export function SettingsFrame({
       <nav className="settings-nav set-nav" aria-label={tr("web.settings.sections")}>
         <div className="set-nav-top"><h1 id="settings-title">{tr("web.settings")}</h1><Saved notice={notice} />{dismiss(true)}</div>
         {search}
+        {searching && <div className="set-search-mobile-count" role="status">{title}</div>}
         {navigation}
         <div className="set-nav-foot">
           <Icon name="check" strokeWidth={2.2} size={13} />{tr("web.settings.autosave")}

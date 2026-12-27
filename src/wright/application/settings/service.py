@@ -9,6 +9,7 @@ from typing import Any
 from ... import __version__
 from ...core.logger import get_logger
 from ...core.paths import user_instructions_path
+from ...domain.gateway.file_opener import IFileOpener
 from ...domain.gateway.settings import SettingsStore
 from ...domain.model.chatgpt import disconnected
 from ...domain.model.settings import (
@@ -47,10 +48,12 @@ class SettingsService:
         *,
         models: ModelDirectory | None = None,
         chatgpt: ChatGPTService | None = None,
+        file_opener: IFileOpener | None = None,
     ) -> None:
         self.store = store
         self.models = models
         self.chatgpt = chatgpt
+        self.file_opener = file_opener
 
     def resolve(self) -> ResolvedSettings:
         """Merge every layer. Raises SettingsError when a trusted layer is unusable.
@@ -136,6 +139,10 @@ class SettingsService:
                 if self.models is not None else None
             ),
             "chatgpt": self.chatgpt.status() if self.chatgpt is not None else disconnected().as_dict(),
+            "editors": (
+                self.file_opener.detect_editors(settings.ui.file_editor).as_dict()
+                if self.file_opener is not None else None
+            ),
             "environment": [
                 {"name": name, "value": environ.get(name) or None, "description": text}
                 for name, text in ENVIRONMENT_ONLY
