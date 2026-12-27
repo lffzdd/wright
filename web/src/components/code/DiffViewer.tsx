@@ -1,6 +1,7 @@
-import { ChatCircle, Check, Copy } from "@phosphor-icons/react";
+import { ChatCircle } from "@phosphor-icons/react";
 import { memo, useMemo, type ReactNode } from "react";
 import { useCopyFeedback } from "../../app/useCopyFeedback";
+import { Icon } from "../ui/Icon";
 import { languageForPath, useHighlight } from "./highlight";
 import { useT } from "../../i18n";
 import { parseDiff } from "./diff";
@@ -65,7 +66,7 @@ export const DiffViewer = memo(function DiffViewer({
           title={tr("web.copy_patch_title")}
           aria-label={tr("web.copy_patch_title")}
         >
-          {copied ? <Check size={13} /> : <Copy size={13} />}
+          <Icon name={copied ? "check" : "copy"} size={13} />
           <span>{copied ? tr("web.copied") : tr("web.copy_patch")}</span>
         </button>
       </div>}

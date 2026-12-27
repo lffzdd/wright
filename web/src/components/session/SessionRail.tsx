@@ -1,5 +1,6 @@
-import { Archive, Copy, PencilSimple, Plus, Trash, XCircle } from "@phosphor-icons/react";
+import { Archive, PencilSimple, Plus, Trash, XCircle } from "@phosphor-icons/react";
 import { BranchIcon, ChevronsIcon, DotsIcon } from "../ui/chromeIcons";
+import { Icon } from "../ui/Icon";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { copyText } from "../../app/browser";
 import { resolvedShortcut } from "../../app/shortcuts";
@@ -68,7 +69,7 @@ function sessionMenu(session: SessionSummary, actions: RowActions, tr: ReturnTyp
   if (actions.onRenameStart) items.push({ label: tr("web.rename"), icon: <PencilSimple size={13} />, onSelect: () => actions.onRenameStart?.(session) });
   items.push({
     label: tr("web.copy_session_id"),
-    icon: <Copy size={13} />,
+    icon: <Icon name="copy" size={13} />,
     onSelect: () => {
       copyText(session.session_id).then(() => actions.onCopyId?.(session)).catch(() => undefined);
     },

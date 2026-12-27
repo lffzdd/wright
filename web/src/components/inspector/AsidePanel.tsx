@@ -1,10 +1,11 @@
-import { ArrowUp, Check, Copy, Square } from "@phosphor-icons/react";
+import { ArrowUp, Square } from "@phosphor-icons/react";
 import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { useT } from "../../i18n";
 import type { Aside } from "../../types";
 import { MarkdownContent } from "../code/Markdown";
+import { Icon } from "../ui/Icon";
 import { isImeComposing } from "../ui/keyboard";
 
 const SUGGESTED = ["web.aside.suggest_now", "web.aside.suggest_why"] as const;
@@ -24,7 +25,7 @@ function AsideItem({ item }: { item: Aside }) {
         <button type="button" className={`icon-button aside-copy${copied ? " copied" : ""}`}
           aria-label={copyLabel} data-tip={copyLabel}
           onClick={() => { if (item.answer) void copy(item.answer); }}>
-          {copied ? <Check size={13} /> : <Copy size={13} />}
+          <Icon name={copied ? "check" : "copy"} size={13} />
         </button>
       </div>}
     </div>}

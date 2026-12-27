@@ -1,11 +1,12 @@
 import { formatTokens } from "../../numbers";
 import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { isImeComposing, trapTabKey } from "../ui/keyboard";
-import { ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Copy, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
+import { ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import type { ContextItem, ContextRequest } from "../../types";
+import { Icon } from "../ui/Icon";
 import { markRevealed } from "../ui/revealMark";
 import { type ConversationJump, exact, itemName, ItemRow, Shade } from "./ContextDetail";
 
@@ -20,9 +21,9 @@ const COPY_LABELS: Record<CopyState, string> = {
   "": "web.context.copy_json", ok: "web.context.copied", failed: "web.context.copy_failed",
 };
 function CopyGlyph({ state }: { state: CopyState }) {
-  if (state === "ok") return <Check size={14} aria-hidden="true" />;
+  if (state === "ok") return <Icon name="check" size={14} />;
   if (state === "failed") return <Warning size={14} aria-hidden="true" />;
-  return <Copy size={14} aria-hidden="true" />;
+  return <Icon name="copy" size={14} />;
 }
 
 function sectionsOf(

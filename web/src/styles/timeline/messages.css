@@ -122,18 +122,33 @@ html.light .code-block pre code {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 6px 0 12px;
   background: var(--bg-card-secondary); border-bottom: 1px solid var(--border-subtle); border-radius: 9px 9px 0 0;
 }
+.code-block .code-meta { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.code-block .code-lines { font: var(--text-2xs, 11px) var(--font-sans); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.code-block .code-lang + .code-lines::before { content: "·"; margin-right: 6px; opacity: .55; }
+.code-block.collapsed pre {
+  max-height: calc(12.5px * 1.65 * 6 + 20px); overflow: hidden; padding-bottom: 16px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 38%, transparent);
+  mask-image: linear-gradient(to bottom, #000 38%, transparent);
+}
+.code-block .code-expand-bar {
+  display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; padding: 6px 12px;
+  border: 0; border-top: 1px solid var(--border-subtle); background: transparent; color: var(--text-muted);
+  font: var(--text-xs)/1.4 var(--font-sans); cursor: pointer; transition: background .12s, color .12s;
+}
+.code-block .code-expand-bar:hover { background: var(--bg-card-hover); color: var(--text-primary); }
 .code-block pre code { background: transparent; }
 .code-block .copy-button { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-color: transparent; color: var(--text-muted); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
-.code-block:hover .copy-button, .code-block:focus-within .copy-button, .code-block .copy-button.copied { opacity: 1; }
+.code-block:hover .copy-button, .code-block:focus-within .copy-button, .code-block .copy-button.copied, .code-block.collapsed .copy-button { opacity: 1; }
 .code-block .copy-button:hover { background: var(--bg-card-hover); border-color: transparent; }
 .code-block .copy-button.copied { color: var(--ok); }
 .code-block .code-actions { display: inline-flex; align-items: center; gap: 2px; }
-.code-block .code-wrap { width: 24px; height: 24px; color: var(--text-muted); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
-.code-block:hover .code-wrap, .code-block:focus-within .code-wrap, .code-block .code-wrap.on { opacity: 1; }
-.code-block .code-wrap.on { color: var(--accent); }
+.code-block .code-wrap, .code-block .code-collapse { width: 24px; height: 24px; color: var(--text-muted); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.code-block:hover .code-wrap, .code-block:focus-within .code-wrap, .code-block .code-wrap.on,
+.code-block:hover .code-collapse, .code-block:focus-within .code-collapse, .code-block .code-collapse.on { opacity: 1; }
+.code-block .code-wrap.on, .code-block .code-collapse.on { color: var(--accent); }
 .code-block pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (hover: none) {
-  .code-block .copy-button, .code-block .code-wrap { opacity: 1; } }
+  .code-block .copy-button, .code-block .code-wrap, .code-block .code-collapse { opacity: 1; } }
 /* Code fences: a card with a label band. */
 .code-block { margin: 10px 0 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); }
 .code-block pre, .code-block pre code { color: var(--text-primary); }
