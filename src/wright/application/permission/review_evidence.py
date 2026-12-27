@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ...domain.model.session import USER_AUTHORED_SOURCES, Session
+from ...domain.model.session.quotes import said_on_pages
 from ...domain.model.session.user_text import user_words
 from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ...domain.policy.permission.approval import PermissionRequest
@@ -131,8 +132,10 @@ def _conversation(
         message = record.message
         if record.source in USER_AUTHORED_SOURCES and message.get("role") == "user":
             text, attached = user_words(str(message.get("content") or ""))
-            entry = {"task" if scheduled else "user": text}
-            if quotes := message.get("quotes"):
+            quotes = message.get("quotes") or ()
+            said = "\n\n".join(filter(None, (text, said_on_pages(quotes))))
+            entry = {"task" if scheduled else "user": said}
+            if quotes:
                 quoted = "\n\n".join(quote["text"] for quote in quotes)
                 entry["quoted_by_user"] = _clip(quoted, _CALL_LIMIT, omitted, "what the user quoted")
             if attached or message.get("attachments"):

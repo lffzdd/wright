@@ -1,7 +1,8 @@
-"""The console shows pages of this machine, and says why one stays empty."""
+"""The console asks whether a page of this machine answers, and where a frame shows it."""
 
 from __future__ import annotations
 
+import re
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -11,8 +12,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from wright.interfaces.web.local_page import create_local_page_router, probe
-
-CONSOLE = "http://127.0.0.1:9000"
+from wright.interfaces.web.page_proxy import PageProxies
 
 
 @pytest.fixture
@@ -43,20 +43,8 @@ def serve():
         server.server_close()
 
 
-@pytest.mark.parametrize(("headers", "state"), [
-    ({}, "ok"),
-    ({"X-Frame-Options": "SAMEORIGIN"}, "refused"),
-    ({"Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'"}, "refused"),
-    ({"Content-Security-Policy": "frame-ancestors 'self'"}, "refused"),
-    ({"Content-Security-Policy": "default-src 'self'"}, "ok"),
-    ({"Content-Security-Policy": "frame-ancestors http://127.0.0.1:*", "X-Frame-Options": "DENY"}, "ok"),
-])
-def test_a_page_may_forbid_being_shown_inside_another(serve, headers, state):
-    assert probe(serve({"/": (200, headers)}), CONSOLE) == state
-
-
 def test_an_error_page_is_still_a_page(serve):
-    assert probe(serve({"/": (500, {})}), CONSOLE) == "ok"
+    assert probe(serve({"/": (500, {})})) == "ok"
 
 
 def test_redirects_are_followed_on_this_machine_only(serve):
@@ -64,19 +52,19 @@ def test_redirects_are_followed_on_this_machine_only(serve):
         "/a": (302, {"Location": "/b?x=1"}), "/b?x=1": (200, {}),
         "/login": (302, {"Location": "https://accounts.example.com/"}), "/loop": (302, {"Location": "/loop"}),
     })
-    assert probe(f"{base}/a", CONSOLE) == "ok"
-    assert probe(f"{base}/login", CONSOLE) == "refused"
-    assert probe(f"{base}/loop", CONSOLE) == "refused"
+    assert probe(f"{base}/a") == "ok"
+    assert probe(f"{base}/login") == "refused"
+    assert probe(f"{base}/loop") == "refused"
 
 
 def test_nothing_listening_is_unreachable():
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
-    assert probe(f"http://127.0.0.1:{port}/", CONSOLE) == "unreachable"
+    assert probe(f"http://127.0.0.1:{port}/") == "unreachable"
 
 
-def test_the_route_asks_only_this_machine_and_only_when_signed_in(serve):
+def test_the_route_asks_only_this_machine_and_only_when_signed_in(serve, tmp_path):
     signed_in = True
 
     def require(_request: Request) -> None:
@@ -84,12 +72,17 @@ def test_the_route_asks_only_this_machine_and_only_when_signed_in(serve):
             raise HTTPException(status_code=401)
 
     app = FastAPI()
-    app.include_router(create_local_page_router(require))
+    pages = PageProxies(tmp_path / "picker.js")
+    app.include_router(create_local_page_router(require, pages))
     client = TestClient(app)
     ask = lambda url: client.get("/api/v1/local-page", params={"url": url})  # noqa: E731
-    assert ask(serve({"/": (200, {})})).json() == {"state": "ok"}
+    answer = ask(serve({"/a?b=1": (200, {})}) + "/a?b=1#c").json()
+    assert (answer["state"], pages.consoles) == ("ok", ["http://testserver"])
+    # On the console's own host name, and with the rest of the address as it was.
+    assert re.fullmatch(r"http://testserver:\d+/a\?b=1#c", answer["frame"])
     for url in ("http://example.com/", "http://localhost.example.com/", "file:///etc/passwd",
                 "http://169.254.169.254/", "http://user@example.com:80/", "http://localhost:99999/"):
         assert ask(url).status_code == 400, url
     signed_in = False
     assert ask("http://localhost:1/").status_code == 401
+    pages.close()

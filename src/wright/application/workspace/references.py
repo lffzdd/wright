@@ -15,7 +15,7 @@ from typing import Any
 
 from ...common.errors import coded
 from ...core.paths import project_id
-from ...domain.model.session.quotes import quoted_lines
+from ...domain.model.session.quotes import quoted_lines, shown_quote
 from .files import PathRejected, resolve_inside
 from .search import search_files
 
@@ -217,7 +217,7 @@ def split_captures(content: str) -> tuple[str, list[str]]:
 def shown_words(content: str, quotes: Sequence[dict[str, Any]] = ()) -> str:
     """A sent message as a terminal shows it: quotes, what was typed, then the names of the files added to it."""
     typed, names = split_captures(content)
-    typed = "\n\n".join(filter(None, [*(quoted_lines(quote["text"]) for quote in quotes), typed]))
+    typed = "\n\n".join(filter(None, [*(quoted_lines(shown_quote(quote)) for quote in quotes), typed]))
     return "\n".join(filter(None, (typed, f"📎 {', '.join(names)}" if names else "")))
 
 

@@ -21,6 +21,7 @@ from ...domain.model.llm.model_errors import (
     model_error_display,
 )
 from ...domain.model.session import BACKGROUND_NOTICE_SOURCE, Session
+from ...domain.model.session.quotes import shown_quote
 from ...domain.policy.verifier import Verifier
 from ..execution.services import RuntimeServices
 from ..memory import MemoryManager
@@ -356,7 +357,7 @@ class Agent:
             raise ValueError("turn attachments exceed 50 MiB limit")
         if not prompt.strip() and not records and not quotes:
             raise ValueError("a user message needs text or an attachment")
-        turn_goal = prompt or (quotes[0]["text"] if quotes else f"[{len(records)} attached image(s)]")
+        turn_goal = prompt or (shown_quote(quotes[0]) if quotes else f"[{len(records)} attached image(s)]")
         self.session_state.begin_user_turn(turn_goal)
         self._bind_executor_run()
         active_run = self.session_state.active_run()

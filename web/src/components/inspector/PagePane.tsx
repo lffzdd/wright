@@ -1,14 +1,20 @@
-import { ArrowClockwise } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ArrowClockwise, CursorClick } from "@phosphor-icons/react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { api } from "../../api";
+import { formatShortcut } from "../../app/shortcuts";
 import { useT } from "../../i18n";
 import { Icon } from "../ui/Icon";
 import { isImeComposing } from "../ui/keyboard";
 import { localPageUrl, shortPageUrl } from "./localPage";
+import { MarkCard } from "./page/MarkCard";
+import { PICK_SHORTCUT, usePagePicker } from "./page/usePagePicker";
 
 /** How often a server that does not answer yet is asked again. */
 const RETRY_MS = 1500;
 type PageState = "checking" | "ok" | "unreachable" | "refused";
+/** `frame` is the address at which the console's own server passes the page on. */
+type Page = { state: PageState; frame?: string | null };
+const CHECKING: Page = { state: "checking" };
 
 /** Tracks whether the browser tab itself is visible, so background tabs do not keep polling localhost. */
 function useDocumentVisible() {
@@ -23,31 +29,35 @@ function useDocumentVisible() {
 
 /** Asks the console's server whether the page can be shown; a frame that stays empty does not tell. */
 function usePageState(url: string, attempt: number, shown: boolean) {
-  const [state, setState] = useState<PageState>("checking");
+  const [page, setPage] = useState<Page>(CHECKING);
+  const { state } = page;
   const visible = useDocumentVisible();
-  useEffect(() => { setState("checking"); }, [url, attempt]);
+  useEffect(() => { setPage(CHECKING); }, [url, attempt]);
   const waiting = shown && visible && url !== "" && (state === "checking" || state === "unreachable");
   useEffect(() => {
     if (!waiting) return;
     let current = true;
     let timer = 0;
     const ask = () => {
-      api.localPage(url).then((result) => result.state, () => "unreachable" as const).then((next) => {
+      api.localPage(url).catch((): Page => ({ state: "unreachable" })).then((next) => {
         if (!current) return;
-        setState(next);
+        setPage(next);
         // A server that is still starting shows up by itself.
-        if (next === "unreachable") timer = window.setTimeout(ask, RETRY_MS);
+        if (next.state === "unreachable") timer = window.setTimeout(ask, RETRY_MS);
       });
     };
     ask();
     return () => { current = false; window.clearTimeout(timer); };
   }, [waiting, url, attempt]);
-  return state;
+  return page;
 }
 
-function PageBody({ url, state, attempt }: { url: string; state: PageState; attempt: number }) {
+function PageBody({ url, page, attempt, frame }: {
+  url: string; page: Page; attempt: number; frame: RefObject<HTMLIFrameElement | null>;
+}) {
   const tr = useT();
   const address = shortPageUrl(url);
+  const { state } = page;
   if (state === "checking") return <p className="hint page-note" role="status">{tr("web.page.loading")}</p>;
   if (state === "unreachable") {
     return <p className="hint page-note page-retrying" role="status">
@@ -60,7 +70,7 @@ function PageBody({ url, state, attempt }: { url: string; state: PageState; atte
     <a className="button" href={url} target="_blank" rel="noreferrer" data-outside>{tr("web.page.outside")}</a>
   </div>;
   // Without allow-top-navigation the page cannot take the console's place.
-  return <iframe key={attempt} className="page-frame" src={url} title={address} referrerPolicy="no-referrer"
+  return <iframe ref={frame} key={attempt} className="page-frame" src={page.frame ?? url} title={address} referrerPolicy="no-referrer"
     sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" />;
 }
 
@@ -73,7 +83,10 @@ export function PagePane({ url, shown, ports, onOpen, takesFocus = true }: {
   const [text, setText] = useState(shortPageUrl(url));
   const [wrong, setWrong] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const state = usePageState(url, attempt, shown);
+  const page = usePageState(url, attempt, shown);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const picker = usePagePicker(frame, shown, onOpen);
+  const canPick = picker.ready && page.state === "ok";
   useEffect(() => { setText(shortPageUrl(url)); setWrong(false); }, [url]);
   useEffect(() => { if (!url && shown && takesFocus) inputRef.current?.focus(); }, [url, shown, takesFocus]);
   const submit = (event: FormEvent) => {
@@ -101,12 +114,16 @@ export function PagePane({ url, shown, ports, onOpen, takesFocus = true }: {
   const uniquePorts = [...new Set(ports)];
   const outside = tr("web.page.outside");
   const reload = tr("web.page.reload");
+  const pick = tr("web.page.pick");
   return <>
     <form className="page-bar" onSubmit={submit}>
       <input ref={inputRef} className="mono" value={text} aria-label={tr("web.page.address")} aria-invalid={wrong}
         placeholder="localhost:3000" spellCheck={false} autoCapitalize="off"
         onChange={(event) => { setText(event.target.value); setWrong(false); }} onKeyDown={onKeyDown} />
       {url && <>
+        <button type="button" className="icon-button page-pick" aria-label={pick} aria-pressed={picker.on}
+          title={`${pick} ${formatShortcut(PICK_SHORTCUT)}`} disabled={!canPick} onClick={() => picker.toggle()}>
+          <CursorClick size={16} weight={picker.on ? "fill" : "regular"} /></button>
         <button type="button" className="icon-button" aria-label={reload} title={reload}
           onClick={() => setAttempt((value) => value + 1)}><ArrowClockwise size={15} /></button>
         <a className="icon-button" href={url} target="_blank" rel="noreferrer" data-outside
@@ -115,7 +132,14 @@ export function PagePane({ url, shown, ports, onOpen, takesFocus = true }: {
     </form>
     {wrong && <p className="form-error page-note" role="alert">{tr("web.page.not_local")}</p>}
     {url
-      ? <PageBody url={url} state={state} attempt={attempt} />
+      ? <div className="page-view">
+        <PageBody url={url} page={page} attempt={attempt} frame={frame} />
+        {canPick && picker.on && !picker.selection && <p className="page-pick-hint" role="status">
+          {tr("web.page.pick_hint")}</p>}
+        {canPick && picker.on && picker.selection && <MarkCard picked={picker.selection.picked}
+          box={picker.selection.box} saving={picker.saving} onCancel={picker.drop}
+          onSave={(note, send) => { void picker.save(note, send); }} />}
+      </div>
       : <div className="page-note">
         <p className="hint">{tr("web.page.intro")}</p>
         {uniquePorts.map((port) => <button key={port} type="button" className="button"

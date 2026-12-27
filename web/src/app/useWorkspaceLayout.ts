@@ -129,6 +129,11 @@ export function useWorkspaceLayout() {
 }
 
 /** Moves the cursor to the message box once the view has changed. On a phone that also brings up the keyboard. */
+/** Sends the message as if its button was pressed, with what was just added to it. */
+export function sendComposer() {
+  requestAnimationFrame(() => document.querySelector<HTMLFormElement>("form.composer")?.requestSubmit());
+}
+
 export function focusComposer() {
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus());
 }

@@ -93,17 +93,20 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
       updateDraft(owner, (item) => ({ ...item, reason: tr("web.sending_message") }));
       const imageIds = [...attachmentIds];
       const docIds = [...documentIds];
+      const pictures = new Map<string, string>();
       for (const file of current.localFiles ?? []) {
         if (file.image) {
           const record = await api.uploadAttachment(sessionId, file.file) as { id: string };
           imageIds.push(record.id);
+          pictures.set(file.name, record.id);
         } else {
           const record = await api.uploadDocument(sessionId, file.file);
           docIds.push(record.id);
         }
       }
       const accepted = await api.submitTurn(sessionId, {
-        prompt, command_id: commandId, attachment_ids: imageIds, document_ids: docIds, references, quotes,
+        prompt, command_id: commandId, attachment_ids: imageIds, document_ids: docIds, references,
+        quotes: quotes.map((quote) => ({ ...quote, image: pictures.get(quote.image ?? "") ?? quote.image })),
       });
       if (projectKey() === surface && epoch.current === generation) list.showSession(sessionId, true);
       refreshLater();

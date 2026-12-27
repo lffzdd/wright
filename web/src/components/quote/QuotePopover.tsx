@@ -8,7 +8,9 @@ import { makeQuote, type Quote, type QuoteSource } from "./quotes";
 const GAP = 8;
 const EDGE = 8;
 
-type Selected = { quote: Quote; range: Range; scope: HTMLElement; rect: DOMRect };
+type Selected = {
+  quote: Quote & { from: QuoteSource }; range: Range; scope: HTMLElement; rect: DOMRect;
+};
 
 const SCOPE = "[data-quote-scope]";
 
@@ -26,7 +28,8 @@ function selectedText(): Selected | null {
   if (!scope.contains(range.endContainer) && range.endOffset > 0) return null;
   const { quoteScope, quoteSide } = scope.dataset;
   const quote = makeQuote(quoteScope as QuoteSource, selection.toString(), quoteSide ? { side: quoteSide } : {});
-  return quote && { quote, range, scope, rect: range.getBoundingClientRect() };
+  const from = quoteScope as QuoteSource;
+  return quote && { quote: { ...quote, from }, range, scope, rect: range.getBoundingClientRect() };
 }
 
 /** The same selection after its conversation scrolled; none once it is out of view. */

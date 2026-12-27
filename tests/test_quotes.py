@@ -14,11 +14,15 @@ from wright.application.session_runtime.errors import SessionServiceError
 from wright.application.workspace.references import shown_words
 from wright.application.workspace.timeline import project_timeline
 from wright.domain.model.session import Session
-from wright.domain.model.session.quotes import clean_quotes, with_quotes
+from wright.domain.model.session.quotes import clean_quotes, for_model, with_quotes
 from wright.infrastructure.tools.plan_tools import update_plan_tool
 from wright.interfaces.take_out import conversation_markdown
 
 QUOTE = {"from": "side", "text": "use a cart\n\nof wood", "at": "msg_12:text", "nth": 2}
+MARK = {
+    "from": "page", "text": "<button>\nselector: #save", "label": "SaveButton", "note": "make it wider",
+    "url": "http://localhost:5173/settings",
+}
 SAID = "The user quotes this from the side conversation:\n> use a cart\n>\n> of wood"
 
 
@@ -39,6 +43,7 @@ def test_the_model_reads_a_quote_as_text_without_its_place():
 @pytest.mark.parametrize("wrong", [
     "text", ["text"], [{"from": "elsewhere", "text": "a"}], [{"from": "main", "text": " "}], [{"from": "main"}],
     [{"from": "main", "text": "a" * 10_001}], [{"from": "main", "text": "a", "at": 3}],
+    [{"from": "page", "text": "a", "note": 3}], [{"from": "page", "text": "a", "label": "a" * 201}],
     [{"from": "main", "text": "a", "nth": 0}], [{"from": "main", "text": "a"}] * 51,
 ])
 def test_only_whole_quotes_are_accepted(wrong):
@@ -99,3 +104,26 @@ def test_a_quote_joins_the_running_turn(tmp_path):
 
 def test_terminals_show_quotes_above_the_words():
     assert shown_words("why?", [QUOTE]) == "> use a cart\n>\n> of wood\n\nwhy?"
+
+
+def test_a_part_of_a_page_is_told_apart_from_what_the_user_says_about_it():
+    marks = [{**MARK, "image": "att_2"}, {**MARK, "note": "", "image": "att_gone"}]
+    message = {"role": "user", "content": "please", "attachments": ["att_1", "att_2"], "quotes": marks}
+    described = "> <button>\n> selector: #save"
+    where = "The user points at this part of the page http://localhost:5173/settings"
+    assert for_model(message)["content"] == (
+        f"{where}, shown in attached picture 2:\n{described}\nThe user says about it: make it wider"
+        f"\n\n{where}:\n{described}\n\nplease"
+    )
+    assert shown_words("please", marks) == "> SaveButton: make it wider\n\n> SaveButton\n\nplease"
+    # Only a part of a page has these.
+    assert clean_quotes([{**QUOTE, "note": "x", "url": "y"}]) == [QUOTE]
+
+
+def test_what_the_user_says_about_a_page_counts_as_their_words(main):  # noqa: F811
+    service, state = main.service, main.runtime.session_state
+    settle(main, service.submit("", quotes=[MARK])["payload"]["command_id"])
+    assert service.rewind_points()[-1]["prompt"] == "SaveButton: make it wider"
+    # The page's own text does not.
+    assert state._user_texts()[-1] == "About a part of the page http://localhost:5173/settings: make it wider"
+    assert "http://localhost:5173/settings" in state.authorization.user_links()

@@ -28,6 +28,7 @@ from ..i18n import error_text
 from .auth import BootstrapAuth
 from .errors import error_detail
 from .local_page import FRAME_SOURCES, create_local_page_router
+from .page_proxy import PageProxies
 from .routes import create_api_router
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 from .terminal_routes import create_terminal_router, handle_terminal_stream
@@ -57,11 +58,13 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         yield
+        pages.close()
         terminals.shutdown()
         manager.shutdown()
 
     app = FastAPI(title="Wright Local Web", docs_url=None, redoc_url=None, lifespan=lifespan)
     assets = (static_dir or default_static_dir()).resolve()
+    pages = PageProxies(assets / "page" / "picker.js")
 
     @app.middleware("http")
     async def local_security(request: Request, call_next):
@@ -97,7 +100,7 @@ def create_app(
     app.include_router(create_terminal_router(
         terminals, require, lambda registered_id: resolve_project_root(manager, registered_id)))
 
-    app.include_router(create_local_page_router(require))
+    app.include_router(create_local_page_router(require, pages))
 
     @app.get(CALLBACK_PATH)
     def chatgpt_callback(request: Request) -> HTMLResponse:

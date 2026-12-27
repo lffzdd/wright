@@ -381,7 +381,7 @@ export const api = {
   }),
   deleteSkillFile: (projectId: string, skillId: string, scope: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(skillId)}`, { method: "DELETE", body: JSON.stringify({ confirm: true, scope }) }),
   /** Whether a page of this machine answers and lets itself be shown in the console. */
-  localPage: (url: string) => json<{ state: "ok" | "unreachable" | "refused" }>(`/api/v1/local-page?url=${encodeURIComponent(url)}`),
+  localPage: (url: string) => json<{ state: "ok" | "unreachable" | "refused"; frame?: string | null }>(`/api/v1/local-page?url=${encodeURIComponent(url)}`),
   terminals: (projectId: string) => json<UserTerminalsView>(`/api/v1/workspaces/${projectId}/terminals`),
   openTerminal: (projectId: string, size: { cols: number; rows: number }) => json<UserTerminal>(`/api/v1/workspaces/${projectId}/terminals`, { method: "POST", body: JSON.stringify(size) }),
   renameTerminal: (terminalId: string, title: string) => json<UserTerminal>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "PATCH", body: JSON.stringify({ title }) }),
