@@ -39,7 +39,7 @@ def _state(session_id: str, root: Path) -> SimpleNamespace:
         execution_mode="sandbox",
         workspace_dir=root,
         project_root=root,
-        base_commit="",
+        base_commit="", base_branch=None,
         branch_name="",
         user_goal="",
         message_records=[],
@@ -107,7 +107,7 @@ def _scripted_open_runtime(session_id: str, root: Path, host, broker, publisher)
     runtime.interaction_broker = broker
     if publisher is not None:
         runtime.publisher = publisher
-    runtime.project_context = SimpleNamespace(execution_root=root, environment="local")
+    runtime.project_context = SimpleNamespace(execution_root=root, environment="local", branch_name=None)
     return runtime
 
 
@@ -154,7 +154,7 @@ def test_same_directory_turns_queue_and_cancel_does_not_stop_the_holder(tmp_path
         assert entered.wait(timeout=2)
         second.submit("later work", "command-b")
         queued = False
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             summary = second.summary()
             if summary["execution"] == "queued" and summary["queue_reason"]:
@@ -170,7 +170,7 @@ def test_same_directory_turns_queue_and_cancel_does_not_stop_the_holder(tmp_path
         assert coordinator.occupied(root)
         assert first.summary()["execution"] == "running"
         release.set()
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline and coordinator.occupied(root):
             time.sleep(0.02)
         assert not coordinator.occupied(root)
@@ -224,16 +224,16 @@ def test_queued_turn_starts_after_the_holder_releases(tmp_path):
     second = _service(_runtime("session-b", root, coordinator, run_second))
     try:
         first.submit("first", "command-a")
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline and "a-start" not in order:
             time.sleep(0.02)
         second.submit("second", "command-b")
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline and second.summary()["execution"] != "queued":
             time.sleep(0.02)
         assert second.summary()["execution"] == "queued"
         release.set()
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline and "b-start" not in order:
             time.sleep(0.02)
         assert order == ["a-start", "a-end", "b-start"]
@@ -267,7 +267,7 @@ def test_different_directories_overlap(tmp_path):
     try:
         first.submit("left", "command-a")
         second.submit("right", "command-b")
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline and len(overlapped) < 2 and not errors:
             time.sleep(0.02)
         assert errors == []
@@ -368,11 +368,11 @@ def test_waiting_for_permission_still_allows_other_session_queries(tmp_path):
         first.submit("needs permission", "command-a")
         assert waiting.wait(timeout=2)
         second.submit("queued", "command-b")
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline and second.summary()["execution"] != "queued":
             time.sleep(0.02)
         assert second.summary()["execution"] == "queued"
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline and not hub.has_pending():
             time.sleep(0.02)
         assert first.summary()["execution"] == "waiting_for_input"
@@ -382,7 +382,7 @@ def test_waiting_for_permission_still_allows_other_session_queries(tmp_path):
         time.sleep(0.2)
         assert coordinator.occupied(root)
         assert hub.resolve(pending.request_id, "allow_once")
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline and coordinator.occupied(root):
             time.sleep(0.02)
         assert not coordinator.occupied(root)

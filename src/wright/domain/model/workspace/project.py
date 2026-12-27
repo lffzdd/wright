@@ -20,6 +20,8 @@ class ProjectContext:
     environment: ExecutionEnvironment = "local"
     base_commit: str | None = None
     branch_name: str | None = None
+    # Where a worktree branched off, and where its work goes back to. None for a detached checkout.
+    base_branch: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "project_root", resolved(self.project_root))

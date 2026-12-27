@@ -509,6 +509,21 @@ async def test_a_message_says_that_it_waits_until_it_starts_or_is_removed(tui, e
 
 
 @pytest.mark.anyio
+async def test_the_status_line_tells_how_a_goal_stands(tui):
+    app, service = tui
+    goal = {"status": "active", "code": "", "turns": 3, "judging": False}
+    service.view = lambda: {**service.summary(), "goal": goal}
+    async with app.run_test(size=(100, 30)) as pilot:
+        await _until(pilot, lambda: "3 turns" in _screen(app))
+        goal.update(status="blocked", code="blocked")
+        app._refresh_status()
+        await _until(pilot, lambda: "The goal needs you" in _screen(app))
+        goal.update(status="done", code="met")
+        app._refresh_status()
+        await _until(pilot, lambda: "goal" not in _screen(app).lower())
+
+
+@pytest.mark.anyio
 async def test_an_empty_session_says_what_can_be_asked(tui):
     app, service = tui
     async with app.run_test(size=(100, 30)) as pilot:
@@ -516,7 +531,7 @@ async def test_an_empty_session_says_what_can_be_asked(tui):
         assert "Say what you want done" in _screen(app)
         await pilot.click(app.query(WelcomeRow).first())
         composer = app.query_one(MultilineComposer)
-        assert composer.text == "Explain what this project does and how to run it"  # still to be sent
+        await _until(pilot, lambda: composer.text == "Explain what this project does and how to run it")  # still to be sent
         await pilot.press("enter")
         await _until(pilot, lambda: not app.query(Welcome))
         assert service.submitted == ["Explain what this project does and how to run it"]

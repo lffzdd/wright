@@ -7,6 +7,7 @@ import type { Shortcut } from "../../app/shortcuts";
 import type { RequestedTab } from "../../app/useFocusRequests";
 import { useT } from "../../i18n";
 import type { MessageTarget, ViewState } from "../../types";
+import type { Ask } from "./branch/BranchBar";
 import { FileContext } from "../code/openFile";
 import { useSessionFiles } from "../code/useFileResolver";
 import { InspectorPermissionActivity } from "../permissions/InspectorPermissionActivity";
@@ -81,7 +82,7 @@ export function Inspector({
   subagentRequest?: { taskId: string; request: number } | null;
   close: () => void;
   onResume?: () => Promise<unknown>;
-  onFeedback?: (feedback: string) => void;
+  onFeedback?: Ask;
   onCommand?: (command: string) => void;
   onReference?: (path: string, lines?: string) => void;
   showCall?: (callId: string) => void;
@@ -159,6 +160,7 @@ export function Inspector({
   const recoverable = state.session.recoverable !== false;
   const resumeStatus = useSessionResume(
     historyOnly && recoverable && [...tabs.open].some((id) => (id === "changes" || id === "permissions" || sideIdOf(id) !== null) && shows(id)), recoverable ? onResume : undefined);
+  const goneNote = recoverable ? null : <p className="empty-small">{tr("web.history_unavailable")}</p>;
   const { historyProjectId, canReadFiles, readTree, readFile, searchFiles, readChanges } =
     useWorkspaceFiles(sessionId, historyOnly, {
       root: state.session.execution_root, ownerId: state.session.project_id, recoverable: state.session.recoverable,
@@ -308,7 +310,7 @@ export function Inspector({
     </div>}
     {kept.includes("changes") && <div {...pane("changes")}>
       {historyOnly
-        ? resumeStatus ?? <p className="hint">{tr("web.inspector_history_changes")}</p>
+        ? resumeStatus ?? goneNote ?? <p className="hint">{tr("web.inspector_history_changes")}</p>
         : <ChangesPanel sessionId={sessionId} state={state} onWorkingChanges={setChanges}
           uncommitted={open && shows("changes") ? uncommitted : null} onChanged={onFilesChanged}
           onFeedback={onFeedback} focus={changesFocus} onOpenFile={showFile} back={changesBack} />}
@@ -346,7 +348,7 @@ export function Inspector({
       <AgentTab shells={shells.shells} calls={calls} onShow={showCall} onFix={onFix} onRun={shells.run} />
     </div>}
     {kept.includes("permissions") && <div {...pane("permissions")}>
-      {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.inspector_history_permissions")}</p> : <>
+      {historyOnly ? resumeStatus ?? goneNote ?? <p className="hint">{tr("web.inspector_history_permissions")}</p> : <>
       {permissionsError && <p className="form-error" role="alert">{permissionsError}</p>}
       <PermissionsPanel sessionId={sessionId} grants={grants} update={setGrants}
         interactionMode={grants?.interaction_mode ?? state.session.interaction_mode ?? "agent"}
@@ -363,7 +365,7 @@ export function Inspector({
       const sideId = sideIdOf(id);
       if (sideId === null) return null;
       return <div key={id} {...pane(id, "inspector-body in-body aside-body")}>
-        {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.history_unavailable")}</p>
+        {historyOnly ? resumeStatus ?? goneNote ?? <p className="hint">{tr("web.history_unavailable")}</p>
           : <SidePanel sideId={sideId} active={open && shows(id)}
             takesFocus={active === id && (tabs.touched || sides.focusRequest > 0)} focusRequest={sides.focusRequest} />}
       </div>;

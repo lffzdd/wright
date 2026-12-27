@@ -33,7 +33,7 @@ export function FileCode({ path, text, focusLine, wrap, onCite }: {
   const name = range && (range.from === range.to ? String(range.from) : `${range.from}-${range.to}`);
   return <>
     {/* One scroll box per page: a new page starts at its top. */}
-    <div className="file-view-code"><CodeView key={page} variant="panel" wrap={wrap} lang={languageForPath(path)}
+    <div key={page} className="file-view-code"><CodeView variant="panel" wrap={wrap} lang={languageForPath(path)}
       label={path} focusLine={focus} marked={range} onNumber={mark}
       lines={shown.map((line, index) => ({ num: start + index + 1, text: line }))} /></div>
     {range && <div className="file-lines-bar" role="toolbar" aria-label={tr("web.files.lines", { lines: name! })}>

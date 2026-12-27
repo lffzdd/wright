@@ -205,9 +205,12 @@ body.inspector-resizing * {
 .inspector-panes { position: relative; flex: 1 1 auto; min-height: 0; }
 .inspector-panes > :is(.inspector-head, .inspector-body, .inspector-pane) { position: absolute; }
 /* The bar between two groups: a hairline, easier to hit than it looks. */
-.panel-split { position: absolute; z-index: 5; background: var(--border-subtle); outline: none; touch-action: none; }
-.panel-split.row { width: 1px; cursor: col-resize; }
-.panel-split.column { height: 1px; cursor: row-resize; }
+.panel-split {
+  position: absolute; z-index: 5; left: var(--split-left); top: var(--split-top);
+  background: var(--border-subtle); outline: none; touch-action: none;
+}
+.panel-split.row { width: 1px; height: var(--split-length); cursor: col-resize; }
+.panel-split.column { height: 1px; width: var(--split-length); cursor: row-resize; }
 .panel-split::before { content: ""; position: absolute; inset: -4px 0; }
 .panel-split.row::before { inset: 0 -4px; }
 .panel-split:is(:hover, :focus-visible),

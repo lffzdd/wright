@@ -29,7 +29,8 @@ import { useToast } from "./app/useToast";
 import { useTurnCancel } from "./app/useTurnCancel";
 import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
-import { hasDraftContent, withFileReference } from "./components/composer/draft";
+import { hasDraftContent, withFileReference, withRequest } from "./components/composer/draft";
+import type { Ask } from "./components/inspector/branch/BranchBar";
 import { effortOf } from "./components/composer/effort";
 import { ComposerBars } from "./components/composer/ComposerBars";
 import { Composer } from "./components/composer/Composer";
@@ -37,7 +38,8 @@ import { CapabilityTopbar } from "./components/panels/CapabilityTopbar";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { SidebarResizeHandle } from "./components/session/SidebarResizeHandle";
 import type { SectionId } from "./components/panels/settings/entries";
-import { BranchChip, ConversationHeader, RailToggle } from "./components/session/ConversationHeader";
+import { ConversationHeader, RailToggle } from "./components/session/ConversationHeader";
+import { SessionBranch } from "./components/session/SessionBranch";
 import { WelcomePane } from "./components/session/WelcomePane";
 import { SessionTerminal } from "./components/terminal/SessionTerminal";
 import { useShellsBusy } from "./components/terminal/useShellsBusy";
@@ -45,6 +47,7 @@ import { terminalHost, useTerminalPanel } from "./app/useTerminalPanel";
 import { ContextRing } from "./components/session/ContextRing";
 import { ArchivedSessions } from "./components/session/ArchivedSessions";
 import { SessionRail } from "./components/session/SessionRail";
+import { GoneNotice } from "./components/composer/GoneNotice";
 import { sessionTitle, titleOf } from "./components/session/session";
 import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
 import { confirmDialog, DialogHost } from "./components/ui/dialogs";
@@ -206,10 +209,9 @@ export default function App() {
     shortcut={resolvedShortcut("sidebar", ui.shortcuts)} onToggle={toggleRail} />;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
-  const branchChip = <BranchChip branch={git.branch} uncommitted={git.uncommitted} />;
+  const branchChip = <SessionBranch session={state?.session} repo={project?.git} git={git} move={actions.move} />;
   const inspectorToggle = selected
-    ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) }
-    : undefined;
+    ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) } : undefined;
   const navRow = (target: Exclude<Page, null>, NavIcon: typeof Brain) => {
     const count = capabilityCounts[target];
     return <button type="button" className={`nav-row${page === target ? " selected" : ""}`} aria-current={page === target ? "page" : undefined} onClick={() => { setPage(target); setRailOpen(false); }}><NavIcon size={14} />{tr(`web.${target}`)}{count !== null && count > 0 && <span className="nav-count">{count}</span>}</button>;
@@ -221,9 +223,7 @@ export default function App() {
     if (inspectorCompact) closeInspector();
     focusComposer();
   };
-  const appendPrompt = (text: string) => toComposer((current) => ({
-    ...current, prompt: `${current.prompt.trimEnd()}${current.prompt.trim() ? "\n\n" : ""}${text}`,
-  }));
+  const appendPrompt: Ask = (text, document) => toComposer((current) => withRequest(current, text, document));
   const setDraftCommand = (command: string) => toComposer((current) => ({ ...current, command }));
   const showMessage = (target: Parameters<typeof focus.revealCall>[1]) => {
     if (!selected) return;
@@ -318,10 +318,9 @@ export default function App() {
             revealCall={focus.callFocus?.sessionId === state.session.session_id ? focus.callFocus : null}
             messageActions={actions.messageActions && { ...actions.messageActions, modelSettings: () => openSettings("models") }}
             onViewChanges={() => showInspectorTab("changes")}
-            onSuggest={(text) => toComposer((current) => ({ ...current, prompt: text }))}
+            onSuggest={(text) => toComposer((current) => ({ ...current, prompt: text }))} onAsk={appendPrompt}
           >
           {(jump) => <>
-          {browsing === "preview" && state.session.recoverable === false && <p className="hint conversation-footnote">{tr("web.history_unavailable")}</p>}
           {/* The way back stands above a waiting card, which it would cover. */}
           {cardWaits && <>{jump}
             <InteractionDock
@@ -336,8 +335,9 @@ export default function App() {
               hideWaitingStatus={cardWaits}
               onOpenSubagents={() => showInspectorTab("task")}
               onStop={hasDraftContent(draft) ? () => { cancelTurn().catch(() => undefined); } : undefined}
-              onCancelQueued={cancelQueued} onStartPlan={actions.startPlan} onError={fail} />
-            <Composer
+              onCancelQueued={cancelQueued} onStartPlan={actions.startPlan}
+              onGoal={actions.changeGoal} onError={fail} />
+            {browsing === "preview" && state.session.recoverable === false ? <GoneNotice onNewSession={startDraft} /> : <Composer
               key={state.session.session_id}
               sendWithModifier={ui.sendWithModifier}
               sessionId={state.session.session_id}
@@ -368,7 +368,7 @@ export default function App() {
               cancelAll={state.queued_commands?.length > (state.active_turn ? 0 : 1)
                 ? async () => { await sendCommand({ type: "turn.cancel_all", command_id: crypto.randomUUID() }); }
                 : undefined}
-            />
+            />}
             </div>
           </div>
           </>}

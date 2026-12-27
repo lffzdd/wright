@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import unicodedata
@@ -13,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
+from ...common.errors import coded
 from ...domain.model.publication import (
     Publication,
     PublicationError,
@@ -20,16 +20,14 @@ from ...domain.model.publication import (
     PublishedCommit,
 )
 from .address import RemoteAddress, parse_address, refuse_embedded_credential
-from .process import Interrupted, find_program, readable, run
+from .github import NETWORK_TIMEOUT, answer_of, call, github_cli, signed_out
+from .process import Interrupted, readable
 from .repository import CleanRepository, SessionRepository
 
 _SHOWN_COMMITS = 50
-_NETWORK_TIMEOUT = 120
 _PUSH_TIMEOUT = 1800
 _TITLE_LIMIT, _BODY_LIMIT = 256, 60_000
 _COMPARED_BRANCHES = 50
-_DEBUG_VARIABLES = frozenset({"GH_DEBUG", "DEBUG", "GH_HOST", "GH_REPO", "GH_FORCE_TTY"})
-_ENTERPRISE_TOKENS = frozenset({"GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"})
 
 
 def _own_slug(publication: Publication) -> str:
@@ -67,7 +65,7 @@ class GitPublisher:
         repository = self._repository(cwd, roots)
         if request.kind == "pull_request":
             _check_text(request)
-            _github_cli(repository)
+            github_cli(repository)
         branch, commit = repository.branch()
         with repository.clean_copy(commit=commit) as clean:
             publication = self._plan(request, repository, clean, branch, commit).publication
@@ -96,7 +94,7 @@ class GitPublisher:
 
     def _plan(self, request: PublicationRequest, repository: SessionRepository, clean: CleanRepository,
               branch: str, commit: str) -> _Plan:
-        address, configured = _destination(repository, clean, request.remote)
+        address, configured = destination(repository, clean, request.remote)
         target, head = address, ""
         if request.kind == "push":
             recorded = self._recorded(repository, request.remote, address.url)
@@ -104,22 +102,25 @@ class GitPublisher:
             if previous == commit:
                 raise PublicationError(f"{request.remote}/{branch} already has every commit; there is nothing to push")
             if previous and clean.has(previous) and not clean.contains(commit, previous):
-                raise PublicationError(
+                raise coded(PublicationError(
                     f"{request.remote}/{branch} has commits that this branch does not. Wright never force-pushes. "
                     "If that record is out of date, the user can refresh it with `git fetch --prune`"
-                )
+                ), "error.push_behind", branch=branch)
             learned = self._learned.get(address.url)
             known = recorded.values() if learned is None or learned.holds is None else learned.holds
             new_branch = not previous
         else:
             base_remote = request.base_remote or request.remote
             if base_remote != request.remote:
-                target, _ = _destination(repository, clean, base_remote)
+                target, _ = destination(repository, clean, base_remote)
             if target.web_host != address.web_host:
                 raise PublicationError("The branch and the repository for the pull request are on different hosts")
             recorded = repository.recorded(base_remote)
             if request.base not in recorded:
-                raise PublicationError(f"There is no local record of {base_remote}/{request.base}; check the base branch")
+                raise coded(
+                    PublicationError(f"There is no local record of {base_remote}/{request.base}; check the base branch"),
+                    "error.pr_no_base", base=request.base,
+                )
             if (target.slug, request.base) == (address.slug, branch):
                 raise PublicationError("The base of a pull request cannot be the branch itself; create a branch first")
             head = f"{address.slug.split('/')[0]}:{branch}"
@@ -144,10 +145,12 @@ class GitPublisher:
 
     def _live(self, repository: SessionRepository, clean: CleanRepository, url: str,
               cancelled: Callable[[], bool]) -> dict[str, str]:
-        found = clean.git("ls-remote", "--heads", "--", url, timeout=_NETWORK_TIMEOUT, cancelled=cancelled)
+        found = clean.git("ls-remote", "--heads", "--", url, timeout=NETWORK_TIMEOUT, cancelled=cancelled)
         if found.code:
-            raise PublicationError(
-                f"The remote could not be reached with the user's Git sign-in; nothing was sent.\n{readable(found.err, repository.environ)}"
+            detail = readable(found.err, repository.environ)
+            raise coded(
+                PublicationError(f"The remote could not be reached with the user's Git sign-in; nothing was sent.\n{detail}"),
+                "error.remote_unreachable", detail=detail,
             )
         pairs = (line.split("\t", 1) for line in found.out.splitlines() if "\t" in line)
         return {ref.removeprefix("refs/heads/"): sha for sha, ref in pairs if ref.startswith("refs/heads/")}
@@ -165,10 +168,10 @@ class GitPublisher:
             return {**result, "pushed": True, "note": "The remote already had this commit"}
         if current and not (clean.has(current) and clean.contains(commit, current)):
             learned.pushed[branch] = current
-            raise PublicationError(
+            raise coded(PublicationError(
                 f"{publication.request.remote}/{branch} has commits that this branch does not, so nothing was pushed. "
                 "The user can fetch them; Wright never force-pushes"
-            )
+            ), "error.push_behind", branch=branch)
         # The approval listed commits by the local record, which the session can edit.
         # Only what the remote itself reports decides whether that list was complete.
         extra = frozenset(clean.new_commits(commit, live.values())) - plan.commits
@@ -192,7 +195,7 @@ class GitPublisher:
             raise PublicationError("The push was stopped before it finished; check whether the remote has the branch") from exc
         if pushed.code:
             detail = readable(f"{pushed.out}\n{pushed.err}", repository.environ)
-            raise PublicationError(f"The push failed.\n{detail}")
+            raise coded(PublicationError(f"The push failed.\n{detail}"), "error.push_failed", detail=detail)
         learned.pushed[branch] = commit
         learned.holds = None
         return {**result, "pushed": True, "new_branch": not current, "commits": publication.commit_count}
@@ -216,7 +219,7 @@ class GitPublisher:
             wanted = [f"+refs/heads/{name}:refs/heads/live/{index}" for index, name in enumerate(moved[:_COMPARED_BRANCHES])]
             if wanted:
                 scratch.git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no",
-                            "--filter=tree:0", "--", publication.url, *wanted, timeout=_NETWORK_TIMEOUT, cancelled=cancelled)
+                            "--filter=tree:0", "--", publication.url, *wanted, timeout=NETWORK_TIMEOUT, cancelled=cancelled)
             boundary = scratch.git("rev-list", "--boundary", "--ignore-missing", "--stdin",
                                    stdin="\n".join([publication.commit, *(f"^{sha}" for sha in live.values())]) + "\n")
             shared = {line[1:] for line in boundary.out.splitlines() if line.startswith("-")}
@@ -247,10 +250,11 @@ class GitPublisher:
             return result
         if existing := self._existing(repository, clean, host, slug, publication, cancelled):
             raise PublicationError(f"The branch already has an open pull request: {existing}. No new one was opened")
-        raise PublicationError(
-            f"GitHub did not open the pull request.\n{readable(err, repository.environ)}\n"
+        detail = readable(err, repository.environ)
+        raise coded(PublicationError(
+            f"GitHub did not open the pull request.\n{detail}\n"
             f"If gh is not signed in, the user can run `gh auth login` in their own terminal, or open it here: {compare}"
-        )
+        ), "error.gh_signed_out" if signed_out(code, err) else "error.pr_refused", detail=detail, link=compare)
 
     def _existing(self, repository, clean, host, slug, publication, cancelled) -> str:
         query = f"repos/{slug}/pulls?state=open&base={quote(publication.request.base, safe='')}&head={quote(publication.head, safe=':')}"
@@ -259,43 +263,16 @@ class GitPublisher:
 
     def _github(self, repository: SessionRepository, clean: CleanRepository, host: str, method: str, path: str,
                 fields: dict[str, Any] | None, cancelled: Callable[[], bool]) -> tuple[int, Any, str]:
-        """One fixed API call. ``gh`` adds the sign-in itself; Wright never sees it."""
-        environ = repository.environ
-        # gh sends an enterprise token to whichever other host it is pointed at.
-        dropped = _DEBUG_VARIABLES | (_ENTERPRISE_TOKENS if environ.get("GH_HOST", "").lower() != host else frozenset())
-        env = {key: value for key, value in environ.items() if not key.startswith("GIT_") and key not in dropped}
-        env.update(PATH=repository.path, GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1", NO_COLOR="1", GH_PAGER="cat")
-        argv = [_github_cli(repository), "api", "--hostname", host, "--method", method,
-                "--header", "Accept: application/vnd.github+json", path]
-        if fields is not None:
-            argv += ["--input", "-"]
-        done = run(argv, env=env, cwd=clean.path.parent, stdin=json.dumps(fields) if fields is not None else "",
-                   timeout=_NETWORK_TIMEOUT, cancelled=cancelled)
-        try:
-            answer = json.loads(done.out)
-        except ValueError:
-            answer = None
-        detail = done.err
-        if done.code and isinstance(answer, dict):
-            detail += "\n" + "\n".join(str(item.get("message", "")) for item in answer.get("errors") or [] if isinstance(item, dict))
+        done = call(repository, clean.path.parent, host, method, path, fields, cancelled)
+        answer, detail = answer_of(done)
         return done.code, answer, detail
 
 
-def _destination(repository: SessionRepository, clean: CleanRepository, name: str) -> tuple[RemoteAddress, str]:
+def destination(repository: SessionRepository, clean: CleanRepository, name: str) -> tuple[RemoteAddress, str]:
     setting = repository.remote(name)
     for value in (setting.url, setting.push_url):
         refuse_embedded_credential(value)
     return parse_address(clean.push_address(setting)), visible(setting.url)
-
-
-def _github_cli(repository: SessionRepository) -> str:
-    found = find_program("gh", repository.path, repository.roots)
-    if found is None:
-        raise PublicationError(
-            "The GitHub CLI (gh) is not installed, so Wright cannot open pull requests. "
-            "Give the user the title and text, and the link to open it on GitHub"
-        )
-    return found
 
 
 def _check_text(request: PublicationRequest) -> None:
@@ -335,4 +312,4 @@ def _difference(approved: Publication, now: Publication) -> str:
     return "The commits to publish changed"
 
 
-__all__ = ["GitPublisher", "visible"]
+__all__ = ["GitPublisher", "destination", "visible"]

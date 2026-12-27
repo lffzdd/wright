@@ -16,6 +16,7 @@ from typing import Any
 from uuid import uuid4
 
 from ...common.errors import coded
+from ...domain.model.session.goal import GoalError, parse_goal_command
 from ..session_runtime.errors import SessionServiceError
 
 
@@ -65,10 +66,21 @@ def interpret_control(text: str) -> ControlAction | None:
     if not stripped.startswith("/"):
         return None
     head, _, tail = stripped.partition(" ")
+    if head.lower() == "/goal":
+        return _goal_control(stripped)
     name = _IMMEDIATE.get(head.lower())
     if name is None:
         return None
     return ControlAction(name, tail.strip())
+
+
+def _goal_control(text: str) -> ControlAction | None:
+    """Showing or changing the goal happens at once, also during a turn. Setting one is a message."""
+    try:
+        action, _given = parse_goal_command(text)
+    except GoalError:
+        return None  # refused where the message is taken up
+    return None if action == "set" else ControlAction("goal", action)
 
 
 def next_mode(interaction: str, permission: str, *, working: bool = False) -> dict[str, str] | None:
@@ -182,6 +194,10 @@ def apply_control(
         if action.argument not in {"", "trust", "distrust"}:
             raise ValueError("use /hooks, /hooks trust or /hooks distrust")
         return service.trust_project_hooks(action.argument == "trust") if action.argument else service.project_hooks()
+    if action.name == "goal":
+        before = service.summary().get("goal")
+        after = before if action.argument == "show" else service.change_goal(action.argument)["goal"]
+        return {"goal": after, "changed": after != before}
     if action.name == "environment":
         summary = service.summary()
         return {

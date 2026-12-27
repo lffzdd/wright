@@ -212,7 +212,10 @@ class KnowledgeLibrary:
 
     def search(self, query: str, top_k: int = 5) -> dict[str, Any]:
         """The hits as the tool would rank them, with how each was found."""
-        base = open_knowledge_base(self._settings, self._project or Path.cwd(), router=self._router)
+        if self._project is None:
+            base = _open_index(self._settings, None, router=self._router)
+        else:
+            base = open_knowledge_base(self._settings, self._project, router=self._router)
         hits = base.search(query, top_k=max(1, min(top_k, 10)))
         return {
             "mode": base.last_mode, "reranked": base.last_reranked, "note": base.search_note(),

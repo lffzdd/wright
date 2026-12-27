@@ -1,0 +1,60 @@
+/* Findings of a code review: the card in the conversation, the bar in the changes, the note at a line. */
+.severity {
+  flex: none; padding: 1px 6px; border-radius: var(--radius-full); font: 500 var(--text-2xs)/1.5 var(--font-sans);
+  color: var(--text-secondary); background: var(--hover);
+}
+.severity[data-severity="high"] { color: var(--red); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.severity[data-severity="medium"] { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }
+
+/* ── .review-card ── */
+.review-card { margin: 2px 0 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); font-size: var(--text-sm); }
+.review-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 40px; padding: 5px 10px 5px 12px; }
+.review-card-head > svg, .review-bar > svg { flex: none; color: var(--text-muted); }
+.review-card-head b { font-weight: 500; }
+.review-count { color: var(--text-secondary); font-size: var(--text-xs); }
+.review-card-actions { display: inline-flex; gap: 6px; margin-left: auto; }
+.review-card ul { margin: 0; padding: 0; list-style: none; }
+.review-card li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 7px 8px 7px 12px; border-top: 1px solid var(--border-subtle); }
+.review-card details { flex: 1; min-width: 0; }
+.review-card summary { display: flex; align-items: flex-start; gap: 8px; list-style: none; cursor: pointer; line-height: 20px; }
+.review-card summary::-webkit-details-marker { display: none; }
+.review-card summary > .chev { flex: none; margin-top: 4px; color: var(--text-muted); transition: transform 120ms; }
+.review-card details[open] > summary > .chev { transform: rotate(90deg); }
+.review-row-title { min-width: 0; overflow-wrap: anywhere; }
+.review-row-state { display: inline-flex; flex: none; align-items: center; gap: 3px; margin-left: auto; color: var(--text-muted); font-size: var(--text-xs); }
+.review-card li[data-settled] .review-row-title { color: var(--text-muted); }
+.review-row-place {
+  flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl;
+  color: var(--text-secondary); font-size: var(--text-xs);
+}
+.review-card .finding-body { padding: 6px 0 2px 20px; }
+
+/* ── .review-bar ── */
+/* The last row of the head that stays while the files scroll. */
+.review-bar {
+  display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 10px 5px 14px;
+  border-bottom: 1px solid var(--border); background: var(--bg-elev); font-size: var(--text-sm);
+}
+.review-bar .grow { flex: 1; min-width: 0; }
+.review-bar .button { flex: none; white-space: nowrap; }
+.review-position { color: var(--text-secondary); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+
+/* ── .finding ── */
+.finding {
+  display: grid; gap: 6px; min-width: 0; margin: 8px 12px; padding: 9px 11px; border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md); background: var(--bg-card); color: var(--text-primary);
+  font: var(--text-sm)/1.55 var(--font-sans); white-space: normal;
+}
+.finding.current { border-color: var(--accent); }
+.finding-head { display: flex; align-items: flex-start; gap: 8px; }
+.finding-head .severity { margin-top: 1px; }
+.finding-head b { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.finding-place, .finding .finding-place { justify-self: start; padding: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--text-secondary); font-size: var(--text-xs); text-align: left; }
+.finding .hint { margin: 0; }
+.finding-body { min-width: 0; color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.finding-body :is(p, ul, ol, pre) { margin: 0 0 6px; }
+.finding-body :last-child { margin-bottom: 0; }
+.finding-actions { display: flex; gap: 6px; }
+/* The note keeps the width of the panel while long code scrolls under it. */
+.changes-panel .diff-table .diff-note > td { padding: 0; white-space: normal; background: var(--bg-sunken); }
+.diff-note .finding { position: sticky; left: 12px; width: calc(var(--changes-width, 100%) - 24px); box-sizing: border-box; }

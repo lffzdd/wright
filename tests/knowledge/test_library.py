@@ -13,6 +13,7 @@ from wright.application.composition import knowledge as composition
 from wright.application.composition import settings as settings_composition
 from wright.application.knowledge import IndexJobs
 from wright.domain.model.knowledge import KnowledgeError
+from wright.domain.model.settings import KnowledgeSettings
 from wright.infrastructure.knowledge import (
     HtmlTextExtractor,
     WordTextExtractor,
@@ -192,3 +193,13 @@ def test_the_command_line_adds_lists_and_searches(client, project, monkeypatch, 
     assert run_knowledge_command(["remove", "rules.txt"]) == 0
     assert "rules.txt" not in capsys.readouterr().out
     assert run_knowledge_command(["remove", "rules.txt"]) == 1
+
+
+def test_without_a_project_only_the_shared_library_is_searched(tmp_path, project, monkeypatch):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(composition, "_JOBS", IndexJobs())
+    monkeypatch.chdir(project)
+    library = composition.KnowledgeLibrary(KnowledgeSettings(), None)
+    library.add_file("notes.md", b"Release notes for everyone.\n", everywhere=True)
+    library.refresh()
+    assert [hit["source"] for hit in library.search("release")["hits"]] == ["upload:notes.md"]

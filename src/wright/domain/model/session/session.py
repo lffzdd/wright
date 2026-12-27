@@ -18,6 +18,7 @@ from ..command.record import CommandRecord
 from ..llm.usage import UsageRecord
 from ..planning import PlanError, PlanManager
 from ..tool import ArtifactRef, ToolCall, ToolResult
+from ..workspace.project import ProjectContext
 from .authorization import SessionAuthorization
 from .conversation import (
     USER_AUTHORED_SOURCES,
@@ -30,6 +31,7 @@ from .conversation import (
     UserTurnInput,
 )
 from .environment import ExecutionEnvironment
+from .goal import Goal
 from .quotes import clean_quotes, for_model
 from .records import (
     CallId,
@@ -79,11 +81,14 @@ class Session:
     environment: ExecutionEnvironment = "local"
     execution_mode: str = "sandbox"
     base_commit: str | None = None
+    base_branch: str | None = None
     branch_name: str | None = None
     # Authoritative per-execution state.  Legacy fields below are projections
     # retained while Agent/Tool APIs are migrated.
     runs: dict[str, RunRecord] = field(default_factory=dict)
     active_run_id: str | None = None
+    # What it keeps working toward over several turns, if the user set one.
+    goal: Goal | None = None
     # MCP servers this conversation has turned off: their tools are neither
     # shown to the model nor callable until turned back on.
     disabled_mcp_servers: list[str] = field(default_factory=list)
@@ -174,6 +179,7 @@ class Session:
         execution_mode: str = "sandbox",
         base_commit: str | None = None,
         branch_name: str | None = None,
+        base_branch: str | None = None,
     ) -> Session:
         execution_root = workspace_dir.resolve()
         identity = session_id or uuid4().hex[:6]
@@ -188,6 +194,7 @@ class Session:
             execution_mode=execution_mode,
             base_commit=base_commit,
             branch_name=branch_name,
+            base_branch=base_branch,
             turns=[],
             message_records=[],
             tool_executions={},
@@ -205,6 +212,18 @@ class Session:
             raise TypeError("Session.set_cwd requires pathlib.Path")
         with self._cwd_lock:
             self.cwd = cwd.resolve()
+
+    def relocate(self, context: ProjectContext) -> None:
+        """Go on in another directory, in the same folder of it if that exists there."""
+        old, new = self.workspace_dir.resolve(), context.execution_root.resolve()
+        cwd = self.get_cwd()
+        inside = new / cwd.relative_to(old) if cwd.is_relative_to(old) else new
+        self.workspace_dir = new
+        self.set_cwd(inside if inside.is_dir() else new)
+        self.environment = context.environment
+        self.base_commit = context.base_commit
+        self.base_branch = context.base_branch
+        self.branch_name = context.branch_name
 
     def register_command(self, record: CommandRecord) -> None:
         """Store command metadata. The command runtime owns process handles."""
@@ -308,7 +327,8 @@ class Session:
         for run in self.runs.values():
             if run.source == "user_input" and run.goal:
                 return request_title(run.goal)
-        return self.current_goal()
+        # A goal whose first turn was stopped before it began has only turns of its own.
+        return request_title(self.goal.objective) if self.goal is not None else self.current_goal()
 
     def _next_message_id(self) -> MessageId:
         self.message_id_counter += 1
@@ -593,6 +613,11 @@ class Session:
     def session_usage(self) -> UsageRecord:
         """What the whole conversation took so far, its subagents included."""
         return self._with_subagents(UsageRecord(**vars(self.total_usage)))
+
+    def fresh_tokens(self) -> int:
+        """Tokens of the whole conversation that cost full price: what the provider had cached is left out."""
+        usage = self.session_usage()
+        return max(0, usage.prompt_tokens - usage.cache_read_tokens) + usage.completion_tokens
 
     def _with_subagents(self, usage: UsageRecord, root_turn_id: str | None = None) -> UsageRecord:
         if self.agent_task_id is None:

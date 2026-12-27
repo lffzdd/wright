@@ -193,6 +193,16 @@ def hook_trust_path() -> Path:
     return wright_home() / "hook_trust.json"
 
 
+def worktree_setup_trust_path() -> Path:
+    return wright_home() / "worktree_setup_trust.json"
+
+
+def worktree_setup_paths(project_root: Path) -> tuple[Path, ...]:
+    """Where a project says how to get a new worktree ready: Wright's own file first, then Cursor's."""
+    root = project_root.expanduser().resolve()
+    return root / ".wright" / "worktrees.json", root / ".cursor" / "worktrees.json"
+
+
 def project_hook_paths(workspace: Path) -> tuple[Path, ...]:
     """Where a repository keeps its hooks: Wright's own file first, then those of Claude Code."""
     root = workspace.expanduser().resolve()

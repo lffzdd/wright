@@ -1,4 +1,4 @@
-import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GearSix, GitFork, Lightning, Paperclip, ShieldCheck, ShieldWarning, Square, Warning } from "@phosphor-icons/react";
+import { ArrowUp, At, ChatCircleDots, Compass, GearSix, Lightning, Paperclip, ShieldWarning, Square } from "@phosphor-icons/react";
 import { FormEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelOverview } from "../../types";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
@@ -12,49 +12,15 @@ import { commandAfter } from "../../protocol";
 import type { Attachment, ExecutionMode, FileReference, McpServerView, ReasoningEffort, ViewState } from "../../types";
 import type { Quote } from "../quote/quotes";
 import { AttachmentChips } from "./AttachmentChips";
+import { EnvironmentChoice } from "./EnvironmentChoice";
 import { emptyDraft, hasDraftContent, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
 import { nextMode } from "./nextMode";
 import { type MentionItem, useMentionMenu } from "./useMentionMenu";
 import { useFloatingAnchor } from "./useFloatingAnchor";
-import { MenuButton } from "../ui/Menu";
 import { Icon } from "../ui/Icon";
 import { Select } from "../ui/Select";
 import { permissionModeIconName } from "../permissions/permissionModes";
-import { shortPath } from "../session/session";
-
-export function EnvironmentChoice({
-  sessionId, draft, updateDraft, git = false, workLabel = "",
-}: {
-  sessionId: string;
-  draft: Draft;
-  updateDraft: (sessionId: string, patch: (current: Draft) => Draft) => void;
-  git?: boolean;
-  workLabel?: string;
-  compact?: boolean;
-}) {
-  const tr = useT();
-  const local = (draft.environment ?? "local") === "local";
-  const host = draft.execution_mode === "host";
-  const setEnvironment = (environment: "local" | "worktree") => updateDraft(sessionId, (current) => ({ ...current, environment }));
-  const setExecution = (execution_mode: ExecutionMode) => updateDraft(
-    sessionId, (current) => ({ ...current, execution_mode, executionModeChosen: true }),
-  );
-  return <div className="environment-choice">
-    <div className="environment-pills">
-      {workLabel && <span className="env-pill static" title={workLabel}><FolderSimple size={13} /><span className="env-pill-text">{shortPath(workLabel)}</span></span>}
-      <MenuButton className="env-pill" label={tr("web.environment_label")} title={tr("web.environment_label")} align="start" wide items={[
-        { label: tr("web.work_here"), hint: tr("web.current_help"), checked: local, onSelect: () => setEnvironment("local") },
-        { label: tr("web.isolated_option"), hint: git ? tr("web.isolated_help") : tr("web.isolated_requires_git"), checked: !local, disabled: !git, onSelect: () => setEnvironment("worktree") },
-      ]}>{local ? <Desktop size={13} /> : <GitFork size={13} />}<span>{local ? tr("web.work_here") : tr("web.isolated_option")}</span><CaretDown size={10} weight="bold" /></MenuButton>
-      <MenuButton className={`env-pill${host ? " warn" : ""}`} label={tr("web.execution_label")} title={tr("web.execution_label")} align="start" wide items={[
-        { label: tr("web.execution.sandbox"), hint: tr("web.execution.sandbox_help"), checked: !host, onSelect: () => setExecution("sandbox") },
-        { label: tr("web.execution.host"), hint: tr("web.execution.host_help"), checked: host, onSelect: () => setExecution("host") },
-      ]}>{host ? <Warning size={13} /> : <ShieldCheck size={13} />}<span>{tr(host ? "web.execution.host" : "web.execution.sandbox")}</span><CaretDown size={10} weight="bold" /></MenuButton>
-    </div>
-    {host && <p className="hint environment-warning">{tr("web.execution.host_help")}</p>}
-  </div>;
-}
 
 /** Image types the attachment endpoint accepts; anything else is uploaded as a document. */
 const IMAGE_TYPES = new Set(["png", "jpeg", "webp", "gif", "bmp", "tiff", "avif"].map((kind) => `image/${kind}`));

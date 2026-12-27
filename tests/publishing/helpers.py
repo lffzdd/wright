@@ -40,7 +40,13 @@ with open(log + "/gh", "a") as out:
     out.write(json.dumps({{"argv": sys.argv[1:], "body": body, "cwd": os.getcwd(),
         "env": sorted(k for k in os.environ if k.startswith(("GH_", "GIT_", "GITHUB_")))}}) + "\\n")
 with open(log + "/gh-answer") as source:
-    answer = json.load(source)[sys.argv[sys.argv.index("--method") + 1]]
+    answers = json.load(source)
+method = sys.argv[sys.argv.index("--method") + 1]
+path = sys.argv[sys.argv.index("--header") + 2]
+answer = answers.get(method + " " + path) or answers[method]
+if "text" in answer:
+    sys.stdout.write(answer["text"])
+    sys.exit(0)
 print(json.dumps(answer["out"]))
 print(answer.get("err", ""), file=sys.stderr)
 sys.exit(answer.get("code", 0))
@@ -118,8 +124,9 @@ class Lab:
     def contacted(self) -> bool:
         return (self.log / "ssh").exists() or (self.log / "gh").exists()
 
-    def gh_answers(self, post: dict, get: dict | None = None) -> None:
-        (self.log / "gh-answer").write_text(json.dumps({"POST": post, "GET": get or {"out": []}}))
+    def gh_answers(self, post: dict, get: dict | None = None, **paths: dict) -> None:
+        """``paths`` answers one call, such as ``**{"POST graphql": ...}``, before the method does."""
+        (self.log / "gh-answer").write_text(json.dumps({"POST": post, "GET": get or {"out": []}, **paths}))
 
     def gh_calls(self) -> list[dict]:
         path = self.log / "gh"

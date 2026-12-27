@@ -4,11 +4,12 @@ import type {
   ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HookRun, HooksView,
   KnowledgeSearchView, KnowledgeStatusView, KnowledgeWhere,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView,
-  Marketplace, PluginOutcome, PluginRow, ProjectHooksView, ProviderForm,
+  Marketplace, PluginOutcome, PluginRow, ProjectHooksView, WorktreeSetupView, ProviderForm,
   ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
   SessionPanels, SessionSummary, SideSummary,
   SettingScope, SkillFileRow, SkillFileView,
   SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
+  GoalAction, SessionGoal,
 } from "./types";
 import { present } from "./i18n";
 import type { ThoughtStyle } from "./thoughtStyle";
@@ -31,7 +32,7 @@ async function readFailure(response: Response): Promise<{ message: string; lates
   return { message: present(detail?.code, detail?.params, message), latest: detail?.latest };
 }
 
-async function json<T>(path: string, init?: RequestInit): Promise<T> {
+export async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
@@ -218,6 +219,13 @@ export const api = {
   approveProjectHooks: (projectId: string | null, approved: boolean) => json<ProjectHooksView>(
     `${settingsPath(projectId)}/hooks/project/trust`, { method: "PUT", body: JSON.stringify({ approved }) },
   ),
+  worktreeSetup: (projectId: string) => json<WorktreeSetupView>(`${settingsPath(projectId)}/worktrees`),
+  saveWorktreeSetup: (projectId: string, commands: string[], patterns: string[]) => json<WorktreeSetupView>(
+    `${settingsPath(projectId)}/worktrees`, { method: "PUT", body: JSON.stringify({ commands, patterns }) },
+  ),
+  trustWorktreeSetup: (projectId: string, approved: boolean) => json<WorktreeSetupView>(
+    `${settingsPath(projectId)}/worktrees/trust`, { method: "PUT", body: JSON.stringify({ approved }) },
+  ),
   hookRuns: (projectId: string | null) => json<{ runs: HookRun[] }>(`${settingsPath(projectId)}/hooks/runs`),
   sessions: (allProjects = false, archived = false) => json<SessionSummary[]>(
     `/api/v1/sessions?all_projects=${allProjects}${archived ? "&archived=true" : ""}`,
@@ -240,6 +248,9 @@ export const api = {
   ),
   rewind: (id: string, body: { message_id: string; command_id: string; prompt?: string; files_revision?: string }) => json<Record<string, unknown>>(`/api/v1/sessions/${id}/rewind`, { method: "POST", body: JSON.stringify(body) }),
   fork: (id: string, messageId?: string) => json<Snapshot>(`/api/v1/sessions/${id}/fork`, { method: "POST", body: JSON.stringify(messageId ? { message_id: messageId } : {}) }),
+  moveSession: (id: string, environment: "local" | "worktree", carry: boolean) => json<Snapshot>(
+    `/api/v1/sessions/${id}/move`, { method: "POST", body: JSON.stringify({ environment, carry }) },
+  ),
   setEffort: (id: string, effort: ReasoningEffort) => json<SessionSummary>(`/api/v1/sessions/${id}/effort`, { method: "POST", body: JSON.stringify({ effort }) }),
   setModel: (id: string, model: string) => json<SessionSummary>(`/api/v1/sessions/${id}/model`, { method: "POST", body: JSON.stringify({ model }) }),
   commandStatus: (id: string, commandId: string) => json<{ command_id: string; status: string }>(`/api/v1/sessions/${id}/commands/${commandId}`),
@@ -309,6 +320,8 @@ export const api = {
     sessionRead(sessionId, `agents/${encodeURIComponent(taskId)}/timeline`, projectId)),
   cancelSubagent: (sessionId: string, taskId: string) => json<{ task_id: string; status: string }>(
     `/api/v1/sessions/${sessionId}/agents/${encodeURIComponent(taskId)}/cancel`, { method: "POST" }),
+  changeGoal: (sessionId: string, action: GoalAction) => json<{ goal: SessionGoal | null }>(
+    `/api/v1/sessions/${sessionId}/goal/${action}`, { method: "POST" }),
   stopBackground: (sessionId: string, taskId: string) => json<{ stopped: boolean }>(
     `/api/v1/sessions/${sessionId}/background/${encodeURIComponent(taskId)}/stop`, { method: "POST" }),
   recordedRequest: (sessionId: string, requestId: string) => json<RecordedRequest>(`/api/v1/sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`),

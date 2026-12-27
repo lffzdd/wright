@@ -1,7 +1,8 @@
-import { GitBranch } from "@phosphor-icons/react";
+import { CaretDown, GitBranch } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { ViewState } from "../../types";
+import { MenuButton, type MenuEntry } from "../ui/Menu";
 import { PanelIcon, SidebarIcon } from "../ui/chromeIcons";
 import { HeaderTitle } from "./HeaderTitle";
 import { TakeConversation } from "./TakeConversation";
@@ -25,14 +26,21 @@ export function RailToggle({ expanded, compact, waitingCount, shortcut, onToggle
 }
 
 /** The checked-out branch and every uncommitted file there; `null` is unknown and shows no number. */
-export function BranchChip({ branch, uncommitted }: { branch: string; uncommitted: number | null }) {
+export function BranchChip({ branch, uncommitted, menu }: {
+  branch: string; uncommitted: number | null;
+  /** What can be done with the directory the session works in. */
+  menu?: MenuEntry[];
+}) {
   const tr = useT();
   if (!branch) return null;
-  return <span className="branch-pill chip">
+  const contents = <>
     <GitBranch size={12} /><span title={branch}>{branch}</span>
     {uncommitted ? <span className="dirty" title={tr("web.uncommitted_help")}>
       {tr("web.uncommitted", { count: uncommitted })}</span> : null}
-  </span>;
+  </>;
+  if (!menu) return <span className="branch-pill chip">{contents}</span>;
+  return <MenuButton className="branch-pill chip" label={tr("web.move.menu", { branch })} align="start" wide items={menu}>
+    {contents}<CaretDown size={10} weight="bold" /></MenuButton>;
 }
 
 const FINISHED = new Set(["completed", "failed", "cancelled", "interrupted"]);

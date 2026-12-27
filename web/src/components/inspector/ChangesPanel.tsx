@@ -13,6 +13,8 @@ import type { ChangeAction, ChangePatch, ChangesSummary, GitChangeScope, ViewSta
 import { ChangeFold } from "./ChangeFold";
 import { undoQuestion } from "./undoQuestion";
 import { ChangeFeedbackForm } from "./ChangeFeedbackForm";
+import { BranchBar, type Ask } from "./branch/BranchBar";
+import { useReviewWalk } from "../review/useReviewWalk";
 import { CommitBar } from "./CommitBar";
 import { RowStats } from "./RowStats";
 import { layoutRows } from "./changeTree";
@@ -38,7 +40,7 @@ export function ChangesPanel({
   /** The header's count is out of date: the list differs from it, or an action here changed files. */
   onChanged?: () => void;
   onWorkingChanges?: (changes: ChangesSummary["changes"]) => void;
-  onFeedback?: (feedback: string) => void;
+  onFeedback?: Ask;
   onOpenFile?: (path: string) => void;
   /** Contextual return link when jumped here from a file preview. */
   back?: { label: string; onClick: () => void };
@@ -60,6 +62,8 @@ export function ChangesPanel({
   } });
 
   useEffect(() => { setCommitMessage(""); }, [sessionId]);
+  // "Added to the draft" is over once the draft is on its way.
+  useEffect(() => { if (sessionBusy) setNote(""); }, [sessionBusy]);
   useEffect(() => { setNote(""); setActionPending(false); setFeedback(null); }, [sessionId, view]);
 
   // The header's number moved, so the working tree did. Compared once per change: the two may differ for good.
@@ -102,7 +106,10 @@ export function ChangesPanel({
   useLayoutEffect(() => {
     const top = topRef.current, panel = panelRef.current;
     if (!top || !panel) return;
-    const apply = () => panel.style.setProperty("--changes-top", `${top.offsetHeight}px`);
+    const apply = () => {
+      panel.style.setProperty("--changes-top", `${top.offsetHeight}px`);
+      panel.style.setProperty("--changes-width", `${panel.clientWidth}px`);
+    };
     apply();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(apply);
@@ -112,8 +119,18 @@ export function ChangesPanel({
 
   const groupsShown = groupsOf(view);
   const rowsOf = (group: Group) => owned?.groups[group]?.rows ?? [];
-  const revisionOf = (group: Group) => owned?.groups[group]?.revision;
   const allRows = groupsShown.flatMap(rowsOf);
+  const openFile = (path: string) => {
+    // A file that is partly staged shows its findings in the part that is not.
+    const group = [...groupsShown].reverse().find((item) => rowsOf(item).some((row) => row.path === path));
+    if (group && !isOpen({ group, path })) setExpanded((open) => [...open, { group, path }]);
+  };
+  const review = useReviewWalk({
+    sessionId, state, view, listed: !loading && (owned || error) ? allRows.map((row) => row.path) : null,
+    onLook: setView, onOpen: openFile, onFile: onOpenFile,
+    onAsk: onFeedback,
+  });
+  const revisionOf = (group: Group) => owned?.groups[group]?.revision;
   const fileCount = new Set(allRows.map((row) => row.path)).size;
   const patchOf = (selection: Selection) => patches[keyOf(selection)];
   const staleOf = (selection: Selection) => {
@@ -206,8 +223,9 @@ export function ChangesPanel({
     const onLineFeedback = onFeedback
       ? (line: DiffFeedbackLine) => setFeedback({ group, path: row.path, line })
       : undefined;
-    return <DiffViewer embedded patch={patch.patch} filename={row.path}
-      renderHunkActions={hunkActionsFor(group, row, patch, stale)} onLineFeedback={onLineFeedback} />;
+    const notes = group === "staged" && partial(row) ? null : review.notesFor(row.path, patch.patch);
+    return <>{notes?.above}<DiffViewer embedded renderNotes={notes?.under} patch={patch.patch} filename={row.path}
+      renderHunkActions={hunkActionsFor(group, row, patch, stale)} onLineFeedback={onLineFeedback} /></>;
   };
 
   const diffBody = (group: Group, row: Row) => {
@@ -348,7 +366,12 @@ export function ChangesPanel({
         <span className="grow" />
         {soloGroup && <div className="changes-actions">{groupActions(soloGroup)}</div>}
       </div>}
+      {review.bar}
     </div>
+    <BranchBar key={sessionId} sessionId={sessionId} busy={sessionBusy}
+      worktree={state.session.environment === "worktree"} changed={owned} onChanged={() => { reload(); onChanged?.(); }}
+      onAsk={onFeedback} />
+    {review.elsewhere}
     {/* What the scope covers is reference, not news: a tooltip for sight, a description for screen readers. */}
     <p className="sr-only" id={`changes-scope-help-${sessionId}`}>{tr(`web.changes.help.${view}`)}</p>
     {runtimeBusy && <p className="hint">{tr("web.changes.busy")}</p>}

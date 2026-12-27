@@ -30,6 +30,7 @@ from ....domain.model.session import (
     VerificationRecord,
 )
 from ....domain.model.session.errors import CheckpointError
+from ....domain.model.session.goal import Goal
 from ....domain.model.session.quotes import clean_quotes
 from ....domain.model.session.run import RunRecord
 from ....domain.model.session.session import DEFAULT_MAX_STEPS
@@ -85,6 +86,7 @@ def _serialize_frame(session: Session) -> dict[str, Any]:
             "environment": session.environment,
             "execution_mode": session.execution_mode,
             "base_commit": session.base_commit,
+            "base_branch": session.base_branch,
             "branch_name": session.branch_name,
             # Display only: the branch checked out when the session was saved.
             "git_branch": head_branch(session.workspace_dir),
@@ -100,6 +102,7 @@ def _serialize_frame(session: Session) -> dict[str, Any]:
                 } for run_id, run in session.runs.items()
             },
             "active_run_id": session.active_run_id,
+            "goal": session.goal.to_dict() if session.goal is not None else None,
             "plan": session.plan_manager.snapshot(),
             "disabled_mcp_servers": list(session.disabled_mcp_servers),
             "agent_control": session.control_plane.snapshot(),
@@ -281,6 +284,7 @@ def _deserialize_session(payload: Any) -> Session:
         raise CheckpointError("environment must be local or worktree")
     base_commit = _optional_string(data.get("base_commit"), "base_commit")
     branch_name = _optional_string(data.get("branch_name"), "branch_name")
+    base_branch = _optional_string(data.get("base_branch"), "base_branch")
 
     message_records = _deserialize_messages(data.get("message_records"))
     turns = _deserialize_turns(data.get("turns"))
@@ -377,6 +381,7 @@ def _deserialize_session(payload: Any) -> Session:
         environment=environment,
         execution_mode=execution_mode,
         base_commit=base_commit,
+        base_branch=base_branch,
         branch_name=branch_name,
         turns=turns,
         message_records=message_records,
@@ -385,6 +390,7 @@ def _deserialize_session(payload: Any) -> Session:
         # execution history is restored; live background process handles are not.
         commands={},
         plan_manager=plan_manager,
+        goal=Goal.from_dict(data.get("goal")),
         disabled_mcp_servers=list(dict.fromkeys(disabled_mcp_value)),
         control_plane=control_plane,
         agent_task_id=agent_task_id,

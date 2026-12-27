@@ -37,6 +37,9 @@ class _OwnShell:
     def __init__(self, backend: Any, session: Any) -> None:
         self._backend = backend
         self._session = session
+        # In a worktree, where the files that Git does not track are. Cursor gives its commands the first name.
+        main = str(session.project_root) if session.environment == "worktree" else ""
+        self._environment = {"ROOT_WORKTREE_PATH": main, "WRIGHT_PROJECT_ROOT": main} if main else {}
 
     def cwd(self):
         return self._backend.resolve_path(str(self._session.get_cwd()))
@@ -45,7 +48,7 @@ class _OwnShell:
         return self._backend.display_path(path)
 
     def start_shell(self, command: str, **_options):
-        return self._backend.start_own_shell(command, cwd=self.cwd())
+        return self._backend.start_own_shell(command, cwd=self.cwd(), environment=self._environment)
 
 
 class _Live:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Protocol, runtime_checkable
 
 from ..policy.permission.types import InvocationGrant
@@ -129,7 +129,7 @@ class ExecutionBackend(Protocol):
     def start_shell(self, command: str, *, cwd: ExecutionPath, grant: InvocationGrant,
                     egress: EgressDecider | None = None) -> ProcessHandle: ...
 
-    def start_own_shell(self, command: str, *, cwd: ExecutionPath) -> ProcessHandle:
+    def start_own_shell(self, command: str, *, cwd: ExecutionPath, environment: Mapping[str, str] | None = None) -> ProcessHandle:
         """Run a command the person typed, in their shell and environment. Never for the agent's commands."""
         ...
 

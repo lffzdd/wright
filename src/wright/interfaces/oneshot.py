@@ -38,6 +38,7 @@ from .command_names import unknown_session_command
 from .first_message import FirstMessage, one_shot_message
 from .i18n import present, queue_text, t
 from .interaction import InteractionHub
+from .rendering.goal import goal_change
 from .run_report import changed_files, report_runs
 from .session_operations import session_operations
 from .start_permissions import start_permissions
@@ -282,6 +283,9 @@ def _run(
     else:
         service.publisher.add_listener(TroubleLines().on_event)
     service.publisher.add_listener(_WaitNotice())
+    told: list[str] = []
+    service.publisher.add_listener(partial(_keep_notices, told))
+    goal_before = getattr(state.goal, "id", "")
     service.publisher.add_listener(hub.on_event)
     earlier, turns_before = set(state.runs), len(state.turns)
     calls_before = frozenset(state.tool_executions)
@@ -306,11 +310,30 @@ def _run(
     usage = {name: value - usage_before[name] for name, value in vars(state.session_usage()).items()}
     result = report_runs(state, runs, state.turns[turns_before:others.turns], usage, since=recorded_before)
     result["unfinished"] = unfinished
+    if not runs and told:
+        result["error"] = told[-1]  # a command that starts no work, or one that was written wrong
+    if state.goal is not None and state.goal.id != goal_before:
+        _add_goal(result, state.goal)
     if interrupted:
         result["status"] = "cancelled"
     if args.json_schema is not None:
         _add_result(result, submitted_result(state, calls_before))
     return result, partial(changed_files, state, runs, since=recorded_before)
+
+
+def _keep_notices(told: list[str], event: Any) -> None:
+    if event.type == "system.notice":
+        told.append(present(*notice_display(event.type, event.payload), fallback=notice_text(event.type, event.payload)))
+
+
+def _add_goal(result: dict[str, Any], goal: Any) -> None:
+    """A run for a goal went well only when the goal is reached, however its last turn ended."""
+    view = goal.view()
+    result["goal"] = {name: view[name] for name in ("objective", "status", "code", "reason", "turns", "tokens")}
+    if goal.status != "done" and result["status"] == "completed":
+        code = "error.goal_not_reached"
+        text = goal_change({**view, "judging": False})
+        result.update(status="failed", error=text, error_code=code)
 
 
 def _add_result(result: dict[str, Any], data: dict[str, Any] | None) -> None:

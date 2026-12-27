@@ -80,7 +80,7 @@ def test_real_process_command_crash_windows_are_recovered_honestly(
             session_state=SimpleNamespace(
                 session_id="session", status="idle", model_name="fake",
                 user_goal="", environment="local", workspace_dir=workspace,
-                project_root=workspace, base_commit=None, branch_name=None,
+                project_root=workspace, base_commit=None, base_branch=None, branch_name=None,
                 llm_transport="chat", lifecycle="open",
                 attachment_records=lambda _ids: [],
             ),
@@ -161,7 +161,7 @@ def _minimal_runtime(store, workspace):
         session_state=SimpleNamespace(
             session_id="session", status="idle", model_name="fake", user_goal="",
             environment="local", workspace_dir=workspace, project_root=workspace,
-            base_commit=None, branch_name=None, llm_transport="chat", lifecycle="open",
+            base_commit=None, base_branch=None, branch_name=None, llm_transport="chat", lifecycle="open",
             attachment_records=lambda _ids: [],
         ),
         publisher=publisher, interaction_broker=InteractionBroker(publisher),

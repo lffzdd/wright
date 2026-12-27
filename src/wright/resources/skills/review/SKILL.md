@@ -38,4 +38,10 @@ Before reporting a problem, name the input or state that triggers it and what go
 
 ## 4. Report
 
-List findings from most to least severe. For each one give `path:line`, what goes wrong, the case that triggers it, and a short fix. If there are none, say so plainly. End with what you did not check. Answer in the user's language.
+Hand in the findings with one call of `report_findings`, also when there are none. The user then sees each one at its line and can have it fixed. Its argument is `{"findings": [{"path", "line", "severity", "title", "body"}]}`:
+
+- `path` as the diff names it, and `line` as the file is now. For removed code, the line next to it.
+- `severity`: `high` breaks something in normal use or loses data, `medium` goes wrong in a case that will come up, `low` is minor.
+- `title`: what goes wrong, in one short sentence. `body`: the case that triggers it, and a short fix.
+
+Then close with one line per finding, `path:line` and its title, from most to least severe, and what you did not check. If there are none, say so plainly. Without that tool, give the findings in full in the answer. Answer, and write the findings, in the user's language.

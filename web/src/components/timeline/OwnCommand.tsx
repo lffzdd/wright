@@ -10,7 +10,8 @@ export function OwnCommand({ item }: { item: TimelineItem }) {
   const box = useRef<HTMLPreElement>(null);
   const { copied, copy } = useCopyFeedback(1800);
   const running = item.status === "running";
-  const output = item.output ?? "";
+  // npm and others begin with empty lines.
+  const output = (item.output ?? "").replace(/^(?:[ \t]*\r?\n)+/, "");
   // The end is what matters: what just arrived, or how the command ended.
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;

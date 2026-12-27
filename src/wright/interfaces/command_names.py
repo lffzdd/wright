@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from ..application.session.controls import unknown_command
-from ..application.session.dispatch import SLASH_COMMANDS, SlashCommand
+from ..application.session.dispatch import GOAL_USAGE, SLASH_COMMANDS, SlashCommand
 from ..application.settings.command import USAGE as SETTINGS_USAGE
 from ..domain.model.mcp import mcp_prompt_usage
 from .i18n import t
@@ -15,7 +15,7 @@ from .skill_text import localized_skills
 # How /help orders the commands. Those not named here come last.
 COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("message", ("/ref", "/doc", "/attach", "/attachments", "/detach", "/send")),
-    ("work", ("/stop", "/stop-all", "/cancel", "/tasks", "/loop", "/event")),
+    ("work", ("/stop", "/stop-all", "/cancel", "/tasks", "/goal", "/loop", "/event")),
     ("result", ("/diff", "/rewind", "/history", "/copy", "/export")),
     ("agent", ("/model", "/effort", "/mode", "/permission", "/start", "/allow", "/mcp", "/hooks")),
     ("session", ("/status", "/context", "/compact", "/new", "/clear", "/resume", "/rename", "/close", "/env")),
@@ -33,6 +33,7 @@ def session_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/export", t("tui.command.export"), "/export [PATH]"),
         SlashCommand("/history", t("tui.command.history"), "/history [all|N]"),
         SlashCommand("/compact", t("tui.command.compact"), "/compact [instructions]"),
+        SlashCommand("/goal", t("tui.command.goal"), GOAL_USAGE),
         SlashCommand("/loop", t("tui.command.loop"), "/loop <interval|list|stop>"),
         SlashCommand("/event", t("tui.command.event"), "/event <name> [JSON]"),
         SlashCommand("/settings", t("tui.command.settings"), SETTINGS_USAGE),

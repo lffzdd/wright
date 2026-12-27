@@ -65,7 +65,8 @@ def _checkpoint_title(session_info: dict[str, Any]) -> str:
         ]
         if goals:
             return request_title(goals[0])
-    return label
+    goal = session_info.get("goal")
+    return request_title(str(goal.get("objective") or "")) if isinstance(goal, dict) else label
 
 
 # Files the session directory also holds that are not checkpoints.

@@ -2,6 +2,7 @@ import type { ActiveTurn, PermissionAudit, TimelineItem, ToolState } from "../..
 import { approvalOf, refusalOf } from "../cards/PermissionRecord";
 import { planRejection } from "../cards/PlanCard";
 import { toolCategory, type StepCategory } from "../cards/toolKinds";
+import { findingsOf } from "../review/findings";
 
 /** One process step of a turn: a reasoning segment or a tool call. */
 export type Step = {
@@ -83,6 +84,10 @@ export function isQuestionStep(step: Step): boolean {
   return step.kind === "tool" && step.name === "ask_user";
 }
 
+/** The findings of a review are what the person asked for. */
+const isReviewStep = (step: Step) => step.phase !== "failed"
+  && findingsOf(step.item?.result?.display ?? step.tool?.display) !== null;
+
 /**
  * Steps that stand on their own instead of folding into a group: questions
  * are decisions, and edits are the result the person came for, so their diff
@@ -90,7 +95,7 @@ export function isQuestionStep(step: Step): boolean {
  * failed changed nothing: the model tried again, so it is part of the way.
  */
 export function isStandaloneStep(step: Step): boolean {
-  if (isQuestionStep(step)) return true;
+  if (isQuestionStep(step) || isReviewStep(step)) return true;
   if (step.kind !== "tool" || toolCategory(step.name, step.toolKind) !== "edits") return false;
   return step.phase !== "failed" || Boolean(refusalOf(step.phase, step.item?.result?.data ?? step.tool?.data));
 }

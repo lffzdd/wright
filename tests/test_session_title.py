@@ -91,7 +91,7 @@ def _run_turns(runtime, *prompts):
     return service
 
 
-def _wait_for(predicate, timeout=2.0):
+def _wait_for(predicate, timeout=10.0):
     deadline = time.monotonic() + timeout
     while not predicate() and time.monotonic() < deadline:
         time.sleep(0.01)

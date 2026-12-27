@@ -195,8 +195,16 @@
   background: var(--bg-main); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); outline: none;
 }
 .small-dialog input:not([type="checkbox"]):focus, .menu-search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
+.worktree-dialog { width: min(520px, 100%); }
+.worktree-dialog label { display: grid; gap: 5px; margin-top: 4px; font-size: var(--text-sm); color: var(--text-primary); }
+.worktree-dialog textarea {
+  width: 100%; padding: 7px 9px; resize: vertical; font: var(--text-sm)/1.5 var(--font-mono); color: var(--text-primary);
+  background: var(--bg-main); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); outline: none;
+}
+.worktree-dialog textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
 .small-dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 4px; }
 .menu-search { position: relative; display: block; }
+.menu-popover > .menu-search { margin: 4px; }
 .menu-search > svg { position: absolute; inset-inline-start: 9px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
 .menu-search input { padding-inline-start: 30px; }
 /* Folder picker. */

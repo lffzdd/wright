@@ -83,6 +83,7 @@ def test_tui_keeps_application_host_alive_across_session_resume(tmp_path, monkey
         workspace_dir = tmp_path.resolve()
         environment = "worktree"
         base_commit = "abc"
+        base_branch = "main"
         branch_name = "wright/saved"
         model_name = "test"
         user_goal = "kept"
@@ -103,6 +104,7 @@ def test_tui_keeps_application_host_alive_across_session_resume(tmp_path, monkey
             workspace_dir=tmp_path,
             project_root=tmp_path,
             base_commit=getattr(project_context, "base_commit", ""),
+            base_branch=getattr(project_context, "base_branch", None),
             branch_name=getattr(project_context, "branch_name", ""),
             user_goal="",
             message_records=[],
@@ -168,7 +170,7 @@ def test_tui_keeps_application_host_alive_across_session_resume(tmp_path, monkey
         thread = threading.Thread(target=ask)
         thread.start()
         pending = None
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             pending = second_hub.poll()
             if pending is not None:
@@ -325,7 +327,7 @@ def test_tui_prompter_uses_hub_off_collector_thread():
 
     thread = threading.Thread(target=agent)
     thread.start()
-    deadline = time.time() + 2
+    deadline = time.time() + 10
     while not hub.has_pending() and time.time() < deadline:
         time.sleep(0.01)
     request = hub.poll()

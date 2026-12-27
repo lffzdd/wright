@@ -21,7 +21,7 @@ _SENT = frozenset({"/compact", "/loop", "/event", "/settings", "/start"})
 # The rest of Wright's commands belong to a terminal, or have a control of the editor's own:
 # its session list, attachments, stop button and the menus for the mode, the approvals and the model.
 _ANSWERED = frozenset({
-    "/help", "/status", "/context", "/diff", "/tasks", "/effort", "/allow", "/mcp", "/hooks", "/rename",
+    "/help", "/status", "/context", "/diff", "/goal", "/tasks", "/effort", "/allow", "/mcp", "/hooks", "/rename",
 })
 
 

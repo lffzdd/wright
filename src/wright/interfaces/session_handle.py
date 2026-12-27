@@ -179,6 +179,13 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc), status_code=409) from exc
 
+    def change_goal(self, action: str) -> dict[str, Any]:
+        """Pause, resume or clear what the session works toward."""
+        try:
+            return self.service.change_goal(action)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc), status_code=409) from exc
+
     def rewind_files(self, message_id: str) -> dict[str, Any]:
         """What restoring files along with a rewind to ``message_id`` would do."""
         try:

@@ -22,6 +22,7 @@ from wright.application.workspace.timeline import (
 from wright.domain.model.attachment import AttachmentRecord
 from wright.domain.model.llm.usage import UsageRecord
 from wright.domain.model.session import Session
+from wright.domain.model.session.moved import SESSION_MOVED_SOURCE, moved_message
 from wright.domain.model.tool import ToolAccess, ToolCall, ToolResult
 from wright.domain.model.tool_definition import Tool
 from wright.interfaces.session_handle import _tool_state
@@ -66,6 +67,18 @@ def test_outcomes_are_placed_after_their_own_turn(tmp_path):
         ("text", "assistant", "done"),
     ]
     assert all(item.get("kind") != "status" or item.get("status") != "completed" for item in project_timeline(session))
+
+
+def test_a_move_after_a_turn_leaves_its_totals_with_the_answer(tmp_path):
+    session = Session.create("goal", tmp_path)
+    _turn(session, "first", answer="done")
+    session.mark_completed()
+    note = moved_message("worktree", tmp_path, tmp_path / "tree", branch="wright/s", carried=True)
+    session.append_message({"role": "user", "content": note}, source=SESSION_MOVED_SOURCE)
+
+    [_asked, answered, moved] = project_timeline(session)
+    assert (moved["kind"], moved["environment"], moved["branch"]) == ("moved", "worktree", "wright/s")
+    assert "turn_elapsed_ms" in answered and "turn_elapsed_ms" not in moved
 
 
 def test_completed_run_stamps_elapsed_usage_and_rounds_on_the_last_item(tmp_path):

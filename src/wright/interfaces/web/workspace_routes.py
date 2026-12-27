@@ -85,6 +85,8 @@ class WorkspaceSelect(BaseModel):
 
 class WorkspaceSessionBody(BaseModel):
     environment: str | None = None
+    # What a new worktree starts from; empty for what is checked out.
+    branch: str = ""
     model: str | None = None
     prompt: str | None = None
     resume: str | None = None
@@ -215,7 +217,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         return [
             {"name": command.name, "description": described.get(command.name, command.description), "usage": command.usage}
             for command in SLASH_COMMANDS.values()
-            if command.handler is not None
+            if command.handler is not None or command.name == "/goal"  # the others without one belong to a terminal
         ]
 
     @router.get("/workspaces")
@@ -276,6 +278,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             handle = manager.create_in_workspace(
                 registered_id,
                 environment=body.environment,
+                branch=body.branch,
                 model=body.model,
                 prompt=body.prompt,
                 resume=body.resume,
@@ -422,6 +425,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             "environment": handle.runtime.session_state.environment,
             "execution_mode": handle.runtime.session_state.execution_mode,
             "base_commit": handle.runtime.session_state.base_commit,
+            "base_branch": handle.runtime.session_state.base_branch,
             "branch_name": handle.runtime.session_state.branch_name,
             **summarize_git(root),
         }

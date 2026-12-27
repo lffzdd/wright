@@ -22,6 +22,7 @@ from ..i18n import failure_text, format_issues, present, queue_text, t
 from .activity import wake_text
 from .agents import AgentProgress
 from .contracts import TURN_FAILED, Renderer, is_own_command
+from .goal import goal_change
 from .tool import call_line
 
 
@@ -46,6 +47,7 @@ class RendererEventSubscriber:
         self._session_provider = session_provider
         self._gate = threading.RLock()
         self._stopped = False
+        self._goal: tuple[str, str, str] | None = None
 
     def stop(self) -> None:
         """Show nothing more. An event being drawn is finished first."""
@@ -76,6 +78,9 @@ class RendererEventSubscriber:
                 # What was being written gets no end of its own. Settle it before saying why.
                 self.renderer.on_turn_begin()
             self.renderer.on_turn_ended(event.type.removeprefix("turn."))
+        if event.type == "session.goal_updated":
+            self._project_goal(payload.get("goal"))
+            return
         if event.type == "command.accepted":
             self._project_command(payload)
             return
@@ -177,6 +182,17 @@ class RendererEventSubscriber:
             return
         entry = command_result(payload)
         self.renderer.on_tool_result(call, ToolResult(ok=entry["ok"], err=entry["err"], data=entry["data"]))
+
+    def _project_goal(self, goal: Any) -> None:
+        """Say once how the goal stands when that changes. Its turns speak for themselves."""
+        stands = (goal["id"], goal["status"], goal["code"]) if isinstance(goal, dict) else None
+        before, self._goal = self._goal, stands
+        if stands == before:
+            return
+        if stands is None:
+            self.renderer.on_system_notice(t("notice.goal.cleared"))
+        elif goal["status"] != "active":
+            self.renderer.on_system_notice(goal_change(goal))
 
     def _project_command(self, payload: dict[str, Any]) -> None:
         """What was typed here is on screen already; show what came from another window."""

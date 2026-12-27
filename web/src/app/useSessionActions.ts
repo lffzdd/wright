@@ -2,7 +2,7 @@ import { modelFields } from "../components/composer/effort";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { api, ApiError } from "../api";
 import { useT } from "../i18n";
-import type { FileReference, ReasoningEffort, SessionSummary, ViewState } from "../types";
+import type { FileReference, GoalAction, ReasoningEffort, SessionSummary, ViewState } from "../types";
 import type { Draft } from "../components/composer/draft";
 import type { Quote } from "../components/quote/quotes";
 import { sessionTitle } from "../components/session/session";
@@ -78,6 +78,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
       } else if (!sessionId) {
         const created = await open({
           environment: current.environment ?? "local",
+          ...(current.environment === "worktree" && current.branch ? { branch: current.branch } : {}),
           execution_mode: current.execution_mode ?? "sandbox",
           client_request_id: clientRequestId,
           interaction_mode: drafts.draftPolicy.interaction_mode,
@@ -177,6 +178,12 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     await api.startPlan(await resumeSelected(), tr("web.plan.start_message"), permissionMode);
   };
 
+  const changeGoal = async (action: GoalAction) => {
+    const sessionId = await resumeSelected();
+    const { goal } = await api.changeGoal(sessionId, action);
+    setState((now) => (now?.session.session_id === sessionId ? { ...now, session: { ...now.session, goal } } : now));
+  };
+
   const summaryOf = (session: { session_id: string }) => listed(session.session_id)
     ?? (state?.session.session_id === session.session_id ? state.session : session);
 
@@ -251,9 +258,6 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     if (owner && owner !== workspaceId.current) workspaces.selectWorkspace(owner);
     if (session.session_id !== selected) setState(null);
     list.showSession(session.session_id, Boolean(session.active));
-    if (session.recoverable === false) {
-      setFatal("This checkpoint can be read as history. Its execution directory is gone, so it cannot run again.");
-    }
   };
 
   /** Finds a session that may not be listed yet, refreshing the list once. */
@@ -292,8 +296,21 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     },
   } : undefined;
 
+  /** Lets a session go on in the project checkout or in a worktree; the server opens it there. */
+  const move = async (sessionId: string, environment: "local" | "worktree", carry: boolean) => {
+    try {
+      await api.moveSession(sessionId, environment, carry);
+      list.showSession(sessionId, true);
+      refreshLater();
+    } catch (error) {
+      fail(error);
+    }
+  };
+
   return {
-    beginTurn, resumeSelected, changeModel, changeEffort, updatePolicy, startPlan, archiveSession, restoreSession,
+    move,
+    beginTurn, resumeSelected, changeModel, changeEffort, updatePolicy, startPlan, changeGoal,
+    archiveSession, restoreSession,
     deleteSession, closeSession, renameSession, selectSession, findSession, messageActions,
   };
 }

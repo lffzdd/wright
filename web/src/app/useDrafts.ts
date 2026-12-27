@@ -20,6 +20,7 @@ type StoredDraft = {
   references?: FileReference[];
   quotes?: Quote[];
   environment?: "local" | "worktree";
+  branch?: string;
   execution_mode?: ExecutionMode;
   executionModeChosen?: boolean;
 };
@@ -47,6 +48,7 @@ function loadStoredDrafts(): Record<string, Draft> {
         references: Array.isArray(saved.references) ? saved.references : [],
         quotes: Array.isArray(saved.quotes) ? saved.quotes : [],
         environment: saved.environment === "worktree" ? "worktree" : "local",
+        ...(typeof saved.branch === "string" ? { branch: saved.branch } : {}),
         execution_mode: mode,
         ...(saved.executionModeChosen ? { executionModeChosen: true } : {}),
       };
@@ -67,7 +69,7 @@ function persistDrafts(drafts: Record<string, Draft>) {
         ...(draft.command ? { command: draft.command } : {}),
         ...(draft.references?.length ? { references: draft.references } : {}),
         ...(draft.quotes?.length ? { quotes: draft.quotes } : {}),
-        ...(draft.environment === "worktree" ? { environment: "worktree" } : {}),
+        ...(draft.environment === "worktree" ? { environment: "worktree", ...(draft.branch ? { branch: draft.branch } : {}) } : {}),
         ...(draft.executionModeChosen ? { execution_mode: draft.execution_mode, executionModeChosen: true } : {}),
       }]);
     if (entries.length) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));

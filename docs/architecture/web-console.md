@@ -89,15 +89,37 @@ Vite 会把产物写进 `src/wright/interfaces/web/static`，也就是 `wright` 
 
 - Git 项目里，新建的 Web 会话默认使用独立 worktree：
   `~/.wright/worktrees/<project-id>/<session-id>`，分支名 `wright/<session-id>`。
-- worktree 从当前检出的 `HEAD` 创建，不带上未提交的改动。要使用这些改动，显式选择 **Current checkout**。
+- worktree 从创建时选的分支开始（`branch`，本地或远程跟踪分支），没选就用当前检出的 `HEAD`。来源分支记在会话的
+  `base_branch` 里。`GET …/settings/worktrees` 列出可选的分支和下面的准备步骤。
+- 创建后先复制 `.worktreeinclude` 点名、且确实被 Git 忽略的文件（`infrastructure/workspace/worktree_files.py`）。匹配交给
+  Git 自己做；符号链接不复制，已有的文件不覆盖，复制失败只记日志。
+- 然后运行准备命令（`application/composition/worktree_setup.py`）。来自仓库的命令按内容指纹批准一次，与项目钩子同一套答复。
+  命令作为会话的第一条 `!命令` 执行，所以占用执行目录、输出、停止和留在历史里都沿用原有做法，用户的第一条消息排在它后面。
+  没批准就不运行。
+- 不带上未提交的改动。要使用这些改动，显式选择 **Current checkout**。
   使用当前检出的会话可以同时打开，回合排队执行，见 [multi-process-sessions.md](multi-process-sessions.md#执行目录的回合排队)。
 - 非 Git 项目自动使用当前目录。
 - 关闭会话会保存 checkpoint、停止它的运行时，但保留执行目录。
 - 历史预览中的文件引用、目录浏览、文件搜索和读取使用原会话执行目录，不启动 Agent，也不占用活跃会话名额。
   展示的是该目录下文件的当前内容，不是消息生成时的快照。原 worktree 已删除或无法验证时，不回退到项目当前检出。
+- 会话可以在当前检出和 worktree 之间移动（`POST …/sessions/{id}/move`，`SessionDirectory.move`）。分支跟着会话走，两边不能同时检出它：
+  - 移动时同时持有两个目录的执行权，拿不到就拒绝，不排队。会话先关闭，换目录后重新打开；旧的事件流断开，页面重连到新的。
+  - 未提交的改动先存成快照提交，保留在 `refs/wright/moved/<session>`，然后才动文件（`infrastructure/workspace/handoff.py`）。中途失败会逐步撤销。
+  - 目标检出有未提交的已跟踪改动时拒绝。原有的未跟踪文件记下来，移走时不带。`.worktreeinclude` 和 `.wright/worktrees.json` 属于项目，也不带。
+  - 对话里加一条 `session_moved` 消息，告诉模型旧路径已经失效。
+- 分支的去向在“变更”面板顶部（`web/src/components/inspector/branch/`，`application/workspace/branch.py`，路由在 `branch_routes.py`）：
+  - 用户点按钮就是批准，不再走权限审批。Agent 自己推送仍走 `git_push` 和 `create_pull_request`。两边共用 `GitPublisher`：不执行仓库里的配置和钩子，不强制推送。
+  - `GET …/branch` 只读本机，不联网。`GET …/pull-request` 通过 `gh api` 读一次 GraphQL；面板打开且页面可见时才定时刷新，检查进行中每 20 秒，否则每 2 分钟。
+  - 失败日志和评论来自外部，作为附件放进输入框，由用户发送。
+  - 本地合并先用 `git merge-tree` 判断冲突，有冲突就什么都不改。目标分支没被检出时，只更新引用，不碰文件。
+  - 清理（`…/branch/finish`）要求分支的提交已在目标分支里，或对应的 PR 已合并且最后一次提交就是当前提交。工作树不干净时仍然保留。
 - 归档时，只有 worktree 干净且在记录的基点之后没有新提交，才会删除它；否则保留分支和路径，留给人工检查。
   仍有其他打开的会话在用这个 worktree 时，归档和删除都会被拒绝。
   当前检出从不删除，所以使用当前检出的会话（包括分叉出来的会话）可以随时归档或删除，不受其他打开会话影响。
+- 审查结果（`web/src/components/review/`）：`/review` 技能用 `report_findings` 工具交出路径、行号、严重程度、标题和说明，工具把那一行当时的文字一起放进 `display`。
+  - 面板按这段文字在 diff 里找最近的一行，所以代码移动后仍能对上；找不到的显示在文件顶部，并说明代码已经改过。
+  - 文件不在当前列表时依次找“未提交”和“整个分支”，都没有就显示在文件列表上方。
+  - 只有最近一次审查进面板。“已交给 Agent”和“已忽略”只存在浏览器的 `localStorage` 里，不进会话记录。
 - Changes 面板区分 Git 变更和会话写入，详见[变更审阅契约](changes-contract.md)。
 - 共用同一执行目录的会话复用同一个 `ApplicationHost`，job 定义仍各自独立。
 

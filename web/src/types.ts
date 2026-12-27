@@ -29,6 +29,8 @@ export type SessionSummary = {
   queue_pid?: string;
   agent_status?: string;
   user_goal?: string;
+  /** What it keeps working toward over several turns. */
+  goal?: SessionGoal | null;
   model?: string;
   reasoning_effort?: ReasoningEffort;
   /** Whether the current model has a reasoning effort to set. */
@@ -51,6 +53,22 @@ export type SessionSummary = {
   /** Hidden from the main list; listed under Archived until restored or deleted. */
   archived?: boolean;
   saved_at?: string;
+};
+
+export type GoalAction = "pause" | "resume" | "clear";
+export type SessionGoal = {
+  id: string; objective: string;
+  status: "active" | "waiting" | "paused" | "blocked" | "done";
+  /** Why it stands like that; `web.goal.state.*` says it. */
+  code: string;
+  /** Words of the last check, or of the provider after a failure. */
+  reason: string;
+  /** The check whether it is reached runs now. */
+  judging: boolean;
+  /** When it goes on by itself, in seconds. */
+  resume_at: number | null;
+  max_turns: number | null; max_tokens: number | null;
+  turns: number; tokens: number; seconds: number;
 };
 
 export const REASONING_EFFORTS = ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -262,11 +280,14 @@ export type TimelineItem = {
   /** What the person quoted with this message. */
   quotes?: Quote[];
   output?: string;
-  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command" | "wake";
+  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command" | "wake" | "moved";
   status?: string;
   /** A shell command the person ran with `!`; `note` says what else there is to know about its end. */
   command?: string;
   exit_code?: number | null;
+  /** Where a session that moved went on, and with which branch. */
+  environment?: "local" | "worktree";
+  branch?: string;
   note?: string;
   /** Set on a resolved approval record in the transcript. */
   decision?: ApprovalDecision;
@@ -961,6 +982,20 @@ export type ProjectHooksView = {
   hooks: { event: string; matcher: string; command: string }[];
   /** Files and hooks that Wright cannot use. */
   problems: { file: string; text: string; code?: string; params?: Record<string, string> }[];
+};
+
+/** What new worktrees of a project start from and get. */
+export type WorktreeSetupView = {
+  status: "none" | "unasked" | "approved" | "rejected";
+  /** Where the commands are written down; empty without any. */
+  file: string;
+  commands: string[];
+  problem: string;
+  patterns: string[];
+  /** The first of the files that would be copied now. */
+  files: string[];
+  files_total: number;
+  branches: { name: string; remote: boolean; current: boolean }[];
 };
 
 export type HooksView = {

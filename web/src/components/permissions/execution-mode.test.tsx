@@ -6,7 +6,7 @@ import { setLocale } from "../../i18n";
 import type { Grants, Interaction } from "../../types";
 import { PermissionApproval } from "./approval";
 import { PermissionsPanel } from "./permissions";
-import { EnvironmentChoice } from "../composer/Composer";
+import { EnvironmentChoice } from "../composer/EnvironmentChoice";
 import { emptyDraft } from "../composer/draft";
 const grants: Grants = { version: "1", grants: [], effective_policy: [], execution_mode: "sandbox", sandbox: { available: false, state: "failed", platform: "win32", provider: "Windows" } };
 beforeEach(() => setLocale("en"));

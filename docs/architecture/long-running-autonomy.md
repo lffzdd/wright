@@ -187,3 +187,14 @@ provider 原始 call ID，不重写
 创建或修改持久化调度会进入 permission `ask`，风险标识为
 `persistent_automation`；bypass 模式同样询问，因为调度会在会话结束后继续运行。无人值守环境不会因此绕过既有工具权限：没有持久化 allow 规则
 的写入、网络或外部工具仍然 fail-closed。
+
+## 目标模式
+
+`/goal` 让一个会话连续工作，状态是会话自己的一部分（`domain/model/session/goal.py`），随 checkpoint 保存，与定时任务无关。
+
+- **谁来判断。** 每轮结束后，`application/session/goals.py` 把目标和设定目标以来的对话交给 `text_llm`，由它返回 `met`、`not_met`、`blocked` 或 `ended`。它没有工具，只认对话里出现过的证据。Agent 没有宣布完成的工具，这样它无法用自己的说法代替检查。读不懂的回答按 `not_met` 处理；检查出错时目标暂停，不会停在“进行中”。
+- **怎样继续。** `GoalClock` 往会话的事件队列里放 `GOAL_DUE`，只有最新的一张票有效，所以暂停、清除和用户消息都能让旧的续跑作废。续跑是一次唤醒（`goal_continues`），排在用户消息之后。
+- **后台任务。** 还有命令或子 Agent 在运行时不做判断，等它们结束；超过 30 分钟则唤醒一次，让 Agent 看看是否卡住。
+- **额度和错误。** `model_error_display` 从错误正文的 `resets_at` 或 `resets_in_seconds` 读出恢复时间，目标进入 `waiting`，到时间再继续；没有恢复时间就暂停。ChatGPT 的正常响应头里没有恢复时间，只有额度用完时的错误正文才有。
+- **重启。** 正在进行的目标恢复为 `paused`（`restarted`），由用户继续，避免一打开会话就开始花费；等待额度的目标保留原来的时间。
+- **会话何时可以关闭。** 目标进行中时会话不会被回收。`wright -p` 在目标等待额度时结束，不会挂上几天。

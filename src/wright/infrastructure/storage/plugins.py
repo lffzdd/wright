@@ -197,13 +197,17 @@ class PluginStore:
 
 def unknown_origin(source: object) -> str:
     """The kind of place a list says a plugin is in, when Wright cannot get it from there."""
-    if not isinstance(source, dict) or (source.get("source") in {"github", "url", "git", "git-subdir"} and _address(source)):
+    if not isinstance(source, dict):
         return ""
-    return str(source.get("source") or "?")
+    kind = source.get("source")
+    if not isinstance(kind, str) or not kind:
+        return "?"
+    return "" if kind in {"github", "url", "git", "git-subdir"} and _address(source) else kind
 
 
 def _address(source: Mapping[str, Any]) -> str:
-    return str(source.get("url") or source.get("repo") or "")
+    address = source.get("url") or source.get("repo")
+    return address if isinstance(address, str) else ""
 
 
 def _choose(root: Path, name: str) -> tuple[Path, dict[str, Any], tuple[str, str, str] | None]:

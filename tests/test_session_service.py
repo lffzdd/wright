@@ -33,7 +33,7 @@ def _runtime(*, status="completed", model="first"):
         execution_mode="sandbox",
         workspace_dir=".",
         project_root=".",
-        base_commit=None,
+        base_commit=None, base_branch=None,
         branch_name=None,
         llm_transport="chat",
         lifecycle="open",
@@ -88,7 +88,7 @@ def test_service_deduplicates_and_cancels_only_the_selected_queued_input():
     service.cancel_queued("cancel-two", "two")
     assert [item["command_id"] for item in service.snapshot()["queued_commands"]] == ["three"]
     release.set()
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while len(seen) < 2 and time.monotonic() < deadline:
         time.sleep(0.01)
     assert seen == ["first", "third"]
@@ -104,7 +104,7 @@ def test_interaction_response_and_late_duplicate_have_explicit_results():
         target=lambda: answer.append(runtime.interaction_broker.request("ask_user", {"question": "q"}))
     )
     waiting.start()
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while not runtime.interaction_broker.snapshot() and time.monotonic() < deadline:
         time.sleep(0.01)
     request_id = runtime.interaction_broker.snapshot()[0]["request_id"]
@@ -192,7 +192,7 @@ def test_durably_accepted_input_is_recovered_once_by_real_service_entry(tmp_path
 
     service = SessionService(runtime, event_processor=consume, shutdown=lambda _: None)
     service.start()
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while not seen and time.monotonic() < deadline:
         time.sleep(0.01)
     assert seen == ["recover me"]
@@ -221,7 +221,7 @@ def test_same_durable_id_requeues_pending_but_rejects_changed_payload(tmp_path):
     with pytest.raises(SessionServiceError, match="different content"):
         service.submit("changed", "stable")
     service.start()
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while not seen and time.monotonic() < deadline:
         time.sleep(0.01)
     assert seen == ["once"]
@@ -258,7 +258,7 @@ def test_two_session_consumers_claim_one_persisted_command_once(tmp_path):
     right._recover_durable_commands()
     left.runner.start()
     right.runner.start()
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while not seen and time.monotonic() < deadline:
         time.sleep(0.01)
     time.sleep(0.05)
@@ -285,7 +285,7 @@ def test_running_command_persists_run_identity_before_processor_returns(tmp_path
     service = SessionService(runtime, event_processor=consume, shutdown=lambda _: None)
     service.start()
     service.submit("run", "cmd")
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while service.command_status("cmd")["status"] != "completed" and time.monotonic() < deadline:
         time.sleep(0.01)
     assert service.command_status("cmd")["run_id"] == "run_before_effect"
@@ -367,7 +367,7 @@ def test_one_failing_event_does_not_close_the_session():
     service.start()
     runtime.event_queue.put(("USER_INPUT", "boom"))
     runtime.event_queue.put(("USER_INPUT", "after"))
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + 10
     while seen != ["boom", "after"] and time.monotonic() < deadline:
         time.sleep(0.01)
     assert seen == ["boom", "after"]

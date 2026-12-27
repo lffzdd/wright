@@ -33,6 +33,7 @@ from ...core.paths import (
 )
 from ...core.temp_files import session_temp
 from ...core.true_paths import resolved
+from ...domain.gateway.publisher import PullRequests
 from ...domain.model.llm.catalog import ModelRouteError, ModelRouter
 from ...domain.model.llm.model_adapters import has_responses_state
 from ...domain.model.llm.pricing import PriceBook, PriceError, parse_price_entry
@@ -71,6 +72,7 @@ from ...infrastructure.persistence.autonomy_store import AutonomyStore
 from ...infrastructure.persistence.directory_turns import FileDirectoryTurns
 from ...infrastructure.persistence.request_log import FileRequestLog, prune_request_logs
 from ...infrastructure.persistence.session.repository import FileSessionRepository
+from ...infrastructure.publishing import GitHubPullRequests
 from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
 from ...infrastructure.storage.artifacts import ArtifactStore
 from ...infrastructure.storage.attachments import (
@@ -93,6 +95,7 @@ from ...infrastructure.tools.mcp_client import (
 )
 from ...infrastructure.tools.publish_tools import publish_tools
 from ...infrastructure.tools.result_tool import result_tool
+from ...infrastructure.tools.review_tools import report_findings_tool
 from ...infrastructure.tools.skill_tools import resident_skill_tools
 from ...infrastructure.tools.web_search import optional_web_search_tools
 from ..agent import (
@@ -111,6 +114,7 @@ from ..lifecycle import LifecycleConfigError
 from ..permission.service import PermissionService
 from ..permission.start import StartPermissions
 from ..session_runtime.events import SessionEvents, session_status
+from ..session_runtime.goal_clock import GoalClock
 from ..session_runtime.interaction import RoutedPrompter, UserPrompter
 from ..session_runtime.live_resources import RuntimeResources
 from ..session_runtime.loops import SessionLoopRegistry
@@ -179,6 +183,10 @@ class WrightRuntime:
     interaction_broker: Any = None
     # Side model that names a session after its first turn; None turns it off.
     title_llm: Any = None
+    # Small model that writes the text of a pull request when asked.
+    text_llm: Any = None
+    # Reads and merges the pull request of the session's branch.
+    pull_requests: PullRequests | None = None
     # The skill catalog with the settings switches applied.
     skills: EnabledSkills | None = None
     # Effective settings this runtime was built with.
@@ -324,6 +332,7 @@ def _open_session(
         environment=project_context.environment,
         execution_mode=config.execution_mode or default_execution,
         base_commit=project_context.base_commit,
+        base_branch=project_context.base_branch,
         branch_name=project_context.branch_name,
     ), False
 
@@ -781,6 +790,7 @@ def assemble_runtime(
         agent_background=background_runtime,
         durable_store=autonomy_store,
         loop_registry=loop_registry,
+        goal_clock=GoalClock(event_queue),
         artifact_store=artifact_store,
         read_instructions=ProjectInstructions(),
     )
@@ -957,6 +967,7 @@ def assemble_runtime(
         ),
         ask_user_tool,
         manage_loop_tool,
+        report_findings_tool,
         # 推送和拉取请求每次都要问人，所以也只给主 Agent。
         *(tool for tool in publish_tools if config.mode != "general" and tool.name not in settings.tools.disabled),
         *(
@@ -1104,6 +1115,8 @@ def assemble_runtime(
         directory_coordinator=coordinator,
         sandbox_control=LocalSandboxControl(),
         title_llm=(llm_client.fast_client or selector_llm) if settings.session.auto_title else None,
+        text_llm=llm_client.fast_client or selector_llm,
+        pull_requests=GitHubPullRequests(),
         skills=skill_registry,
         settings=settings,
         model_choices=lambda: live_model_choices(project_root, settings.llm),
@@ -1164,6 +1177,8 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         rt.agent.checkpoint()
     if rt.services.loop_registry is not None:
         rt.services.loop_registry.close()
+    if rt.services.goal_clock is not None:
+        rt.services.goal_clock.close()
     if rt.services.agent_background is not None:
         rt.services.agent_background.shutdown(rt.session_state.control_plane)
     # 关闭 MCP session / stdio 子进程,避免残留进程。

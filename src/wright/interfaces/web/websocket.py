@@ -94,6 +94,9 @@ async def handle_session_stream(
                 try:
                     event = await asyncio.to_thread(inbox.get, True, 0.5)
                 except queue.Empty:
+                    if getattr(handle, "closed", False) is True:
+                        # It may be open again as another one, for example in another directory.
+                        raise RuntimeManagerError("the session was closed") from None
                     continue
                 if event.seq <= last_sent:
                     continue
@@ -174,7 +177,7 @@ async def handle_session_stream(
     except WebSocketDisconnect:
         pass
     except RuntimeManagerError:
-        # The process that runs the session cannot be reached. The page connects again and
+        # The session was closed, or the process that runs it cannot be reached. The page connects again and
         # asks what became of its last command.
         await websocket.close(code=1012)
     finally:

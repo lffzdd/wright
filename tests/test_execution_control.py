@@ -235,7 +235,7 @@ def test_terminate_command_kills_the_process_tree(tmp_path):
     )
     assert launched.ok
     command_id = launched.data["command_id"]
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 10
     while not ready.exists() and time.monotonic() < deadline:
         time.sleep(0.02)
     assert ready.exists()

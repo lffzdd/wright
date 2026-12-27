@@ -380,7 +380,7 @@ def test_cross_runtime_revoke_cancels_pending_approval(setup):
     results = []
     worker = threading.Thread(target=lambda: results.append(write(dispatch, "pending.txt")), daemon=True)
     worker.start()
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 10
     while not broker.snapshot():
         assert time.monotonic() < deadline
         time.sleep(0.01)

@@ -28,7 +28,7 @@ export type Anchor = { left: number; right: number; top: number; bottom: number 
 /** A small floating menu positioned next to an anchor rect or a pointer position. */
 export function MenuPopover({
   anchor, anchorRef, items, onClose, label, header, headerAction, footer,
-  align = "end", placement = "auto", wide = false, className = "", matchWidth = false,
+  align = "end", placement = "auto", wide = false, className = "", matchWidth = false, search,
 }: {
   anchor: Anchor;
   /** Trigger element to exclude from outside-click dismissal so clicking it toggles cleanly. */
@@ -46,12 +46,15 @@ export function MenuPopover({
   placement?: MenuPlacement;
   wide?: boolean;
   className?: string;
+  /** A field above the items that narrows them by name; this is what it says while empty. */
+  search?: string;
   /** Use the anchor as a minimum width, or match its width exactly. */
   matchWidth?: boolean | "exact";
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const [shown, setShown] = useState(false);
+  const [query, setQuery] = useState("");
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
@@ -67,7 +70,8 @@ export function MenuPopover({
   const placed = position !== null;
   useEffect(() => {
     if (!placed) return;
-    const first = ref.current?.querySelector<HTMLButtonElement>('button[aria-checked="true"]:not(:disabled)')
+    const first = ref.current?.querySelector<HTMLInputElement>(".menu-search input")
+      ?? ref.current?.querySelector<HTMLButtonElement>('button[aria-checked="true"]:not(:disabled)')
       ?? ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled, .menu-head-action)");
     first?.focus({ preventScroll: true });
     first?.scrollIntoView?.({ block: "nearest" });
@@ -113,7 +117,11 @@ export function MenuPopover({
     else if (event.key === "End") move(buttons.length - 1);
     else if (event.key === "Tab") onClose(false);
   };
-  const rows = items.map((item, index) => {
+  const wanted = query.trim().toLowerCase();
+  const found = wanted
+    ? items.filter((item) => item !== "separator" && "label" in item && item.label.toLowerCase().includes(wanted))
+    : items;
+  const rows = found.map((item, index) => {
     if (item === "separator") {
       return <div className="menu-separator menu-sep" role="separator" key={`separator-${index}`} />;
     }
@@ -124,7 +132,7 @@ export function MenuPopover({
   });
   return createPortal(<div
     ref={ref}
-    className={`menu-popover menu${wide ? " wide" : ""}${shown ? " show" : ""}${footer ? " with-footer" : ""}${className ? ` ${className}` : ""}`}
+    className={`menu-popover menu${wide ? " wide" : ""}${shown ? " show" : ""}${footer || search ? " with-footer" : ""}${className ? ` ${className}` : ""}`}
     data-placement={placement}
     data-match-width={matchWidth === "exact" ? "exact" : undefined}
     role="menu"
@@ -142,7 +150,9 @@ export function MenuPopover({
     {headerAction && <div className="menu-h menu-head"><span>{header}</span>
       <button type="button" className="icon-button menu-head-action" aria-label={headerAction.label} title={headerAction.label}
         onClick={() => { onClose(true); headerAction.onSelect(); }}>{headerAction.icon}</button></div>}
-    {footer ? <div className="menu-scroll">{rows}</div> : rows}
+    {search && <label className="menu-search"><Icon name="search" size={14} />
+      <input type="search" value={query} aria-label={search} placeholder={search} onChange={(event) => setQuery(event.target.value)} /></label>}
+    {footer || search ? <div className="menu-scroll">{rows}</div> : rows}
     {footer}
   </div>, document.body);
 }
@@ -175,7 +185,7 @@ export function rectOf(element: Element): Anchor {
 /** A trigger button that opens a {@link MenuPopover}. */
 export function MenuButton({
   label, items, children, className = "icon-button", align = "end", wide = false, matchWidth = false, title, tip,
-  tipPos, header, disabled,
+  tipPos, header, disabled, search,
 }: {
   label: string;
   items: MenuEntry[] | (() => MenuEntry[]);
@@ -189,6 +199,7 @@ export function MenuButton({
   tipPos?: "top" | "bottom";
   header?: string;
   disabled?: boolean;
+  search?: string;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
@@ -215,7 +226,8 @@ export function MenuButton({
       }}
     >{children}</button>
     {anchor && <MenuPopover anchor={anchor} anchorRef={trigger} items={typeof items === "function" ? items() : items}
-      onClose={close} label={label} align={align} wide={wide} matchWidth={matchWidth} header={header} />}
+      onClose={close} label={label} align={align} wide={wide} matchWidth={matchWidth}
+      header={header} search={search} />}
   </>;
 }
 

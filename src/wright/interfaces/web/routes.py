@@ -25,6 +25,7 @@ from ..i18n import t
 from ..i18n.locale import LOCALE_LABELS, SUPPORTED_LOCALES, get_locale, set_locale
 from ..session_operations import run_on_session
 from .auth import BootstrapAuth
+from .branch_routes import add_branch_routes
 from .diff import DiffError
 from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
@@ -38,6 +39,8 @@ class BootstrapRequest(BaseModel):
 
 class SessionRequest(BaseModel):
     environment: str | None = None
+    # What a new worktree starts from; empty for what is checked out.
+    branch: str = ""
     model: str | None = None
     prompt: str | None = None
     resume: str | None = None
@@ -81,6 +84,12 @@ class RewindRequest(BaseModel):
     prompt: str | None = None
     # From GET .../rewind/files; omitted: leave files as they are.
     files_revision: str | None = None
+
+
+class MoveRequest(BaseModel):
+    environment: Literal["local", "worktree"]
+    # Whether what is not committed goes along when it leaves the project checkout.
+    carry: bool = True
 
 
 class ForkRequest(BaseModel):
@@ -221,6 +230,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             handle = manager.create(
                 environment=body.environment,
+                branch=body.branch,
                 model=body.model,
                 prompt=body.prompt,
                 resume=body.resume,
@@ -276,6 +286,15 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         _require_auth(request, auth)
         try:
             return manager.get(session_id).stop_background(task_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/goal/{action}")
+    def change_goal(session_id: str, action: Literal["pause", "resume", "clear"], request: Request) -> dict[str, Any]:
+        """Setting a goal is a message: ``/goal`` and what to reach."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).change_goal(action)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
@@ -399,6 +418,15 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         _require_auth(request, auth)
         try:
             return manager.fork(session_id, body.message_id).snapshot()
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/move")
+    def move_session(session_id: str, body: MoveRequest, request: Request) -> dict[str, Any]:
+        """Let it go on in the project checkout or in a worktree of its own."""
+        _require_auth(request, auth)
+        try:
+            return manager.move(session_id, body.environment, carry=body.carry).snapshot()
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
@@ -656,6 +684,8 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     add_workspace_routes(router, manager, auth)
     def require(request: Request) -> None:
         _require_auth(request, auth)
+
+    add_branch_routes(router, manager, require)
 
     hooks_option = getattr(getattr(manager, "base_args", None), "hooks_config", None)
     add_settings_routes(

@@ -14,6 +14,8 @@ export type Draft = {
   clientRequestId?: string | null;
   boundSessionId?: string | null;
   environment?: "local" | "worktree";
+  /** What a new worktree starts from; empty for the branch that is checked out. */
+  branch?: string;
   execution_mode?: ExecutionMode;
   executionModeChosen?: boolean;
   localFiles?: Array<{ name: string; file: File; image: boolean }>;
@@ -26,6 +28,13 @@ export const emptyDraft = (execution_mode: ExecutionMode = "sandbox"): Draft => 
   prompt: "", attachments: [], documents: [], references: [], command: null, mentions: [], commandId: null,
   clientRequestId: null, boundSessionId: null, environment: "local", execution_mode, localFiles: [], phase: "idle", reason: "",
 });
+
+/** The draft with a request after what is typed already, and the file that goes with it. */
+export function withRequest(draft: Draft, text: string, document?: { id: string; filename: string }): Draft {
+  const typed = draft.prompt.trimEnd();
+  const documents = draft.documents ?? [];
+  return { ...draft, prompt: typed ? `${typed}\n\n${text}` : text, documents: document ? [...documents, document] : documents };
+}
 
 /** Whether the draft holds any text, command, attachment, or reference ready to submit. */
 export function hasDraftContent(draft: Draft): boolean {

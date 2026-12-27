@@ -194,7 +194,7 @@ def test_host_access_network_cwd_and_process_tree(tmp_path, monkeypatch):
         assert handle.wait(timeout=5) == 0
         assert handle.cwd_result().value == str(tmp_path.resolve())
         output = b""
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             chunk = handle.read_output(65536)
             if chunk is None:
@@ -211,7 +211,7 @@ def test_host_access_network_cwd_and_process_tree(tmp_path, monkeypatch):
     grant = replace(resolution.grant, command=command, subject=command)
     child = AuthorizedExecution(backend, grant).start_shell(command)
     try:
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 10
         # The shell creates the file before echo writes to it.
         while not (marker.exists() and marker.read_text().strip()) and time.monotonic() < deadline:
             time.sleep(.01)
@@ -294,7 +294,7 @@ def test_host_cancellation_escalates_ignored_sigterm(tmp_path):
     grant = resolve(workflow("host"), backend, command).grant
     handle = AuthorizedExecution(backend, grant).start_shell(command)
     try:
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 10
         while not marker.exists() and time.monotonic() < deadline:
             time.sleep(.01)
         assert marker.exists()

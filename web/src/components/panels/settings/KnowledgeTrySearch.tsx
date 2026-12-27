@@ -1,38 +1,25 @@
 import { useState, type FormEvent } from "react";
-import { api } from "../../../api";
 import { useT } from "../../../i18n";
-import type { KnowledgeHitView, KnowledgeSearchView } from "../../../types";
+import type { KnowledgeHitView } from "../../../types";
 import { Icon } from "../../ui/Icon";
 import { isImeComposing } from "../../ui/keyboard";
 import { Tag } from "../capability";
-import { messageOf } from "./resources";
 import { splitMatches } from "./knowledgeMatches";
+import { useTrySearch } from "./useTrySearch";
 
 /** A search as the agent would do it, with where each passage is and how it was found. */
 export function KnowledgeTrySearch({ projectId }: { projectId: string | null }) {
   const tr = useT();
   const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [found, setFound] = useState<(KnowledgeSearchView & { query: string }) | null>(null);
-  const [error, setError] = useState("");
-  const submit = async (event: FormEvent) => {
+  const { searching, found, error, search } = useTrySearch(projectId);
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    const text = query.trim();
-    if (!text || searching) return;
-    setSearching(true);
-    setError("");
-    try {
-      setFound({ ...await api.knowledgeSearch(projectId, text), query: text });
-    } catch (reason) {
-      setError(messageOf(reason));
-    } finally {
-      setSearching(false);
-    }
+    void search(query.trim());
   };
   return <section className="knowledge-try">
     <h3>{tr("web.knowledge.try")}</h3>
     <p className="hint">{tr("web.knowledge.try_hint")}</p>
-    <form onSubmit={(event) => { void submit(event); }}>
+    <form onSubmit={submit}>
       <input value={query} placeholder={tr("web.knowledge.try_placeholder")} aria-label={tr("web.knowledge.try")}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => { if (isImeComposing(event) && event.key === "Enter") event.preventDefault(); }} />

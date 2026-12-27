@@ -31,10 +31,12 @@ function SplitBar({ split, rect, panes, onResize }: {
       ? (clientX - box.left - box.width * rect.x) / (box.width * rect.w)
       : (clientY - box.top - box.height * rect.y) / (box.height * rect.h)));
   };
-  const style = row
-    ? { left: percent(rect.x + rect.w * split.ratio), top: percent(rect.y), height: percent(rect.h) }
-    : { top: percent(rect.y + rect.h * split.ratio), left: percent(rect.x), width: percent(rect.w) };
-  return <div className={`panel-split ${split.dir}`} style={style} role="separator" tabIndex={0}
+  const place = {
+    "--split-left": percent(row ? rect.x + rect.w * split.ratio : rect.x),
+    "--split-top": percent(row ? rect.y : rect.y + rect.h * split.ratio),
+    "--split-length": percent(row ? rect.h : rect.w),
+  } as CSSProperties;
+  return <div className={`panel-split ${split.dir}`} style={place} role="separator" tabIndex={0}
     aria-orientation={row ? "vertical" : "horizontal"} aria-label={tr("web.split_resize")}
     aria-valuemin={SPLIT_MIN * 100} aria-valuemax={(1 - SPLIT_MIN) * 100} aria-valuenow={Math.round(split.ratio * 100)}
     onPointerDown={start} onDoubleClick={() => onResize(split.id, SPLIT_DEFAULT)}
