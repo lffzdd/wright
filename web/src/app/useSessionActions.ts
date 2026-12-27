@@ -252,9 +252,6 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     if (owner && owner !== workspaceId.current) workspaces.selectWorkspace(owner);
     if (session.session_id !== selected) setState(null);
     list.showSession(session.session_id, Boolean(session.active));
-    if (session.recoverable === false) {
-      setFatal("This checkpoint can be read as history. Its execution directory is gone, so it cannot run again.");
-    }
   };
 
   /** Finds a session that may not be listed yet, refreshing the list once. */

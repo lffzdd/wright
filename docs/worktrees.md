@@ -57,7 +57,7 @@ The top of **Changes** shows the branch, where it goes, and the next step:
 
 - **Create PR** commits what is left if you want, pushes the branch, and opens the pull request on GitHub. **Write it for me** lets the small model write the title and description from the diff.
 - The menu beside it offers **Push only** and **Merge into local main**. A local merge that would conflict changes nothing and names the files. **Resolve in chat** hands them to the agent.
-- With a pull request open, you see its checks and unresolved comments. **Fix in chat** and **Address in chat** put a request into the message box with the failure logs or the comments attached. Nothing is sent until you press send.
+- With a pull request open, you see its checks and unresolved comments. **Fix in chat** and **Address in chat** put a request into the message box with the failure logs or the comments attached. Nothing is sent until you press send. **Commit and push** then brings the fix to the pull request, and **Mark as resolved** closes a comment on GitHub.
 - **Merge PR** merges on GitHub with the repository's default method. **Clean up** then removes the worktree and the local branch, brings the local main branch up to date, and archives the session.
 
 Pull requests need the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`. Pushing uses your own Git sign-in. Wright never force-pushes. Git hooks of the repository do not run for these pushes and commits. Pull requests from a fork to its original repository are not supported here yet: ask the agent for one instead.

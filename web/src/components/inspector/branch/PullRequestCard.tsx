@@ -1,6 +1,7 @@
 import { ArrowSquareOut, CheckCircle, CircleDashed, GitPullRequest, MinusCircle, XCircle } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useT } from "../../../i18n";
+import { MarkdownContent } from "../../code/Markdown";
 import { ChangeFold } from "../ChangeFold";
 import type { PullRequest, PullRequestCheck } from "./branchApi";
 
@@ -13,11 +14,12 @@ function Out({ url, children }: { url: string; children: ReactNode }) {
 }
 
 /** The pull request of the branch: how its checks went and what was said about it. */
-export function PullRequestCard({ value, onFix, onAnswer, disabled, children }: {
+export function PullRequestCard({ value, onFix, onAnswer, onResolve, disabled, children }: {
   value: PullRequest;
   /** Hands the failed checks to the agent; absent where nothing can be sent. */
   onFix?: () => void;
   onAnswer?: () => void;
+  onResolve: (thread: string) => void;
   disabled: boolean;
   children?: ReactNode;
 }) {
@@ -51,8 +53,12 @@ export function PullRequestCard({ value, onFix, onAnswer, disabled, children }: 
       <ChangeFold className="branch-fold"
         title={tr(value.remarks.length === 1 ? "web.branch.comment_one" : "web.branch.comments", { count: value.remarks.length })}>
         <ul>{value.remarks.map((remark, index) => <li key={remark.url || index} className="branch-remark">
-          <Out url={remark.url}>{remark.author}{remark.path && <code>{remark.path}{remark.line ? `:${remark.line}` : ""}</code>}</Out>
-          <p>{remark.text}</p></li>)}</ul>
+          <div className="branch-remark-head">
+            <Out url={remark.url}>{remark.author}{remark.path && <code>{remark.path}{remark.line ? `:${remark.line}` : ""}</code>}</Out>
+            {open && remark.thread && <button type="button" className="text-button" disabled={disabled}
+              onClick={() => onResolve(remark.thread!)}>{tr("web.branch.resolved")}</button>}
+          </div>
+          <div className="branch-remark-text"><MarkdownContent content={remark.text} /></div></li>)}</ul>
       </ChangeFold>
       {open && onAnswer && <button type="button" className="button sm outline" disabled={disabled}
         onClick={onAnswer}>{tr("web.branch.answer")}</button>}

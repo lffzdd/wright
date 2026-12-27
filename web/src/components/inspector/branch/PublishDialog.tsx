@@ -8,11 +8,10 @@ import { branchApi, type BranchState } from "./branchApi";
 const reasonOf = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 
 /** Title and description of a new pull request. Opening it also commits what is left, if wanted, and pushes. */
-export function PublishDialog({ sessionId, state, suggestedTitle, done, close }: {
+export function PublishDialog({ sessionId, state, done, close }: {
   sessionId: string;
   state: BranchState;
-  suggestedTitle: string;
-  done: () => void;
+  done: (opened: { number: number; url: string; title: string; draft: boolean; base: string }) => void;
   close: () => void;
 }) {
   const tr = useT();
@@ -20,7 +19,7 @@ export function PublishDialog({ sessionId, state, suggestedTitle, done, close }:
   useRestoreFocus();
   const subjects = state.subjects ?? [];
   const uncommitted = state.uncommitted ?? 0;
-  const [title, setTitle] = useState(subjects.length === 1 ? subjects[0] : suggestedTitle);
+  const [title, setTitle] = useState(subjects.length === 1 ? subjects[0] : state.title ?? "");
   const [body, setBody] = useState(state.template || (subjects.length > 1 ? subjects.map((line) => `- ${line}`).join("\n") : ""));
   const [draft, setDraft] = useState(false);
   const [include, setInclude] = useState(true);
@@ -39,10 +38,10 @@ export function PublishDialog({ sessionId, state, suggestedTitle, done, close }:
     if (busy || nothing || !title.trim()) return;
     setBusy("open"); setError("");
     try {
-      await branchApi.open(sessionId, {
+      const { number, url } = await branchApi.open(sessionId, {
         title: title.trim(), body, draft, include_uncommitted: include && uncommitted > 0,
       });
-      done();
+      done({ number, url, title: title.trim(), draft, base: state.base ?? "" });
     } catch (reason) {
       setError(reasonOf(reason));
       setBusy("");

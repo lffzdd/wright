@@ -144,9 +144,13 @@ def test_checks_and_comments_come_with_the_pull_request(team, tree):
         head(tree, team), mergeStateStatus="BLOCKED",
         commits={"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": checks}}}}]},
         reviewThreads={"nodes": [
-            {"isResolved": False, "path": "a.py", "line": 3, "comments": {"nodes": [said("ann", "why?"), said("bo", "yes, why?")]}},
+            {"id": "T1", "isResolved": False, "path": "a.py", "line": 3, "comments": {"nodes": [said("ann", "<!-- id -->\n<sub>why?</sub>"), said("bo", "yes, why?")]}},
             {"isResolved": True, "path": "b.py", "line": 1, "comments": {"nodes": [said("ann", "done")]}}]},
-        comments={"nodes": [said("me", "mine", viewerDidAuthor=True), said("ann", "nice")]},
+        reviews={"nodes": [{**said("ann", "Here are some suggestions"), "author": {"__typename": "Bot", "login": "ann"}}]},
+        comments={"nodes": [said("me", "mine", viewerDidAuthor=True), said("ann", "nice"),
+                            # A bot that reports what it is doing has said nothing to answer.
+                            said("bot", "<!-- state: {} -->\n<details>\n<summary><b>Review</b>: running</summary>\n"
+                                        "<details>more</details>\n| a | b |\n</details>")]},
     )
     log = "2026-01-01T00:00:00.0Z \x1b[31mE assert 1 == 2\x1b[0m\n2026-01-01T00:00:00.0Z ##[error]exit code 1\n2026-01-01T00:00:00.0Z cleaning up\n"
     team.gh_answers({"out": {}}, **answer, **{"GET repos/team/app/actions/jobs/3/logs": {"text": log}})
@@ -162,7 +166,18 @@ def test_checks_and_comments_come_with_the_pull_request(team, tree):
     assert "E assert 1 == 2\n##[error]exit code 1" in failed["text"] and "cleaning up" not in failed["text"]
     assert "## deploy" in failed["text"] and "lint" not in failed["text"]
     comments = branch.pull_request_problems(service, "comments")["text"]
-    assert "## a.py:3 (ann)" in comments and "bo: yes, why?" in comments and "done" not in comments
+    assert "ann: why?" in comments and "## a.py:3 (ann)" in comments and "bo: yes, why?" in comments and "done" not in comments
+
+
+def test_a_comment_can_be_marked_as_resolved(team, tree):
+    said = {"author": {"login": "ann"}, "body": "why?", "url": LINK}
+    team.gh_answers({"out": {}}, **pull(head(tree, team), reviewThreads={"nodes": [
+        {"id": "T1", "isResolved": False, "path": "a.py", "line": 3, "comments": {"nodes": [said]}}]}))
+    service = serve(team, tree)
+    assert refused(branch.resolve_remark, service, "T2") == "error.pr_gone"
+    assert branch.resolve_remark(service, "T1") == {"resolved": True}
+    body = json.loads(team.gh_calls()[-1]["body"])
+    assert "resolveReviewThread" in body["query"] and body["variables"] == {"thread": "T1"}
 
 
 def test_an_older_finished_pull_request_is_not_this_one(team, tree):
@@ -236,6 +251,27 @@ def test_a_base_that_is_not_checked_out_is_merged_too(team, tree):
     assert team.git("log", "-1", "--format=%s", "main") == "Merge branch 'wright/one' into main"
     assert len(team.git("ls-tree", "--name-only", "main").splitlines()) == 3
     assert team.git("branch", "--show-current") == "elsewhere" and team.git("status", "--porcelain") == ""
+
+
+def test_the_name_for_a_pull_request_is_one_short_line(team, tree):
+    service = serve(team, tree)
+    assert branch.branch_state(service)["title"] == "Add notes"
+    service.runtime.session_state.display_title = lambda: "word " * 40 + "\nand more"
+    title = branch.branch_state(service)["title"]
+    assert len(title) <= 70 and title.endswith("word…")
+
+
+def test_the_small_model_writes_a_commit_message(team, tree):
+    asked = []
+
+    def llm(messages, *_args, **_kwargs):
+        asked.append(messages[-1]["content"])
+        yield ContentDone(content='{"title": "add a draft", "body": ""}')
+
+    (tree.execution_root / "draft.txt").write_text("draft")
+    assert branch.describe_commit(serve(team, tree, llm=llm)) == {"message": "add a draft"}
+    assert "draft.txt" in asked[0] and "add notes" in asked[0]
+    assert refused(branch.describe_commit, serve(team, tree)) == "error.pr_no_text"
 
 
 def test_the_small_model_writes_the_text(team, tree):

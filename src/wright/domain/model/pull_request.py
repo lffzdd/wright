@@ -27,6 +27,8 @@ class Remark:
     url: str = ""
     path: str = ""
     line: int | None = None
+    # The thread at a line that can be marked as resolved.
+    thread: str = ""
 
 
 @dataclass(frozen=True)

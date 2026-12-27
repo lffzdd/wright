@@ -20,6 +20,7 @@ from ..application.session_runtime.errors import (
 )
 from ..application.workspace.branch import (
     branch_state,
+    describe_commit,
     describe_pull_request,
     merge_locally,
     merge_pull_request,
@@ -28,6 +29,7 @@ from ..application.workspace.branch import (
     pull_request,
     pull_request_problems,
     push_branch,
+    resolve_remark,
     update_base,
 )
 from ..application.workspace.change_lock import ChangeBusyError
@@ -115,9 +117,11 @@ _OPERATIONS: dict[str, Callable[..., Any]] = {
     "push_branch": _on_service(push_branch),
     "merge_locally": _on_service(merge_locally),
     "open_pull_request": _on_service(open_pull_request),
+    "describe_commit": _on_service(describe_commit),
     "describe_pull_request": _on_service(describe_pull_request),
     "pull_request": _on_service(pull_request),
     "pull_request_problems": _on_service(pull_request_problems),
+    "resolve_remark": _on_service(resolve_remark),
     "merge_pull_request": _on_service(merge_pull_request),
     "merged_commit": _on_service(merged_commit),
     "update_base": _on_service(update_base),

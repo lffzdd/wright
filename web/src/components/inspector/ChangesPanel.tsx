@@ -8,7 +8,6 @@ import { api } from "../../api";
 import { OpenInEditor } from "../code/OpenInEditor";
 import { DiffViewer, type DiffFeedbackLine } from "../code/DiffViewer";
 import { useT } from "../../i18n";
-import { sessionTitle } from "../session/session";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import type { ChangeAction, ChangePatch, ChangesSummary, GitChangeScope, ViewState } from "../../types";
 import { ChangeFold } from "./ChangeFold";
@@ -63,6 +62,8 @@ export function ChangesPanel({
   } });
 
   useEffect(() => { setCommitMessage(""); }, [sessionId]);
+  // "Added to the draft" is over once the draft is on its way.
+  useEffect(() => { if (sessionBusy) setNote(""); }, [sessionBusy]);
   useEffect(() => { setNote(""); setActionPending(false); setFeedback(null); }, [sessionId, view]);
 
   // The header's number moved, so the working tree did. Compared once per change: the two may differ for good.
@@ -127,7 +128,7 @@ export function ChangesPanel({
   const review = useReviewWalk({
     sessionId, state, view, listed: !loading && (owned || error) ? allRows.map((row) => row.path) : null,
     onLook: setView, onOpen: openFile, onFile: onOpenFile,
-    onAsk: onFeedback && ((text) => { onFeedback(text); setNote(tr("web.changes.feedback_added")); }),
+    onAsk: onFeedback,
   });
   const revisionOf = (group: Group) => owned?.groups[group]?.revision;
   const fileCount = new Set(allRows.map((row) => row.path)).size;
@@ -367,7 +368,7 @@ export function ChangesPanel({
       </div>}
       {review.bar}
     </div>
-    <BranchBar key={sessionId} sessionId={sessionId} title={sessionTitle(state.session, tr)} busy={sessionBusy}
+    <BranchBar key={sessionId} sessionId={sessionId} busy={sessionBusy}
       worktree={state.session.environment === "worktree"} changed={owned} onChanged={() => { reload(); onChanged?.(); }}
       onAsk={onFeedback} />
     {review.elsewhere}

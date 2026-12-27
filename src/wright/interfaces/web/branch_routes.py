@@ -28,6 +28,10 @@ class PullRequestRequest(BaseModel):
     include_uncommitted: bool = False
 
 
+class ResolveRequest(BaseModel):
+    thread: str = Field(min_length=1, max_length=200)
+
+
 class MergeRequest(BaseModel):
     # The commit the user saw the checks of.
     commit: str = Field(min_length=40, max_length=64)
@@ -50,6 +54,11 @@ def add_branch_routes(router: APIRouter, manager: Any, require: Callable[[Reques
     @router.post("/sessions/{session_id}/branch/push")
     def push(session_id: str, body: CommitRequest, request: Request) -> dict[str, Any]:
         return run(request, session_id, "push_branch", body.message)
+
+    @router.post("/sessions/{session_id}/branch/message")
+    def message(session_id: str, request: Request) -> dict[str, str]:
+        """A commit message written by the small model."""
+        return run(request, session_id, "describe_commit")
 
     @router.post("/sessions/{session_id}/branch/merge")
     def merge(session_id: str, body: CommitRequest, request: Request) -> dict[str, Any]:
@@ -82,6 +91,10 @@ def add_branch_routes(router: APIRouter, manager: Any, require: Callable[[Reques
     @router.get("/sessions/{session_id}/pull-request/problems")
     def problems(session_id: str, request: Request, kind: Literal["checks", "comments"]) -> dict[str, str]:
         return run(request, session_id, "pull_request_problems", kind)
+
+    @router.post("/sessions/{session_id}/pull-request/resolve")
+    def resolve(session_id: str, body: ResolveRequest, request: Request) -> dict[str, Any]:
+        return run(request, session_id, "resolve_remark", body.thread)
 
     @router.post("/sessions/{session_id}/pull-request/merge")
     def merge_pull_request(session_id: str, body: MergeRequest, request: Request) -> dict[str, Any]:

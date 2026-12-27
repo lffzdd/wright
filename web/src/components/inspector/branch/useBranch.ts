@@ -49,7 +49,15 @@ export function useBranch(sessionId: string, busy: boolean, changed: unknown) {
     return () => { gone = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", read); };
   }, [sessionId, pushed, unpushed, busy, changed, round, wait]);
 
+  /** Shows a pull request that was just opened, before GitHub has told about it. */
+  const opened = useCallback((found: Pick<PullRequest, "number" | "url" | "title" | "draft" | "base">) => {
+    setPullRequest({ ...found, state: "open", commit: "", checks: [], remarks: [], review: "", merge: "unknown" });
+  }, []);
+  /** Takes a comment away at once; GitHub needs a few seconds to say so itself. */
+  const forget = useCallback((thread: string) => {
+    setPullRequest((now) => now && { ...now, remarks: now.remarks.filter((remark) => remark.thread !== thread) });
+  }, []);
   /** Whether the session is still the one an answer was asked for. */
   const current = useCallback((id: string) => shown.current === id, []);
-  return { state, pullRequest: pushed ? pullRequest : null, error: pushed ? error : "", reload, current };
+  return { state, pullRequest: pushed ? pullRequest : null, error: pushed ? error : "", reload, opened, forget, current };
 }

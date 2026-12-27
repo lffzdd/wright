@@ -37,7 +37,12 @@
 .branch-fold li a { color: var(--text-primary); overflow-wrap: anywhere; }
 .branch-fold li.branch-remark { display: grid; gap: 2px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--bg-sunken); }
 .branch-remark code { margin-left: 6px; color: var(--text-muted); font-size: var(--text-xs); }
-.branch-remark p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); max-height: 7.5em; overflow: auto; }
+.branch-remark-head { display: flex; justify-content: space-between; gap: 8px; }
+.branch-remark-head .text-button { flex: none; font-size: var(--text-xs); }
+.branch-remark-text { overflow: auto; max-height: 14em; overflow-wrap: anywhere; color: var(--text-secondary); }
+.branch-remark-text :is(p, ul, ol, pre) { margin: 0 0 6px; }
+.branch-remark-text ul { display: block; max-height: none; list-style: disc; padding-left: 18px; }
+.branch-remark-text li { display: list-item; }
 
 /* ── .branch-dialog ── */
 .branch-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

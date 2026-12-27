@@ -299,3 +299,10 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
   border: 2px dashed var(--accent); background: color-mix(in srgb, var(--bg-elev) 85%, transparent);
   display: grid; place-items: center; color: var(--accent); font-weight: 500;
 }
+
+/* ── .gone-notice ── */
+.gone-notice {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-card);
+  color: var(--text-secondary); font-size: var(--text-sm);
+}

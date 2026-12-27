@@ -47,6 +47,7 @@ import { terminalHost, useTerminalPanel } from "./app/useTerminalPanel";
 import { ContextRing } from "./components/session/ContextRing";
 import { ArchivedSessions } from "./components/session/ArchivedSessions";
 import { SessionRail } from "./components/session/SessionRail";
+import { GoneNotice } from "./components/composer/GoneNotice";
 import { sessionTitle, titleOf } from "./components/session/session";
 import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
 import { confirmDialog, DialogHost } from "./components/ui/dialogs";
@@ -320,7 +321,6 @@ export default function App() {
             onSuggest={(text) => toComposer((current) => ({ ...current, prompt: text }))} onAsk={appendPrompt}
           >
           {(jump) => <>
-          {browsing === "preview" && state.session.recoverable === false && <p className="hint conversation-footnote">{tr("web.history_unavailable")}</p>}
           {/* The way back stands above a waiting card, which it would cover. */}
           {cardWaits && <>{jump}
             <InteractionDock
@@ -336,7 +336,7 @@ export default function App() {
               onOpenSubagents={() => showInspectorTab("task")}
               onStop={hasDraftContent(draft) ? () => { cancelTurn().catch(() => undefined); } : undefined}
               onCancelQueued={cancelQueued} onStartPlan={actions.startPlan} onError={fail} />
-            <Composer
+            {browsing === "preview" && state.session.recoverable === false ? <GoneNotice onNewSession={startDraft} /> : <Composer
               key={state.session.session_id}
               sendWithModifier={ui.sendWithModifier}
               sessionId={state.session.session_id}
@@ -367,7 +367,7 @@ export default function App() {
               cancelAll={state.queued_commands?.length > (state.active_turn ? 0 : 1)
                 ? async () => { await sendCommand({ type: "turn.cancel_all", command_id: crypto.randomUUID() }); }
                 : undefined}
-            />
+            />}
             </div>
           </div>
           </>}

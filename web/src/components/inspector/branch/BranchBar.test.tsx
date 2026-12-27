@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../../api";
 import { setLocale } from "../../../i18n";
@@ -12,7 +12,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const COMMIT = "a".repeat(40);
 const stateOf = (patch: Partial<BranchState> = {}): BranchState => ({
   branch: "wright/s", base: "main", remote: "git@github.com:me/app.git", commits: 2, unpushed: 2, pushed: false,
-  behind: false, uncommitted: 1, merged: false, can_merge: true, subjects: ["add notes", "tidy"], template: "", ...patch,
+  behind: false, uncommitted: 1, merged: false, can_merge: true, subjects: ["add notes", "tidy"], title: "Notes", template: "", ...patch,
 });
 const pullOf = (patch: Partial<PullRequest> = {}): PullRequest => ({
   number: 7, title: "Add notes", url: "https://github.com/me/app/pull/7", state: "open", draft: false, base: "main",
@@ -23,7 +23,7 @@ async function show(state: BranchState, pull: PullRequest | null = null, busy = 
   vi.spyOn(branchApi, "state").mockResolvedValue(state);
   const pullRequest = vi.spyOn(branchApi, "pullRequest").mockResolvedValue({ pull_request: pull });
   const onAsk = vi.fn(), onChanged = vi.fn();
-  render(<><BranchBar sessionId="s" title="Notes" worktree busy={busy} changed={1} onAsk={onAsk} onChanged={onChanged} />
+  render(<><BranchBar sessionId="s" worktree busy={busy} changed={1} onAsk={onAsk} onChanged={onChanged} />
     <DialogHost /></>);
   if (!busy) await screen.findByTitle(/^wright\/s/);
   if (pull) await screen.findByRole("region", { name: `Pull request ${pull.number}` });
@@ -46,6 +46,10 @@ it("opens a pull request with what is left, in words the model wrote", async () 
   fireEvent.submit(title.form!);
   expect((await screen.findByRole("alert")).textContent).toBe("not signed in");
   fireEvent.submit(title.form!);
+  // It stands there at once, though GitHub has not told about it yet.
+  vi.mocked(branchApi.state).mockResolvedValue(stateOf({ pushed: true, unpushed: 0, uncommitted: 0 }));
+  pullRequest.mockReturnValue(new Promise(() => undefined));
+  expect(await screen.findByRole("region", { name: "Pull request 7" })).toBeTruthy();
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
   expect(open).toHaveBeenLastCalledWith("s", { title: "Add notes", body: "Why.", draft: false, include_uncommitted: true });
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -113,7 +117,7 @@ it.each([{ draft: true }, { merge: "blocked" as const }])("does not offer a merg
 it("asks GitHub again when the changes were read again", async () => {
   vi.spyOn(branchApi, "state").mockResolvedValue(stateOf({ pushed: true, unpushed: 0 }));
   const pullRequest = vi.spyOn(branchApi, "pullRequest").mockResolvedValue({ pull_request: null });
-  const bar = (changed: number) => <BranchBar sessionId="s" title="" worktree busy={false} changed={changed}
+  const bar = (changed: number) => <BranchBar sessionId="s" worktree busy={false} changed={changed}
     onChanged={vi.fn()} />;
   const { rerender } = render(bar(1));
   await waitFor(() => expect(pullRequest).toHaveBeenCalled());
@@ -124,7 +128,7 @@ it("asks GitHub again when the changes were read again", async () => {
 
 it("stays away on the main branch until there is something to push", async () => {
   vi.spyOn(branchApi, "state").mockResolvedValue({ branch: "main", base: "", remote: "origin", unpushed: 0 });
-  const bar = (changed: number) => <BranchBar sessionId="s" title="" worktree={false} busy={false} changed={changed}
+  const bar = (changed: number) => <BranchBar sessionId="s" worktree={false} busy={false} changed={changed}
     onChanged={vi.fn()} />;
   const { container, rerender } = render(bar(1));
   await waitFor(() => expect(branchApi.state).toHaveBeenCalled());
@@ -137,4 +141,47 @@ it("stays away on the main branch until there is something to push", async () =>
 it("reads nothing while the session works", async () => {
   await show(stateOf(), null, true);
   expect(branchApi.state).not.toHaveBeenCalled();
+});
+
+it("commits and pushes a fix to the open pull request", async () => {
+  vi.spyOn(branchApi, "message").mockResolvedValue({ message: "note the change" });
+  const push = vi.spyOn(branchApi, "push").mockResolvedValue(stateOf());
+  await show(stateOf({ pushed: true, unpushed: 0, uncommitted: 1 }), pullOf());
+  expect(screen.getByRole("button", { name: "Merge PR" }).classList.contains("primary")).toBe(false);
+  click("Commit and push");
+  const message = await screen.findByLabelText<HTMLTextAreaElement>("Commit message");
+  await waitFor(() => expect(message.value).toBe("note the change"));
+  fireEvent.submit(message.form!);
+  await waitFor(() => expect(push).toHaveBeenCalledWith("s", "note the change"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps the message that was typed while one was being written", async () => {
+  let written!: (value: { message: string }) => void;
+  vi.spyOn(branchApi, "message").mockReturnValue(new Promise((done) => { written = done; }));
+  await show(stateOf({ pushed: true, unpushed: 0, uncommitted: 1 }), pullOf());
+  click("Commit and push");
+  const message = await screen.findByLabelText<HTMLTextAreaElement>("Commit message");
+  fireEvent.change(message, { target: { value: "mine" } });
+  await act(async () => written({ message: "theirs" }));
+  expect(message.value).toBe("mine");
+});
+
+it("says that checks failed where GitHub would merge anyway", async () => {
+  await show(stateOf({ pushed: true, unpushed: 0, uncommitted: 0 }),
+    pullOf({ checks: [{ name: "test", state: "failed", url: "", summary: "" }] }));
+  expect(screen.getByText("Checks have failed")).toBeTruthy();
+});
+
+it("takes a resolved comment away at once, and brings it back when GitHub refuses", async () => {
+  const remark = { author: "ann", text: "why?", url: "", path: "a.py", line: 3, thread: "T1" };
+  await show(stateOf({ pushed: true, unpushed: 0, uncommitted: 0 }), pullOf({ remarks: [remark] }));
+  let refuse!: (reason: Error) => void;
+  const resolve = vi.spyOn(branchApi, "resolve").mockReturnValue(new Promise((_done, fail) => { refuse = fail; }));
+  click("Mark as resolved");
+  expect(screen.queryByText("why?")).toBeNull();
+  expect(resolve).toHaveBeenCalledWith("s", "T1");
+  refuse(new Error("not allowed"));
+  expect(await screen.findByText("why?")).toBeTruthy();
+  expect(screen.getByText("not allowed")).toBeTruthy();
 });

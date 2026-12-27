@@ -27,9 +27,9 @@ query($owner: String!, $name: String!, $branch: String!) {
     viewerDefaultMergeMethod
     pullRequests(headRefName: $branch, first: 10, orderBy: {field: CREATED_AT, direction: DESC}) { nodes {
       number title url state isDraft baseRefName headRefOid isCrossRepository reviewDecision mergeable mergeStateStatus
-      reviewThreads(first: 60) { nodes { isResolved isOutdated path line
+      reviewThreads(first: 60) { nodes { id isResolved isOutdated path line
         comments(first: 20) { nodes { author { login } body url } } } }
-      reviews(last: 20) { nodes { author { login } body url state viewerDidAuthor } }
+      reviews(last: 20) { nodes { author { __typename login } body url state viewerDidAuthor } }
       comments(last: 20) { nodes { author { login } body url viewerDidAuthor } }
       commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
         __typename
@@ -40,9 +40,14 @@ query($owner: String!, $name: String!, $branch: String!) {
   }
 }
 """
+_RESOLVE = "mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { isResolved } } }"
 _PASSED = frozenset({"SUCCESS"})
 _SKIPPED = frozenset({"SKIPPED", "NEUTRAL", "STALE"})
 _STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ?")
+# Bots keep their state in comments that GitHub does not show.
+_HIDDEN = re.compile(r"<!--.*?-->", re.DOTALL)
+_FOLDED = re.compile(r"<details\b[^>]*>(?:(?!<details\b).)*?</details>", re.DOTALL | re.IGNORECASE)
+_TAG = re.compile(r"</?(?:details|summary|strong|b|em|i|sub|sup|br|p|div|span|picture|source|img|relative-time)\b[^>]*>", re.IGNORECASE)
 _COLOR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -84,6 +89,13 @@ class GitHubPullRequests:
             # GitHub refuses when the pull request has moved on from this commit.
             self._ask(repository, clean.path.parent, address.web_host, f"repos/{address.slug}/pulls/{pull_request.number}/merge",
                       {"sha": pull_request.commit, "merge_method": pull_request.merge_method}, method="PUT")
+
+    def resolve(self, thread: str, *, cwd: Path, roots: tuple[Path, ...]) -> None:
+        repository = self._repository(cwd, roots)
+        _, commit = repository.branch()
+        with repository.clean_copy(commit=commit) as clean:
+            address, _ = destination(repository, clean, _REMOTE)
+            self._ask(repository, clean.path.parent, address.web_host, "graphql", {"query": _RESOLVE, "variables": {"thread": thread}})
 
     def fetch_base(self, base: str, *, cwd: Path, roots: tuple[Path, ...]) -> None:
         repository = self._repository(cwd, roots)
@@ -166,16 +178,35 @@ def _newest(checks: Any) -> list[Check]:
 
 def _remarks(node: dict[str, Any]) -> list[Remark]:
     found = []
+    at_lines = {_author(item) for thread in _nodes(node, "reviewThreads") for item in _nodes(thread, "comments")[:1]}
     for thread in _nodes(node, "reviewThreads"):
         said = _nodes(thread, "comments")
         if thread.get("isResolved") or not said:
             continue
-        text = "\n\n".join(f"{_author(item)}: {item.get('body') or ''}" for item in said) if len(said) > 1 else str(said[0].get("body") or "")
-        found.append(Remark(_author(said[0]), text[:_REMARK_LIMIT], _https(said[0].get("url")), str(thread.get("path") or ""), thread.get("line")))
+        text = "\n\n".join(f"{_author(item)}: {_plain(item)}" for item in said) if len(said) > 1 else _plain(said[0])
+        found.append(Remark(_author(said[0]), text[:_REMARK_LIMIT], _https(said[0].get("url")), str(thread.get("path") or ""),
+                            thread.get("line"), str(thread.get("id") or "")))
     for item in [*_nodes(node, "reviews"), *_nodes(node, "comments")]:
-        if str(item.get("body") or "").strip() and not item.get("viewerDidAuthor") and item.get("state") != "DISMISSED":
-            found.append(Remark(_author(item), str(item["body"])[:_REMARK_LIMIT], _https(item.get("url"))))
+        # Above its comments at the lines, a bot only says that there are some.
+        if _at(item, "author", "__typename") == "Bot" and _author(item) in at_lines:
+            continue
+        if _says_something(item) and not item.get("viewerDidAuthor") and item.get("state") != "DISMISSED":
+            found.append(Remark(_author(item), _plain(item)[:_REMARK_LIMIT], _https(item.get("url"))))
     return found
+
+
+def _says_something(item: dict[str, Any]) -> bool:
+    """Whether a comment has words outside of what is folded away: a bot's status report has none."""
+    text = _HIDDEN.sub("", str(item.get("body") or ""))
+    while text != (text := _FOLDED.sub("", text)):
+        pass
+    return bool(_TAG.sub("", text).strip())
+
+
+def _plain(item: dict[str, Any]) -> str:
+    """The Markdown of a comment without the HTML that only GitHub's page understands."""
+    text = _TAG.sub("", _HIDDEN.sub("", str(item.get("body") or "")))
+    return re.sub(r"\n[ \t]*(?:\n[ \t]*)+\n", "\n\n", text).strip()
 
 
 def _telling_part(log: str) -> str:
