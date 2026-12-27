@@ -59,7 +59,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     .filter(Boolean).join(" ");
   return <div className={className} data-context-id={contextId}>
     <div className="msg-card">
-      <div className="msg-body"><MarkdownContent content={text} /></div>
+      <div className="msg-body"><MarkdownContent content={text} streaming={streaming} /></div>
       {!actionsInFooter && !narration && <div className="msg-actions">
         <ReplyActions text={text} onRegenerate={onRegenerate} onFork={onFork} />
       </div>}

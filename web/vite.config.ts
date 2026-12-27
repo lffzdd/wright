@@ -5,6 +5,12 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
 
+// react-markdown is made of many small packages.
+const MARKDOWN = new RegExp("node_modules/(?:react-markdown|remend|unified|bail|trough|devlop|vfile|parse5|entities|"
+  + "(?:remark|rehype|mdast|hast|hastscript|micromark|unist|vfile|character|decode-named|property-information|"
+  + "comma-separated|space-separated|web-namespaces|html-|style-to|inline-style|markdown-table|zwitch|ccount|"
+  + "trim-lines|longest-streak|escape-string|estree-util|is-plain-obj|extend|@ungap)[^/]*)/");
+
 export default defineConfig({
   plugins: [react()],
   build: {
@@ -19,7 +25,7 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
           if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react";
-          if (/node_modules\/(marked|dompurify)\//.test(id)) return "markdown";
+          if (MARKDOWN.test(id)) return "markdown";
           if (id.includes("@phosphor-icons")) return "icons";
           if (id.endsWith(".css")) return "vendor";
           // Anything else (e.g. code highlighting) is left to Rollup, so lazily

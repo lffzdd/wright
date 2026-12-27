@@ -20,7 +20,7 @@ function AsideItem({ item }: { item: Aside }) {
   return <li>
     <p className="aside-question">{item.question}</p>
     {item.answer && <div className="aside-answer">
-      <MarkdownContent content={item.answer} />
+      <MarkdownContent content={item.answer} streaming={item.status === "running"} />
       {!running && <div className="aside-answer-foot">
         <button type="button" className={`icon-button aside-copy${copied ? " copied" : ""}`}
           aria-label={copyLabel} data-tip={copyLabel}
