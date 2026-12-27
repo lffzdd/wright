@@ -28,6 +28,7 @@ function themeConfig(theme: Theme) {
       background: color("--bg-card"), primaryColor: color("--bg-card-secondary"), primaryTextColor: text,
       primaryBorderColor: color("--accent"), lineColor: line, textColor: text,
       noteBkgColor: color("--bg-card-hover"), noteTextColor: text, noteBorderColor: color("--border-strong"),
+      sequenceNumberColor: color("--bg-card"),
     },
     output: { cssVariables: false },
   };
