@@ -7,7 +7,6 @@ closed instead of waiting on a prompt nobody can answer.
 from __future__ import annotations
 
 import os
-import signal
 import threading
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -26,6 +25,7 @@ from ..core.true_paths import resolved
 from ..domain.gateway.session_links import SessionOwnedError, SessionOwner
 from ..domain.model.session.errors import CheckpointError
 from .i18n import error_text, t
+from .stop_signals import StopSignals
 
 
 def run_headless_host(
@@ -67,8 +67,7 @@ def run_headless_host(
     if host is None:
         raise RuntimeError("headless runtime has no application host")
     stop = stop_event or threading.Event()
-    if stop_event is None:
-        _stop_on_signal(stop)
+    signals = StopSignals(second_kills=True) if stop_event is None else None
     try:
         host.start()
         print(
@@ -78,22 +77,11 @@ def run_headless_host(
         )
         if not host.snapshot().runs_jobs:
             print(t("headless.standing_by"), flush=True)
-        while not stop.wait(0.5):  # a bounded wait lets Windows deliver signals
-            pass
+        if signals is not None:
+            signals.wait(stop)
+        else:
+            stop.wait()
     finally:
         shutdown_runtime(runtime)
         if claim is not None:
             claim.release()
-
-
-def _stop_on_signal(stop: threading.Event) -> None:
-    """End like Ctrl-C also when a service manager or a closed terminal ends the host. A second signal kills."""
-    names = [name for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name)]
-
-    def handle(*_: object) -> None:
-        for name in names:
-            signal.signal(getattr(signal, name), signal.SIG_DFL)
-        stop.set()
-
-    for name in names:
-        signal.signal(getattr(signal, name), handle)

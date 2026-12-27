@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
-import signal
 import threading
 import time
 from collections.abc import Callable
@@ -37,6 +36,7 @@ from ...domain.model.llm.catalog import ModelRouteError
 from ..i18n import error_text, t
 from ..interaction import InteractionBroker
 from ..session_operations import session_operations
+from ..stop_signals import StopSignals
 from .connection import (
     AUTH_REQUIRED,
     CANCELLED,
@@ -105,11 +105,8 @@ class AcpServer:
 
     def serve(self) -> None:
         threading.Thread(target=self._read, name="acp-reader", daemon=True).start()
-        for name in ("SIGTERM", "SIGINT", "SIGHUP"):
-            if hasattr(signal, name):
-                signal.signal(getattr(signal, name), lambda *_: self._stopping.set())
-        while not self._stopping.wait(0.5):  # a bounded wait lets Windows deliver signals
-            pass
+        StopSignals().wait(self._stopping)
+        self._stopping.set()
         self._shutdown()
 
     def _read(self) -> None:
