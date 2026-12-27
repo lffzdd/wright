@@ -35,6 +35,7 @@ export function ArchivedSessions({ projectId, changed, actions, onError }: {
       const title = sessionTitle(session, tr);
       return <div className="session-entry archived" key={session.session_id}>
         <button type="button" className="session-row sess" title={title} onClick={() => onOpen(session)}>
+          <span className="recent-mark sdot" aria-hidden="true" />
           <span className="s-main">
             <span className="session-title s-title">{title}</span>
             <span className="session-meta s-sub"><span className="st-label">{rowTime(session.saved_at)}</span></span>

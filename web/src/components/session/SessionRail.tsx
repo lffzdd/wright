@@ -126,7 +126,7 @@ function SessionRow({ session, selected, renaming, actions, onSelect, onRenameSu
             {statusLabel && <span className={`st-label ${status}`}>{statusLabel}</span>}
             {statusLabel && " · "}
             {elsewhere && <><span className="st-label">{tr("web.sess.elsewhere")}</span>{(branch || time) && " · "}</>}
-            {branch && <><BranchIcon size={11} /><span>{branch}</span>{" · "}</>}
+            {branch && <><BranchIcon size={11} /><span>{branch}</span>{time && " · "}</>}
             {time && <span className="st-label">{time}</span>}
           </span>}
         </span>
