@@ -98,11 +98,12 @@ function StepRow({ step, index, duration, expanded, onToggle }: {
   </li>;
 }
 
-function PlanSteps({ state, live }: { state: ViewState; live: boolean }) {
+function PlanSteps({ state, live, goal }: { state: ViewState; live: boolean; goal: string }) {
   const tr = useT();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const clock = useClock(state.plan, live);
   const steps = state.plan.steps ?? [];
+  const objective = state.plan.objective?.trim();
   const done = steps.filter((step) => step.status === "completed").length;
   const current = steps.findIndex((step) => ACTIVE_STEP.includes(step.status));
   const observedAt = state.plan.observed_at;
@@ -121,6 +122,7 @@ function PlanSteps({ state, live }: { state: ViewState; live: boolean }) {
   return <section className="goal-card inspector-plan">
     <div className="card-kicker"><span>{tr("web.execution_plan")}</span>
       <span>{current >= 0 ? tr("web.step_active", { step: current + 1 }) : `${done}/${steps.length}`}</span></div>
+    {objective && objective !== goal && <p className="plan-objective" title={objective}>{objective}</p>}
     <ol className="step-list">{steps.map((step, index) => <StepRow key={step.id} step={step} index={index}
       duration={timing(step)} expanded={expanded.has(step.id)} onToggle={() => toggle(step.id)} />)}</ol>
   </section>;
@@ -142,7 +144,7 @@ export function TaskOverview({ state, live, changes, files, onTab, activity }: {
   const steps = state.plan.steps ?? [];
   const done = steps.filter((step) => step.status === "completed").length;
   const set = state.session.goal;
-  const goal = set?.objective || state.plan.objective || givenGoal(state.session);
+  const goal = set?.objective || givenGoal(state.session);
   const hasWork = Boolean(state.history?.length) || Boolean(state.timeline?.some((item) => (
     item.role === "assistant" || item.kind === "tool" || item.kind === "edit" || item.kind === "shell"
   )));
@@ -159,7 +161,7 @@ export function TaskOverview({ state, live, changes, files, onTab, activity }: {
         && <div className="progress"><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></div>}
     </section>
     {state.plan.wait_reason && <p className="hint plan-wait" role="status">{waitText(state.plan.wait_reason)}</p>}
-    {steps.length > 0 && <PlanSteps state={state} live={live} />}
+    {steps.length > 0 && <PlanSteps state={state} live={live} goal={goal} />}
     </div>
     {changes}
     {activity}

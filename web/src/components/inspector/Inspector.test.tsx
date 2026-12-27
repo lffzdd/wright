@@ -48,7 +48,19 @@ describe("Inspector task tab", () => {
     }
   });
 
-  it("shows the session goal when there is no plan objective", () => {
+  it("shows the goal in its own card and what the plan is for above its steps", () => {
+    const state = view();
+    const step = { id: "1", title: "Look around", status: "pending", started_at: null, ended_at: null };
+    const plan = { ...state.plan, objective: "Fix the total", steps: [step] } as typeof state.plan;
+    const goal = { id: "g", objective: "All tests pass", status: "active", code: "", reason: "", judging: false,
+      resume_at: null, max_turns: 9, max_tokens: null, turns: 2, tokens: 1500, seconds: 61 } as const;
+    render(inspector({ ...state, plan, session: { ...state.session, user_goal: "Title", goal } }));
+    const card = screen.getByText("All tests pass").closest(".goal-card")!;
+    expect(card.textContent).toContain("Working toward the goal 2 of 9 turns · 1m 01s · 1.5K tokens");
+    expect(screen.getByText("Fix the total").closest(".inspector-plan")).toBeTruthy();
+  });
+
+  it("shows the title of the session when no goal is set", () => {
     const state = view();
     render(inspector({ ...state, session: { ...state.session, user_goal: "Ship the redesign" } }));
     expect(screen.getByText("Ship the redesign").closest(".goal-card")).toBeTruthy();
