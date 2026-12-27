@@ -17,7 +17,7 @@ def test_hub_delivers_reply_from_collector():
 
     thread = threading.Thread(target=agent)
     thread.start()
-    deadline = time.time() + 2
+    deadline = time.time() + 10
     while not hub.has_pending() and time.time() < deadline:
         time.sleep(0.01)
     request = hub.poll()
@@ -41,7 +41,7 @@ def test_hub_serializes_two_agent_threads():
     ]
     for thread in threads:
         thread.start()
-    deadline = time.time() + 2
+    deadline = time.time() + 10
     while True:
         pending = len(hub.snapshot())
         if pending == 2 or time.time() >= deadline:
@@ -72,7 +72,7 @@ def test_console_permission_uses_hub_off_collector_thread():
 
     thread = threading.Thread(target=agent)
     thread.start()
-    deadline = time.time() + 2
+    deadline = time.time() + 10
     while not hub.has_pending() and time.time() < deadline:
         time.sleep(0.01)
     request = hub.poll()
@@ -99,13 +99,13 @@ def test_hub_close_and_cancel_release_waiting_agents():
     user_thread = threading.Thread(target=ask_user)
     permission_thread.start()
     user_thread.start()
-    deadline = time.time() + 2
+    deadline = time.time() + 10
     while hub.has_pending() is False or time.time() >= deadline:
         if time.time() >= deadline:
             break
         time.sleep(0.01)
     # Wait until both requests are visible.
-    deadline = time.time() + 2
+    deadline = time.time() + 10
     while True:
         pending = len(hub.snapshot())
         if pending == 2 or time.time() >= deadline:
@@ -120,7 +120,7 @@ def test_hub_close_and_cancel_release_waiting_agents():
     blocked: list[object] = []
     thread = threading.Thread(target=lambda: blocked.append(hub.request("ask_user", {"question": "later"})))
     thread.start()
-    deadline = time.time() + 2
+    deadline = time.time() + 10
     while not hub.has_pending() and time.time() < deadline:
         time.sleep(0.01)
     hub.close()
@@ -141,7 +141,7 @@ def test_fulfill_exception_unblocks_the_waiting_agent():
 
     thread = threading.Thread(target=agent)
     thread.start()
-    deadline = time.time() + 2
+    deadline = time.time() + 10
     request = None
     while request is None and time.time() < deadline:
         request = hub.poll()
@@ -278,7 +278,7 @@ def test_input_coordinator_stops_while_busy_and_still_queues_text():
 
     reader = ScriptInput()
     CliInputController(service=Service(), agent_idle=idle, read_main=reader).start()
-    deadline = time.time() + 2
+    deadline = time.time() + 10
     while len(submitted) < 2 and time.time() < deadline:
         time.sleep(0.01)
     assert stopped

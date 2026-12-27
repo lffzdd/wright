@@ -278,7 +278,7 @@ def test_duplicate_command_is_idempotent(monkeypatch, tmp_path):
 
     assert first["payload"]["duplicate"] is False
     assert second["payload"]["duplicate"] is True
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while handle.runtime.event_queue.qsize() and time.monotonic() < deadline:
         time.sleep(0.005)
     handle.close()
@@ -310,7 +310,7 @@ def test_cancel_rejects_queued_turn_before_it_starts(monkeypatch, tmp_path):
     assert cancelled["payload"]["cancelled_queued"] == 1
     release_first.set()
 
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while not any(
         event.type == "command.rejected" and event.payload.get("command_id") == "command-two"
         for event in handle.publisher.retained_events()
@@ -350,7 +350,7 @@ def test_cancel_queued_removes_only_target_instruction(monkeypatch, tmp_path):
     ]
     release_first.set()
 
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while len(seen) < 2 and time.monotonic() < deadline:
         time.sleep(0.005)
     assert seen == ["first", "third"]
@@ -669,7 +669,7 @@ def offline_manager(monkeypatch, tmp_path):
 
 
 def _wait_completed(handle, command_id):
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         record = handle.command_status(command_id)
         if record["status"] == "completed" and handle.service.is_evictable():

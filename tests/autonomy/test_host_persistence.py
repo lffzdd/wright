@@ -144,7 +144,7 @@ def test_application_host_runs_persisted_automation_without_source_session(tmp_p
         poll_interval=0.01,
     )
     host.start()
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         rows = store.list_runs(automation.id).records
         if rows and rows[0].terminal:

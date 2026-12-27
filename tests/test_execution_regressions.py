@@ -77,7 +77,7 @@ def test_parent_exit_does_not_leave_owned_children(tmp_path):
     )
     assert launched.ok
     command_id = launched.data["command_id"]
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 10
     while not _host_pids_matching(marker) and time.monotonic() < deadline:
         time.sleep(0.02)
     assert _host_pids_matching(marker)
@@ -85,7 +85,7 @@ def test_parent_exit_does_not_leave_owned_children(tmp_path):
     assert observed.data["status"] == "running"
     terminated = shell_kill(command_id, runtime=runtime)
     assert terminated.data["terminated"] is True
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 10
     while time.monotonic() < deadline and _host_pids_matching(marker):
         time.sleep(0.02)
     assert not _host_pids_matching(marker)

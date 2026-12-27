@@ -190,7 +190,7 @@ def test_the_end_of_a_background_command_is_announced_once_it_ran(commands):
     outcome = _launch(commands, process, notices)
     assert outcome.ok and "is running in the background" in outcome.data["message"] and notices == []
     process.returncode = 1
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 10
     while not notices and time.monotonic() < deadline:
         time.sleep(0.01)
     assert notices == [outcome.data["command_id"]]

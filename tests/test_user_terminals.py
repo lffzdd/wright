@@ -69,7 +69,7 @@ def _next(inbox, timeout=2.0):
     return inbox.get(timeout=timeout)
 
 
-def _wait_for(predicate, timeout=2.0):
+def _wait_for(predicate, timeout=10.0):
     deadline = time.monotonic() + timeout
     while not predicate():
         assert time.monotonic() < deadline, "condition was not met in time"

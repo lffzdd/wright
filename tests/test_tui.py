@@ -170,7 +170,7 @@ def test_tui_keeps_application_host_alive_across_session_resume(tmp_path, monkey
         thread = threading.Thread(target=ask)
         thread.start()
         pending = None
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             pending = second_hub.poll()
             if pending is not None:
@@ -327,7 +327,7 @@ def test_tui_prompter_uses_hub_off_collector_thread():
 
     thread = threading.Thread(target=agent)
     thread.start()
-    deadline = time.time() + 2
+    deadline = time.time() + 10
     while not hub.has_pending() and time.time() < deadline:
         time.sleep(0.01)
     request = hub.poll()

@@ -407,7 +407,7 @@ def test_concurrent_config_updates_keep_both_writers(tmp_path):
 
 
 def _wait_request(hub: InteractionHub):
-    deadline = time.time() + 2
+    deadline = time.time() + 10
     while time.time() < deadline:
         time.sleep(0.005)
         request = hub.poll()

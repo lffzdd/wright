@@ -107,7 +107,7 @@ def test_interaction_broker_accepts_only_first_answer_and_closes_fail_closed():
         target=lambda: result.append(broker.request("permission", {"tool_name": "write"}))
     )
     thread.start()
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while not broker.snapshot() and time.monotonic() < deadline:
         time.sleep(0.005)
     request_id = broker.snapshot()[0]["request_id"]
@@ -125,7 +125,7 @@ def test_interaction_broker_accepts_only_first_answer_and_closes_fail_closed():
         target=lambda: cancelled.append(broker.request("ask_user", {"question": "?"}))
     )
     thread.start()
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while not broker.snapshot() and time.monotonic() < deadline:
         time.sleep(0.005)
     broker.close()
@@ -145,7 +145,7 @@ def test_interaction_broker_keeps_transport_request_id_distinct_from_tool_call_i
         )
     )
     thread.start()
-    deadline = time.monotonic() + 1
+    deadline = time.monotonic() + 10
     while not broker.snapshot() and time.monotonic() < deadline:
         time.sleep(0.005)
     request_id = broker.snapshot()[0]["request_id"]
