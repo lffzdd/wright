@@ -1,7 +1,9 @@
-import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, ShieldCheck, ShieldWarning, Square, Warning } from "@phosphor-icons/react";
+import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GearSix, GitFork, Lightning, Paperclip, ShieldCheck, ShieldWarning, Square, Warning } from "@phosphor-icons/react";
 import { FormEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelOverview } from "../../types";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
+import type { Effort } from "./effort";
+import { EffortSlider } from "./EffortSlider";
 import { buildComposerModelMenu, modelTriggerLeading } from "./buildModelMenu";
 import { api } from "../../api";
 import { formatShortcut } from "../../app/shortcuts";
@@ -109,7 +111,7 @@ export function Composer({
   onManageModels?: () => void;
   onModel?: (model: string) => void;
   /** Left out when the model has no reasoning effort to set. */
-  effort?: ReasoningEffort;
+  effort?: Effort;
   onEffort?: (effort: ReasoningEffort) => void;
   onPolicy?: (body: { interaction_mode?: string; permission_mode?: string }) => Promise<void>;
   /** Opens the rules and grants behind the permission mode. */
@@ -256,12 +258,13 @@ export function Composer({
   const offline = connection === "disconnected" || connection === "reconnecting" || connection === "closed";
   const composerMode = interactionMode === "agent" ? "auto" : interactionMode;
   const modelMenuItems = useMemo(
-    () => (onModel ? buildComposerModelMenu(models, currentModel, modelOverview, tr, onModel, onManageModels,
-      effort && onEffort ? { current: effort, pick: onEffort } : undefined) : []),
-    [models, currentModel, modelOverview, tr, onModel, onManageModels, effort, onEffort],
+    () => (onModel ? buildComposerModelMenu(models, currentModel, modelOverview, tr, onModel) : []),
+    [models, currentModel, modelOverview, tr, onModel],
   );
   const modelRow = resolveCatalogModel(modelOverview, currentModel);
   const modelTitle = modelRow ? `${modelRow.providerName} · ${modelRow.ref}` : currentModel;
+  const level = effort && effort.current !== "default" ? tr(`web.setting.choice.llm.reasoning_effort.${effort.current}`) : "";
+  const modelLabel = [modelRow?.name ?? currentModel, level].filter(Boolean).join(" · ");
   let placeholderKey = "web.message_placeholder";
   if (waitingQuestion) placeholderKey = "web.queue_while_question_placeholder";
   else if (running) placeholderKey = "web.queue_placeholder";
@@ -364,9 +367,11 @@ export function Composer({
         actions={onPermissionPanel && ["separator", { label: tr("web.permissions.open_panel"), onSelect: onPermissionPanel }]} />}
       {executionMode === "host" && <span className="composer-host pill" title={tr("web.execution.host_help")}><ShieldWarning size={13} weight="fill" aria-hidden="true" /><span className="composer-host-label">{tr("web.execution_short.host")}</span></span>}
       {onModel && <Select className="select composer-pill pill select-model" ariaLabel={tr("web.model")} value={currentModel}
-        valueLabel={(modelRow?.name ?? currentModel) || tr("web.model_choose")} title={modelTitle}
+        valueLabel={modelLabel || tr("web.model_choose")} title={modelTitle}
         leading={modelTriggerLeading(modelOverview, currentModel)}
-        placement="above" wide menuHeader={tr("web.model_menu_h")} menuItems={modelMenuItems} onChange={onModel} />}
+        placement="above" wide menuHeader={tr("web.model_menu_h")} menuItems={modelMenuItems} onChange={onModel}
+        menuHeaderAction={onManageModels && { label: tr("web.settings.manage_models"), icon: <GearSix size={14} />, onSelect: onManageModels }}
+        menuFooter={effort && onEffort && <EffortSlider effort={effort} pick={onEffort} />} />}
       {!onModel && currentModel && <span className="composer-model-static pill">{currentModel}</span>}
       <span className="spacer" />
       {context && <span className="ctx-btn">{context}</span>}

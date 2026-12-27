@@ -127,10 +127,10 @@
 .files-preview .file-document {
   flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 24px; font-size: var(--text-sm); line-height: var(--leading-body);
 }
-.files-preview .file-picture { display: block; min-height: 0; overflow: auto; }
+.files-preview .file-picture { display: block; min-height: 0; overflow: auto; padding: 16px; }
 .files-preview .file-picture img {
   display: block; max-width: 100%; margin: 0 auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
-  background: var(--bg-card);
+  background: repeating-conic-gradient(var(--bg-card-hover) 0 25%, var(--bg-card) 0 50%) 0 0 / 16px 16px;
 }
 .files-preview .cv-body { padding: 10px 0 20px; }
 .files-preview .cv-src { padding: 0 14px; }
@@ -185,7 +185,16 @@
 
 .files-filter-clear:hover { background: var(--files-hover); color: var(--text-primary); }
 
-.files-preview .crumb-path { font: var(--text-xs) var(--font-mono); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-preview .crumb-path { display: flex; font: var(--text-xs) var(--font-mono); color: var(--text-2); white-space: nowrap; }
+.crumb-path > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.crumb-path > .crumb-dir { flex: 0 1000 auto; color: var(--text-3); }
+.crumb-path > .crumb-name { flex: 0 1 auto; }
+.file-lines-bar, .file-pages {
+  flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 12px;
+  border-top: 1px solid var(--border-subtle); background: var(--bg-sunken); font-size: var(--text-xs); color: var(--text-2);
+}
+.file-lines-bar .grow, .file-pages .grow { flex: 1; min-width: 0; }
+.file-lines-bar .text-button { display: inline-flex; align-items: center; gap: 5px; }
 
 .cv-panel { flex: 1 1 auto; min-height: 120px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
 
@@ -237,6 +246,7 @@
 .files-preview .cv { --cv-bg: var(--bg-panel); background: var(--cv-bg); font: var(--text-xs)/1.65 var(--font-mono); }
 
 .files-preview .cv-num { padding: 0 10px 0 12px; border-right: 1px solid var(--border); background: var(--cv-bg); color: var(--text-3); }
+.files-preview .cv-marked .cv-num { background: color-mix(in srgb, var(--accent) 14%, var(--cv-bg)); }
 
 .files-preview .hint, .files-preview .form-error, .files-preview .empty-small { margin: 0; padding: 10px 12px; }
 

@@ -28,7 +28,7 @@ export function DiagramBlock({ code, ready }: { code: string; ready: boolean }) 
       picture={asText ? undefined : <div className="diagram">
         <img src={picture.src} width={picture.width} height={picture.height} alt={name} />
       </div>} />
-    {large && <ImageLightbox images={[{ src: picture.large, filename: name }]} index={0}
+    {large && <ImageLightbox images={[{ src: picture.large, filename: name, saveAs: `${tr("web.diagram.file")}.svg` }]} index={0}
       onIndex={() => undefined} onClose={() => setLarge(false)} />}
   </>;
 }

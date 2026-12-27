@@ -41,7 +41,7 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
     !ctx.providersFirst && connection,
     ...secondaryKeys.map((key) => roleEntry(ctx, key, overview, main, "model_roles")),
     effort && ctx.row(effort.key, {
-      showMenu: false, control: (props) => <ReasoningEffort item={effort} {...props} />,
+      showMenu: false, control: (props) => <ReasoningEffort item={effort} levels={main?.efforts} {...props} />,
     }, "reasoning"),
     output && ctx.row(output.key, {
       showMenu: false, control: (props) => <OutputLimit item={output} {...props} />,
@@ -113,11 +113,15 @@ function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | u
   }, group);
 }
 
-function ReasoningEffort({ item, label, disabled, apply }: ControlProps & { item: RuntimeSetting }) {
+/** The levels of the main model, or the ones most models share when it has none of its own. */
+function ReasoningEffort({ item, levels, label, disabled, apply }: ControlProps & {
+  item: RuntimeSetting; levels?: string[];
+}) {
   const tr = useT();
+  const offered = new Set(["default", ...(levels?.length ? levels : ["low", "medium", "high"]), display(item.value)]);
   return <SegmentedControl className="reasoning-segments" ariaLabel={label} disabled={disabled}
     value={display(item.value)}
-    options={item.choices.map((value) => {
+    options={item.choices.filter((value) => offered.has(value)).map((value) => {
       const title = choiceLabel(tr, item.key, value);
       return { value, title, ariaLabel: title, label: value === "default" ? tr("web.models.effort_default") : title };
     })}

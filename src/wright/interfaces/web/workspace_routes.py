@@ -436,11 +436,11 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
 
     @router.get("/sessions/{session_id}/file")
     def session_file(
-        session_id: str, request: Request, path: str, project_id: str | None = None,
+        session_id: str, request: Request, path: str, project_id: str | None = None, known: str = "",
     ) -> dict[str, Any]:
         require(request)
         root, _owner = _read_root(manager, session_id, project_id)
-        return _files(root, path, listing=False)
+        return _files(root, path, listing=False, known=known)
 
     @router.post("/sessions/{session_id}/file/open")
     def open_session_file(session_id: str, body: OpenFileBody, request: Request) -> dict[str, Any]:
@@ -766,11 +766,11 @@ def resolve_project_root(manager: RuntimeManager, registered_id: str) -> Path:
         raise HTTPException(status_code=404, detail=error_detail(exc)) from exc
 
 
-def _files(root: Path, path: str, *, listing: bool) -> dict[str, Any]:
+def _files(root: Path, path: str, *, listing: bool, known: str = "") -> dict[str, Any]:
     try:
         if listing:
             return list_directory(root, path)
-        return read_text(root, path)
+        return read_text(root, path, known)
     except PathRejected as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

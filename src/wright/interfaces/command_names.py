@@ -50,7 +50,7 @@ def session_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/cancel", t("tui.command.cancel"), "/cancel [NUMBER]"),
         SlashCommand("/rewind", t("tui.command.rewind"), "/rewind [NUMBER [files|chat]]"),
         SlashCommand("/model", t("tui.command.model"), "/model [name]"),
-        SlashCommand("/effort", t("tui.command.effort"), "/effort [default|low|medium|high|max]"),
+        SlashCommand("/effort", t("tui.command.effort"), "/effort [default|low|medium|high|xhigh|max]"),
         SlashCommand("/mode", t("tui.command.mode"), "/mode agent|plan|ask"),
         SlashCommand("/permission", t("tui.command.permission"), "/permission default|acceptEdits|auto|plan|bypass"),
         SlashCommand("/start", t("tui.command.start"), "/start [acceptEdits|auto|bypass]"),

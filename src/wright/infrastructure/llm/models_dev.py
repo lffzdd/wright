@@ -14,6 +14,7 @@ from ...domain.model.llm.metadata import (
     ModelCapability,
     ModelMetadata,
 )
+from ...domain.model.llm.model_names import known_efforts
 from ...domain.model.llm.pricing import ModelPrice
 
 # Loaded by the first request sent from here.
@@ -177,6 +178,7 @@ def _parse_model(item: Mapping[str, Any]) -> ModelMetadata | None:
         price=price,
         capabilities=capabilities,
         release_date=release_date,
+        efforts=_parse_efforts(item),
     )
     return None if metadata.is_empty() else metadata
 
@@ -254,6 +256,17 @@ def _parse_capabilities(item: Mapping[str, Any]) -> tuple[ModelCapability, ...] 
     if item.get("reasoning") is True:
         caps.append("reasoning")
     return tuple(caps)
+
+
+def _parse_efforts(item: Mapping[str, Any]) -> tuple[str, ...] | None:
+    if item.get("reasoning") is False:
+        return ()
+    options = item.get("reasoning_options")
+    if not isinstance(options, list):
+        return None
+    # The others ("toggle", "budget_tokens") are switched by fields of each provider's own.
+    values = [option.get("values") for option in options if isinstance(option, Mapping) and option.get("type") == "effort"]
+    return known_efforts(value for listed in values if isinstance(listed, list) for value in listed)
 
 
 def _parse_date(value: Any) -> str:

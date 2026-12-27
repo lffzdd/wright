@@ -3,6 +3,7 @@ import { composerConnection } from "../../app/browser";
 import type { SideChat } from "../../app/useSideChat";
 import { useT } from "../../i18n";
 import type { ViewState } from "../../types";
+import { effortOf } from "../composer/effort";
 import { Composer } from "../composer/Composer";
 import { hasDraftContent } from "../composer/draft";
 import { RunStatus } from "../composer/RunStatus";
@@ -37,7 +38,7 @@ function SideComposer({ chat, state, settings }: { chat: SideChat; state: ViewSt
       mcpServers={state.mcp_servers} executionMode={session.execution_mode ?? "sandbox"}
       models={settings.models} currentModel={session.model ?? ""} modelOverview={settings.modelOverview}
       onManageModels={settings.onManageModels} onModel={chat.changeModel}
-      effort={session.takes_effort ? session.reasoning_effort : undefined} onEffort={chat.changeEffort}
+      effort={effortOf(session)} onEffort={chat.changeEffort}
       placeholder={tr("web.aside.placeholder")}
       context={typeof breakdown?.total === "number" && <ContextRing
         total={breakdown.calibrated_used ?? breakdown.used ?? breakdown.total} limit={breakdown.limit} />} />

@@ -36,8 +36,12 @@ export function hasDraftContent(draft: Draft): boolean {
   );
 }
 
-/** The draft with a project file attached; a file already there is not added twice. */
-export function withFileReference(draft: Draft, path: string, projectId: string): Draft {
+/** The draft with a project file attached, once; `lines` are named in the text instead, for the Agent to read. */
+export function withFileReference(draft: Draft, path: string, projectId: string, lines?: string): Draft {
+  if (lines) {
+    const before = draft.prompt && !/\s$/.test(draft.prompt) ? `${draft.prompt} ` : draft.prompt;
+    return { ...draft, prompt: `${before}\`${path}:${lines}\` ` };
+  }
   const references = draft.references ?? [];
   if (references.some((item) => item.path === path)) return draft;
   const name = path.split("/").pop() || path;

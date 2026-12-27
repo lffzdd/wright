@@ -1,3 +1,4 @@
+import { modelFields } from "../components/composer/effort";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { api, ApiError } from "../api";
 import { useT } from "../i18n";
@@ -85,6 +86,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
         });
         sessionId = created.session.session_id;
         bind(sessionId);
+        if (drafts.draftPolicy.effort) await api.setEffort(sessionId, drafts.draftPolicy.effort);
       }
       if (!sessionId) return "rejected";
       updateDraft(owner, (item) => ({ ...item, reason: tr("web.sending_message") }));
@@ -136,10 +138,10 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     const generation = epoch.current;
     if (!sessionId) return;
     try {
-      const { takes_effort } = await api.setModel(sessionId, model);
+      const changed = modelFields(await api.setModel(sessionId, model));
       if (epoch.current !== generation) return;
       setState((current) => current && current.session.session_id === sessionId
-        ? { ...current, session: { ...current.session, model, takes_effort } }
+        ? { ...current, session: { ...current.session, ...changed, model } }
         : current);
       refreshLater();
     } catch (error) {

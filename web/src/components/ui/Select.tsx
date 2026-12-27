@@ -11,7 +11,7 @@ function toMenuItems(options: SelectOption[], value: string, onChange: (value: s
     onSelect: () => { if (option.value !== value) onChange(option.value); },
   }));
 }
-import { MenuPopover, rectOf, type Anchor, type MenuEntry } from "./Menu";
+import { MenuPopover, rectOf, type Anchor, type MenuEntry, type MenuHeaderAction } from "./Menu";
 import type { MenuPlacement } from "./menuPosition";
 
 export type SelectOption = { value: string; label: string; hint?: string; icon?: ReactNode; disabled?: boolean };
@@ -19,7 +19,7 @@ export type SelectOption = { value: string; label: string; hint?: string; icon?:
 /** Styled replacement for a native `<select>`: a trigger button plus the shared floating menu. */
 export function Select({
   value, options = [], onChange, ariaLabel, labelledBy, title, disabled = false,
-  className = "", wide = false, placeholder, actions = [], menuHeader,
+  className = "", wide = false, placeholder, actions = [], menuHeader, menuHeaderAction, menuFooter,
   align = "start", placement = "auto", matchWidth = false, menuItems, valueLabel, leading,
 }: {
   value: string;
@@ -34,6 +34,8 @@ export function Select({
   placeholder?: string;
   actions?: MenuEntry[];
   menuHeader?: string;
+  menuHeaderAction?: MenuHeaderAction;
+  menuFooter?: ReactNode;
   align?: "start" | "end";
   placement?: MenuPlacement;
   matchWidth?: boolean | "exact";
@@ -81,6 +83,8 @@ export function Select({
       anchorRef={trigger}
       align={align}
       header={menuHeader}
+      headerAction={menuHeaderAction}
+      footer={menuFooter}
       placement={placement}
       matchWidth={matchWidth}
       wide={wide}

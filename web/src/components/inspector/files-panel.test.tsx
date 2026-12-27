@@ -89,7 +89,7 @@ describe("Files used in this session", () => {
   it("keeps the tree first and switches to the used files from the header", async () => {
     await openFiles(used());
     expect(screen.queryByRole("region", { name: "Used in this session" })).toBeNull();
-    expect(screen.getByRole("radio", { name: "project" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "All files" }).getAttribute("aria-checked")).toBe("true");
     sessionView();
     expect(screen.queryByRole("tree")).toBeNull();
     const rows = sessionRows();
@@ -98,7 +98,7 @@ describe("Files used in this session", () => {
     expect(rows[0].querySelector(".badge.M")).toBeTruthy();
     expect(rows[0].querySelector(".muted")?.textContent).toBe("read_file · edit_file");
     expect(rows[1].querySelector(".muted")?.textContent).toBe("read_file ×2");
-    fireEvent.click(screen.getByRole("radio", { name: "project" }));
+    fireEvent.click(screen.getByRole("radio", { name: "All files" }));
     expect(screen.getByRole("tree")).toBeTruthy();
   });
 
@@ -129,7 +129,8 @@ describe("Files used in this session", () => {
     sessionView();
     fireEvent.click(pathButton("README.md"));
     expect(await screen.findByText("hello")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Jump to this call" }));
+    fireEvent.click(screen.getByRole("button", { name: "More for this file" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Jump to this call/ }));
     expect(showCall).toHaveBeenCalledWith("call-read");
   });
 
@@ -138,7 +139,7 @@ describe("Files used in this session", () => {
     sessionView();
     fireEvent.click(pathButton("src/"));
     expect(await screen.findByRole("treeitem", { name: /a.ts/ })).toBeTruthy();
-    expect(screen.getByRole("radio", { name: "project" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "All files" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.queryByRole("region", { name: "Content preview" })).toBeNull();
   });
 
@@ -447,5 +448,56 @@ describe("Markdown files", () => {
   it("keep their front matter apart", () => {
     expect(documentText("---\nname: pr\n---\nBody")).toBe("```yaml\nname: pr\n```\n\nBody");
     expect(documentText("Body\n\n---\n\nMore")).toBe("Body\n\n---\n\nMore");
+  });
+});
+
+describe("An open file", () => {
+  const openA = async (content: string, onReference?: (path: string, lines?: string) => void) => {
+    const read = vi.spyOn(api, "file")
+      .mockResolvedValue({ path: "src/a.ts", content, binary: false, version: "1" });
+    render(<Inspector state={view()} sessionId={sid} open close={() => undefined} onReference={onReference} />);
+    openPanel("files");
+    fireEvent.click(await screen.findByRole("treeitem", { name: /src/ }));
+    fireEvent.click(await screen.findByRole("treeitem", { name: /a.ts/ }));
+    await waitFor(() => expect(document.querySelector(".files-preview .cv-row")).toBeTruthy());
+    return read;
+  };
+
+  it("follows changes on disk and asks only for a newer version", async () => {
+    const read = await openA("one");
+    read.mockResolvedValue({ path: "src/a.ts", content: "", binary: false, version: "1", unchanged: true });
+    fireEvent(document, new Event("visibilitychange"));
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith(sid, "src/a.ts", undefined, "1"));
+    expect(screen.getByText("one")).toBeTruthy();
+    read.mockResolvedValue({ path: "src/a.ts", content: "two", binary: false, version: "2" });
+    await waitFor(() => {
+      fireEvent(document, new Event("visibilitychange"));
+      expect(screen.getByText("two")).toBeTruthy();
+    });
+  });
+
+  it("names the lines picked by their numbers in the message", async () => {
+    const onReference = vi.fn();
+    await openA("one\ntwo\nthree\nfour", onReference);
+    const numbers = document.querySelectorAll(".files-preview .cv-num");
+    fireEvent.mouseDown(numbers[1]);
+    fireEvent.mouseDown(numbers[2], { shiftKey: true });
+    expect([...document.querySelectorAll(".cv-marked .cv-num")].map((node) => node.textContent)).toEqual(["2", "3"]);
+    fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
+    expect(onReference).toHaveBeenCalledWith("src/a.ts", "2-3");
+    expect(document.querySelector(".cv-marked")).toBeNull();
+  });
+
+  it("shows a long file a page at a time and says when only its beginning was sent", async () => {
+    vi.spyOn(api, "file").mockResolvedValue({ path: "src/a.ts", binary: false, truncated: true, size: 5 * 1024 * 1024,
+      content: Array.from({ length: 4002 }, (_, index) => `line ${index + 1}`).join("\n") });
+    await openFiles();
+    fireEvent.click(screen.getByRole("treeitem", { name: /src/ }));
+    fireEvent.click(await screen.findByRole("treeitem", { name: /a.ts/ }));
+    expect(await screen.findByText("Lines 1–4000 of 4002")).toBeTruthy();
+    expect(screen.getByText(/only its beginning is shown/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Later lines" }));
+    expect(screen.getByText("line 4002")).toBeTruthy();
+    expect(screen.queryByText("line 4000")).toBeNull();
   });
 });

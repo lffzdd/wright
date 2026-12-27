@@ -147,6 +147,12 @@ function Table({ children }: Props<"table">) {
   return <div className="table-scroll"><table>{children}</table></div>;
 }
 
+/** A cell with a sentence in it keeps a readable width; columns of numbers would squeeze it to a few letters. */
+function Cell({ node, children, ...props }: Props<"td">) {
+  const long = node !== undefined && textOf(node).length > 12;
+  return <td {...props} className={long ? "long" : undefined}>{children}</td>;
+}
+
 export const MARKDOWN_ELEMENTS: Components = {
-  a: Link, code: CodeOrFormula, img: Picture, input: TaskMark, pre: Pre, table: Table,
+  a: Link, code: CodeOrFormula, img: Picture, input: TaskMark, pre: Pre, table: Table, td: Cell,
 };

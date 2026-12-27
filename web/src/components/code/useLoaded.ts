@@ -16,7 +16,8 @@ export function loadOnce<T>(loader: Loader<T>): Promise<T> {
 export function useLoaded<T>(loader: Loader<T>): T | undefined {
   const [, setLoaded] = useState(loader.loaded !== undefined);
   useEffect(() => {
-    if (loader.loaded !== undefined) return;
+    // It may have arrived after this was drawn and before this ran.
+    if (loader.loaded !== undefined) { setLoaded(true); return; }
     let current = true;
     loadOnce(loader).then(() => { if (current) setLoaded(true); }, () => undefined);
     return () => { current = false; };

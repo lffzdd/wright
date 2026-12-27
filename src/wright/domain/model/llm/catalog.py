@@ -35,8 +35,13 @@ from ...gateway.credentials import (
     CredentialKind,
     CredentialSource,
 )
-from .metadata import MetadataCatalog, ModelCapability
-from .model_names import name_and_bare, normalize_model_name, snapshot_family
+from .metadata import MetadataCatalog, ModelCapability, ModelMetadata, merge_metadata
+from .model_names import (
+    effort_levels_by_name,
+    name_and_bare,
+    normalize_model_name,
+    snapshot_family,
+)
 from .providers import PROTOCOLS, SIGN_IN_NAMES, ProviderRegistry, ProviderSpec
 
 CATALOG_CHECKED = "2026-11-18"
@@ -175,6 +180,9 @@ class ModelRoute:
     refreshes: bool = False
     # Whether the model sees images; None when nothing says so.
     sees_images: bool | None = None
+    # The reasoning effort levels it takes, and the one it uses when none is asked for ("" when not published).
+    efforts: tuple[str, ...] = ()
+    default_effort: str = ""
 
 
 ProviderStatus = Literal["ready", "needs_key", "needs_base_url", "disabled"]
@@ -219,6 +227,14 @@ class ModelCatalog:
         )
 
 
+# https://platform.claude.com/docs/en/build-with-claude/effort: these use medium, every other Claude model high.
+_CLAUDE_MEDIUM = frozenset({"claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-haiku-5-5"})
+
+
+def _claude_default_effort(model: str) -> str:
+    return "medium" if snapshot_family(normalize_model_name(model)) in _CLAUDE_MEDIUM else "high"
+
+
 def choose_protocol(route: ModelRoute, requested: str | None) -> str:
     """The protocol a request uses: the route's own unless one was asked for."""
     choice = (requested or "auto").strip().lower()
@@ -250,6 +266,7 @@ class ModelRouter:
         listed_context: Mapping[str, Mapping[str, int]] | None = None,
         metadata: MetadataCatalog | None = None,
         listed_capabilities: Mapping[str, Mapping[str, Iterable[ModelCapability]]] | None = None,
+        listed_metadata: Mapping[str, Mapping[str, ModelMetadata]] | None = None,
     ) -> None:
         self.providers = providers
         self.catalog = catalog or ModelCatalog()
@@ -265,6 +282,10 @@ class ModelRouter:
         self._listed_capabilities = {
             provider_id: {normalize_model_name(name): frozenset(items) for name, items in table.items()}
             for provider_id, table in (listed_capabilities or {}).items()
+        }
+        self._listed_metadata = {
+            provider_id: {normalize_model_name(name): item for name, item in table.items()}
+            for provider_id, table in (listed_metadata or {}).items()
         }
         self._metadata = metadata
         # Model lists fetched from providers, by provider id.
@@ -364,6 +385,20 @@ class ModelRouter:
             return None
         return "vision" in known.capabilities
 
+    def efforts(self, provider: ProviderSpec, model: str, protocol: str) -> tuple[tuple[str, ...], str]:
+        """The reasoning effort levels of a model at this provider, and its default ("" when not published)."""
+        reported = self._listed_metadata.get(provider.id, {}).get(normalize_model_name(model))
+        found = self._metadata.served_by(provider.id, model) if self._metadata is not None else None
+        known = merge_metadata(reported, found)
+        levels = known.efforts
+        if levels is None:
+            # The Messages API has its own field for this, which a gateway need not know.
+            levels = () if protocol == "messages" else effort_levels_by_name(model)
+        default = known.default_effort
+        if not default and provider.id == "anthropic":
+            default = _claude_default_effort(model)
+        return levels, default if default in levels else ""
+
     def resolve(self, ref: str) -> tuple[ProviderSpec, str]:
         """The provider and the API model name of ``ref``."""
         name = ref.strip()
@@ -420,6 +455,8 @@ class ModelRouter:
             secret = self._credentials.secret(provider, credential)
         except CredentialError as exc:
             raise ModelRouteError(str(exc)) from exc
+        protocol = self.protocol(provider, credential, model)
+        efforts, default_effort = self.efforts(provider, model, protocol)
         return ModelRoute(
             ref=ref.strip(),
             model=model,
@@ -427,12 +464,14 @@ class ModelRouter:
             base_url=str(provider.base_url),
             # The OpenAI SDK needs some key even for an endpoint that takes none.
             api_key=secret or "unused",
-            protocol=self.protocol(provider, credential, model),
+            protocol=protocol,
             context_limit=self.context_limit(ref),
             auth=credential.kind,
             fixed_protocol=credential.protocol,
             refreshes=credential.refreshes,
             sees_images=self.sees_images(provider.id, model),
+            efforts=efforts,
+            default_effort=default_effort,
         )
 
     def display_ref(self, provider_id: str, model: str) -> str:

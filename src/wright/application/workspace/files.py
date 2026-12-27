@@ -12,7 +12,7 @@ from pathlib import Path
 from ...core.git import git_command
 
 MAX_LIST_ENTRIES = 500
-MAX_READ_CHARS = 200_000
+MAX_READ_BYTES = 4_000_000
 MAX_PICTURE_BYTES = 40_000_000
 _PICTURES = (
     (b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"),
@@ -111,12 +111,20 @@ def _ignored_names(directory: Path, names: list[str]) -> set[str]:
     return {item for item in result.stdout.split("\0") if item}
 
 
-def read_text(root: Path, relative: str) -> dict[str, object]:
+def read_text(root: Path, relative: str, known: str = "") -> dict[str, object]:
+    """A file's text. ``known`` is the version the caller has; the text is left out while it still holds."""
     path = resolve_inside(root, relative)
     if not path.is_file():
         raise PathRejected("path is not a file")
-    size = path.stat().st_size
-    raw = path.read_bytes()
+    stat = path.stat()
+    size, version = stat.st_size, f"{stat.st_mtime_ns}-{stat.st_size}"
+    if known == version:
+        return {
+            "path": path.relative_to(root.expanduser().resolve()).as_posix(),
+            "binary": False, "version": version, "unchanged": True, "content": "",
+        }
+    with path.open("rb") as file:
+        raw = file.read(MAX_READ_BYTES + 1)
     binary = b"\0" in raw[:8192]
     if binary:
         return {
@@ -124,17 +132,20 @@ def read_text(root: Path, relative: str) -> dict[str, object]:
             "binary": True,
             "truncated": True,
             "size": size,
+            "version": version,
             "content": "",
         }
-    text = raw.decode("utf-8", errors="replace")
-    truncated = len(text) > MAX_READ_CHARS
+    truncated = len(raw) > MAX_READ_BYTES
     if truncated:
-        text = text[:MAX_READ_CHARS]
+        # Whole lines only, so neither a line nor a character is cut in two.
+        raw = raw[:raw.rfind(b"\n", 0, MAX_READ_BYTES) + 1] or raw[:MAX_READ_BYTES]
+    text = raw.decode("utf-8", errors="replace")
     return {
         "path": path.relative_to(root.expanduser().resolve()).as_posix(),
         "binary": False,
         "truncated": truncated,
         "size": size,
+        "version": version,
         "line_count": text.count("\n") + (0 if text.endswith("\n") or not text else 1),
         "content": text,
     }
@@ -157,4 +168,4 @@ def picture(root: Path, relative: str) -> tuple[Path, str]:
     raise PathRejected("path is not a picture")
 
 
-__all__ = ["MAX_LIST_ENTRIES", "MAX_READ_CHARS", "PathRejected", "list_directory", "picture", "read_text", "resolve_inside"]
+__all__ = ["MAX_LIST_ENTRIES", "MAX_READ_BYTES", "PathRejected", "list_directory", "picture", "read_text", "resolve_inside"]

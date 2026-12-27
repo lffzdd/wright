@@ -54,6 +54,12 @@
 - 什么时候做：换默认模型，或考虑按任务难度自动提高推理强度时
 - 相关：`src/wright/infrastructure/tools/plan_tools.py`、`src/wright/domain/policy/verifier.py`
 
+### 只能开关思考、或按 token 数控制思考的模型还不能调
+- 现状：模型菜单的思考强度只支持分档位的模型。models.dev 里还有两类：只有开和关（`toggle`），以及用 token 预算控制（`budget_tokens`），例如 Qwen、GLM、Kimi 的部分模型。它们现在不显示滑块，按厂商默认运行
+- 为什么没做：各家用的请求字段不同，要逐家核对文档并用真实请求验证
+- 什么时候做：有人常用这类模型并想关掉或加大思考时
+- 相关：`src/wright/infrastructure/llm/models_dev.py` 的 `_parse_efforts`、`src/wright/infrastructure/llm/llm.py`
+
 ### 完成前不强制检查是否跑过测试
 - 现状：改了代码没跑测试也能结束，只有系统提示要求先检查。2026-12-22 核对编程评测的 50 次 luna 运行，每次都主动跑了检查，跑不了的也如实说明
 - 为什么没做：没有数据说明需要，强制检查只会多花步数。评测题的提示里给了测试命令，所以这个结论偏乐观

@@ -14,6 +14,17 @@ it("keeps what was typed before the project was known", () => {
   expect(result.current.draftFor(LOCAL_DRAFT).prompt).toBe("");
 });
 
+it("keeps a key pressed just as the project arrives", () => {
+  const { result } = renderHook(() => useDrafts());
+
+  act(() => {
+    result.current.adoptLocalDraft("draft:p");
+    result.current.updateDraft(LOCAL_DRAFT, (draft) => ({ ...draft, prompt: "typed early" }));
+  });
+
+  expect(result.current.draftFor("draft:p").prompt).toBe("typed early");
+});
+
 it("persists unsent drafts across remounts and clears them on reset", () => {
   const first = renderHook(() => useDrafts());
   act(() => first.result.current.updateDraft("s-1", (draft) => ({ ...draft, prompt: "keep me", command: "/plan" })));

@@ -81,6 +81,16 @@ def agent_failure_text(event: Mapping[str, Any]) -> str:
     )
 
 
+def effort_options(summary: Mapping[str, Any]) -> list[tuple[str, str, str]]:
+    """Value, name and hint of each effort the session's model can be set to."""
+    default = summary.get("default_effort")
+    hint = t("effort.hint.default_is", effort=t(f"effort.name.{default}")) if default else t("effort.hint.default")
+    return [
+        ("default", t("effort.name.default"), hint),
+        *((level, t(f"effort.name.{level}"), t(f"effort.hint.{level}")) for level in summary["effort_levels"]),
+    ]
+
+
 def effort_notice(state: Mapping[str, object]) -> str:
     """What ``/effort`` answers, in the CLI and the TUI."""
     return t(

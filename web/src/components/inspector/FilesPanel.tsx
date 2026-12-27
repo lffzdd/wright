@@ -10,6 +10,7 @@ import { FilePreview } from "./FilePreview";
 import { FilesSplit } from "./FilesSplit";
 import { FileSearchResults, type SearchResults } from "./FileSearchResults";
 import { SessionFileList } from "./SessionFileList";
+import type { ReadFile } from "./useFileContent";
 import { FileIcon, TreeSkeleton } from "./fileIcons";
 import {
   absolutePath, accessKind, CACHE_NAMES, chainOf, isCachePath, isWorkUse, sortEntries, treeKind, treeLetter,
@@ -47,7 +48,7 @@ export function FilesPanel({
   accessedFiles: AccessedFile[];
   accessCounts: Record<string, number>;
   readTree: (path: string) => Promise<{ entries: TreeEntry[] }>;
-  readFile: (path: string) => Promise<{ content: string; binary?: boolean; picture?: string }>;
+  readFile: ReadFile;
   searchFiles: (query: string) => Promise<Array<{ path: string }>>;
   filePath: string;
   /** Gives a file a tab of its own; a double click on its row asks for it too. */
@@ -66,7 +67,7 @@ export function FilesPanel({
   /** Scrolls the conversation to a tool call. */
   showCall?: (callId: string) => void;
   /** Adds the open file as a composer @-reference. */
-  onReference?: (path: string) => void;
+  onReference?: (path: string, lines?: string) => void;
 }) {
   const tr = useT();
   const [branches, setBranches] = useState<Record<string, Branch>>({});
@@ -372,7 +373,7 @@ export function FilesPanel({
           ? <SegmentedControl className="files-view-switch" value={sessionView ? "session" : "tree"} ariaLabel={tr("web.files.view")}
             onChange={(next) => { setReturnFromReveal(null); setView(next); }}
             options={[
-              { value: "tree", label: projectName || tr("web.files.project"), title: tr("web.files.project") },
+              { value: "tree", label: tr("web.files.view.all"), title: projectName || tr("web.files.project") },
               { value: "session", label: `${tr("web.files.view.session")} ${sessionFiles.length}`, title: tr("web.files.session") },
             ]} />
           : <b className="files-project-name" title={projectName}>{projectName || tr("web.files.project")}</b>}

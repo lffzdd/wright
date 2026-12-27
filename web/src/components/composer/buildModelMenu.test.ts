@@ -20,28 +20,13 @@ const overview: ModelOverview = {
 describe("buildComposerModelMenu", () => {
   const tr = (key: string) => key;
 
-  it("groups by provider and adds manage action", () => {
+  it("groups by provider", () => {
     const pick = vi.fn();
-    const openSettings = vi.fn();
-    const items = buildComposerModelMenu(["gpt-4o"], "gpt-4o", overview, tr, pick, openSettings);
+    const items = buildComposerModelMenu(["gpt-4o"], "gpt-4o", overview, tr, pick);
     expect(items.some((row) => typeof row === "object" && "section" in row && row.section === "OpenAI")).toBe(true);
     const row = items.find((entry): entry is Extract<MenuEntry, { label: string }> => isRow(entry) && entry.label === "GPT-4o");
     expect(row).toBeDefined();
     expect(row!.hint).toBe("128K web.model_menu.ctx · $2.5 / $10");
-    const tail = items.at(-1);
-    expect(tail && isRow(tail) && tail.label).toBe("web.settings.manage_models");
-    expect(openSettings).not.toHaveBeenCalled();
-  });
-
-  it("offers the reasoning effort of this conversation when the model takes one", () => {
-    const pick = vi.fn();
-    const rows = (effort?: Parameters<typeof buildComposerModelMenu>[6]) =>
-      buildComposerModelMenu(["gpt-4o"], "gpt-4o", overview, tr, vi.fn(), undefined, effort).filter(isRow);
-    expect(rows().map((row) => row.label)).toEqual(["GPT-4o"]);
-    const efforts = rows({ current: "high", pick }).slice(1);
-    expect(efforts.filter((row) => row.checked).map((row) => row.label)).toEqual(["web.setting.choice.llm.reasoning_effort.high"]);
-    efforts.at(-1)?.onSelect?.();
-    expect(pick).toHaveBeenCalledWith("max");
   });
 
   it("groups models the catalog does not know under their provider prefix", () => {

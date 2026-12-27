@@ -46,15 +46,24 @@ export function QuotePopover({ onQuote }: { onQuote: (quote: Quote, target: Quot
     let timer: number | undefined;
     const look = (event: Event) => {
       if (box.current?.contains(event.target as Node)) return;
+      if (event instanceof KeyboardEvent && event.key === "Escape") return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => setSelected(selectedText()));
     };
     const hide = () => setSelected(null);
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !box.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+    };
     // New output moves the text along while the reader still decides.
     const follow = () => setSelected(scrolledTo);
     const hideWhenGone = () => { if (window.getSelection()?.isCollapsed) hide(); };
     document.addEventListener("pointerup", look);
     document.addEventListener("keyup", look);
+    // Before the page's own Escape, which would stop the running turn or close a panel.
+    window.addEventListener("keydown", onEscape, true);
     document.addEventListener("selectionchange", hideWhenGone);
     window.addEventListener("scroll", follow, true);
     window.addEventListener("resize", hide);
@@ -62,6 +71,7 @@ export function QuotePopover({ onQuote }: { onQuote: (quote: Quote, target: Quot
       window.clearTimeout(timer);
       document.removeEventListener("pointerup", look);
       document.removeEventListener("keyup", look);
+      window.removeEventListener("keydown", onEscape, true);
       document.removeEventListener("selectionchange", hideWhenGone);
       window.removeEventListener("scroll", follow, true);
       window.removeEventListener("resize", hide);

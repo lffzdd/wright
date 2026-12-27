@@ -13,12 +13,13 @@ from dataclasses import dataclass, field, fields
 from typing import Any, Literal
 
 from ...common.errors import coded
+from .llm.model_names import EFFORT_LEVELS
 
 SettingScope = Literal["user", "project"]
 SettingSource = Literal["default", "user", "project", "env"]
 SettingKind = Literal["str", "int", "bool", "choice", "path", "list"]
 
-REASONING_EFFORTS = ("default", "low", "medium", "high", "max")
+REASONING_EFFORTS = ("default", *EFFORT_LEVELS)
 
 _TRUE = frozenset({"1", "true", "yes", "on"})
 _FALSE = frozenset({"0", "false", "no", "off"})

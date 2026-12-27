@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from ...core.lazy_import import lazy_module
 from ...domain.gateway.provider_config import ModelListError
 from ...domain.model.llm.metadata import ModelCapability, ModelMetadata, merge_metadata
+from ...domain.model.llm.model_names import known_efforts
 from ...domain.model.llm.pricing import ModelPrice
 from ...domain.model.llm.providers import ModelNames, ProviderSpec, model_kind
 
@@ -183,12 +184,22 @@ def _capabilities(item: dict[str, Any]) -> tuple[ModelCapability, ...] | None:
     return tuple(caps)
 
 
+def _efforts(item: dict[str, Any]) -> tuple[str, ...] | None:
+    """The levels in a ChatGPT list row; other lists have none."""
+    levels = item.get("supported_reasoning_levels")
+    if not isinstance(levels, list):
+        return None
+    return known_efforts(level.get("effort") for level in levels if isinstance(level, dict))
+
+
 def _row_metadata(item: dict[str, Any]) -> ModelMetadata | None:
     meta = ModelMetadata(
         context_window=_window(item),
         price=_pricing(item),
         capabilities=_capabilities(item),
         release_date=_release_date(item),
+        efforts=_efforts(item),
+        default_effort=next(iter(known_efforts([item.get("default_reasoning_level")])), ""),
     )
     return None if meta.is_empty() else meta
 

@@ -21,11 +21,13 @@ type MenuAction = {
 
 export type MenuEntry = MenuAction | "separator" | { section: string };
 
+export type MenuHeaderAction = { label: string; icon: ReactNode; onSelect: () => void };
+
 export type Anchor = { left: number; right: number; top: number; bottom: number };
 
 /** A small floating menu positioned next to an anchor rect or a pointer position. */
 export function MenuPopover({
-  anchor, anchorRef, items, onClose, label, header,
+  anchor, anchorRef, items, onClose, label, header, headerAction, footer,
   align = "end", placement = "auto", wide = false, className = "", matchWidth = false,
 }: {
   anchor: Anchor;
@@ -36,6 +38,10 @@ export function MenuPopover({
   label?: string;
   /** Loom `.menu-h` line above items (e.g. "Permission mode · ⇧Tab"). */
   header?: string;
+  /** A button at the end of the header line. */
+  headerAction?: MenuHeaderAction;
+  /** Stays in view below the items, which then scroll on their own. */
+  footer?: ReactNode;
   align?: "start" | "end";
   placement?: MenuPlacement;
   wide?: boolean;
@@ -62,7 +68,7 @@ export function MenuPopover({
   useEffect(() => {
     if (!placed) return;
     const first = ref.current?.querySelector<HTMLButtonElement>('button[aria-checked="true"]:not(:disabled)')
-      ?? ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+      ?? ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled, .menu-head-action)");
     first?.focus({ preventScroll: true });
     first?.scrollIntoView?.({ block: "nearest" });
   }, [placed]);
@@ -93,8 +99,8 @@ export function MenuPopover({
     };
   }, [anchorRef, onClose]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const buttons = [...(ref.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)") ?? [])];
+    const index = buttons.indexOf(document.activeElement as HTMLElement);
     const move = (next: number) => {
       event.preventDefault();
       buttons[(next + buttons.length) % buttons.length]?.focus();
@@ -102,13 +108,23 @@ export function MenuPopover({
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); }
     else if (event.key === "ArrowDown") move(index + 1);
     else if (event.key === "ArrowUp") move(index - 1);
+    else if (event.target instanceof HTMLInputElement && event.key !== "Tab") return;
     else if (event.key === "Home") move(0);
     else if (event.key === "End") move(buttons.length - 1);
     else if (event.key === "Tab") onClose(false);
   };
+  const rows = items.map((item, index) => {
+    if (item === "separator") {
+      return <div className="menu-separator menu-sep" role="separator" key={`separator-${index}`} />;
+    }
+    if ("section" in item) return <div className="menu-h" key={`section-${index}-${item.section}`}>{item.section}</div>;
+    return <MenuItem key={`${index}-${item.label}`} item={item} end={item.end}
+      role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+      onClick={() => { onClose(true); item.onSelect(); }} />;
+  });
   return createPortal(<div
     ref={ref}
-    className={`menu-popover menu${wide ? " wide" : ""}${shown ? " show" : ""}${className ? ` ${className}` : ""}`}
+    className={`menu-popover menu${wide ? " wide" : ""}${shown ? " show" : ""}${footer ? " with-footer" : ""}${className ? ` ${className}` : ""}`}
     data-placement={placement}
     data-match-width={matchWidth === "exact" ? "exact" : undefined}
     role="menu"
@@ -122,16 +138,12 @@ export function MenuPopover({
     onClick={(event) => event.stopPropagation()}
     onContextMenu={(event) => event.preventDefault()}
   >
-    {header ? <div className="menu-h">{header}</div> : null}
-    {items.map((item, index) => {
-      if (item === "separator") {
-        return <div className="menu-separator menu-sep" role="separator" key={`separator-${index}`} />;
-      }
-      if ("section" in item) return <div className="menu-h" key={`section-${index}-${item.section}`}>{item.section}</div>;
-      return <MenuItem key={`${index}-${item.label}`} item={item} end={item.end}
-        role={item.checked === undefined ? "menuitem" : "menuitemradio"}
-        onClick={() => { onClose(true); item.onSelect(); }} />;
-    })}
+    {header && !headerAction ? <div className="menu-h">{header}</div> : null}
+    {headerAction && <div className="menu-h menu-head"><span>{header}</span>
+      <button type="button" className="icon-button menu-head-action" aria-label={headerAction.label} title={headerAction.label}
+        onClick={() => { onClose(true); headerAction.onSelect(); }}>{headerAction.icon}</button></div>}
+    {footer ? <div className="menu-scroll">{rows}</div> : rows}
+    {footer}
   </div>, document.body);
 }
 

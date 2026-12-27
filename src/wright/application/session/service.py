@@ -27,7 +27,7 @@ from ...domain.model.agent.control import (
 from ...domain.model.attachment import AttachmentError
 from ...domain.model.command import STOPPED_BY_USER
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
-from ...domain.model.llm.model_names import takes_reasoning_effort
+from ...domain.model.llm.model_names import effort_levels_by_name, nearest_effort
 from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_prompt_usage
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
@@ -180,8 +180,23 @@ def set_session_effort(runtime: WrightRuntime, effort: str) -> str:
                 client.reasoning_effort = cleaned
     publisher = getattr(runtime, "publisher", None)
     if publisher is not None:
-        publisher.publish("session.status_changed", session_status(state.session_id, reasoning_effort=cleaned))
+        shown = effort_view(runtime.llm, state.model_name)["reasoning_effort"]
+        publisher.publish("session.status_changed", session_status(state.session_id, reasoning_effort=shown))
     return cleaned
+
+
+def effort_view(llm: Any, model: str | None) -> dict[str, Any]:
+    """The reasoning effort in use, the levels the model takes, and the one it uses by default."""
+    levels = getattr(llm, "effort_levels", None)
+    if levels is None:
+        levels = () if getattr(llm, "transport_name", None) == "messages" else effort_levels_by_name(model or "")
+    chosen = str(getattr(llm, "reasoning_effort", "") or "default")
+    return {
+        "reasoning_effort": nearest_effort(chosen, levels) if levels else chosen,
+        "takes_effort": bool(levels),
+        "effort_levels": list(levels),
+        "default_effort": str(getattr(llm, "default_effort", "") or ""),
+    }
 
 
 def _queue_flags(payload: dict[str, Any]) -> dict[str, bool]:
@@ -1416,9 +1431,7 @@ class SessionService:
             # request), projected from Runs rather than a writable field.
             "user_goal": self._title(state),
             "model": state.model_name,
-            "reasoning_effort": str(getattr(llm, "reasoning_effort", "") or "default"),
-            "takes_effort": takes_reasoning_effort(state.model_name or "")
-            and getattr(llm, "transport_name", None) != "messages",
+            **effort_view(llm, state.model_name),
             "interaction_mode": state.authorization.interaction_mode,
             "permission_mode": state.authorization.permission_mode,
             "execution_mode": state.execution_mode,

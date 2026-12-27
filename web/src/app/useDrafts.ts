@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emptyDraft, type Draft } from "../components/composer/draft";
 import type { Quote } from "../components/quote/quotes";
-import type { ExecutionMode, FileReference } from "../types";
+import type { ExecutionMode, FileReference, ReasoningEffort } from "../types";
 
-/** Choices made on the new-session screen; `model` stays unset until someone picks one. */
-export type DraftPolicy = { interaction_mode: string; permission_mode: string; model?: string };
+/** Choices made on the new-session screen; `model` and `effort` stay unset until someone picks one. */
+export type DraftPolicy = {
+  interaction_mode: string; permission_mode: string; model?: string; effort?: ReasoningEffort;
+};
 /** Where the composer keeps its text until the project is known. */
 export const LOCAL_DRAFT = "draft:local";
 export type UpdateDraft = (owner: string, patch: (current: Draft) => Draft) => void;
@@ -87,7 +89,12 @@ export function useDrafts() {
   const defaultExecution = useRef<ExecutionMode>("sandbox");
   const permissionChosen = useRef(false);
 
-  const updateDraft: UpdateDraft = useCallback((owner, patch) => {
+  // The project's draft that took over from the local one.
+  const adopted = useRef("");
+
+  const updateDraft: UpdateDraft = useCallback((from, patch) => {
+    // A key pressed just as the project arrives still names the local draft.
+    const owner = from === LOCAL_DRAFT && adopted.current ? adopted.current : from;
     setDrafts((current) => {
       const previous = current[owner] ?? emptyDraft(defaultExecution.current);
       return { ...current, [owner]: patch(previous) };
@@ -108,11 +115,14 @@ export function useDrafts() {
   );
 
   /** What was typed before the project was known goes on as that project's draft. */
-  const adoptLocalDraft = useCallback((owner: string) => setDrafts((current) => {
-    const { [LOCAL_DRAFT]: typed, ...rest } = current;
-    if (!typed || typed.phase !== "idle" || owner === LOCAL_DRAFT || rest[owner]) return current;
-    return { ...rest, [owner]: typed };
-  }), []);
+  const adoptLocalDraft = useCallback((owner: string) => {
+    if (owner !== LOCAL_DRAFT && !draftsRef.current[owner]) adopted.current = owner;
+    setDrafts((current) => {
+      const { [LOCAL_DRAFT]: typed, ...rest } = current;
+      if (!typed || typed.phase !== "idle" || owner === LOCAL_DRAFT || rest[owner]) return current;
+      return { ...rest, [owner]: typed };
+    });
+  }, []);
 
   /** A new default applies to unsent drafts whose execution mode nobody picked. */
   const setDefaultExecution = useCallback((mode: ExecutionMode) => {

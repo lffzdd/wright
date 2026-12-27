@@ -51,7 +51,7 @@ from ...domain.model.llm.model_errors import (
     resolve_transport,
     takes_no_images,
 )
-from ...domain.model.llm.model_names import takes_reasoning_effort
+from ...domain.model.llm.model_names import effort_levels_by_name, nearest_effort
 from ...domain.model.llm.pricing import PriceBook
 from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.tool import ArtifactRef
@@ -402,20 +402,34 @@ class LLMClient(ILLMProvider):
         route = self._route
         return route is None or route.model != model or route.sees_images is not False
 
+    def _efforts(self, model: str, transport: str) -> tuple[tuple[str, ...], str]:
+        route = self._route
+        if route is not None and route.model == model:
+            return route.efforts, route.default_effort
+        return (() if transport == "messages" else effort_levels_by_name(model)), ""
+
+    @property
+    def effort_levels(self) -> tuple[str, ...]:
+        """The reasoning effort levels the current model takes."""
+        return self._efforts(self.api_model, self.transport_name)[0]
+
+    @property
+    def default_effort(self) -> str:
+        """The level the current model uses when none is asked for, "" when not published."""
+        return self._efforts(self.api_model, self.transport_name)[1]
+
     def _send(
         self, messages: list[dict[str, Any]], tools: list[dict] | None, response_format: dict | None, model: str,
         transport: str, cache_breakpoints: tuple[int, ...] | None, cache_key: str, *, budgeted: bool, output_limit: int,
     ) -> Iterator[LLMEvent]:
-        effort = self.reasoning_effort
-        reasoning = None
-        if effort != "default" and takes_reasoning_effort(model) and transport != "messages":
-            reasoning = "high" if effort == "max" else effort
+        effort = nearest_effort(self.reasoning_effort, self._efforts(model, transport)[0])
+        reasoning = None if effort == "default" else effort
         # Budget mode reserves the cost of a single attempt.
         attempts = 1 if budgeted else self.max_attempts
         if transport == "messages":
             yield from self._retried(attempts, lambda: self._call_messages(
                 messages, tools, response_format or self.response_format, model,
-                cache_breakpoints, output_limit=output_limit,
+                cache_breakpoints, output_limit=output_limit, effort=reasoning,
             ))
             return
         options = {
@@ -493,6 +507,7 @@ class LLMClient(ILLMProvider):
         cache_breakpoints: tuple[int, ...] | None,
         *,
         output_limit: int = 0,
+        effort: str | None = None,
     ) -> Iterator[LLMEvent]:
         """Anthropic Messages API: prompt caching and thinking-block replay."""
         client = self._messages_client()
@@ -503,6 +518,8 @@ class LLMClient(ILLMProvider):
         )
         if output_limit or self.max_output_tokens:
             params["max_tokens"] = output_limit or self.max_output_tokens
+        if effort:
+            params["output_config"] = {**params.get("output_config", {}), "effort": effort}
         for event in client.call(self.messages_adapter, params, stream=self.stream):
             yield self._priced(event, model) if isinstance(event, UsageEvent) else event
 

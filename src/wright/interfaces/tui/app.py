@@ -55,7 +55,6 @@ from ...core.true_paths import resolved
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.gateway.runtime_types import EditorUnavailable
 from ...domain.model.mcp import MCP_TOOL_PREFIX
-from ...domain.model.settings import REASONING_EFFORTS
 from ..cli.first_model import connect_provider_beside_a_loop, open_with_model
 from ..cli.resume_select import choose_resume_session
 from ..cli.startup import (
@@ -67,7 +66,7 @@ from ..cli.startup import (
 from ..command_names import mcp_prompt_commands
 from ..commands import control_text, mode_name, other_sessions, waiting_text
 from ..first_message import FirstMessage, first_message
-from ..i18n import error_text, language_label, queue_text, set_locale, t
+from ..i18n import effort_options, error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
 from ..lost_terminal import end_with_terminal
 from ..rendering.activity import plan_progress, usage_line, wake_text
@@ -888,7 +887,7 @@ class WrightTUI(App):
                 self._run_control(action)  # says so
                 return
             title, current = t("effort.title"), str(summary["reasoning_effort"])
-            options = [(value, t(f"effort.name.{value}"), t(f"effort.hint.{value}")) for value in REASONING_EFFORTS]
+            options = effort_options(summary)
         else:
             title, current = t(f"control.{action.name}.title"), str(summary[_PICKED[action.name]])
             values = ("agent", "plan", "ask") if action.name == "mode" else ("default", "acceptEdits", "auto", "bypass")

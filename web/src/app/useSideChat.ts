@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { modelFields } from "../components/composer/effort";
 import type { QuoteTarget } from "../components/quote/quoteContext";
 import { makeQuote, type Quote, type QuoteSource } from "../components/quote/quotes";
 import { withQuote, type Draft } from "../components/composer/draft";
@@ -104,7 +105,7 @@ export function useSideChat({ mainId, live, drafts, toMain, showSide, showMain, 
     },
     changeModel: (model: string) => {
       if (!sideId) return;
-      api.setModel(sideId, model).then(({ takes_effort }) => patchSession({ model, takes_effort })).catch(fail);
+      api.setModel(sideId, model).then((changed) => patchSession({ ...modelFields(changed), model })).catch(fail);
     },
     changeEffort: (effort: ReasoningEffort) => {
       if (!sideId) return;

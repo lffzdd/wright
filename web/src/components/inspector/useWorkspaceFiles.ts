@@ -43,10 +43,11 @@ export function useWorkspaceFiles(
   }, [sessionId, historyOnly, root]);
 
   const readTree = useCallback((path: string) => api.tree(sessionId, path, owner), [sessionId, owner]);
-  const readFile = useCallback((path: string) => {
+  const readFile = useCallback((path: string, known?: string) => {
     const relative = projectRelative(path, root ?? undefined);
     if (relative === null) return Promise.reject(new Error(tr("web.file_outside_workspace")));
-    return api.file(sessionId, relative, owner).then((file) => (
+    const read = known ? api.file(sessionId, relative, owner, known) : api.file(sessionId, relative, owner);
+    return read.then((file) => (
       isPicture(relative) ? { ...file, picture: api.pictureUrl(sessionId, relative, owner) } : file
     ));
   }, [sessionId, owner, root, tr]);
