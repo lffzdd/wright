@@ -963,6 +963,20 @@ export type ProjectHooksView = {
   problems: { file: string; text: string; code?: string; params?: Record<string, string> }[];
 };
 
+/** What new worktrees of a project start from and get. */
+export type WorktreeSetupView = {
+  status: "none" | "unasked" | "approved" | "rejected";
+  /** Where the commands are written down; empty without any. */
+  file: string;
+  commands: string[];
+  problem: string;
+  patterns: string[];
+  /** The first of the files that would be copied now. */
+  files: string[];
+  files_total: number;
+  branches: { name: string; remote: boolean; current: boolean }[];
+};
+
 export type HooksView = {
   /** The file sessions opened from now on will read; empty for none. */
   path: string;

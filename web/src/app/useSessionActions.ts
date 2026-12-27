@@ -78,6 +78,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
       } else if (!sessionId) {
         const created = await open({
           environment: current.environment ?? "local",
+          ...(current.environment === "worktree" && current.branch ? { branch: current.branch } : {}),
           execution_mode: current.execution_mode ?? "sandbox",
           client_request_id: clientRequestId,
           interaction_mode: drafts.draftPolicy.interaction_mode,

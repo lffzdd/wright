@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from ...domain.policy.permission.types import InvocationGrant
@@ -28,9 +29,9 @@ def launch(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path):
     return _posix_launch(["/bin/bash", "--noprofile", "--norc"], command, grant.cwd.value, scratch, cwd_file, env)
 
 
-def launch_own(command: str, cwd: Path, scratch: Path, cwd_file: Path):
+def launch_own(command: str, cwd: Path, scratch: Path, cwd_file: Path, environment: Mapping[str, str] | None = None):
     """Run what the person typed, as a terminal would: their shell and the environment they started Wright in."""
-    env = own_environment()
+    env = {**own_environment(), **(environment or {})}
     if sys.platform == "win32":
         return _windows_launch(command, str(cwd), scratch, cwd_file, env)
     return _posix_launch([_own_shell()], command, str(cwd), scratch, cwd_file, env)

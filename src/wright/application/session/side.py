@@ -60,7 +60,7 @@ def new_side_session(main: Session, side_id: str) -> Session:
     side = Session.create(
         INTERACTIVE_SESSION_LABEL, main.workspace_dir, main.max_steps, session_id=side_id,
         project_root=main.project_root, environment=main.environment, execution_mode=main.execution_mode,
-        base_commit=main.base_commit, branch_name=main.branch_name,
+        base_commit=main.base_commit, branch_name=main.branch_name, base_branch=main.base_branch,
     )
     side.model_name, side.reasoning_effort = main.model_name, main.reasoning_effort
     side.llm_transport = main.llm_transport

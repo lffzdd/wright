@@ -79,6 +79,7 @@ class Session:
     environment: ExecutionEnvironment = "local"
     execution_mode: str = "sandbox"
     base_commit: str | None = None
+    base_branch: str | None = None
     branch_name: str | None = None
     # Authoritative per-execution state.  Legacy fields below are projections
     # retained while Agent/Tool APIs are migrated.
@@ -174,6 +175,7 @@ class Session:
         execution_mode: str = "sandbox",
         base_commit: str | None = None,
         branch_name: str | None = None,
+        base_branch: str | None = None,
     ) -> Session:
         execution_root = workspace_dir.resolve()
         identity = session_id or uuid4().hex[:6]
@@ -188,6 +190,7 @@ class Session:
             execution_mode=execution_mode,
             base_commit=base_commit,
             branch_name=branch_name,
+            base_branch=base_branch,
             turns=[],
             message_records=[],
             tool_executions={},

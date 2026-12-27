@@ -223,13 +223,35 @@ def _problem_text(item: dict[str, Any]) -> str:
 
 def waiting_text(service: Any) -> str:
     """What the repository brings along and nobody answered for yet, for the start of a session; empty without any."""
-    return "\n\n".join(filter(None, (mcp_waiting_text(service), _hooks_waiting_text(service))))
+    return "\n\n".join(filter(None, (mcp_waiting_text(service), _hooks_waiting_text(service), _setup_waiting_text(service))))
 
 
 def _hooks_waiting_text(service: Any) -> str:
     read = getattr(service, "project_hooks", None)
     view = read() if callable(read) else {"status": "none"}
     return t("control.hooks.waiting", hooks="\n".join(_hook_lines(view))) if view["status"] == "unasked" else ""
+
+
+def _setup_waiting_text(service: Any) -> str:
+    waiting = getattr(service, "unapproved_setup", None)
+    return t("control.worktrees.waiting", commands=_indented(waiting)) if isinstance(waiting, list) and waiting else ""
+
+
+def worktree_setup_text(view: dict[str, Any]) -> str:
+    """The files a new worktree gets and the commands that run in it, with the answer to them."""
+    lines = []
+    if view["files"]:
+        more = view["files_total"] - len(view["files"])
+        lines += [t("control.worktrees.files"), _indented([*view["files"], *([t("control.worktrees.more", count=more)] if more else [])])]
+    if view["commands"]:
+        lines += [t("control.worktrees.commands", file=view["file"]), _indented(view["commands"]), t(f"control.worktrees.{view['status']}")]
+    if view["problem"]:
+        lines.append(t("control.hooks.problem", file=view["file"], reason=view["problem"]))
+    return "\n".join(lines) or t("control.worktrees.none")
+
+
+def _indented(lines: list[str]) -> str:
+    return "\n".join(f"  {line}" for line in lines)
 
 
 def mcp_waiting_text(service: Any) -> str:
@@ -395,4 +417,4 @@ def mode_name(mode: str) -> str:
     return mode
 
 
-__all__ = ["control_text", "help_text", "mcp_text", "mode_name", "project_hooks_text", "rewind_plan_text", "rewind_point_line", "waiting_text"]
+__all__ = ["control_text", "help_text", "mcp_text", "mode_name", "project_hooks_text", "rewind_plan_text", "rewind_point_line", "waiting_text", "worktree_setup_text"]

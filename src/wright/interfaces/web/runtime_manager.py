@@ -105,6 +105,7 @@ class RuntimeManager:
         self,
         *,
         environment: str | None = None,
+        branch: str = "",
         model: str | None = None,
         prompt: str | None = None,
         resume: str | None = None,
@@ -121,6 +122,7 @@ class RuntimeManager:
         return self._open_on(
             self.directory,
             environment=environment,
+            branch=branch,
             model=model,
             prompt=prompt,
             resume=resume,
@@ -182,6 +184,7 @@ class RuntimeManager:
         interaction_mode: str | None = None,
         permission_mode: str | None = None,
         execution_mode: str | None = None,
+        branch: str = "",
     ) -> SessionHandle | AttachedHandle:
         session_id = resume or uuid4().hex[:12]
         publisher = EventPublisher(
@@ -191,6 +194,7 @@ class RuntimeManager:
         try:
             opened = directory.open(
                 environment=environment,
+                branch=branch,
                 model=model,
                 resume=resume,
                 continue_latest=continue_latest,

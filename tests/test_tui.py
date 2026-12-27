@@ -83,6 +83,7 @@ def test_tui_keeps_application_host_alive_across_session_resume(tmp_path, monkey
         workspace_dir = tmp_path.resolve()
         environment = "worktree"
         base_commit = "abc"
+        base_branch = "main"
         branch_name = "wright/saved"
         model_name = "test"
         user_goal = "kept"
@@ -103,6 +104,7 @@ def test_tui_keeps_application_host_alive_across_session_resume(tmp_path, monkey
             workspace_dir=tmp_path,
             project_root=tmp_path,
             base_commit=getattr(project_context, "base_commit", ""),
+            base_branch=getattr(project_context, "base_branch", None),
             branch_name=getattr(project_context, "branch_name", ""),
             user_goal="",
             message_records=[],

@@ -2,9 +2,12 @@ import { BookOpen, Bug, Compass, Lightning } from "@phosphor-icons/react";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { focusComposer } from "../../app/useWorkspaceLayout";
 import { useT } from "../../i18n";
-import { Composer, ComposerHints, EnvironmentChoice } from "../composer/Composer";
+import { Composer, ComposerHints } from "../composer/Composer";
+import { EnvironmentChoice } from "../composer/EnvironmentChoice";
 import { ProjectHooksApproval } from "../composer/HooksApproval";
 import { ProjectMcpApproval } from "../composer/McpApproval";
+import { useWorktreeSetup } from "../composer/useWorktreeSetup";
+import { WorktreeSetupApproval } from "../composer/WorktreeStart";
 import type { Draft } from "../composer/draft";
 import { draftEffort } from "../composer/effort";
 import type { ReasoningEffort, RuntimeSettingsView } from "../../types";
@@ -49,6 +52,8 @@ export function WelcomePane({
 }) {
   const tr = useT();
   const chosen = composer.currentModel;
+  const isolated = draft.environment === "worktree";
+  const setup = useWorktreeSetup(composer.projectId ?? null, isolated);
   // The complaint about a missing model is over once there is one.
   const before = useRef(chosen);
   useEffect(() => {
@@ -82,12 +87,13 @@ export function WelcomePane({
                 </button>)}
               </div>}
             <EnvironmentChoice sessionId={draftKey} draft={draft} updateDraft={updateDraft}
-              git={git} workLabel={workLabel} />
+              git={git} workLabel={workLabel} setup={setup} />
           </div>
           <div className="composer-wrap">
             <div className="composer-inner">
               <ProjectMcpApproval projectId={composer.projectId ?? null} />
               <ProjectHooksApproval projectId={composer.projectId ?? null} />
+              {isolated && <WorktreeSetupApproval setup={setup} />}
               <Composer
                 key={draftKey}
                 {...composer}

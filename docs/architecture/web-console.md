@@ -89,7 +89,14 @@ Vite 会把产物写进 `src/wright/interfaces/web/static`，也就是 `wright` 
 
 - Git 项目里，新建的 Web 会话默认使用独立 worktree：
   `~/.wright/worktrees/<project-id>/<session-id>`，分支名 `wright/<session-id>`。
-- worktree 从当前检出的 `HEAD` 创建，不带上未提交的改动。要使用这些改动，显式选择 **Current checkout**。
+- worktree 从创建时选的分支开始（`branch`，本地或远程跟踪分支），没选就用当前检出的 `HEAD`。来源分支记在会话的
+  `base_branch` 里。`GET …/settings/worktrees` 列出可选的分支和下面的准备步骤。
+- 创建后先复制 `.worktreeinclude` 点名、且确实被 Git 忽略的文件（`infrastructure/workspace/worktree_files.py`）。匹配交给
+  Git 自己做；符号链接不复制，已有的文件不覆盖，复制失败只记日志。
+- 然后运行准备命令（`application/composition/worktree_setup.py`）。来自仓库的命令按内容指纹批准一次，与项目钩子同一套答复。
+  命令作为会话的第一条 `!命令` 执行，所以占用执行目录、输出、停止和留在历史里都沿用原有做法，用户的第一条消息排在它后面。
+  没批准就不运行。
+- 不带上未提交的改动。要使用这些改动，显式选择 **Current checkout**。
   使用当前检出的会话可以同时打开，回合排队执行，见 [multi-process-sessions.md](multi-process-sessions.md#执行目录的回合排队)。
 - 非 Git 项目自动使用当前目录。
 - 关闭会话会保存 checkpoint、停止它的运行时，但保留执行目录。

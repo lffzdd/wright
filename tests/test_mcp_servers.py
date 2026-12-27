@@ -143,7 +143,7 @@ def _runtime(*, store=None):
     state = SimpleNamespace(
         session_id="session", authorization=SessionAuthorization("session"), status="completed",
         model_name="m", user_goal="", environment="local", execution_mode="sandbox",
-        workspace_dir=".", project_root=".", base_commit=None, branch_name=None, llm_transport="chat",
+        workspace_dir=".", project_root=".", base_commit=None, base_branch=None, branch_name=None, llm_transport="chat",
         lifecycle="open", attachment_records=lambda ids: [],
         disabled_mcp_servers=[],
     )

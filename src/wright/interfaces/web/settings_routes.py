@@ -38,6 +38,7 @@ from ...application.composition.settings import (
     skill_switches,
     usage_ledger,
 )
+from ...application.composition.stores import project_worktrees, worktree_setup
 from ...application.permission.defaults import PermissionDefaultsError
 from ...application.settings.config_files import ConfigFileError, UnknownConfigFile
 from ...application.settings.releases import ReleaseCheckError, check_release
@@ -100,6 +101,11 @@ class SkillRequest(BaseModel):
 
 class McpTrustRequest(BaseModel):
     approved: bool
+
+
+class WorktreeSetupRequest(BaseModel):
+    commands: list[str]
+    patterns: list[str]
 
 
 class McpServerRequest(BaseModel):
@@ -235,6 +241,27 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
         except (ValueError, OSError) as exc:
             raise _refused(exc) from exc
         return hooks.view()
+
+    @router.get(f"{base}/worktrees")
+    def read_worktree_setup(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        """What a new worktree of this project starts from and gets."""
+        return _worktrees(root)
+
+    @router.put(f"{base}/worktrees")
+    def save_worktree_setup(body: WorktreeSetupRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        try:
+            _worktree_setup(root).save(body.commands, body.patterns)
+        except (ValueError, OSError) as exc:
+            raise _refused(exc) from exc
+        return _worktrees(root)
+
+    @router.put(f"{base}/worktrees/trust")
+    def trust_worktree_setup(body: McpTrustRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        try:
+            _worktree_setup(root).decide(body.approved)
+        except (ValueError, OSError) as exc:
+            raise _refused(exc) from exc
+        return _worktrees(root)
 
     @router.get(f"{base}/hooks/runs")
     def read_hook_runs(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
@@ -463,6 +490,16 @@ def _project_hooks(root: Path | None) -> ProjectHooks:
     if root is None:
         raise HTTPException(status_code=404, detail="No project is open")
     return project_hooks(root)
+
+
+def _worktree_setup(root: Path | None):
+    if root is None:
+        raise HTTPException(status_code=404, detail="No project is open")
+    return worktree_setup(root)
+
+
+def _worktrees(root: Path | None) -> dict[str, Any]:
+    return {**_worktree_setup(root).view(), "branches": project_worktrees(root).branches()}
 
 
 def _mcp(root: Path | None):

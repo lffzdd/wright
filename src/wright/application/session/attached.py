@@ -755,6 +755,7 @@ class AttachedRuntime:
         return ProjectContext(
             project_root=Path(view["project_root"]), execution_root=Path(view["execution_root"]),
             environment=view["environment"], base_commit=view.get("base_commit"), branch_name=view.get("branch_name"),
+            base_branch=view.get("base_branch"),
         )
 
 

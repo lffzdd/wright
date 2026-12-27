@@ -8,10 +8,21 @@ In a Git project, choose the environment when creating a Web session.
 
 | Choice | Starting point | Good for |
 |---|---|---|
-| **Isolated worktree** | A new branch from the current `HEAD` | Two independent tasks in parallel |
+| **Isolated worktree** | A new branch from the branch you choose, by default the current one | Two independent tasks in parallel |
 | **Current checkout** | The files on disk, including uncommitted edits | Continuing work already in your editor |
 
 Several sessions can be open in the current checkout, also in different Wrights, but they take turns: a message waits while another session works there, and Wright shows which one. `/cancel` removes a waiting message. Outside Git, Wright uses the current directory. In a terminal, use `wright --ui tui --environment worktree` for an isolated session.
+
+## Make a new worktree ready to run
+
+An isolated worktree has only the files Git tracks: no `.env`, and no installed dependencies. When you create a session, choose **Isolated worktree**, then **Set up** next to it:
+
+- **Files to copy:** files that Git ignores, written as in `.gitignore`, for example `.env*`. They are saved in `.worktreeinclude` in the project root, which Claude Code and Codex read too. Files that are not ignored and symbolic links are not copied.
+- **Commands to run:** one per line, for example `npm install`. They are saved as `setup-worktree` in `.wright/worktrees.json`. When one fails, the rest do not run. `setup-worktree-unix` and `setup-worktree-windows` hold commands for one system. A `.cursor/worktrees.json` that the project already has works as it is.
+
+The commands run in the new worktree, outside the sandbox. Their output opens the conversation, where the agent reads it too, so it can help when one fails. Your first message waits until they end. `$ROOT_WORKTREE_PATH` is the original project folder.
+
+Commands that come with a repository need your approval first, and again when they change. In a terminal, `wright worktrees` shows them, and `wright worktrees trust` or `wright worktrees distrust` answers.
 
 ## Review before committing
 

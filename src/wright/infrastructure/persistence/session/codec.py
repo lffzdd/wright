@@ -85,6 +85,7 @@ def _serialize_frame(session: Session) -> dict[str, Any]:
             "environment": session.environment,
             "execution_mode": session.execution_mode,
             "base_commit": session.base_commit,
+            "base_branch": session.base_branch,
             "branch_name": session.branch_name,
             # Display only: the branch checked out when the session was saved.
             "git_branch": head_branch(session.workspace_dir),
@@ -281,6 +282,7 @@ def _deserialize_session(payload: Any) -> Session:
         raise CheckpointError("environment must be local or worktree")
     base_commit = _optional_string(data.get("base_commit"), "base_commit")
     branch_name = _optional_string(data.get("branch_name"), "branch_name")
+    base_branch = _optional_string(data.get("base_branch"), "base_branch")
 
     message_records = _deserialize_messages(data.get("message_records"))
     turns = _deserialize_turns(data.get("turns"))
@@ -377,6 +379,7 @@ def _deserialize_session(payload: Any) -> Session:
         environment=environment,
         execution_mode=execution_mode,
         base_commit=base_commit,
+        base_branch=base_branch,
         branch_name=branch_name,
         turns=turns,
         message_records=message_records,

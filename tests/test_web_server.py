@@ -661,6 +661,9 @@ def test_settings_routes_require_auth(tmp_path):
         ("post", "/api/v1/settings/hooks/open"),
         ("get", "/api/v1/workspaces/ws/settings/hooks/runs"),
         ("get", "/api/v1/workspaces/ws/settings/hooks/project"),
+        ("get", "/api/v1/workspaces/ws/settings/worktrees"),
+        ("put", "/api/v1/workspaces/ws/settings/worktrees"),
+        ("put", "/api/v1/workspaces/ws/settings/worktrees/trust"),
         ("put", "/api/v1/workspaces/ws/settings/hooks/project/trust"),
         ("post", "/api/v1/settings/chatgpt/login"),
         ("delete", "/api/v1/settings/chatgpt"),
@@ -736,6 +739,13 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
         "/api/v1/workspaces/ws/settings/mcp/repo", json={"scope": "project", "transport": "http", "url": "https://mcp.test/"},
     ).json()
     assert next(row for row in project_server["servers"] if row["name"] == "repo")["active"] is True
+    # What a new worktree gets.
+    saved = client.put("/api/v1/workspaces/ws/settings/worktrees", json={"commands": ["npm ci"], "patterns": [".env"]})
+    assert (saved.json()["status"], saved.json()["patterns"]) == ("approved", [".env"]), saved.text
+    refused = client.put("/api/v1/workspaces/ws/settings/worktrees/trust", json={"approved": False})
+    assert refused.json()["status"] == "rejected"
+    assert client.get("/api/v1/workspaces/ws/settings/worktrees").json()["commands"] == ["npm ci"]
+    assert client.get("/api/v1/settings/worktrees").status_code == 404
     # The hooks a repository brings along, answered for before a session is open.
     listed = client.get("/api/v1/workspaces/ws/settings/hooks/project")
     assert listed.json()["status"] == "none", listed.text

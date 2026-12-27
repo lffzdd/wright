@@ -324,6 +324,7 @@ def _open_session(
         environment=project_context.environment,
         execution_mode=config.execution_mode or default_execution,
         base_commit=project_context.base_commit,
+        base_branch=project_context.base_branch,
         branch_name=project_context.branch_name,
     ), False
 

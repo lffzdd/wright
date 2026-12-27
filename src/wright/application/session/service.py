@@ -244,6 +244,8 @@ class SessionService:
             manager.on_change = lambda: self.publisher.publish("session.mcp_updated", {"mcp_servers": self.mcp_servers()})
         self.interactions = runtime.interaction_broker
         self._lock = threading.RLock()
+        # Commands of the repository that would have made a new worktree ready, had somebody approved them.
+        self.unapproved_setup: list[str] = []
         self._commands: set[str] = set()
         self._command_order: deque[str] = deque(maxlen=2_000)
         self._queued: dict[str, dict[str, Any]] = {}
@@ -1440,6 +1442,7 @@ class SessionService:
             "execution_root": str(state.workspace_dir),
             "project_root": str(state.project_root or state.workspace_dir),
             "base_commit": state.base_commit,
+            "base_branch": state.base_branch,
             "branch_name": state.branch_name,
             "git_branch": head_branch(state.workspace_dir),
             "request_context_tokens": getattr(state, "request_context_tokens", 0),

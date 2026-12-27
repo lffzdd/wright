@@ -4,7 +4,7 @@ import type {
   ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HookRun, HooksView,
   KnowledgeSearchView, KnowledgeStatusView, KnowledgeWhere,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView,
-  Marketplace, PluginOutcome, PluginRow, ProjectHooksView, ProviderForm,
+  Marketplace, PluginOutcome, PluginRow, ProjectHooksView, WorktreeSetupView, ProviderForm,
   ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
   SessionPanels, SessionSummary, SideSummary,
   SettingScope, SkillFileRow, SkillFileView,
@@ -217,6 +217,13 @@ export const api = {
   projectHooks: (projectId: string | null) => json<ProjectHooksView>(`${settingsPath(projectId)}/hooks/project`),
   approveProjectHooks: (projectId: string | null, approved: boolean) => json<ProjectHooksView>(
     `${settingsPath(projectId)}/hooks/project/trust`, { method: "PUT", body: JSON.stringify({ approved }) },
+  ),
+  worktreeSetup: (projectId: string) => json<WorktreeSetupView>(`${settingsPath(projectId)}/worktrees`),
+  saveWorktreeSetup: (projectId: string, commands: string[], patterns: string[]) => json<WorktreeSetupView>(
+    `${settingsPath(projectId)}/worktrees`, { method: "PUT", body: JSON.stringify({ commands, patterns }) },
+  ),
+  trustWorktreeSetup: (projectId: string, approved: boolean) => json<WorktreeSetupView>(
+    `${settingsPath(projectId)}/worktrees/trust`, { method: "PUT", body: JSON.stringify({ approved }) },
   ),
   hookRuns: (projectId: string | null) => json<{ runs: HookRun[] }>(`${settingsPath(projectId)}/hooks/runs`),
   sessions: (allProjects = false, archived = false) => json<SessionSummary[]>(

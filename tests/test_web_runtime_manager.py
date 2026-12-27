@@ -41,7 +41,7 @@ def _fake_runtime(session_id, root):
             execution_mode="sandbox",
             workspace_dir=root,
             project_root=root,
-            base_commit="abc",
+            base_commit="abc", base_branch=None,
             branch_name=f"wright/{session_id}",
             context_tokens=0,
             task_usage=UsageRecord,
@@ -59,7 +59,7 @@ def _fake_runtime(session_id, root):
             project_root=root,
             execution_root=root,
             environment="worktree",
-            base_commit="abc",
+            base_commit="abc", base_branch=None,
             branch_name=f"wright/{session_id}",
         ),
     )

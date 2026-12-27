@@ -38,6 +38,8 @@ class BootstrapRequest(BaseModel):
 
 class SessionRequest(BaseModel):
     environment: str | None = None
+    # What a new worktree starts from; empty for what is checked out.
+    branch: str = ""
     model: str | None = None
     prompt: str | None = None
     resume: str | None = None
@@ -221,6 +223,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             handle = manager.create(
                 environment=body.environment,
+                branch=body.branch,
                 model=body.model,
                 prompt=body.prompt,
                 resume=body.resume,

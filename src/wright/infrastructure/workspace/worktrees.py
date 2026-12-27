@@ -5,10 +5,14 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from ...core.git import git_command
+from ...common.errors import coded
+from ...core.git import git_command, head_branch
 from ...core.paths import project_id, wright_home
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.model.workspace.worktree import ArchiveResult, WorktreeError
+from .worktree_files import copy_included
+
+MAX_BRANCHES = 200
 
 
 def _git(root: Path, *args: str, check: bool = True) -> str:
@@ -38,10 +42,40 @@ class WorktreeManager:
             raise WorktreeError("workspace is not a git repository")
         return _git(self.project_root, "rev-parse", "HEAD")
 
-    def create(self, session_id: str) -> ProjectContext:
+    def branches(self) -> list[dict[str, object]]:
+        """Branches a worktree can start from, the most recently used first and the current one before them."""
+        if not self.is_git:
+            return []
+        current = head_branch(self.project_root)
+        listed = _git(
+            self.project_root, "for-each-ref", "--sort=-committerdate", f"--count={MAX_BRANCHES}",
+            "--format=%(refname)%09%(symref)", "refs/heads", "refs/remotes", check=False,
+        )
+        found: list[dict[str, object]] = []
+        for line in listed.splitlines():
+            ref, _, points_to = line.partition("\t")
+            if points_to:  # origin/HEAD, which names another branch of the list
+                continue
+            remote = ref.startswith("refs/remotes/")
+            name = ref.removeprefix("refs/remotes/" if remote else "refs/heads/")
+            found.append({"name": name, "remote": remote, "current": not remote and name == current})
+        return sorted(found, key=lambda item: not item["current"])
+
+    def _start(self, branch: str) -> str:
+        for namespace in ("refs/heads", "refs/remotes"):
+            commit = _git(
+                self.project_root, "rev-parse", "--verify", "--quiet", "--end-of-options",
+                f"{namespace}/{branch}^{{commit}}", check=False,
+            )
+            if commit:
+                return commit
+        raise coded(WorktreeError(f"no branch named {branch}"), "error.no_such_branch", branch=branch)
+
+    def create(self, session_id: str, branch: str = "") -> ProjectContext:
+        """A checkout of its own for one session, from ``branch`` or what is checked out, with the files it needs."""
         if not self.is_git:
             return ProjectContext.local(self.project_root)
-        base_commit = self.current_head
+        base_commit = self._start(branch) if branch else self.current_head
         branch_name = f"wright/{session_id}"
         destination = (
             wright_home()
@@ -61,12 +95,14 @@ class WorktreeManager:
             str(destination),
             base_commit,
         )
+        copy_included(self.project_root, destination)
         return ProjectContext(
             project_root=self.project_root,
             execution_root=destination,
             environment="worktree",
             base_commit=base_commit,
             branch_name=branch_name,
+            base_branch=branch or head_branch(self.project_root),
         )
 
     def validate(self, context: ProjectContext) -> None:

@@ -33,7 +33,7 @@ def _runtime(*, status="completed", model="first"):
         execution_mode="sandbox",
         workspace_dir=".",
         project_root=".",
-        base_commit=None,
+        base_commit=None, base_branch=None,
         branch_name=None,
         llm_transport="chat",
         lifecycle="open",

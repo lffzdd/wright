@@ -72,6 +72,7 @@ from ..composition.stores import (
     run_conversations,
     saved_artifact_path,
     saved_attachment_path,
+    worktree_setup,
 )
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..permission.defaults import PermissionDefaultsError
@@ -301,6 +302,7 @@ class SessionDirectory:
         resume_chooser: Callable[[list[dict]], str] | None = None,
         session_id: str | None = None,
         client_request_id: str | None = None,
+        branch: str = "",
         fork: bool = False,
         wanted: Callable[[], bool] = lambda: True,
         shown: Callable[[], bool] = lambda: True,
@@ -313,7 +315,8 @@ class SessionDirectory:
 
         A saved session that another process runs is joined there; ``wanted``
         then says whether anybody here still uses it. With ``fork`` a copy of
-        the saved session is opened instead.
+        the saved session is opened instead. A new worktree starts from
+        ``branch``, or from what is checked out.
         """
 
         request_lock = (
@@ -331,6 +334,7 @@ class SessionDirectory:
                 resume_chooser=resume_chooser,
                 session_id=session_id,
                 client_request_id=client_request_id,
+                branch=branch,
                 fork=fork,
                 wanted=wanted,
                 shown=shown,
@@ -349,6 +353,7 @@ class SessionDirectory:
         resume_chooser: Callable[[list[dict]], str] | None,
         session_id: str | None,
         client_request_id: str | None,
+        branch: str,
         fork: bool,
         wanted: Callable[[], bool],
         shown: Callable[[], bool],
@@ -388,7 +393,7 @@ class SessionDirectory:
         try:
             opened = self._open_here(
                 found, session_id, resuming=resume_id is not None, environment=environment, model=model,
-                workspace=workspace, interaction_broker=interactions, publisher=publisher,
+                branch=branch, workspace=workspace, interaction_broker=interactions, publisher=publisher,
                 mode=self._start_mode() if named or resume_id is None else None,
             )
         except BaseException:
@@ -541,6 +546,7 @@ class SessionDirectory:
         attached: AttachedSession | None = None,
         unsaved_reply: str = "",
         mode: str | None = None,
+        branch: str = "",
     ) -> OpenSession:
         """Run a session in this process. The caller has its claim, and releases it if this fails.
 
@@ -570,6 +576,7 @@ class SessionDirectory:
                     execution_root=Path(saved.workspace_dir),
                     environment=saved.environment,
                     base_commit=saved.base_commit,
+                    base_branch=saved.base_branch,
                     branch_name=saved.branch_name,
                 )
                 if not context.execution_root.is_dir():
@@ -591,7 +598,7 @@ class SessionDirectory:
                             "workspace must be the project root; execution directory is chosen separately",
                         )
                 if selected == "worktree":
-                    context = self.worktrees.create(session_id)
+                    context = self.worktrees.create(session_id, branch)
                     created_worktree = True
                 else:
                     context = ProjectContext.local(self.project_root)
@@ -693,7 +700,17 @@ class SessionDirectory:
             except CheckpointError:
                 logger.exception("could not clear the archive mark of %s", saved.session_id)
         self._sharing.share(opened, claim)
+        if created_worktree:
+            self._prepare(opened)
         return opened
+
+    def _prepare(self, opened: OpenSession) -> None:
+        """Run the project's setup commands before the first message, as if the user typed them there."""
+        setup = worktree_setup(self.project_root)
+        if setup.status == "approved":
+            opened.service.run_user_command(setup.command)
+        elif setup.status == "unasked":
+            opened.service.unapproved_setup = list(setup.commands)
 
     def run_schedules(self) -> None:
         """Have the schedules of this project run here, also while none of its sessions is open.
@@ -838,6 +855,7 @@ class SessionDirectory:
                 "execution_root": str(execution_root),
                 "project_root": str(saved_project),
                 "base_commit": saved.base_commit,
+                "base_branch": saved.base_branch,
                 "branch_name": saved.branch_name,
                 "recoverable": execution_root.is_dir(),
             },
@@ -869,6 +887,7 @@ class SessionDirectory:
                 execution_root=Path(saved.workspace_dir),
                 environment=saved.environment,
                 base_commit=saved.base_commit,
+                base_branch=saved.base_branch,
                 branch_name=saved.branch_name,
             )
             if context.environment == "worktree":
@@ -1277,6 +1296,7 @@ class SessionDirectory:
                 execution_root=saved.workspace_dir,
                 environment=saved.environment,
                 base_commit=saved.base_commit,
+                base_branch=saved.base_branch,
                 branch_name=saved.branch_name,
             )
         return context

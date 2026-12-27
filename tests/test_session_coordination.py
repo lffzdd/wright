@@ -39,7 +39,7 @@ def _state(session_id: str, root: Path) -> SimpleNamespace:
         execution_mode="sandbox",
         workspace_dir=root,
         project_root=root,
-        base_commit="",
+        base_commit="", base_branch=None,
         branch_name="",
         user_goal="",
         message_records=[],

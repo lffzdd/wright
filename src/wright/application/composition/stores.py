@@ -28,6 +28,7 @@ from ...infrastructure.storage.skills import FileSkillStore
 from ...infrastructure.workspace.worktrees import WorktreeManager
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..workspace.documents import delete_documents
+from .worktree_setup import WorktreeSetup
 
 
 def open_autonomy_store(project_root: Path, session_id: str) -> AutonomyStore:
@@ -81,6 +82,10 @@ def delete_session_files(project_root: Path, session_id: str) -> None:
 
 def project_worktrees(project_root: Path) -> WorktreeManager:
     return WorktreeManager(project_root)
+
+
+def worktree_setup(project_root: Path) -> WorktreeSetup:
+    return WorktreeSetup(project_root)
 
 
 def skill_store() -> ISkillStore:

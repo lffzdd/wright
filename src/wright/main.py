@@ -47,6 +47,10 @@ def _run() -> None:
         from .interfaces.cli.mcp import run_mcp_command
 
         raise SystemExit(run_mcp_command(sys.argv[2:]))
+    if sys.argv[1:2] == ["worktrees"]:
+        from .interfaces.cli.worktrees import run_worktrees_command
+
+        raise SystemExit(run_worktrees_command(sys.argv[2:]))
     if sys.argv[1:2] == ["hooks"]:
         from .interfaces.cli.hooks import run_hooks_command
 

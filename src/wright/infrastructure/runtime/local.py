@@ -17,7 +17,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import suppress
 from dataclasses import replace
 from functools import lru_cache
@@ -727,14 +727,16 @@ class LocalExecutionBackend:
             return process
         return LocalProcessHandle(process, self, cwd_path, lease)
 
-    def start_own_shell(self, command: str, *, cwd: ExecutionPath) -> LocalProcessHandle:
+    def start_own_shell(
+        self, command: str, *, cwd: ExecutionPath, environment: Mapping[str, str] | None = None,
+    ) -> LocalProcessHandle:
         from .host import launch_own
 
         self._local(cwd)
         scratch = private_directory("wright-command-")
         cwd_path = scratch / "cwd"
         try:
-            process = launch_own(command, Path(cwd.value), scratch, cwd_path)
+            process = launch_own(command, Path(cwd.value), scratch, cwd_path, environment)
         except Exception:
             shutil.rmtree(scratch)
             raise

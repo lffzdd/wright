@@ -14,6 +14,8 @@ export type Draft = {
   clientRequestId?: string | null;
   boundSessionId?: string | null;
   environment?: "local" | "worktree";
+  /** What a new worktree starts from; empty for the branch that is checked out. */
+  branch?: string;
   execution_mode?: ExecutionMode;
   executionModeChosen?: boolean;
   localFiles?: Array<{ name: string; file: File; image: boolean }>;
