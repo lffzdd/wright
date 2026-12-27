@@ -197,6 +197,7 @@ html.light .code-block pre code {
 }
 .markdown-body a { color: var(--accent); text-decoration: none; }
 .markdown-body a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.markdown-body blockquote > :last-child { margin-bottom: 0; }
 .markdown-body blockquote { border-left: 2px solid var(--border-strong); background: transparent; border-radius: 0; color: var(--text-secondary); }
 
 /* ── .markdown-chunk ── */
@@ -206,34 +207,39 @@ html.light .markdown-body code:not(pre code) {
 }
 .markdown-body a[href] > code:not(pre code) { color: inherit; }
 html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(pre code) {
-  display: inline-block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
   cursor: pointer;
   color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--border-subtle));
+  background: var(--accent-subtle);
+  border-color: transparent;
 }
 html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(pre code):hover {
-  background: var(--accent-subtle);
-  border-color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .table-scroll {
   overflow-x: auto;
   margin: 8px 0;
   max-width: 100%;
   -webkit-overflow-scrolling: touch;
-  background-image:
-    linear-gradient(to right, var(--bg-main), var(--bg-main)),
-    linear-gradient(to left, var(--bg-main), var(--bg-main)),
-    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--text-primary) 14%, transparent), transparent),
-    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--text-primary) 14%, transparent), transparent);
-  background-position: left center, right center, left center, right center;
-  background-repeat: no-repeat;
-  background-size: 16px 100%, 16px 100%, 12px 100%, 12px 100%;
-  background-attachment: local, local, scroll, scroll;
+}
+/* A table wider than the reply fades out on the side that has more of it. */
+@property --table-left { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --table-right { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@supports (animation-timeline: scroll()) {
+  .table-scroll {
+    mask-image: linear-gradient(to right, transparent, #000 var(--table-left),
+      #000 calc(100% - var(--table-right)), transparent);
+    animation: table-more linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@keyframes table-more {
+  0% { --table-left: 0px; --table-right: 28px; }
+  10%, 90% { --table-left: 28px; --table-right: 28px; }
+  100% { --table-left: 28px; --table-right: 0px; }
 }
 .table-scroll > table {
   width: 100%;
@@ -256,6 +262,9 @@ html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(
 .markdown-body :is(th, td):first-child { min-width: 5.5em; }
 .markdown-body :is(th, td) code:not(pre code) { white-space: nowrap; }
 .markdown-body th { white-space: nowrap; }
+.markdown-body td.long { min-width: 16em; }
+/* A number keeps its unit. */
+.markdown-body td[style*="right"] { white-space: nowrap; }
 /* Columns of numbers written as `---:` line up at their digits. */
 .markdown-body :is(th, td)[style*="right"] { font-variant-numeric: tabular-nums; }
 .markdown-chunk th,
@@ -281,9 +290,10 @@ html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(
   font-weight: 650;
   color: var(--text-primary);
 }
-.markdown-chunk > h1:first-child,
-.markdown-chunk > h2:first-child,
-.markdown-chunk > h3:first-child,
+/* Every block is a chunk of its own, so only the first chunk opens the text. */
+.markdown-chunk:first-child > h1:first-child,
+.markdown-chunk:first-child > h2:first-child,
+.markdown-chunk:first-child > h3:first-child,
 .markdown-body > h1:first-child,
 .markdown-body > h2:first-child,
 .markdown-body > h3:first-child {
@@ -296,9 +306,7 @@ html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(
 .markdown-chunk h2, .markdown-body h2 { font-size: 1.08em; }
 .markdown-chunk h3, .markdown-body h3 { font-size: 1em; color: var(--text-primary); }
 .table-scroll > table { font-size: var(--text-sm); }
-.table-scroll { background: var(--bg-card); }
 .markdown-chunk th, .markdown-body th { background: var(--bg-card-secondary); color: var(--text-secondary); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0; border-bottom: 1px solid var(--border-subtle); }
-.table-scroll { border: 0; border-radius: 0; background: transparent; }
 .table-scroll > table {
   border: 1px solid var(--border-subtle); border-radius: 10px; border-collapse: separate; border-spacing: 0;
   overflow: hidden; background: var(--bg-card);
