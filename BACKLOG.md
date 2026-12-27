@@ -176,6 +176,12 @@
 - 什么时候做：有常用插件靠它们工作时
 - 相关：`src/wright/domain/model/claude_hooks.py`、`src/wright/infrastructure/lifecycle/claude_protocol.py`
 
+### 插件里还不能用的部分
+- 现状：输出风格、主题、监视器、频道和安装时要填的设置（`userConfig`）不会用到，安装前会列出来。市场里放在 npm 上的插件不能下载，标为“不能安装”
+- 为什么没做：Wright 没有对应的功能；从 npm 下载要另做校验
+- 什么时候做：有常用插件缺了它们就不能用时，先做 `userConfig`
+- 相关：`src/wright/infrastructure/storage/plugin_files.py`、`src/wright/infrastructure/storage/marketplaces.py`
+
 ## 模型厂商
 
 ### 知识库向量检索还是 Python 逐条比较

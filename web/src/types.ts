@@ -905,6 +905,21 @@ export type PluginRow = {
   skills: string[]; agents: string[]; mcp_servers: string[]; language_servers: string[];
   programs: string[]; unsupported_hooks: string[]; problems: string[];
 };
+/** A plugin as a marketplace describes it. */
+export type MarketPlugin = {
+  name: string; title: string; description: string; category: string; author: string; homepage: string;
+  installs: number; installed: boolean;
+  /** The kind of place it is in, when Wright cannot get it from there. */
+  unavailable: string;
+};
+export type Marketplace = {
+  name: string; source: string; official: boolean;
+  /** Read where it is, so it is always current. */
+  folder: boolean;
+  /** Seconds since 1970; null before the first download. */
+  updated: number | null;
+  stale: boolean; problem: string; plugins: MarketPlugin[];
+};
 /** What came of installing or updating: done, or a question to answer first. */
 export type PluginOutcome =
   | { status: "installed" | "updated"; plugin: PluginRow; plugins: PluginRow[] }

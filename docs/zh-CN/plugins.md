@@ -4,7 +4,27 @@
 
 插件是一个文件夹，里面可以带技能、子 Agent、MCP 服务器、语言服务器和钩子，一次装好。Wright 采用 Claude Code 插件的目录结构，所以很多现成的插件可以直接用。
 
-## 安装
+## 查找插件
+
+在网页控制台里打开 **设置 › 插件 › 插件市场**，会列出 Anthropic 官方市场的插件。可以搜索、按分类看，点一下就能安装。点插件名称，能看到它包含什么、会运行什么，以及哪些部分在 Wright 里不能用。在终端里：
+
+```bash
+wright plugin search review
+```
+
+```bash
+wright plugin install code-review@claude-plugins-official
+```
+
+只有一个市场有这个插件时，写名称就够了。市场是带有 `.claude-plugin/marketplace.json` 的仓库或文件夹。点 **添加市场** 可以添加别的，或者：
+
+```bash
+wright plugin marketplace add OWNER/REPO
+```
+
+`marketplace list`、`marketplace update`、`marketplace remove` 用来管理市场。列表超过一天，Wright 会重新下载。移除市场后，从它安装的插件会保留。
+
+## 从地址安装
 
 ```bash
 wright plugin install anthropics/claude-code commit-commands

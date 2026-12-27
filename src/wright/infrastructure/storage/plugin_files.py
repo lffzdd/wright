@@ -65,8 +65,15 @@ _NOT_FOR_SUBAGENTS = frozenset({"ask_user", "load_skill", "shell_kill", "shell_o
 # Settings of Claude Code that take nothing away when they are left out.
 _AGENT_KEYS = frozenset({
     "name", "description", "tools", "model", "background", "color", "effort", "hooks", "initialPrompt", "isolation",
-    "maxTurns", "mcpServers", "memory", "permissionMode", "skills",
+    "maxTurns", "mcpServers", "memory", "omitClaudeMd", "permissionMode", "skills",
 })
+
+
+# Parts of Claude Code plugins that Wright has nothing for: the manifest's key, the usual place, and what they are.
+_UNUSED_PARTS = (
+    ("outputStyles", "output-styles", "output styles"), ("themes", "themes", "themes"), ("monitors", "monitors", "monitors"),
+    ("channels", None, "channels"), ("userConfig", None, "questions about settings (userConfig)"),
+)
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -108,7 +115,7 @@ def read_plugin(root: Path, entry: Mapping[str, Any], data: Path) -> PluginConte
         name=manifest["name"], version=_text(manifest.get("version"), 100), description=_text(manifest.get("description"), 500),
         skills=skills, agents=tuple(reader.agents()), mcp_servers=reader.mcp_servers(),
         language_servers=tuple(reader.language_servers()), hooks_file=hooks_file,
-        claude_hooks=claude_hooks, unsupported_hooks=unsupported_hooks, problems=tuple(reader.problems),
+        claude_hooks=claude_hooks, unsupported_hooks=unsupported_hooks, problems=(*reader.problems, *reader.unused_parts()),
     )
 
 
@@ -161,6 +168,11 @@ class _Reader:
         for name in (*ROOT_VARIABLES, *DATA_VARIABLES):
             text = text.replace(f"${{{name}}}", self.variables[name])
         return lenient_frontmatter(text)
+
+    def unused_parts(self) -> Iterator[str]:
+        for key, folder, what in _UNUSED_PARTS:
+            if self.manifest.get(key) or (folder and (self.root / folder).is_dir()):
+                yield f"{what}: Wright does not have these"
 
     # Skills
 

@@ -25,12 +25,19 @@ from ...infrastructure.language.catalog import (
     cannot_run,
     server_of_plugin,
 )
+from ...infrastructure.storage.marketplaces import (
+    MAX_AGE_SECONDS,
+    OFFICIAL_SOURCE,
+    Marketplace,
+)
+from ...infrastructure.storage.plugin_download import same_repository
 from ...infrastructure.storage.plugin_files import plugin_variables
 from ...infrastructure.storage.plugins import (
     Candidate,
     PluginLibrary,
     PluginStore,
     plugin_data_dir,
+    unknown_origin,
 )
 from .lifecycle_loader import read_hook_config
 
@@ -60,7 +67,7 @@ class PluginService:
         return [self._row(plugin) for plugin in self._store.installed()]
 
     def prepare(self, source: str, name: str = "", ref: str = "") -> PluginChange:
-        candidate = self._store.fetch(source, name, ref)
+        candidate = self._store.fetch(*self._listed(source, name), ref)
         known = {plugin.name for plugin in self._store.installed()}
         try:
             if candidate.plugin.name in known:
@@ -88,12 +95,26 @@ class PluginService:
             self._store.discard(candidate)
             raise
 
-    def install(self, source: str, name: str = "", agreed: Collection[str] = ()) -> dict[str, Any]:
-        """Install a plugin for a page. The answer may be a question first: which one, or whether its programs may run."""
+    def preview(self, source: str, name: str = "") -> dict[str, Any]:
+        """What a plugin would bring. It is downloaded and read, then thrown away."""
+        candidate = self._store.fetch(*self._listed(source, name))
+        try:
+            return _view(candidate.plugin, candidate.contents, programs(candidate.plugin, candidate.contents))
+        finally:
+            self._store.discard(candidate)
+
+    def install(self, source: str, name: str = "", agreed: Collection[str] = (), seen: bool = True) -> dict[str, Any]:
+        """Install a plugin for a page. The answer may be a question first: which one, or whether its programs may run.
+
+        So are the parts that Wright cannot use, unless they were ``seen``.
+        """
         try:
             change = self.prepare(source, name)
         except PluginChoiceError as exc:
             return {"status": "choose", "names": list(exc.names)}
+        if not seen and (change.view["unsupported_hooks"] or change.view["problems"]):
+            change.cancel()
+            return {"status": "confirm", "plugin": change.view, "programs": list(change.new_programs)}
         return self._settle(change, agreed, "installed")
 
     def update(self, name: str, agreed: Collection[str] = ()) -> dict[str, Any]:
@@ -118,6 +139,58 @@ class PluginService:
     def remove(self, name: str) -> dict[str, Any]:
         plugin = self._store.remove(name)
         return {"name": plugin.name, "kept": "" if plugin.commit else str(plugin.root)}
+
+    # Marketplaces
+
+    def marketplaces(self) -> list[dict[str, Any]]:
+        """The lists as they were last downloaded; reading them never waits for the network."""
+        installed = {name for plugin in self._store.installed() for name in (plugin.name, plugin.listed)}
+        return [self._marketplace_view(market, installed) for market in self._store.marketplaces.all()]
+
+    def add_marketplace(self, source: str) -> str:
+        return self._store.marketplaces.add(source).name
+
+    def refresh_marketplace(self, name: str) -> None:
+        self._store.marketplaces.refresh(name)
+
+    def remove_marketplace(self, name: str) -> None:
+        self._store.marketplaces.remove(name)
+
+    def _marketplace_view(self, market: Marketplace, installed: set[str]) -> dict[str, Any]:
+        view: dict[str, Any] = {
+            "name": market.name, "source": market.source, "folder": market.is_folder, "updated": market.updated or None,
+            "official": same_repository(market.source, OFFICIAL_SOURCE), "stale": market.is_older_than(MAX_AGE_SECONDS),
+            "problem": "", "plugins": [],
+        }
+        if not market.updated:
+            return view
+        try:
+            entries = self._store.marketplaces.entries(market)
+        except PluginError as exc:
+            return {**view, "problem": str(exc)}
+        counts = self._store.marketplaces.install_counts(market)
+        view["plugins"] = [_listing_view(entry, counts, installed) for entry in entries]
+        return view
+
+    def _listed(self, source: str, name: str) -> tuple[str, str]:
+        """``NAME`` or ``NAME@MARKETPLACE`` as the source of that marketplace and the name in it."""
+        wanted, _, market_name = source.strip().partition("@")
+        if name or not wanted or "/" in source or ":" in source or Path(source.strip()).expanduser().is_dir():
+            return source, name
+        markets = self._store.marketplaces
+        searched = [markets.get(market_name)] if market_name else markets.all()
+        found = []
+        for market in searched:
+            fresh = market if market.updated else markets.refresh(market.name)
+            if any(entry["name"] == wanted for entry in markets.entries(fresh)):
+                found.append(fresh)
+        if len(found) > 1:
+            names = ", ".join(f"{wanted}@{market.name}" for market in found)
+            raise PluginError(f"several marketplaces have {wanted}; name one: {names}")
+        if not found:
+            where = market_name or ", ".join(market.name for market in searched) or "-"
+            raise coded(PluginError(f"there is no plugin {wanted!r} in {where}"), "error.plugin_not_listed", name=wanted, where=where)
+        return found[0].source, wanted
 
     def _change(self, candidate: Candidate, agreed: tuple[str, ...]) -> PluginChange:
         found = programs(candidate.plugin, candidate.contents)
@@ -174,6 +247,22 @@ def _idle_servers(contents: PluginContents) -> list[str]:
 
 def _installed_root(plugin: InstalledPlugin) -> Path:
     return plugins_dir() / "content" / plugin.name if plugin.commit else plugin.root
+
+
+def _listing_view(entry: dict[str, Any], counts: dict[str, int], installed: set[str]) -> dict[str, Any]:
+    """What a list says about a plugin. It was written by others, so only the expected kinds of values pass."""
+
+    def text(value: object, limit: int = 200) -> str:
+        return " ".join(value.split())[:limit] if isinstance(value, str) else ""
+
+    author = entry.get("author")
+    homepage = text(entry.get("homepage"), 500)
+    return {
+        "name": entry["name"], "title": text(entry.get("displayName")) or entry["name"], "description": text(entry.get("description"), 1000),
+        "category": text(entry.get("category"), 60).lower(), "author": text(author.get("name") if isinstance(author, dict) else author),
+        "homepage": homepage if homepage.startswith("https://") else "", "installs": counts.get(entry["name"], 0),
+        "installed": entry["name"] in installed, "unavailable": unknown_origin(entry.get("source")),
+    }
 
 
 def _view(plugin: InstalledPlugin, contents: PluginContents, runs: tuple[str, ...]) -> dict[str, Any]:
