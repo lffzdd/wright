@@ -37,7 +37,7 @@ def shown_call(name: str, arguments: Any) -> tuple[str, dict[str, Any]]:
 
 def call_name(name: str) -> str:
     """The tool in the words of a reader."""
-    known = {"spawn_agent": "agent.name", "update_plan": "tool.plan_name"}
+    known = {"spawn_agent": "agent.name", "update_plan": "tool.plan_name", "report_findings": "tool.findings_name"}
     return t(known[name]) if name in known else name
 
 
@@ -111,6 +111,8 @@ def outcome(name: str, data: Any, display: Any = None) -> Outcome:
             return _change(data, display)
         if isinstance(display.get("steps"), list):
             return _plan(display["steps"])
+        if isinstance(display.get("findings"), list):
+            return _findings(display["findings"])
     if not isinstance(data, dict):
         return Outcome(detail=Text(plain(data)))
     if data.get("agent_task_id") and data.get("status"):
@@ -153,6 +155,19 @@ def _plan(steps: list[Any]) -> Outcome:
     steps = [step for step in steps if isinstance(step, dict)]
     done = sum(step.get("status") == "completed" for step in steps)
     return Outcome(t("tool.plan_done", done=done, count=len(steps)), Text("\n".join(map(_step_line, steps))))
+
+
+def _findings(findings: list[Any]) -> Outcome:
+    """What a review found, worst first, as the page shows it at the lines."""
+    findings = [item for item in findings if isinstance(item, dict)]
+    if not findings:
+        return Outcome(t("tool.findings_none"))
+    blocks = []
+    for item in findings:
+        place = f"{item.get('path')}:{item['line']}" if item.get("line") else str(item.get("path") or "")
+        severity = t(f"tool.severity.{item['severity']}") if item.get("severity") in {"high", "medium", "low"} else ""
+        blocks.append(f"[{severity}] {place}\n{item.get('title') or ''}\n{item.get('body') or ''}".rstrip())
+    return Outcome(_count("finding", len(findings)), Text("\n\n".join(blocks)))
 
 
 def _step_line(step: dict[str, Any]) -> str:

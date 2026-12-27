@@ -6,6 +6,8 @@ import { RevealCallContext } from "../timeline/revealCall";
 import { ApprovalTag, approvalOf, refusalOf, RefusedCall } from "./PermissionRecord";
 import { browserSubject, isBrowserTool } from "./BrowserOutput";
 import { PlanToolCard, planCardPayload, planRejection } from "./PlanCard";
+import { findingsOf } from "../review/findings";
+import { ReviewCard } from "../review/ReviewCard";
 import { StatusGlyph, cardStatus } from "./toolHead";
 import { QuestionRecord } from "./QuestionRecord";
 import { compactToolBody, directoryEntryCount, looksLikeTestFailure, matchCount, searchMatches, webHits } from "./ToolBodies";
@@ -308,6 +310,10 @@ export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, ent
     return <QuestionRecord key={item.id} args={tool.arguments} data={tool.data} phase={item.phase} enter={enter} />;
   }
   const data = tool.data && typeof tool.data === "object" ? tool.data as Record<string, unknown> : null;
+  const findings = item.phase === "failed" ? null : findingsOf(tool.display);
+  if (findings) {
+    return <ReviewCard key={item.id} callId={tool.call_id} findings={findings} sessionId={sessionId} enter={enter} />;
+  }
   const planPayload = planCardPayload({
     name: tool.name, phase: item.phase, display: tool.display, data: tool.data, args: tool.arguments, err: tool.err,
   });
@@ -322,6 +328,11 @@ export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: b
   if (tool.name === "ask_user") {
     const { call_id: key, arguments: args, data, phase } = tool;
     return <QuestionRecord key={key} args={args} data={data} phase={phase} enter={enter} />;
+  }
+  const findings = tool.phase === "failed" ? null : findingsOf(tool.display);
+  if (findings) {
+    return <ReviewCard key={tool.call_id} callId={tool.call_id} findings={findings} sessionId={sessionId}
+      enter={enter} />;
   }
   const planPayload = planCardPayload({
     name: tool.name, phase: tool.phase, display: tool.display, data: tool.data, args: tool.arguments, err: tool.err,

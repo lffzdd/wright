@@ -317,7 +317,7 @@ export default function App() {
             revealCall={focus.callFocus?.sessionId === state.session.session_id ? focus.callFocus : null}
             messageActions={actions.messageActions && { ...actions.messageActions, modelSettings: () => openSettings("models") }}
             onViewChanges={() => showInspectorTab("changes")}
-            onSuggest={(text) => toComposer((current) => ({ ...current, prompt: text }))}
+            onSuggest={(text) => toComposer((current) => ({ ...current, prompt: text }))} onAsk={appendPrompt}
           >
           {(jump) => <>
           {browsing === "preview" && state.session.recoverable === false && <p className="hint conversation-footnote">{tr("web.history_unavailable")}</p>}

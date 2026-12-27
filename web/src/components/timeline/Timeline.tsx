@@ -1,6 +1,8 @@
 import { ArrowDown, X } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
+import { latestReview } from "../review/findings";
+import { ReviewActionsContext } from "../review/ReviewActions";
 import type { ViewState } from "../../types";
 import { InteractionCard } from "../cards/InteractionCard";
 import { FileContext } from "../code/openFile";
@@ -52,7 +54,8 @@ export function QueuedCommands({ items, onCancel }: {
 }
 
 export function Timeline({
-  state, userLabel, timestamp, children, revealCall, messageActions, onViewChanges, onSuggest, restoreScroll = false,
+  state, userLabel, timestamp, children, revealCall, messageActions, onViewChanges, onSuggest, onAsk,
+  restoreScroll = false,
   queuedBehind, followSeq = 0, quoteScope, empty,
 }: {
   state: ViewState;
@@ -69,6 +72,8 @@ export function Timeline({
   onViewChanges?: () => void;
   /** Puts a suggested follow-up into the composer. */
   onSuggest?: (text: string) => void;
+  /** Adds a request to what is in the composer. */
+  onAsk?: (text: string) => void;
   /** Shown only while the session is idle; omitted for read-only history. */
   messageActions?: MessageActions;
   /** A tool call to scroll to, open and highlight; a new `request` repeats it. */
@@ -114,6 +119,7 @@ export function Timeline({
   useEffect(() => dropMessageEdit, []);
   const viewChanges = useStableHandler(onViewChanges);
   const suggest = useStableHandler(onSuggest);
+  const ask = useStableHandler(onAsk);
   const lastOutlineSessionRef = useRef<string | undefined>(state.session.session_id);
   useEffect(() => {
     if (lastOutlineSessionRef.current === state.session.session_id) return;
@@ -128,10 +134,13 @@ export function Timeline({
     <ArrowDown size={14} weight="bold" aria-hidden="true" />{tr("web.jump_bottom")}
   </button>;
   const foot = typeof children === "function" ? children(jump) : <>{jump}{children}</>;
+  const lastReview = latestReview(state)?.callId;
+  const reviewActions = useMemo(() => ({ view: viewChanges, ask, latest: lastReview }),
+    [viewChanges, ask, lastReview]);
   const fileMeta = useSessionFiles(state);
   const subagents = useSubagentView(state);
   return <FileContext.Provider value={fileMeta}><SubagentContext.Provider value={subagents}>
-  <RevealCallContext.Provider value={reveal}>
+  <RevealCallContext.Provider value={reveal}><ReviewActionsContext.Provider value={reviewActions}>
   <div className="conversation-stage" ref={stageRef} data-compact={outlineCompact ? "true" : undefined}>
     <div
       className="conversation-stream"
@@ -180,5 +189,5 @@ export function Timeline({
     </div>
     </div>
     </div>
-  </div></RevealCallContext.Provider></SubagentContext.Provider></FileContext.Provider>;
+  </div></ReviewActionsContext.Provider></RevealCallContext.Provider></SubagentContext.Provider></FileContext.Provider>;
 }

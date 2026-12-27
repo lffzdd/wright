@@ -23,7 +23,7 @@ Wright also uses the skills your repository keeps for other coding agents, in `.
 
 Type `/` in the web console or terminal and pick a skill, or type `/review-notes` followed by what it should work on. Wright comes with four:
 
-- `/review` looks for bugs in your uncommitted changes, or in a branch, commit or path you name: `/review main...HEAD`. It reports findings and edits nothing.
+- `/review` looks for bugs in your uncommitted changes, or in a branch, commit or path you name: `/review main...HEAD`. It reports findings and edits nothing. In the web console you can [go through them at the lines of the code](worktrees.md#go-through-a-review).
 - `/init` writes an [AGENTS.md](configuration.md) for the project, or improves the one you have. Wright asks before it writes the file. In a script, say it in words so that the write is not refused: `/init create AGENTS.md`.
 - `/commit` commits your finished changes in the project's message style. It leaves out unrelated files and anything that looks like a secret, and never pushes. Add a hint if you like: `/commit ticket WID-17`. If you staged files yourself, it commits exactly those.
 - `/pr` pushes the branch and opens a GitHub pull request with [`gh`](https://cli.github.com/), using the project's template. If the branch has an open pull request, it pushes the new commits there. It leaves uncommitted changes alone unless you ask: `/pr commit first, as a draft`.

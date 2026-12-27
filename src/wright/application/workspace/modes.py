@@ -21,6 +21,7 @@ ASK_TOOLS = frozenset({
     "glob",
     "grep",
     "code_lookup",
+    "report_findings",
     "web_search",
     "web_fetch",
     "knowledge_search",

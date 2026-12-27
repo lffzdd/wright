@@ -27,7 +27,7 @@ html.light .diff-header {
 /* Changes */
 .inspector-body .changes-panel { display: block; gap: 0; }
 .changes-panel { display: block; gap: 0; }
-.changes-panel .changes-top, .files-panel .pane-head.files-project-head, .files-preview .pane-head { position: sticky; top: 0; z-index: 2; }
+.changes-panel .changes-top, .files-panel .pane-head.files-project-head, .files-preview .pane-head { position: sticky; top: 0; z-index: 4; }
 .changes-panel .pane-head .grow, .changes-panel .changes-group-head .grow,
 .files-panel .pane-head .grow, .files-preview .pane-head .grow { flex: 1; min-width: 0; }
 .changes-panel .pane-empty > svg { width: 28px; height: 28px; opacity: .6; }
@@ -151,7 +151,7 @@ html.light .diff-header {
 /* ── .changes-commit ── */
 /* Pinned under the list: one line until the message needs more. */
 .changes-commit {
-  position: sticky; bottom: 0; z-index: 2;
+  position: sticky; bottom: 0; z-index: 4;
   display: flex; align-items: flex-end; gap: 8px; min-width: 0;
   margin-top: 10px; padding: 10px 12px; border-top: 1px solid var(--border); background: var(--bg-sunken);
   box-shadow: 0 -8px 18px -14px rgba(0, 0, 0, .28);
@@ -278,7 +278,8 @@ html.light .diff-header {
 .changes-panel .diff-file-head.changes-file,
 .changes-panel .diff-file-head.changes-file:hover,
 .changes-panel .diff-file-head.changes-file.selected {
-  position: sticky; top: var(--changes-top, 45px); z-index: 1;
+  /* Above the line numbers and block headings, which are sticky themselves. */
+  position: sticky; top: var(--changes-top, 45px); z-index: 3;
   display: flex; align-items: center; gap: 8px; width: auto; min-width: 0;
   padding: 8px 10px 8px 12px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
   background: var(--bg-elev); cursor: pointer;

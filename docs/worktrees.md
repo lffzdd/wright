@@ -41,6 +41,16 @@ Open **Changes**. The Git view includes everyone's uncommitted edits in this che
 
 **This session** compares recorded task writes with their earlier contents. If undo reports a conflict, inspect later edits before deciding what to restore. Closing keeps the worktree. Archiving can remove a clean worktree without new commits.
 
+## Go through a review
+
+Type `/review` to have the changes checked for bugs. The conversation then shows a **Code review** card with everything it found, worst first.
+
+- **Walk through in changes** opens **Changes** and takes you from one finding to the next. Each stands under the line it is about, also after the code has moved.
+- **Fix** writes the request into the message box, so you can add to it before you send it. **Fix all** does this for all that are still open.
+- **Dismiss** puts a finding aside. Click its place on the card to bring it back.
+
+A new review replaces the earlier one in **Changes**; the earlier card stays in the conversation.
+
 ## From the branch to a merged pull request
 
 The top of **Changes** shows the branch, where it goes, and the next step:

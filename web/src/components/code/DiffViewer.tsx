@@ -1,5 +1,5 @@
 import { ChatCircle } from "@phosphor-icons/react";
-import { memo, useMemo, type ReactNode } from "react";
+import { Fragment, memo, useMemo, type ReactNode } from "react";
 import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { Icon } from "../ui/Icon";
 import { languageForPath, useHighlight } from "./highlight";
@@ -16,12 +16,15 @@ export const DiffViewer = memo(function DiffViewer({
   filename,
   onLineFeedback,
   renderHunkActions,
+  renderNotes,
   embedded = false,
 }: {
   patch: string;
   filename?: string;
   onLineFeedback?: (line: DiffFeedbackLine) => void;
   renderHunkActions?: (hunk: number) => ReactNode;
+  /** What stands under a line, by its index in the parsed patch. */
+  renderNotes?: (index: number) => ReactNode;
   /** Inline under a Changes row: no card, filename, copy, or git meta. */
   embedded?: boolean;
 }) {
@@ -96,8 +99,9 @@ export const DiffViewer = memo(function DiffViewer({
               const changed = line.type === "add" || line.type === "del";
               const marker = MARKERS[line.type] ?? " ";
               const kind = changed ? line.type : "";
+              const notes = renderNotes?.(idx);
               return (
-                <tr key={idx} className={`diff-row diff-row-${line.type}${kind ? ` ${kind}` : ""}`}>
+                <Fragment key={idx}><tr className={`diff-row diff-row-${line.type}${kind ? ` ${kind}` : ""}`}>
                   <td className="diff-gutter diff-gutter-old ln">{line.oldNum ?? ""}</td>
                   <td className="diff-gutter diff-gutter-new ln">{line.newNum ?? ""}</td>
                   <td className="diff-marker sign">{marker}</td>
@@ -106,6 +110,7 @@ export const DiffViewer = memo(function DiffViewer({
                   </td>
                   {onLineFeedback && <td className="diff-feedback-cell"><button type="button" className="diff-line-feedback icon-button" aria-label={tr("web.changes.line_feedback", { side: tr(line.type === "del" ? "web.changes.old" : "web.changes.new"), line: line.newNum ?? line.oldNum ?? "" })} title={tr("web.changes.feedback")} onClick={() => onLineFeedback({ oldLine: line.oldNum, newLine: line.newNum, content: line.content, side: line.type === "del" ? "old" : "new" })}><ChatCircle size={13} /></button></td>}
                 </tr>
+                {notes && <tr className="diff-note"><td colSpan={columns}>{notes}</td></tr>}</Fragment>
               );
             })}
           </tbody>

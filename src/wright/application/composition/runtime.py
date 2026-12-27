@@ -95,6 +95,7 @@ from ...infrastructure.tools.mcp_client import (
 )
 from ...infrastructure.tools.publish_tools import publish_tools
 from ...infrastructure.tools.result_tool import result_tool
+from ...infrastructure.tools.review_tools import report_findings_tool
 from ...infrastructure.tools.skill_tools import resident_skill_tools
 from ...infrastructure.tools.web_search import optional_web_search_tools
 from ..agent import (
@@ -964,6 +965,7 @@ def assemble_runtime(
         ),
         ask_user_tool,
         manage_loop_tool,
+        report_findings_tool,
         # 推送和拉取请求每次都要问人，所以也只给主 Agent。
         *(tool for tool in publish_tools if config.mode != "general" and tool.name not in settings.tools.disabled),
         *(

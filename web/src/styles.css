@@ -17,6 +17,7 @@
 @import "./styles/inspector/files.css";
 @import "./styles/inspector/changes.css";
 @import "./styles/inspector/branch.css";
+@import "./styles/inspector/review.css";
 @import "./styles/inspector/permissions.css";
 @import "./styles/pages.css";
 @import "./styles/memory.css";
