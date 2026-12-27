@@ -354,7 +354,7 @@ class WrightTUI(App):
                     for attachment in item.get("attachments") or []
                     if isinstance(attachment, dict) and attachment.get("id")
                 ]
-                if (user_text or attachment_ids) and turn_id != shown_turn:
+                if (user_text or attachment_ids or item.get("quotes")) and turn_id != shown_turn:
                     transcript.mount(UserBlock(_message_text({**item, "text": user_text})))
                     shown_turn = turn_id
                     restored = True
@@ -504,7 +504,7 @@ class WrightTUI(App):
             ):
                 continue
             attachment_ids = message.get("attachments", [])
-            return content.strip(), attachment_ids if isinstance(attachment_ids, list) else []
+            return shown_words(content.strip(), message.get("quotes") or ()), attachment_ids if isinstance(attachment_ids, list) else []
         return "", []
 
     def _transcript(self) -> Transcript:
@@ -1560,7 +1560,7 @@ def _message_text(item: dict[str, Any]) -> str:
         f"[{index}] {image.get('filename')} ({image.get('width')}×{image.get('height')})"
         for index, image in enumerate(item.get("attachments") or [], 1)
     ]
-    return shown_words(str(item.get("text") or "")) + ("\n🖼 " + "  ".join(labels) if labels else "")
+    return shown_words(str(item.get("text") or ""), item.get("quotes") or ()) + ("\n🖼 " + "  ".join(labels) if labels else "")
 
 
 def run_tui(args: Any) -> None:

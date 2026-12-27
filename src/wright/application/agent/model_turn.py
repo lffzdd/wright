@@ -27,6 +27,7 @@ from ...domain.model.llm.model_errors import (
 )
 from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.session import MessageRecord, Session
+from ...domain.model.session.quotes import for_model
 from ...domain.model.session.side import main_session_id
 from ...domain.model.tool_runtime import LastRequest
 from ...domain.protocol import encode_tools
@@ -250,7 +251,7 @@ class ModelTurnRunner:
         model gives no summary; the conversation is then left as it was.
         """
         records = since_last_summary(self.session_state.message_records)
-        messages = [record.message for record in records if record.message.get("role") != "system"]
+        messages = [for_model(record.message) for record in records if record.message.get("role") != "system"]
         if len(messages) < 2:
             raise CompactionError("there is nothing to compact yet")
         before = self.session_state.request_context_tokens

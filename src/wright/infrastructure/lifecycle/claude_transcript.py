@@ -12,6 +12,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from ...domain.model.session.quotes import for_model
+
 
 class ClaudeTranscript:
     def __init__(self, path: Path, session_id: str, records: Callable[[], Sequence[Any]]) -> None:
@@ -34,7 +36,7 @@ class ClaudeTranscript:
             flags = os.O_WRONLY | os.O_CREAT | (os.O_APPEND if fresh else os.O_TRUNC)
             with os.fdopen(os.open(self.path, flags, 0o600), "w", encoding="utf-8") as file:
                 for record in records[known:]:
-                    for line in _lines(record.message):
+                    for line in _lines(for_model(record.message)):
                         entry = {"type": line["role"], "message": line, "sessionId": self._session_id, "uuid": f"{record.id}"}
                         # Scripts search for "role":"assistant", so there are no spaces.
                         file.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")

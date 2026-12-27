@@ -3,6 +3,7 @@ import { api, ApiError } from "../api";
 import { useT } from "../i18n";
 import type { FileReference, ReasoningEffort, SessionSummary, ViewState } from "../types";
 import type { Draft } from "../components/composer/draft";
+import type { Quote } from "../components/quote/quotes";
 import { sessionTitle } from "../components/session/session";
 import type { MessageActions } from "../components/timeline/Timeline";
 import { confirmDialog } from "../components/ui/dialogs";
@@ -50,7 +51,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
 
   const beginTurn = async (
     owner: string, commandId: string, prompt: string, attachmentIds: string[],
-    documentIds: string[] = [], references: FileReference[] = [],
+    documentIds: string[] = [], references: FileReference[] = [], quotes: Quote[] = [],
   ): Promise<Outcome> => {
     const surface = projectKey();
     const resumeOwner = selected && browsing === "preview"
@@ -99,7 +100,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
         }
       }
       const accepted = await api.submitTurn(sessionId, {
-        prompt, command_id: commandId, attachment_ids: imageIds, document_ids: docIds, references,
+        prompt, command_id: commandId, attachment_ids: imageIds, document_ids: docIds, references, quotes,
       });
       if (projectKey() === surface && epoch.current === generation) list.showSession(sessionId, true);
       refreshLater();

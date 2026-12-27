@@ -30,6 +30,7 @@ from ....domain.model.session import (
     VerificationRecord,
 )
 from ....domain.model.session.errors import CheckpointError
+from ....domain.model.session.quotes import clean_quotes
 from ....domain.model.session.run import RunRecord
 from ....domain.model.session.session import DEFAULT_MAX_STEPS
 from ....domain.model.tool import ArtifactRef, ToolCall, ToolResult
@@ -346,6 +347,10 @@ def _deserialize_session(payload: Any) -> Session:
             or not all(isinstance(item, str) and item in attachments for item in attachment_ids)
         ):
             raise CheckpointError("message attachment references are invalid")
+        try:
+            clean_quotes(record.message.get("quotes"))
+        except ValueError as exc:
+            raise CheckpointError(f"message quotes are invalid: {exc}") from exc
 
     validate_session_links(
         message_records,

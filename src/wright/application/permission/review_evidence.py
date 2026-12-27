@@ -132,6 +132,9 @@ def _conversation(
         if record.source in USER_AUTHORED_SOURCES and message.get("role") == "user":
             text, attached = user_words(str(message.get("content") or ""))
             entry = {"task" if scheduled else "user": text}
+            if quotes := message.get("quotes"):
+                quoted = "\n\n".join(quote["text"] for quote in quotes)
+                entry["quoted_by_user"] = _clip(quoted, _CALL_LIMIT, omitted, "what the user quoted")
             if attached or message.get("attachments"):
                 entry["note"] = "attached files are not shown"
             entries.append(entry)

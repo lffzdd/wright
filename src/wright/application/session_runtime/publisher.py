@@ -68,6 +68,10 @@ def _fold_tool(tools: dict[str, dict[str, Any]], event: UiEventEnvelope) -> None
     tool["phase"] = tool_phase(phase)
 
 
+def _quoted(payload: dict[str, Any]) -> dict[str, Any]:
+    return {"quotes": payload["quotes"]} if payload.get("quotes") else {}
+
+
 def _opening_item(event: UiEventEnvelope) -> dict[str, Any]:
     """What a turn starts with: the person's message, or what woke the agent."""
     payload, turn = event.payload, event.turn_id or event.event_id
@@ -76,6 +80,7 @@ def _opening_item(event: UiEventEnvelope) -> dict[str, Any]:
     return {
         "id": f"{turn}:user", "turn_id": event.turn_id, "kind": "text", "role": "user",
         "text": str(payload.get("prompt") or ""), "attachments": list(payload.get("attachments") or []),
+        **_quoted(payload),
     }
 
 
@@ -141,6 +146,7 @@ class DisplayFold:
                 "started_at": event.emitted_at,
                 "prompt": str(payload.get("prompt") or ""),
                 "attachments": list(payload.get("attachments") or []),
+                **_quoted(payload),
                 "reasoning": "",
                 "content": "",
                 "tools": {},
@@ -204,7 +210,7 @@ class DisplayFold:
             items.append({
                 "id": f"{payload.get('command_id') or event.event_id}:interjection",
                 "turn_id": event.turn_id, "kind": "text", "role": "user",
-                "text": str(payload.get("prompt") or ""), "interjection": True,
+                "text": str(payload.get("prompt") or ""), "interjection": True, **_quoted(payload),
             })
         elif event.type in {"reasoning.delta", "content.delta", "content.final"}:
             reasoning = event.type == "reasoning.delta"

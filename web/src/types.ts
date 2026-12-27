@@ -1,3 +1,5 @@
+import type { Quote } from "./components/quote/quotes";
+
 export type ExecutionMode = "sandbox" | "host";
 
 export type SessionLifecycle = "open" | "closing" | "closed";
@@ -107,6 +109,7 @@ export type ActiveTurn = {
   started_at?: string;
   prompt: string;
   attachments: Attachment[];
+  quotes?: Quote[];
   reasoning: string;
   content: string;
   tools: ToolState[];
@@ -231,7 +234,7 @@ export type Interaction = {
   }>;
 };
 
-export type QueuedCommand = { command_id: string; prompt: string; attachments?: Attachment[] };
+export type QueuedCommand = { command_id: string; prompt: string; attachments?: Attachment[]; quotes?: Quote[] };
 
 export type Notice = {
   id: string;
@@ -252,6 +255,8 @@ export type TimelineItem = {
   /** A user message sent while its turn was already running. */
   interjection?: boolean;
   attachments?: Attachment[];
+  /** What the person quoted with this message. */
+  quotes?: Quote[];
   output?: string;
   kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command" | "wake";
   status?: string;

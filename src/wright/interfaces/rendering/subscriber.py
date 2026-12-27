@@ -185,7 +185,7 @@ class RendererEventSubscriber:
         command = payload.get("command")
         if command == "turn.submit":
             names = ", ".join(str(item.get("filename") or "image") for item in payload.get("attachments") or [])
-            text = "\n".join(part for part in (shown_words(str(payload.get("prompt") or "")), f"🖼 {names}" if names else "") if part)
+            text = "\n".join(part for part in (shown_words(str(payload.get("prompt") or ""), payload.get("quotes") or ()), f"🖼 {names}" if names else "") if part)
             self.renderer.on_user_message(text, queued=bool(payload.get("queued")))
         elif command in {"turn.cancel", "turn.cancel_all"}:
             self.renderer.on_system_notice(t("session.stopped_elsewhere"))

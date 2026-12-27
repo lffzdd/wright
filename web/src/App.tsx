@@ -243,8 +243,8 @@ export default function App() {
       onModel: (model) => drafts.chooseDraftPolicy({ model }),
       interactionMode: drafts.draftPolicy.interaction_mode, permissionMode: drafts.draftPolicy.permission_mode,
       onPolicy: async (body) => drafts.chooseDraftPolicy(body),
-      submit: (commandId, prompt, attachmentIds, documentIds, references) =>
-        actions.beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds ?? [], references ?? []),
+      submit: (commandId, prompt, attachmentIds, documentIds, references, quotes) =>
+        actions.beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds, references, quotes),
     }} />;
   return <div className="app-viewport" data-code-wrap={ui.codeWrap || undefined}
     style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}><CodeWrapContext value={ui.codeWrap}>
@@ -355,11 +355,11 @@ export default function App() {
               executionMode={state.session.execution_mode ?? "sandbox"}
               onPolicy={actions.updatePolicy}
               onPermissionPanel={() => showInspectorTab("permissions")}
-              submit={(commandId, prompt, attachmentIds, documentIds, references) => {
+              submit={(commandId, prompt, attachmentIds, documentIds, references, quotes) => {
                 markSubmitted();
-                if (browsing === "live") return submitTurn(commandId, prompt, attachmentIds, documentIds, references);
+                if (browsing === "live") return submitTurn(commandId, prompt, attachmentIds, documentIds, references, quotes);
                 return actions.beginTurn(
-                  composerOwner, commandId, prompt, attachmentIds, documentIds ?? [], references ?? [],
+                  composerOwner, commandId, prompt, attachmentIds, documentIds ?? [], references ?? [], quotes ?? [],
                 );
               }}
               cancel={async () => { await cancelTurn(); }}

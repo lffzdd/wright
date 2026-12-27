@@ -1,5 +1,6 @@
 import { REASONING_EFFORTS } from "./types";
-import type { Attachment, Interaction, TimelineItem, UiEvent, ViewState } from "./types";
+import type { Attachment, Interaction, QueuedCommand, TimelineItem, UiEvent, ViewState } from "./types";
+import { quotesOf } from "./components/quote/quotes";
 import { validSessionStatus } from "./protocol";
 import { addNotice, ownCode } from "./reducerNotices";
 import { adoptSavedIds } from "./reducerIds";
@@ -159,6 +160,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
       started_at: event.emitted_at,
       prompt: String(event.payload.prompt ?? ""),
       attachments: Array.isArray(event.payload.attachments) ? event.payload.attachments as Attachment[] : [],
+      quotes: quotesOf(event.payload.quotes),
       reasoning: "",
       content: "",
       tools: [],
@@ -175,6 +177,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
       : {
         id: `${turn}:user`, kind: "text", role: "user",
         turn_id: event.turn_id, text: next.active_turn.prompt, attachments: next.active_turn.attachments,
+        quotes: next.active_turn.quotes,
       }];
     const commandId = String(event.payload.command_id ?? "");
     next.queued_commands = next.queued_commands.filter((item) => item.command_id !== commandId);
@@ -186,7 +189,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     next = closeSegment(next, event);
     if (next.timeline) next.timeline = [...next.timeline, {
       id: `${commandId || event.event_id}:interjection`, kind: "text", role: "user",
-      turn_id: event.turn_id, text: String(event.payload.prompt ?? ""), interjection: true,
+      turn_id: event.turn_id, text: String(event.payload.prompt ?? ""), interjection: true, quotes: quotesOf(event.payload.quotes),
     }];
     next.queued_commands = next.queued_commands.filter((item) => item.command_id !== commandId);
     next.queue_depth = next.queued_commands.length;
@@ -288,9 +291,11 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
         const queued = {
           command_id: commandId,
           prompt: String(event.payload.prompt ?? ""),
-        } as { command_id: string; prompt: string; attachments?: Attachment[] };
+        } as QueuedCommand;
         const attachments = Array.isArray(event.payload.attachments) ? event.payload.attachments as Attachment[] : [];
         if (attachments.length) queued.attachments = attachments;
+        const quotes = quotesOf(event.payload.quotes);
+        if (quotes.length) queued.quotes = quotes;
         next.queued_commands = [...next.queued_commands, queued];
       }
       next.queue_depth = next.queued_commands.length;

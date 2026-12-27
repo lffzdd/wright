@@ -17,6 +17,7 @@ from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
 from ...domain.model.attachment import MAX_ATTACHMENTS_PER_TURN, AttachmentError
 from ...domain.model.command import STOPPED_BY_USER
+from ...domain.model.session.quotes import with_quotes
 from ...domain.model.session.side import is_side_session
 from ...domain.model.session.user_command import typed_command
 from ..composition.job_runner import launch_job_run
@@ -549,24 +550,26 @@ def process_session_event(
                 item for item in payload.get("references", [])
                 if isinstance(item, dict)
             ]
+            quotes = list(payload.get("quotes") or [])
         else:
             user_input = str(payload)
             command_id = ""
             attachment_ids = []
             references = []
+            quotes = []
         handled, send_prompt = _dispatch_attachment_command(user_input, rt)
         if handled:
             agent_idle.set()
             return False
         if send_prompt is not None:
             user_input = send_prompt
-        if dispatch_slash(user_input, rt):
+        if dispatch_slash(with_quotes(user_input, quotes), rt):
             agent_idle.set()
             return False
         drafts = getattr(rt, "draft_attachments", None)
         if drafts is not None and len({*drafts.ids, *attachment_ids}) <= MAX_ATTACHMENTS_PER_TURN:
             attachment_ids = list(dict.fromkeys([*drafts.consume(), *attachment_ids]))
-        if not user_input.strip() and not attachment_ids and not references:
+        if not user_input.strip() and not attachment_ids and not references and not quotes:
             _notice(
                 rt,
                 "Type a message, or attach an image with /attach first",
@@ -585,10 +588,12 @@ def process_session_event(
                 user_input,
                 cancellation_check=rt.cancellation_event.is_set,
                 attachment_ids=attachment_ids,
+                **({"quotes": quotes} if quotes else {}),
             ),
             {
                 "prompt": user_input,
                 "references": captured,
+                **({"quotes": quotes} if quotes else {}),
                 "attachments": [
                     public_attachment(record)
                     for record in session_state.attachment_records(attachment_ids)

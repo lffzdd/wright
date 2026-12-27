@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 from ...common.errors import coded
 from ...core.paths import project_id
+from ...domain.model.session.quotes import quoted_lines
 from .files import PathRejected, resolve_inside
 from .search import search_files
 
@@ -213,9 +214,10 @@ def split_captures(content: str) -> tuple[str, list[str]]:
     return typed, [name for name in names if name not in mentioned]
 
 
-def shown_words(content: str) -> str:
-    """A sent message as a terminal shows it: what was typed, then the names of the files added to it."""
+def shown_words(content: str, quotes: Sequence[dict[str, Any]] = ()) -> str:
+    """A sent message as a terminal shows it: quotes, what was typed, then the names of the files added to it."""
     typed, names = split_captures(content)
+    typed = "\n\n".join(filter(None, [*(quoted_lines(quote["text"]) for quote in quotes), typed]))
     return "\n".join(filter(None, (typed, f"📎 {', '.join(names)}" if names else "")))
 
 

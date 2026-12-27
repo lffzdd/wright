@@ -16,6 +16,7 @@ from typing import Any
 
 from ...common.constants import BYTES_PER_TOKEN, DEFAULT_CONTEXT_LIMIT
 from ...domain.model.session import USER_AUTHORED_SOURCES, Session
+from ...domain.model.session.quotes import with_quotes
 from ...domain.model.session.user_text import user_words
 from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ...utils.token_counter import estimate_tokens
@@ -50,7 +51,7 @@ def _user_messages(session: Session, budget: int) -> str:
         if not isinstance(content, str):
             continue
         words, attached = user_words(content)
-        words = words.strip()
+        words = with_quotes(words.strip(), message.get("quotes") or ())
         if not words:
             continue
         if budget <= 0:

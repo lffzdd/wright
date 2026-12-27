@@ -8,7 +8,7 @@ import { formatShortcut } from "../../app/shortcuts";
 import { useT } from "../../i18n";
 import { commandAfter } from "../../protocol";
 import type { Attachment, ExecutionMode, FileReference, McpServerView, ReasoningEffort, ViewState } from "../../types";
-import { withQuotes } from "../quote/quotes";
+import type { Quote } from "../quote/quotes";
 import { AttachmentChips } from "./AttachmentChips";
 import { emptyDraft, hasDraftContent, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
@@ -93,7 +93,7 @@ export function Composer({
   connection: ViewState["connection"];
   draft: Draft;
   updateDraft: (sessionId: string, patch: (current: Draft) => Draft) => void;
-  submit: (commandId: string, prompt: string, attachmentIds: string[], documentIds?: string[], references?: FileReference[]) => Promise<"accepted" | "rejected" | "unknown">;
+  submit: (commandId: string, prompt: string, attachmentIds: string[], documentIds?: string[], references?: FileReference[], quotes?: Quote[]) => Promise<"accepted" | "rejected" | "unknown">;
   cancel: () => Promise<void>;
   cancelAll?: () => Promise<void>;
   running: boolean;
@@ -186,12 +186,11 @@ export function Composer({
     try {
       const commandId = current.commandId && current.phase !== "rejected" ? current.commandId : crypto.randomUUID();
       const commandPrefix = current.command ? `/${current.command.replace(/^\/+/, "")}` : "";
-      const typed = [commandPrefix, current.prompt.trim()].filter(Boolean).join(" ");
-      const prompt = withQuotes(typed, current.quotes ?? []);
+      const prompt = [commandPrefix, current.prompt.trim()].filter(Boolean).join(" ");
       updateDraft(sessionId, (item) => ({ ...item, commandId, phase: "awaiting", reason: "" }));
       const outcome = await submit(
         commandId, prompt, current.attachments.map((item) => item.id),
-        (current.documents ?? []).map((item) => item.id), current.references ?? [],
+        (current.documents ?? []).map((item) => item.id), current.references ?? [], current.quotes ?? [],
       );
       const settled = outcome === "accepted" || outcome === "rejected";
       const next = commandAfter(settled ? outcome : "disconnected");

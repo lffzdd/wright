@@ -95,6 +95,7 @@ class TurnRequest(BaseModel):
     attachment_ids: list[str] = []
     document_ids: list[str] = []
     references: list[dict[str, Any]] = []
+    quotes: list[dict[str, Any]] = []
 
 
 class PreferenceRequest(BaseModel):
@@ -367,6 +368,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
                 body.attachment_ids,
                 body.document_ids,
                 body.references,
+                body.quotes,
             )
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc

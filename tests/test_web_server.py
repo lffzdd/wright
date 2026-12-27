@@ -309,8 +309,10 @@ def test_real_socket_delivers_a_scripted_turn_without_mixing_child_events(tmp_pa
     manager = FakeManager()
     publisher = manager.handle.publisher
     seen: set[str] = set()
+    quoted: list = []
 
-    def submit(prompt, command_id, attachment_ids=None, document_ids=None, references=None):
+    def submit(prompt, command_id, attachment_ids=None, document_ids=None, references=None, quotes=None):
+        quoted.append(quotes)
         duplicate = command_id in seen
         seen.add(command_id)
         publisher.publish("command.accepted", {
@@ -347,9 +349,11 @@ def test_real_socket_delivers_a_scripted_turn_without_mixing_child_events(tmp_pa
             "command_id": "cmd-same",
             "prompt": "hello",
             "attachment_ids": [],
+            "quotes": [{"from": "main", "text": "a"}],
         }
         websocket.send_json(command)
         events = [websocket.receive_json() for _ in range(4)]
+        assert quoted == [command["quotes"]]
         assert [event["type"] for event in events] == [
             "command.accepted", "turn.started", "content.final", "content.final",
         ]

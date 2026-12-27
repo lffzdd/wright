@@ -1,7 +1,7 @@
 import json
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ...common.errors import storage_failure
 from ...core.logger import get_logger
@@ -333,6 +333,7 @@ class Agent:
         *,
         cancellation_check: Callable[[], bool] | None = None,
         attachment_ids: Sequence[str] = (),
+        quotes: Sequence[dict[str, Any]] = (),
     ) -> str | None:
         """执行新任务。"""
         self.last_error = ""
@@ -353,9 +354,9 @@ class Agent:
             raise ValueError("a turn may include at most 10 images")
         if sum(record.size for record in records) > MAX_TOTAL_ATTACHMENT_BYTES:
             raise ValueError("turn attachments exceed 50 MiB limit")
-        if not prompt.strip() and not records:
+        if not prompt.strip() and not records and not quotes:
             raise ValueError("a user message needs text or an attachment")
-        turn_goal = prompt or f"[{len(records)} attached image(s)]"
+        turn_goal = prompt or (quotes[0]["text"] if quotes else f"[{len(records)} attached image(s)]")
         self.session_state.begin_user_turn(turn_goal)
         self._bind_executor_run()
         active_run = self.session_state.active_run()
@@ -376,6 +377,7 @@ class Agent:
                 "user_prompt_submit", {
                     "prompt": prompt,
                     "attachments": [record.to_dict() for record in records],
+                    **({"quotes": list(quotes)} if quotes else {}),
                 }
             )
             if prompt_decision is not None and prompt_decision.decision == "deny":
@@ -386,13 +388,14 @@ class Agent:
                 self._checkpoint()
                 self._run_events.agent_stop("failed", reason=prompt_decision.reason)
                 return None
-        self.session_state.append_user_message(prompt, attachment_ids)
+        self.session_state.append_user_message(prompt, attachment_ids, quotes=quotes)
         self._run_events.record(
             "user_input",
             {
                 "session_run_id": active_run.run_id if active_run is not None else "",
                 "prompt": prompt,
                 "attachment_ids": list(attachment_ids),
+                **({"quotes": list(quotes)} if quotes else {}),
             },
             event_key=f"user:{active_run.run_id}" if active_run is not None else "",
         )

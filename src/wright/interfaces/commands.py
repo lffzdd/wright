@@ -11,6 +11,7 @@ from rich.text import Text
 
 from ..application.session.controls import ControlAction, restorable_files
 from ..application.session.dispatch import SlashCommand
+from ..application.workspace.references import shown_words
 from .command_names import COMMAND_GROUPS, mcp_prompt_commands
 from .i18n import effort_notice, failure_text, queue_text, t
 from .rendering.activity import duration_text
@@ -291,7 +292,7 @@ def _tasks_text(result: dict[str, Any]) -> str:
 
 def _queued_line(item: dict[str, Any]) -> str:
     files = ", ".join(str(record.get("filename") or "") for record in item.get("attachments") or ())
-    return f"{item['number']}  {_start(str(item.get('prompt') or '') or files, 60)}"
+    return f"{item['number']}  {_start(shown_words(str(item.get('prompt') or ''), item.get('quotes') or ()) or files, 60)}"
 
 
 # A long session lists only its newest messages; the numbers of the others still work.

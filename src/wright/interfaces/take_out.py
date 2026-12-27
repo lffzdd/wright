@@ -54,7 +54,7 @@ def conversation_markdown(title: str, history: list[dict[str, Any]]) -> str:
     blocks: list[str] = []
     shown = ""
     for item in history:
-        turn, said = str(item.get("turn_id") or ""), shown_words(str(item.get("user") or "")).strip()
+        turn, said = str(item.get("turn_id") or ""), shown_words(str(item.get("user") or ""), item.get("quotes") or ()).strip()
         names = [str(file.get("filename") or "") for file in item.get("attachments") or ()]
         said = "\n\n".join(filter(None, (said, ", ".join(filter(None, names)))))
         if item.get("run_id") and said and turn != shown:

@@ -44,7 +44,7 @@ export function QueuedCommands({ items, onCancel }: {
   return <div className="queue">
     {items.map((item, index) => <div className="queue-item q-item" key={item.command_id}>
       <span className="q-tag">{tr("web.queue_n", { n: index + 1 })}</span>
-      <span className="q-text">{sentText(item.prompt)}</span>
+      <span className="q-text">{sentText(item.prompt, item.quotes)}</span>
       <button type="button" className="icon-button" onClick={() => onCancel(item.command_id)}
         aria-label={tr("web.remove_queued")}><X size={13} /></button>
     </div>)}

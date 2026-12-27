@@ -16,6 +16,7 @@ from typing import Any
 from ...domain.model.llm.model_adapters import has_responses_state
 from ...domain.model.session import MessageRecord, Session
 from ...domain.model.session.conversation import USER_AUTHORED_SOURCES
+from ...domain.model.session.quotes import for_model
 from ...domain.model.session.session import CUT_OFF_REPLY
 from ...domain.model.session.side import (
     MAIN_CONVERSATION_SOURCE,
@@ -146,7 +147,7 @@ def _progress(records: Any) -> str:
 
 
 def _told(record: MessageRecord) -> list[str]:
-    message = record.message
+    message = for_model(record.message)
     text = _short(message.get("content"), _MESSAGE_LIMIT)
     role = message.get("role")
     if role == "assistant":

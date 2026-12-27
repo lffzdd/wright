@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { applyEvent } from "../reducer";
 import type { FileReference, SessionSummary, Snapshot, ViewState } from "../types";
 import { emptyDraft, type Draft } from "../components/composer/draft";
+import type { Quote } from "../components/quote/quotes";
 
 type StreamEvent = Parameters<typeof applyEvent>[1];
 
@@ -321,10 +322,10 @@ export function useSessionStream({
 
   const submitTurn = useCallback((
     commandId: string, prompt: string, attachmentIds: string[], documentIds: string[] = [],
-    references: FileReference[] = [],
+    references: FileReference[] = [], quotes: Quote[] = [],
   ) => sendCommand({
     type: "turn.submit", command_id: commandId, prompt, attachment_ids: attachmentIds, document_ids: documentIds,
-    references,
+    references, quotes,
   }), [sendCommand]);
 
   /** Takes a message that waits out of the queue. */
