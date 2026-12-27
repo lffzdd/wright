@@ -48,7 +48,7 @@ function initialScope(item: RuntimeSetting, hasProject: boolean): SettingScope {
  */
 export function SettingRow({
   item, ctx, control, stacked = false, dim = false, problem, advice, confirm,
-  showMenu = true, showHeading = true, resetInControl = false, children,
+  showMenu = true, showHeading = true, showHint = true, resetInControl = false, children,
 }: {
   item: RuntimeSetting;
   ctx: FieldContext;
@@ -65,6 +65,8 @@ export function SettingRow({
   confirm?: (value: unknown) => Promise<boolean>;
   showMenu?: boolean;
   showHeading?: boolean;
+  /** False where the label says it all; a search still finds the hint. */
+  showHint?: boolean;
   resetInControl?: boolean;
   children?: ReactNode;
 }) {
@@ -104,7 +106,7 @@ export function SettingRow({
       {label}
       {scope === "project" && <Tag tone="accent">{tr("web.settings.row.this_project")}</Tag>}
     </span>}
-    {showHeading && hint && <p className="hint">{hint}</p>}
+    {showHeading && showHint && hint && <p className="hint">{hint}</p>}
     {advice && <p className="role-warn"><Icon name="alert" size={12} />{advice}</p>}
     {(ctx.showKeys || elsewhere) && <div className="settings-status">
       {ctx.showKeys && <code className="runtime-key">{item.key}</code>}

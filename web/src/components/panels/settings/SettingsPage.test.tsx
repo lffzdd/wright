@@ -850,10 +850,20 @@ describe("SettingsPage memory", () => {
     const calls = stubServer({ settings: [view(), view({ "memory.enabled": { value: false, user_value: false, source: "user" } })] });
     page();
     openSection("Memory");
-    fireEvent.click(await screen.findByRole("switch", { name: "Recall each turn" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Recall related things on its own" }));
     await vi.waitFor(() => expect(settingWrites(calls)).toEqual([{ scope: "user", key: "memory.recall", value: false }]));
     expect(await screen.findByText(/Memory is off/)).toBeTruthy();
-    expect(screen.queryByRole("switch", { name: "Recall each turn" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Recall related things on its own" })).toBeNull();
+  });
+
+  it("switches memory as a whole beside the title of the section", async () => {
+    const calls = stubServer();
+    page();
+    openSection("Memory");
+    fireEvent.click(await screen.findByRole("switch", { name: "Memory" }));
+    await vi.waitFor(() => expect(settingWrites(calls)).toEqual([{ scope: "user", key: "memory.enabled", value: false }]));
+    openSection("General");
+    expect(screen.queryByRole("switch", { name: "Memory" })).toBeNull();
   });
 });
 

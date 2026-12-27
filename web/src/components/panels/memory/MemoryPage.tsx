@@ -11,7 +11,7 @@ import { CommitmentsView } from "./CommitmentsView";
 import { EpisodesView } from "./EpisodesView";
 import { FactsView } from "./FactsView";
 import { spaceName } from "./labels";
-import type { Change, Commitment, Episode, Fact, MemorySnapshot, RunAction } from "./types";
+import type { Change, Commitment, Episode, Fact, MemoryKind, MemorySnapshot, MemoryTab, RunAction } from "./types";
 
 type Raw = Record<string, unknown>;
 const list = (value: unknown): Raw[] => (
@@ -73,13 +73,21 @@ function normalize(raw: Raw): MemorySnapshot {
   };
 }
 
-type MemoryTab = "facts" | "episodes" | "commitments" | "changes";
+/** When the agent saves this kind of memory, and when it comes back. */
+function MemoryWhen({ kind }: { kind: MemoryKind }) {
+  const tr = useT();
+  return <dl className="mem-when">
+    <dt>{tr("web.memory.when.saved")}</dt><dd>{tr(`web.memory.when.${kind}.saved`)}</dd>
+    <dt>{tr("web.memory.when.used")}</dt><dd>{tr(`web.memory.when.${kind}.used`)}</dd>
+  </dl>;
+}
 
-export function MemoryPage({ projectId, onChanged }: { projectId: string | null; onChanged?: () => void }) {
+export function MemoryPage({ projectId, onChanged, tab, onTab }: {
+  projectId: string | null; onChanged?: () => void; tab: MemoryTab; onTab: (tab: MemoryTab) => void;
+}) {
   const tr = useT();
   const [data, setData] = useState<MemorySnapshot | null>(null);
   const [notice, setNotice] = useState<Notice>({ tone: "idle", text: "" });
-  const [tab, setTab] = useState<MemoryTab>("facts");
   const [query, setQuery] = useState("");
   const [space, setSpace] = useState("all");
   const [composing, setComposing] = useState(false);
@@ -123,7 +131,7 @@ export function MemoryPage({ projectId, onChanged }: { projectId: string | null;
     }
   };
 
-  const switchTab = (next: MemoryTab) => { setTab(next); setComposing(false); };
+  const switchTab = (next: MemoryTab) => { onTab(next); setComposing(false); };
   const facts = data?.facts ?? [];
   const pending = facts.filter((item) => item.status === "quarantined").length;
   const canCompose = (tab === "facts" || tab === "commitments") && !composing;
@@ -165,8 +173,9 @@ export function MemoryPage({ projectId, onChanged }: { projectId: string | null;
         { value: "commitments", label: tr("web.memory.tab.commitments"), count: data ? data.commitments.filter((item) => item.status === "open").length : undefined },
         { value: "changes", label: tr("web.memory.tab.changes") },
       ]} />
+      {tab !== "changes" && <MemoryWhen kind={tab} />}
       {toolbar}
-      {data && tab === "facts" && <FactsView projectId={projectId} facts={facts} spaces={data.spaces} space={activeSpace} query={query} composing={composing} onCloseComposer={() => setComposing(false)} run={run} />}
+      {data && tab === "facts" && <FactsView projectId={projectId} facts={facts} changes={data.changes} spaces={data.spaces} space={activeSpace} query={query} composing={composing} onCloseComposer={() => setComposing(false)} run={run} />}
       {data && tab === "episodes" && <EpisodesView projectId={projectId} episodes={data.episodes} query={query} run={run} />}
       {data && tab === "commitments" && <CommitmentsView projectId={projectId} commitments={data.commitments} query={query} composing={composing} onCloseComposer={() => setComposing(false)} run={run} />}
       {data && tab === "changes" && <ChangesView projectId={projectId} changes={data.changes} query={query} run={run} />}

@@ -28,7 +28,6 @@ export function CommitmentsView({ projectId, commitments, query, composing, onCl
   const closed = visible.filter((item) => item.status !== "open");
   return <div className="mem-view" role="tabpanel">
     {composing && <CommitmentComposer projectId={projectId} run={run} onClose={onCloseComposer} />}
-    <p className="mem-lede">{tr("web.memory.commitments.lede")}</p>
     {open.length ? <ul className="mem-list">
       {open.map((item) => <CommitmentItem key={item.id} projectId={projectId} item={item} run={run} />)}
     </ul> : !composing && <div className="mem-empty">

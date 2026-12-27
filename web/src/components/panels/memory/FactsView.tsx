@@ -11,7 +11,7 @@ import { Select } from "../../ui/Select";
 import { api } from "../../../api";
 import { useT } from "../../../i18n";
 import { label, matches, relativeTime, spaceName } from "./labels";
-import type { Fact, FactKind, RunAction, Space, Tier } from "./types";
+import type { Change, Fact, FactKind, RunAction, Space, Tier } from "./types";
 
 const KINDS: FactKind[] = ["preference", "constraint", "fact", "feedback", "reference"];
 const TIERS: Tier[] = ["pinned", "indexed", "archived"];
@@ -25,9 +25,10 @@ function SpaceIcon({ spaceId }: { spaceId: string }) {
   return <User size={12} aria-hidden="true" />;
 }
 
-export function FactsView({ projectId, facts, spaces, space, query, composing, onCloseComposer, run }: {
+export function FactsView({ projectId, facts, changes, spaces, space, query, composing, onCloseComposer, run }: {
   projectId: string;
   facts: Fact[];
+  changes: Change[];
   spaces: Space[];
   /** A space id, or "all". */
   space: string;
@@ -46,6 +47,7 @@ export function FactsView({ projectId, facts, spaces, space, query, composing, o
   const history = visible.filter((fact) => fact.status === "superseded");
   const count = (value: TierFilter) => value === "all" ? active.length : active.filter((fact) => fact.tier === value).length;
   const shown = tier === "all" ? TIERS : [tier];
+  const added = new Set(changes.filter((item) => item.actor === "extractor").map((item) => item.target_id));
   const filtered = Boolean(query.trim()) || space !== "all";
 
   return <div className="mem-view" role="tabpanel">
@@ -92,7 +94,8 @@ export function FactsView({ projectId, facts, spaces, space, query, composing, o
           <span>{tr(`web.memory.tier.${value}_hint`)}</span>
         </header>
         <ul className="mem-list">
-          {items.map((fact) => <FactItem key={fact.id} projectId={projectId} fact={fact} spaces={spaces} run={run} />)}
+          {items.map((fact) => <FactItem key={fact.id} projectId={projectId} fact={fact} added={added.has(fact.id)}
+            spaces={spaces} run={run} />)}
         </ul>
       </section>;
     })}
@@ -123,8 +126,11 @@ async function forgetFact(tr: ReturnType<typeof useT>, projectId: string, fact: 
   await run(() => api.forgetMemory(projectId, fact.id));
 }
 
-function FactItem({ projectId, fact, spaces, run }: {
-  projectId: string; fact: Fact; spaces: Space[]; run: RunAction;
+function FactItem({ projectId, fact, added, spaces, run }: {
+  projectId: string; fact: Fact;
+  /** Found when looking back at a conversation. */
+  added: boolean;
+  spaces: Space[]; run: RunAction;
 }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -188,10 +194,13 @@ function FactItem({ projectId, fact, spaces, run }: {
           <div className="mem-item-meta">
             <span className="mem-kind" data-kind={fact.kind}>{label(tr, "web.memory.kind", fact.kind)}</span>
             <span className="mem-meta-item"><SpaceIcon spaceId={fact.space_id} />{spaceName(tr, fact.space_id, spaces)}</span>
+            {fact.origin === "agent_inferred" && <span>{tr(added ? "web.memory.fact.added_later" : "web.memory.origin.agent_inferred")}</span>}
             {fact.use_count > 0 && <UseCount fact={fact} />}
           </div>
         </button>
         <div className="mem-item-actions">
+          {fact.origin === "agent_inferred" && <button type="button" className="button mem-confirm"
+            onClick={() => { run(() => api.confirmFact(projectId, fact.id)).catch(() => undefined); }}>{tr("web.memory.fact.confirm")}</button>}
           {fromUser && <button type="button" className={`icon-button mem-pin${pinned ? " on" : ""}`} aria-pressed={pinned}
             aria-label={pinned ? tr("web.memory.fact.unpin") : tr("web.memory.fact.pin")} title={pinned ? tr("web.memory.fact.unpin") : tr("web.memory.fact.pin")}
             onClick={() => setTier(pinned ? "indexed" : "pinned")}><PushPin size={14} weight={pinned ? "fill" : "regular"} /></button>}

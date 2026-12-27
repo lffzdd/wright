@@ -34,3 +34,5 @@ export function usePartsAhead(booted: boolean, sessionSelected: boolean) {
     return () => window.cancelIdleCallback(handle);
   }, [booted]);
 }
+
+export type { MemoryTab } from "../components/panels/memory/types";

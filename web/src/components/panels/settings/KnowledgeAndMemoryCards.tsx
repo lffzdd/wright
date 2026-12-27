@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../../../api";
-import { useCopyFeedback } from "../../../app/useCopyFeedback";
 import { useT } from "../../../i18n";
 import type { KnowledgeStatusView, MemorySummaryView } from "../../../types";
 import { Icon } from "../../ui/Icon";
-import { shortPath } from "./AdvancedDetails";
+import type { MemoryKind } from "../memory/types";
 import { KnowledgeFiles, KnowledgeTrySearch } from "./KnowledgeIndexTools";
 import { useKnowledgeIndex } from "./useKnowledgeIndex";
 
@@ -80,22 +79,14 @@ export function KnowledgeStatusCard({ projectId, refreshKey }: { projectId: stri
   </div>;
 }
 
-/** Compact overview of stored memories with one-click navigation to MemoryPage. */
-export function MemorySummaryCard({
-  projectId,
-  home,
-  projectRoot,
-  onOpenMemory,
-}: {
-  projectId: string | null;
-  home?: string;
-  projectRoot?: string | null;
-  onOpenMemory?: () => void;
+const MEMORY_KINDS = [["facts", "file"], ["episodes", "history"], ["commitments", "bell"]] as const;
+
+/** The three kinds of memory and how many there are; a row opens the memory page on that kind. */
+export function MemoryKinds({ projectId, onOpen }: {
+  projectId: string | null; onOpen?: (kind: MemoryKind) => void;
 }) {
   const tr = useT();
   const [summary, setSummary] = useState<MemorySummaryView | null>(null);
-  const { copied, copy } = useCopyFeedback(1600);
-
   useEffect(() => {
     let alive = true;
     api.memorySummary(projectId).then((value) => {
@@ -105,32 +96,13 @@ export function MemorySummaryCard({
     });
     return () => { alive = false; };
   }, [projectId]);
-
-  if (!summary && !onOpenMemory) return null;
-  const copyDir = () => {
-    if (!summary?.storage_dir) return;
-    void copy(summary.storage_dir);
-  };
-  return <div className="mem-summary-card">
-    <div className="mem-summary-main">
-      <div className="mem-summary-stats">
-        {summary ? tr("web.memory.settings_counts", {
-          facts: summary.facts,
-          episodes: summary.episodes,
-          commitments: summary.commitments,
-        }) : tr("web.memory")}
-      </div>
-      {summary?.storage_dir && <div className="mem-summary-path">
-        <code title={summary.storage_dir}>{shortPath(summary.storage_dir, home, projectRoot)}</code>
-        <button type="button" className="icon-button sm"
-          aria-label={tr("web.settings.copy_path")} title={tr(copied ? "web.copied" : "web.settings.copy_path")}
-          onClick={copyDir}>
-          <Icon name={copied ? "check" : "copy"} size={12} />
-        </button>
-      </div>}
-    </div>
-    {onOpenMemory && <button type="button" className="button sbtn" onClick={onOpenMemory}>
-      {tr("web.memory.manage_open")}<Icon name="chevron" size={12} />
-    </button>}
+  return <div className="mem-kinds">
+    {MEMORY_KINDS.map(([kind, icon]) => <button key={kind} type="button" className="mem-kind-row"
+      disabled={!onOpen} onClick={() => onOpen?.(kind)}>
+      <span className="mem-kind-icon" aria-hidden="true"><Icon name={icon} size={16} /></span>
+      <span className="mem-kind-text"><b>{tr(`web.memory.tab.${kind}`)}</b><small>{tr(`web.memory.kinds.${kind}`)}</small></span>
+      <span className="mem-kind-count">{summary?.[kind] ?? ""}</span>
+      <Icon name="chevron" size={14} />
+    </button>)}
   </div>;
 }

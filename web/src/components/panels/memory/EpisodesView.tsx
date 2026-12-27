@@ -29,7 +29,6 @@ export function EpisodesView({ projectId, episodes, query, run }: {
     else groups.push({ day, items: [item] });
   }
   return <div className="mem-view" role="tabpanel">
-    <p className="mem-lede">{tr("web.memory.episodes.lede")}</p>
     {groups.map((group) => <section key={group.day} className="mem-group">
       <header className="mem-group-head"><h2>{group.day}</h2></header>
       <ol className="mem-timeline">

@@ -91,6 +91,10 @@
   padding: 0 12px 0 32px; border-bottom: 1px solid var(--border);
 }
 .set-head > button { margin-left: auto; }
+.set-head-control { margin-left: auto; }
+.set-head-control .runtime-meta:empty { display: none; }
+.set-head-control .srow { min-height: 0; padding: 0; }
+.set-head-control + button { margin-left: 0; }
 .set-saved {
   display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3);
   opacity: 0; transform: translateY(2px); transition: opacity .2s, transform .2s;
@@ -125,6 +129,8 @@
   .set-nav-top .set-saved { display: inline-flex; }
   .set-head, .set-nav-foot, .set-tab .cnt, .set-nav-group { display: none; }
   .set-search-mobile-count { display: block; }
+  .set-head:has(.set-head-control) { display: flex; height: 48px; padding: 0 16px; }
+  .set-head:has(.set-head-control) > :is(.settings-close, .set-saved) { display: none; }
   .set-tabs {
     flex-direction: row; gap: 4px; margin: 0 -12px; padding: 0 16px 10px; scrollbar-width: none;
     mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 16px), transparent 100%);
@@ -278,19 +284,26 @@
 .kstatus-item.miss .kstatus-detail { color: var(--text-2); }
 
 .skill-files-open { margin-top: 8px; }
-.mem-summary-card {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-  margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--border);
-  border-radius: 11px; background: var(--bg-elev);
+/* Memory: its kinds, each opening the memory page. */
+.mem-kinds { margin: 20px 0 4px; border: 1px solid var(--border); border-radius: 11px; overflow: hidden; }
+.mem-kind-row {
+  display: flex; align-items: center; gap: 13px; width: 100%; padding: 13px 15px;
+  border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
 }
-.mem-summary-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.mem-summary-stats { font-size: 13px; font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
-.mem-summary-path { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.mem-summary-path code {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 11.5px var(--font-mono); color: var(--text-3);
+.mem-kind-row + .mem-kind-row { border-top: 1px solid var(--border); }
+.mem-kind-row:hover:not(:disabled) { background: var(--hover); }
+.mem-kind-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mem-kind-row:disabled { cursor: default; }
+.mem-kind-row:disabled > .ic { visibility: hidden; }
+.mem-kind-icon {
+  display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 8px;
+  background: var(--bg-elev); color: var(--text-2);
 }
-.mem-summary-path .icon-button { width: 22px; height: 22px; flex: none; color: var(--text-3); }
+.mem-kind-text { flex: 1; min-width: 0; }
+.mem-kind-text b { display: block; font-size: 13.5px; font-weight: 500; }
+.mem-kind-text small { color: var(--text-3); font-size: 12.5px; }
+.mem-kind-count { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.mem-kind-row > .ic { flex: none; color: var(--text-3); }
 
 /* ── Model providers: Loom's provider list. A summary row opens to labelled rows and a model list ── */
 .prov-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px 0; font-size: 12.5px; color: var(--text-3); }

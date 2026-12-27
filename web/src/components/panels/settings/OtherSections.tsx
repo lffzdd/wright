@@ -6,9 +6,10 @@ import { Segmented, Switch } from "../capability";
 import { SettingsEnvRow, SettingsFileRow, type SettingsFile } from "./AdvancedDetails";
 import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
-import { choiceLabel, TextSetting } from "./fields";
-import { KnowledgeStatusCard, MemorySummaryCard } from "./KnowledgeAndMemoryCards";
+import { choiceLabel, SettingRow, TextSetting } from "./fields";
+import { KnowledgeStatusCard, MemoryKinds } from "./KnowledgeAndMemoryCards";
 import { KnowledgeModelPicker } from "./KnowledgeIndexTools";
+import { modelRoleEntry } from "./ModelsSection";
 import { EDITOR_IDS, EditorLogo, editorLabel, isEditorId } from "../../code/editorMeta";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select, type SelectOption } from "../../ui/Select";
@@ -166,20 +167,27 @@ export function appearanceEntries(ctx: SectionContext): Entry[] {
   ]);
 }
 
+/** Turns memory as a whole on or off, beside the title of its section. */
+export function memorySwitch(ctx: SectionContext): ReactNode {
+  const item = ctx.runtime.item("memory.enabled");
+  return item && <SettingRow key={ctx.projectId ?? ""} item={item} ctx={ctx.field} showHeading={false} />;
+}
+
 export function memoryEntries(ctx: SectionContext): Entry[] {
   // A server without the memory switches has memory on.
   const memoryOn = ctx.runtime.item("memory.enabled")?.value !== false;
   return present([
     !ctx.searching && {
-      id: "memory-summary",
-      terms: ctx.tr("web.memory"),
-      node: <MemorySummaryCard projectId={ctx.projectId} home={ctx.runtime.view?.paths.home}
-        projectRoot={ctx.runtime.view?.paths.project_root} onOpenMemory={ctx.onOpenMemory} />,
+      id: "memory-kinds", terms: "",
+      node: <MemoryKinds projectId={ctx.projectId} onOpen={ctx.projectId ? ctx.onOpenMemory : undefined} />,
     },
-    ctx.row("memory.enabled"),
-    ...(memoryOn || ctx.searching
-      ? [ctx.row("memory.recall"), ctx.row("memory.auto_extract")]
-      : [note("memory-off", ctx.tr("web.settings.memory_off"))]),
+    ctx.searching && ctx.row("memory.enabled"),
+    ...(memoryOn || ctx.searching ? [
+      ctx.row("memory.auto_extract", { showHint: false }, "memory"),
+      ctx.row("memory.recall", { showHint: false }, "memory"),
+      // A search finds this one in Models.
+      !ctx.searching && modelRoleEntry(ctx, "llm.memory_model", "memory"),
+    ] : [note("memory-off", ctx.tr("web.settings.memory_off"))]),
   ]);
 }
 
