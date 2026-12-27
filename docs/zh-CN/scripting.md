@@ -64,6 +64,8 @@ wright -p "修好失败的测试" --allow edit --allow 'shell(npm test *)' --all
 
 有些命令永远不会结束，例如监视文件变化的命令。Agent 做完后，运行最多再等后台命令 10 分钟，然后停掉它们，并在标准错误里列出。用 `--background-wait` 指定别的秒数，0 表示不等。
 
+想让 Agent 连续做多轮直到达成结果，用 [`/goal`](goals.md#在脚本里使用) 开头。
+
 ## 读取结果
 
 `--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`error_code`、`session_id`、`steps`、`seconds`、`usage`、`changes`（这次运行和它的子 Agent 改过的文件，续接会话时不含以前几次改的；改名的带有 `renamed_from`；结束时才被停掉的命令写的文件也算在内）、`unfinished`（仍在后台运行时被停掉的命令）和 `refused`。被 `auto` 的审查模型拦下的条目还带有 `reason`；`allow` 是能放行这次调用的 `--allow` 规则，一条规则不够时没有这个字段。

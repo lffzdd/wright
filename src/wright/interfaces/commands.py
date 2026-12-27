@@ -16,6 +16,7 @@ from .command_names import COMMAND_GROUPS, mcp_prompt_commands
 from .i18n import effort_notice, failure_text, queue_text, t
 from .rendering.activity import duration_text
 from .rendering.diff import diff_text
+from .rendering.goal import goal_text
 
 
 def other_sessions(service: Any, limit: int = 12) -> list[dict[str, Any]]:
@@ -84,6 +85,10 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return _allow_text(result)
     if action.name == "rename":
         return t("control.rename.done" if result.get("renamed") else "control.rename", title=result.get("title"))
+    if action.name == "goal":
+        if action.argument == "show" or not result["changed"]:
+            return t(_GOAL_UNCHANGED[action.argument]) if action.argument != "show" else goal_text(result["goal"])
+        return ""  # told by the event of the change
     if action.name == "environment":
         return t(
             "control.environment", environment=result.get("environment"),
@@ -97,6 +102,7 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
 
 
 _BAR_CELLS = 30
+_GOAL_UNCHANGED = {"pause": "notice.goal.not_going", "resume": "notice.goal.nothing_to_resume", "clear": "notice.goal.none"}
 
 
 def _context_text(context: dict[str, Any], usage: dict[str, Any]) -> str:

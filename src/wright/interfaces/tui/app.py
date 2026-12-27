@@ -72,6 +72,7 @@ from ..lost_terminal import end_with_terminal
 from ..rendering.activity import plan_progress, usage_line, wake_text
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
+from ..rendering.goal import goal_state
 from ..rendering.history import show_joined_history
 from ..rendering.notify import TurnNotifier
 from ..rendering.wrapping import wrap_rich_text, wrap_textual_input
@@ -1450,6 +1451,7 @@ class WrightTUI(App):
                 staged = view.get("staged_references") or []
                 queue_reason = queue_text(view)
                 background = int(view.get("background_commands") or 0)
+                goal = view.get("goal")
                 # Modes other than the usual ones change what Wright may do, so they stay in sight.
                 planning = "plan" in (view.get("interaction_mode"), view.get("permission_mode"))
                 modes = list(dict.fromkeys(
@@ -1472,7 +1474,7 @@ class WrightTUI(App):
                 staged = []
                 queue_reason = ""
                 background = 0
-                modes, planning = [], False
+                modes, planning, goal = [], False, None
             self.query_one(Activity).follow(self.renderer, execution)
             pane = self.query_one(PlanPane)
             pane.follow(steps, idle=idle)
@@ -1491,6 +1493,8 @@ class WrightTUI(App):
             mark.set_class(own_command, "command")
             context, tooltip, context_class = _context_ring(context_tokens, context_limit)
             meta_parts = []
+            if goal and goal["status"] != "done":
+                meta_parts.append(f"{t('tui.status.goal')} {t('goal.turns', count=goal['turns'])}" if goal["status"] == "active" else goal_state(goal))
             if plan:  # the pane names the step
                 meta_parts.append(plan_progress({**plan, "current": ""} if pane.display else plan))
             if execution == "queued" and queue_reason:

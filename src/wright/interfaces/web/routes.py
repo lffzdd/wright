@@ -289,6 +289,15 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
+    @router.post("/sessions/{session_id}/goal/{action}")
+    def change_goal(session_id: str, action: Literal["pause", "resume", "clear"], request: Request) -> dict[str, Any]:
+        """Setting a goal is a message: ``/goal`` and what to reach."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).change_goal(action)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
+
     @router.get("/references")
     def references(request: Request, q: str = "") -> dict[str, Any]:
         """Project-file candidates. Does not create a session or read file bytes."""

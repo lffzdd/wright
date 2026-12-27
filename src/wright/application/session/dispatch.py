@@ -17,6 +17,7 @@ from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
 from ...domain.model.attachment import MAX_ATTACHMENTS_PER_TURN, AttachmentError
 from ...domain.model.command import STOPPED_BY_USER
+from ...domain.model.session.goal import GoalError, parse_goal_command
 from ...domain.model.session.quotes import with_quotes
 from ...domain.model.session.side import is_side_session
 from ...domain.model.session.user_command import typed_command
@@ -41,6 +42,15 @@ from ..settings.command import USAGE as SETTINGS_USAGE
 from ..settings.command import run_settings_command, settings_rows
 from ..workspace.modes import plan_ready
 from ..workspace.timeline import run_result_fields, turn_message_ids
+from .goals import (
+    after_turn,
+    clear_goal,
+    goal_event,
+    goal_heard,
+    pause_goal,
+    resume_goal,
+    set_goal,
+)
 from .history_projection import current_run_id, latest_turn_history_id
 from .notices import completion_notice, end_already_read
 from .user_command import run_user_command
@@ -233,6 +243,8 @@ def _cmd_loop(text: str, rt: WrightRuntime) -> None:
     _handle_loop_command(text, registry, rt)
 
 
+GOAL_USAGE = "/goal [--turns N] [--tokens N] <goal>|pause|resume|clear"
+
 SLASH_COMMANDS: dict[str, SlashCommand] = {
     "/help": SlashCommand("/help", "show available commands", "/help", _cmd_help),
     "/status": SlashCommand("/status", "show session and task usage", "/status", _cmd_status),
@@ -241,6 +253,7 @@ SLASH_COMMANDS: dict[str, SlashCommand] = {
         "/compact", "summarize the conversation so far", "/compact [instructions]", _cmd_compact,
     ),
     "/loop": SlashCommand("/loop", "create, list, or stop a loop", "/loop <interval|list|stop>", _cmd_loop),
+    "/goal": SlashCommand("/goal", "work until a goal is reached", GOAL_USAGE),
     "/event": SlashCommand("/event", "emit an external event", "/event <name> [JSON]", _cmd_event),
     "/settings": SlashCommand("/settings", "show or change runtime settings", SETTINGS_USAGE, _cmd_settings),
     "/attach": SlashCommand("/attach", "attach one or more images", "/attach PATH..."),
@@ -339,6 +352,41 @@ def _dispatch_attachment_command(text: str, rt: WrightRuntime) -> tuple[bool, st
     if head == "/send":
         return False, tail.strip()
     return False, None
+
+
+def _dispatch_goal_command(text: str, rt: WrightRuntime) -> tuple[bool, str | None]:
+    """Return (handled, message-to-send): setting a goal starts its first turn."""
+    if text.strip().partition(" ")[0].lower() != "/goal":
+        return False, None
+    try:
+        action, given = parse_goal_command(text)
+        if action == "set":
+            set_goal(rt, **given)
+            return False, given["objective"]
+        # A change is told by the event of its own; only one that did nothing needs a word.
+        if action == "clear" and clear_goal(rt) is None:
+            _notice(rt, "No goal is set", code="notice.goal.none")
+        elif action == "pause" and not pause_goal(rt):
+            _notice(rt, "No goal is being worked on", code="notice.goal.not_going")
+        elif action == "resume" and not resume_goal(rt):
+            _notice(rt, "There is no goal to go on with", code="notice.goal.nothing_to_resume")
+        elif action == "show":
+            _show_goal(rt)
+    except GoalError as exc:
+        _refuse(rt, "/goal", exc)
+    return True, None
+
+
+def _show_goal(rt: WrightRuntime) -> None:
+    goal = rt.session_state.goal
+    if goal is None:
+        _notice(rt, "No goal is set. /goal WHAT sets one.", code="notice.goal.none")
+        return
+    _notice(
+        rt, f"Goal [{goal.status}]: {goal.objective}\n{goal.turns} turns, {goal.tokens:,} tokens. {goal.reason}".strip(),
+        code="notice.goal.shown", objective=goal.objective, turns=goal.turns, tokens=f"{goal.tokens:,}",
+        reason=goal.reason,
+    )
 
 
 def _failure_text(failure: Exception) -> str:
@@ -509,15 +557,26 @@ def _of_this_request(session, run_id: str) -> bool:
     return (run.root_run_id or run.run_id) == (active.root_run_id or active.run_id)
 
 
-def process_session_event(
-    rt: WrightRuntime,
-    event_type: str,
-    payload: object,
-) -> bool:
-    """Consume one event from the session queue.
+def process_session_event(rt: WrightRuntime, event_type: str, payload: object) -> bool:
+    """Consume one event from the session queue, and see whether the session's goal wants another turn.
 
     Returns True when the host should stop (EXIT).
     """
+    stop = _process(rt, event_type, payload)
+    if not stop and getattr(rt.session_state, "goal", None) is not None:
+        _look_at_goal(rt)
+    return stop
+
+
+def _look_at_goal(rt: WrightRuntime) -> None:
+    rt.agent_idle.clear()
+    try:
+        after_turn(rt)
+    finally:
+        rt.agent_idle.set()
+
+
+def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
     if event_type == "EXIT":
         return True
 
@@ -561,6 +620,11 @@ def process_session_event(
         if handled:
             agent_idle.set()
             return False
+        if send_prompt is None:
+            handled, send_prompt = _dispatch_goal_command(user_input, rt)
+            if handled:
+                agent_idle.set()
+                return False
         if send_prompt is not None:
             user_input = send_prompt
         if dispatch_slash(with_quotes(user_input, quotes), rt):
@@ -582,6 +646,7 @@ def process_session_event(
             from ..workspace.references import capture_turn_references
 
             user_input, captured = capture_turn_references(rt, user_input, references)
+        goal_heard(rt)
         _run_turn(
             rt,
             lambda: rt.agent.run(
@@ -698,6 +763,12 @@ def process_session_event(
             if loop_registry is not None:
                 loop_registry.finish_tick(str(payload))
             agent_idle.set()
+        return False
+
+    if event_type == "GOAL_DUE":
+        event = goal_event(rt, payload)
+        if event is not None:
+            _wake(rt, event)
         return False
 
     if event_type == "AUTONOMY_ERROR":

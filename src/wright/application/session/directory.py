@@ -84,6 +84,7 @@ from ..workspace.git_status import current_branch
 from ..workspace.schedule_api import PROJECT_SOURCE
 from ..workspace.timeline import project_subagent_timeline
 from .attached import AttachedSession, Link, dial
+from .goals import saved_goal_view
 from .history_projection import seed_ids
 from .opening import (
     OpenIntentError,
@@ -864,6 +865,7 @@ class SessionDirectory:
                 "base_branch": saved.base_branch,
                 "branch_name": saved.branch_name,
                 "recoverable": execution_root.is_dir(),
+                "goal": saved_goal_view(saved),
             },
         }
 

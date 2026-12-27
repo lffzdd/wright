@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+import time
+from collections.abc import Iterator, Mapping
 from urllib.parse import urlparse
 
 from ....common.errors import error_display
@@ -183,7 +184,7 @@ def model_error_display(exception: BaseException, model: str) -> tuple[str, dict
     detail = _without_keys(" ".join(message.split()))[:300]
     status = getattr(exception, "status_code", None)
     if codes & _SHARING_LIMIT_CODES or (status is None and any(item in message for item in _SHARING_LIMIT_CODES)):
-        return "error.chatgpt_limit", {"url": USAGE_URL}
+        return "error.chatgpt_limit", {"url": USAGE_URL, **_reset_time(exception)}
     if isinstance(exception, ReplyInterrupted):
         return "error.reply_cut", {"model": model}
     if isinstance(exception, ReplyEnded):
@@ -198,7 +199,7 @@ def model_error_display(exception: BaseException, model: str) -> tuple[str, dict
         return "error.key_refused", {"model": model}
     named = {"model": model, "detail": detail}
     if status == 402 or codes & _USAGE_LIMIT_CODES or "credit balance" in message.lower():
-        return "error.usage_limit", named
+        return "error.usage_limit", {**named, **_reset_time(exception)}
     if status == 429 or codes & _RATE_CODES:
         return "error.rate_limited", named
     if "model_not_found" in codes or (status == 404 and "model" in message.lower()):
@@ -212,6 +213,26 @@ def model_error_display(exception: BaseException, model: str) -> tuple[str, dict
     if codes & _SERVER_CODES or (isinstance(status, int) and status >= 500):
         return "error.model_server", {"model": model, "detail": model_error_detail(exception)}
     return "error.request_refused", {"model": model, "detail": model_error_detail(exception)}
+
+
+def _reset_time(exception: BaseException) -> dict[str, str]:
+    """``resets_at`` in seconds since the epoch, when the provider says when a used-up limit starts anew."""
+    body = getattr(exception, "body", None)
+    error = body.get("error", body) if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return {}
+    at, wait = error.get("resets_at"), error.get("resets_in_seconds")
+    if isinstance(at, (int, float)) and at > 0:
+        return {"resets_at": str(int(at))}
+    return {"resets_at": str(int(time.time() + wait))} if isinstance(wait, (int, float)) and wait > 0 else {}
+
+
+def limit_reset_at(params: Mapping[str, str]) -> float | None:
+    """The time :func:`model_error_display` found for a used-up limit."""
+    try:
+        return float(params["resets_at"])
+    except (KeyError, ValueError):
+        return None
 
 
 def is_context_full(exception: BaseException) -> bool:

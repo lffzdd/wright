@@ -1,5 +1,5 @@
 import { REASONING_EFFORTS } from "./types";
-import type { Attachment, Interaction, QueuedCommand, TimelineItem, UiEvent, ViewState } from "./types";
+import type { Attachment, Interaction, QueuedCommand, SessionGoal, TimelineItem, UiEvent, ViewState } from "./types";
 import { quotesOf } from "./components/quote/quotes";
 import { validSessionStatus } from "./protocol";
 import { addNotice, ownCode } from "./reducerNotices";
@@ -327,6 +327,8 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     }
   } else if (event.type === "session.hooks_updated") {
     next.project_hooks = event.payload.project_hooks as ViewState["project_hooks"];
+  } else if (event.type === "session.goal_updated") {
+    next.session = { ...next.session, goal: event.payload.goal as SessionGoal | null };
   } else if (event.type === "session.mcp_updated") {
     if (Array.isArray(event.payload.mcp_servers)) next.mcp_servers = event.payload.mcp_servers as ViewState["mcp_servers"];
   } else if (event.type === "session.policy_updated") {

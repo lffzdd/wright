@@ -184,6 +184,13 @@ describe("UI event reducer", () => {
     expect(next.usage.total_tokens).toBe(37);
   });
 
+  it("follows the goal of the session", () => {
+    const goal = { id: "g", objective: "All tests pass", status: "active" };
+    const next = applyEvent(state, event(1, "session.goal_updated", { goal }));
+    expect(next.session.goal).toEqual(goal);
+    expect(applyEvent(next, event(2, "session.goal_updated", { goal: null })).session.goal).toBeNull();
+  });
+
   it("replaces the MCP server list when the session reports a change", () => {
     const servers = [{ name: "github", status: "disabled", tool_count: 14, tokens: 0, error: null, toggleable: true }];
     const next = applyEvent(state, event(1, "session.mcp_updated", { mcp_servers: servers }));

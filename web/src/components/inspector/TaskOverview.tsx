@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { getLocale, useT } from "../../i18n";
 import type { PlanStep, ViewState, WaitReason } from "../../types";
 import { formatElapsed } from "../../numbers";
+import { goalProgress, goalState } from "../composer/goalText";
 import { givenGoal } from "../session/session";
 import type { InspectorTab } from "./panelTabs";
 import { StatusCard } from "./StatusCard";
@@ -140,7 +141,8 @@ export function TaskOverview({ state, live, changes, files, onTab, activity }: {
   const waitText = useWaitText();
   const steps = state.plan.steps ?? [];
   const done = steps.filter((step) => step.status === "completed").length;
-  const goal = state.plan.objective || givenGoal(state.session);
+  const set = state.session.goal;
+  const goal = set?.objective || state.plan.objective || givenGoal(state.session);
   const hasWork = Boolean(state.history?.length) || Boolean(state.timeline?.some((item) => (
     item.role === "assistant" || item.kind === "tool" || item.kind === "edit" || item.kind === "shell"
   )));
@@ -152,6 +154,7 @@ export function TaskOverview({ state, live, changes, files, onTab, activity }: {
         {steps.length > 0 && <span className="goal-progress-copy">
           {tr("web.steps_completed", { done, total: steps.length })}</span>}</div>
       {goal ? <p className="goal-text" title={goal}>{goal}</p> : <p className="empty-small">{tr("web.no_goal")}</p>}
+      {set && <p className="goal-state"><b>{goalState(set, tr)}</b> {goalProgress(set, tr)}</p>}
       {steps.length > 0
         && <div className="progress"><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></div>}
     </section>

@@ -2,7 +2,7 @@ import { modelFields } from "../components/composer/effort";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { api, ApiError } from "../api";
 import { useT } from "../i18n";
-import type { FileReference, ReasoningEffort, SessionSummary, ViewState } from "../types";
+import type { FileReference, GoalAction, ReasoningEffort, SessionSummary, ViewState } from "../types";
 import type { Draft } from "../components/composer/draft";
 import type { Quote } from "../components/quote/quotes";
 import { sessionTitle } from "../components/session/session";
@@ -178,6 +178,12 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     await api.startPlan(await resumeSelected(), tr("web.plan.start_message"), permissionMode);
   };
 
+  const changeGoal = async (action: GoalAction) => {
+    const sessionId = await resumeSelected();
+    const { goal } = await api.changeGoal(sessionId, action);
+    setState((now) => (now?.session.session_id === sessionId ? { ...now, session: { ...now.session, goal } } : now));
+  };
+
   const summaryOf = (session: { session_id: string }) => listed(session.session_id)
     ?? (state?.session.session_id === session.session_id ? state.session : session);
 
@@ -303,7 +309,8 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
 
   return {
     move,
-    beginTurn, resumeSelected, changeModel, changeEffort, updatePolicy, startPlan, archiveSession, restoreSession,
+    beginTurn, resumeSelected, changeModel, changeEffort, updatePolicy, startPlan, changeGoal,
+    archiveSession, restoreSession,
     deleteSession, closeSession, renameSession, selectSession, findSession, messageActions,
   };
 }

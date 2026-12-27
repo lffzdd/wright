@@ -20,6 +20,9 @@ def wake_fields(event: Any) -> dict[str, str]:
     elif kind == "loop_due":
         loop = event.get("loop") if isinstance(event.get("loop"), dict) else {}
         name, text = "loop", loop.get("name") or loop.get("prompt")
+    elif kind == "goal_continues":
+        goal = event.get("goal") if isinstance(event.get("goal"), dict) else {}
+        name, text = "goal", goal.get("missing")
     elif kind == "hook_feedback":
         name = "hook"
     words = " ".join(str(text or "").split())

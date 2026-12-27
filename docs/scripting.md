@@ -64,6 +64,8 @@ A run ends when its work is done, commands in the background included. Commands 
 
 Some commands never end, such as one that watches files. Once the agent is done, the run waits up to 10 minutes for commands in the background, then stops them and lists them on standard error. Choose another time in seconds with `--background-wait`; 0 does not wait.
 
+To let the agent go on over several turns until a result is reached, start the prompt with [`/goal`](goals.md#in-a-script).
+
 ## Read the result
 
 `--output json` prints one JSON object with `status`, `answer`, `error`, `error_code`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this run and its subagents changed, not those of earlier runs of a continued session; a renamed one has `renamed_from`; what a command wrote until it was stopped at the end is included), `unfinished` (commands stopped while they still ran in the background) and `refused`. Entries that the reviewer of `auto` blocked also have a `reason`; `allow` is the `--allow` rule that would have let the call run, if one is enough.

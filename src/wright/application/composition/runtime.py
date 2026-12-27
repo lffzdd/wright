@@ -114,6 +114,7 @@ from ..lifecycle import LifecycleConfigError
 from ..permission.service import PermissionService
 from ..permission.start import StartPermissions
 from ..session_runtime.events import SessionEvents, session_status
+from ..session_runtime.goal_clock import GoalClock
 from ..session_runtime.interaction import RoutedPrompter, UserPrompter
 from ..session_runtime.live_resources import RuntimeResources
 from ..session_runtime.loops import SessionLoopRegistry
@@ -789,6 +790,7 @@ def assemble_runtime(
         agent_background=background_runtime,
         durable_store=autonomy_store,
         loop_registry=loop_registry,
+        goal_clock=GoalClock(event_queue),
         artifact_store=artifact_store,
         read_instructions=ProjectInstructions(),
     )
@@ -1175,6 +1177,8 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         rt.agent.checkpoint()
     if rt.services.loop_registry is not None:
         rt.services.loop_registry.close()
+    if rt.services.goal_clock is not None:
+        rt.services.goal_clock.close()
     if rt.services.agent_background is not None:
         rt.services.agent_background.shutdown(rt.session_state.control_plane)
     # 关闭 MCP session / stdio 子进程,避免残留进程。

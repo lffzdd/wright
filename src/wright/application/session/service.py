@@ -31,6 +31,7 @@ from ...domain.model.llm.model_names import effort_levels_by_name, nearest_effor
 from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_prompt_usage
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
+from ...domain.model.session.goal import GoalError
 from ...domain.model.session.quotes import clean_quotes
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.session.side import is_side_session
@@ -55,6 +56,7 @@ from ..workspace.references import (
 )
 from ..workspace.session_commands import close_path, open_path, opened_paths
 from ..workspace.timeline import project_subagent_timeline
+from .goals import clear_goal, goal_view, pause_goal, restore_goal, resume_goal
 from .history_projection import project_history, seed_ids
 from .notices import EndedMeanwhile
 from .runner import RuntimeShutdown, SessionRunner
@@ -321,6 +323,7 @@ class SessionService:
 
     def start(self) -> None:
         self._recover_durable_commands()
+        restore_goal(self.runtime)
         self.runner.start()
 
     @property
@@ -809,7 +812,7 @@ class SessionService:
         """Cut the history before ``message_id``; its text, images and quotes, and the files that were restored."""
         restored: list[str] = []
         with self._lock:
-            if not self.is_evictable():
+            if not self._is_quiet():
                 raise coded(
                     SessionServiceError(
                         "wait until the session is idle, with nothing queued or running in the background"
@@ -964,6 +967,8 @@ class SessionService:
         cancelled_queued = 0
         if fresh:
             self.runtime.cancellation_event.set()
+            if getattr(self.runtime.session_state, "goal", None) is not None:
+                pause_goal(self.runtime, "stopped")
             run = getattr(self.runtime.session_state, "active_run", lambda: None)()
             if run is not None and run.status == "running":
                 run.status = "cancelling"
@@ -1003,6 +1008,19 @@ class SessionService:
                 for command_id, turn in self._queued.items()
                 if command_id not in self._cancelled
             ]
+
+    def change_goal(self, action: str) -> dict[str, Any]:
+        """Pause, resume or clear the goal now, also while a turn runs. That turn is not stopped."""
+        self._require_accepting_input()
+        change = {"pause": pause_goal, "resume": resume_goal, "clear": clear_goal}.get(action)
+        if change is None:
+            raise SessionServiceError(f"unknown goal action: {action}")
+        self.touch()
+        try:
+            change(self.runtime)
+        except GoalError as exc:
+            raise SessionServiceError(str(exc)) from exc
+        return {"goal": goal_view(self.runtime)}
 
     def _directory_wait(self) -> str:
         """Why this session waits for its directory, or "" while it does not."""
@@ -1327,7 +1345,7 @@ class SessionService:
                         raise SessionServiceError(
                             "child sessions inherit the root execution mode and cannot change it"
                         )
-                    if execution_mode != state.execution_mode and not self.is_evictable():
+                    if execution_mode != state.execution_mode and not self._is_quiet():
                         raise SessionServiceError(
                             "execution mode requires an idle conversation with no queued work, live commands or child tasks"
                         )
@@ -1447,6 +1465,7 @@ class SessionService:
             "git_branch": head_branch(state.workspace_dir),
             "request_context_tokens": getattr(state, "request_context_tokens", 0),
             "pending_interactions": len(self._interaction_snapshot()),
+            "goal": goal_view(self.runtime),
             "active": lifecycle_state not in {"closing", "closed"},
         }
 
@@ -1489,12 +1508,25 @@ class SessionService:
         Such a session is fully described by its checkpoint, so the host may
         close it to make room and reopen it later without losing anything.
         """
+        return self._is_quiet() and not self._goal_going()
+
+    def _is_quiet(self) -> bool:
+        """Nothing runs or is queued right now, whatever may start later."""
         commands = self._running_commands()
         return self._is_idle() and not (commands is not None and commands.has_live())
 
     def is_finished(self) -> bool:
-        """Like ``is_evictable``, but a server the agent started is no work left to wait for."""
-        return self._is_idle() and not self.unfinished_commands()
+        """Like ``is_evictable``, but a server the agent started is no work left to wait for.
+
+        Neither is a goal that goes on only when a used-up limit starts anew, which can take days.
+        """
+        goal = getattr(self.runtime.session_state, "goal", None)
+        goal_goes_on = self._goal_going() and goal.code != "usage_limit"
+        return self._is_idle() and not goal_goes_on and not self.unfinished_commands()
+
+    def _goal_going(self) -> bool:
+        goal = getattr(self.runtime.session_state, "goal", None)
+        return goal is not None and goal.going and self.runner.state in {"new", "running"}
 
     def may_be_woken(self) -> bool:
         """Whether something besides messages can start a turn, just after the session looks finished."""
@@ -1872,7 +1904,8 @@ class SessionService:
         if not request:
             return
         self._title_attempted = True
-        reply = _last_assistant_text(state)
+        # The first turn of a goal is only its first part.
+        reply = "" if getattr(state, "goal", None) is not None else _last_assistant_text(state)
         threading.Thread(
             target=self._write_title,
             args=(llm, request, reply),

@@ -217,7 +217,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         return [
             {"name": command.name, "description": described.get(command.name, command.description), "usage": command.usage}
             for command in SLASH_COMMANDS.values()
-            if command.handler is not None
+            if command.handler is not None or command.name == "/goal"  # the others without one belong to a terminal
         ]
 
     @router.get("/workspaces")

@@ -29,6 +29,7 @@ class SideQueryResult:
     usage: UsageRecord | None
     duration_ms: float
     model: str
+    error: Exception | None = None
 
 
 def run_side_query(
@@ -92,6 +93,7 @@ def run_side_query(
         usage=seen[-1] if seen else None,
         duration_ms=(time.monotonic() - started) * 1000,
         model=model_name,
+        error=error,
     )
 
 

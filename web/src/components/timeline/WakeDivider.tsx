@@ -3,6 +3,7 @@ import { useT } from "../../i18n";
 
 const LABELS: Record<string, string> = {
   agent: "web.wake.agent", command: "web.wake.command", hook: "web.wake.hook", loop: "web.wake.loop",
+  goal: "web.wake.goal",
 };
 
 /** Marks where Wright went on by itself, and says why. */

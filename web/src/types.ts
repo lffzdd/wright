@@ -29,6 +29,8 @@ export type SessionSummary = {
   queue_pid?: string;
   agent_status?: string;
   user_goal?: string;
+  /** What it keeps working toward over several turns. */
+  goal?: SessionGoal | null;
   model?: string;
   reasoning_effort?: ReasoningEffort;
   /** Whether the current model has a reasoning effort to set. */
@@ -51,6 +53,22 @@ export type SessionSummary = {
   /** Hidden from the main list; listed under Archived until restored or deleted. */
   archived?: boolean;
   saved_at?: string;
+};
+
+export type GoalAction = "pause" | "resume" | "clear";
+export type SessionGoal = {
+  id: string; objective: string;
+  status: "active" | "waiting" | "paused" | "blocked" | "done";
+  /** Why it stands like that; `web.goal.state.*` says it. */
+  code: string;
+  /** Words of the last check, or of the provider after a failure. */
+  reason: string;
+  /** The check whether it is reached runs now. */
+  judging: boolean;
+  /** When it goes on by itself, in seconds. */
+  resume_at: number | null;
+  max_turns: number | null; max_tokens: number | null;
+  turns: number; tokens: number; seconds: number;
 };
 
 export const REASONING_EFFORTS = ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;

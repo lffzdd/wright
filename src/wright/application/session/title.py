@@ -43,6 +43,10 @@ def _language_rule(request: str) -> str:
     return "Write the title in the language of the user's request, which is not Chinese, at most 6 words."
 
 
+def writes_chinese(text: str) -> bool:
+    return bool(_CHINESE.search(text)) and not _KANA_OR_HANGUL.search(text)
+
+
 def is_unlabeled(session: Any) -> bool:
     label = str(getattr(session, "session_label", "") or "").strip()
     return not label or label == INTERACTIVE_SESSION_LABEL
@@ -53,7 +57,8 @@ def first_user_request(session: Any) -> str:
     for run in getattr(session, "runs", {}).values():
         if getattr(run, "source", "") == "user_input" and getattr(run, "goal", ""):
             return str(run.goal)
-    return ""
+    goal = getattr(session, "goal", None)  # its first turn was stopped before it began
+    return goal.objective if goal is not None else ""
 
 
 def clean_title(raw: str) -> str:
@@ -91,4 +96,4 @@ def generate_title(llm: ILLMProvider, request: str, reply: str) -> str:
     return clean_title(result.content)
 
 
-__all__ = ["TITLE_MAX_CHARS", "clean_title", "first_user_request", "generate_title", "is_unlabeled"]
+__all__ = ["TITLE_MAX_CHARS", "clean_title", "first_user_request", "generate_title", "is_unlabeled", "writes_chinese"]

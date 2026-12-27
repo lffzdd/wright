@@ -44,6 +44,7 @@ from .context import (
     since_last_summary,
     view_from_request,
 )
+from .goal_reminder import goal_reminder
 from .parse import reply_was_cut, unwrap_calls
 from .prompt import AgentPromptManager
 from .reminders import PlacedReminder, place_reminders
@@ -524,6 +525,8 @@ class ModelTurnRunner:
                 reminders.append({"role": "user", "content": recall.fact_text})
             if recall.episode_text:
                 optional.append(recall.episode_text)
+        if goal := goal_reminder(self.session_state):
+            reminders = [*reminders, {"role": "user", "content": goal}]
         reply_instructions = getattr(self.memory, "reply_instructions", None) if self.memory is not None else None
         if callable(reply_instructions):
             # Last, right after the user's message, where it outweighs the question's language.

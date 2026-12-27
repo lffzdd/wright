@@ -9,6 +9,7 @@ import type {
   SessionPanels, SessionSummary, SideSummary,
   SettingScope, SkillFileRow, SkillFileView,
   SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
+  GoalAction, SessionGoal,
 } from "./types";
 import { present } from "./i18n";
 import type { ThoughtStyle } from "./thoughtStyle";
@@ -319,6 +320,8 @@ export const api = {
     sessionRead(sessionId, `agents/${encodeURIComponent(taskId)}/timeline`, projectId)),
   cancelSubagent: (sessionId: string, taskId: string) => json<{ task_id: string; status: string }>(
     `/api/v1/sessions/${sessionId}/agents/${encodeURIComponent(taskId)}/cancel`, { method: "POST" }),
+  changeGoal: (sessionId: string, action: GoalAction) => json<{ goal: SessionGoal | null }>(
+    `/api/v1/sessions/${sessionId}/goal/${action}`, { method: "POST" }),
   stopBackground: (sessionId: string, taskId: string) => json<{ stopped: boolean }>(
     `/api/v1/sessions/${sessionId}/background/${encodeURIComponent(taskId)}/stop`, { method: "POST" }),
   recordedRequest: (sessionId: string, requestId: string) => json<RecordedRequest>(`/api/v1/sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`),

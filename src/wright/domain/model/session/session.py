@@ -31,6 +31,7 @@ from .conversation import (
     UserTurnInput,
 )
 from .environment import ExecutionEnvironment
+from .goal import Goal
 from .quotes import clean_quotes, for_model
 from .records import (
     CallId,
@@ -86,6 +87,8 @@ class Session:
     # retained while Agent/Tool APIs are migrated.
     runs: dict[str, RunRecord] = field(default_factory=dict)
     active_run_id: str | None = None
+    # What it keeps working toward over several turns, if the user set one.
+    goal: Goal | None = None
     # MCP servers this conversation has turned off: their tools are neither
     # shown to the model nor callable until turned back on.
     disabled_mcp_servers: list[str] = field(default_factory=list)
@@ -324,7 +327,8 @@ class Session:
         for run in self.runs.values():
             if run.source == "user_input" and run.goal:
                 return request_title(run.goal)
-        return self.current_goal()
+        # A goal whose first turn was stopped before it began has only turns of its own.
+        return request_title(self.goal.objective) if self.goal is not None else self.current_goal()
 
     def _next_message_id(self) -> MessageId:
         self.message_id_counter += 1
@@ -609,6 +613,11 @@ class Session:
     def session_usage(self) -> UsageRecord:
         """What the whole conversation took so far, its subagents included."""
         return self._with_subagents(UsageRecord(**vars(self.total_usage)))
+
+    def fresh_tokens(self) -> int:
+        """Tokens of the whole conversation that cost full price: what the provider had cached is left out."""
+        usage = self.session_usage()
+        return max(0, usage.prompt_tokens - usage.cache_read_tokens) + usage.completion_tokens
 
     def _with_subagents(self, usage: UsageRecord, root_turn_id: str | None = None) -> UsageRecord:
         if self.agent_task_id is None:

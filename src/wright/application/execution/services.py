@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from ..agent import AgentBackgroundRuntime
     from ..scheduling.scheduler import JobScheduler
+    from ..session_runtime.goal_clock import GoalClock
     from ..session_runtime.loops import SessionLoopRegistry
 
 
@@ -24,6 +25,7 @@ class RuntimeServices:
     durable_store: Any = None
     job_scheduler: JobScheduler | None = None
     loop_registry: SessionLoopRegistry | None = None
+    goal_clock: GoalClock | None = None
     # Managed artifact store; tool output images are registered here.
     artifact_store: Any = None
     # Memory egress check (IEgressGuard); None when memory is not assembled.

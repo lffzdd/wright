@@ -17,6 +17,8 @@ from tests.model_helpers import use_local_provider
 from tests.responses import event, response
 from tests.runtime_helpers import free_port, posix_only
 from wright.application.composition import runtime as composition
+from wright.application.memory.llm_util import SideQueryResult
+from wright.application.session import goals
 from wright.core import temp_files
 from wright.core.local_ports import port_in_use
 from wright.core.paths import user_permission_settings_path
@@ -187,6 +189,23 @@ def test_what_needs_approval_is_refused_and_reported(once):
     assert (code, out) == (0, "could not write\n")
     assert "write a.txt" in err and err.rstrip().endswith("--allow write")
     assert not (once.workspace / "a.txt").exists()
+
+
+def test_a_goal_is_worked_on_until_the_check_agrees_and_the_result_says_how_it_ended(once, monkeypatch):
+    verdicts = ["not_met", "met", "blocked"]
+    monkeypatch.setattr(goals, "check", lambda *_: (verdicts.pop(0), "A key is needed.", SideQueryResult("{}", False, "", None, 0, "")))
+    code, out, _err, _model = once("-p", "/goal both", "--output", "json", replies=[response(content="1"), response(content="2")])
+    result = json.loads(out)
+    assert (code, result["status"], result["answer"]) == (0, "completed", "1\n\n2")
+    assert (result["goal"]["status"], result["goal"]["turns"]) == ("done", 2)
+
+    code, out, err, _model = once("-p", "/goal publish it", replies=[response(content="Which key?")])
+    assert (code, out) == (1, "Which key?\n") and "The goal needs you" in err and "A key is needed." in err
+
+
+def test_a_goal_that_cannot_be_read_says_why(once):
+    code, out, err, _model = once("-p", "/goal --turns", replies=[])
+    assert (code, out) == (1, "") and "Usage: /goal" in err
 
 
 def test_a_failed_run_exits_with_an_error(once):
