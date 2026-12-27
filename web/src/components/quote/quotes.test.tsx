@@ -125,4 +125,17 @@ describe("the buttons over a selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Quote in main chat" }));
     expect(onQuote).toHaveBeenLastCalledWith({ from: "side", text: "in side" }, "main");
   });
+
+  it("go away with Escape and stay away when the key is let go", async () => {
+    render(<><div data-quote-scope="main"><p>in main</p></div><QuotePopover onQuote={vi.fn()} /></>);
+    const text = screen.getByText("in main").firstChild!;
+    await select(text, text);
+    expect(screen.getByRole("toolbar")).toBeTruthy();
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      fireEvent.keyUp(document.body, { key: "Escape" });
+      await new Promise((resolve) => { setTimeout(resolve, 5); });
+    });
+    expect(screen.queryByRole("toolbar")).toBeNull();
+  });
 });
