@@ -8,7 +8,6 @@ writes a plugin sees every change in the next session.
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import tempfile
 import threading
@@ -30,7 +29,6 @@ from ...domain.model.plugin import (
     PluginError,
     PluginLanguageServer,
 )
-from ...domain.model.publication import PublicationError
 from ...domain.model.skills import SkillDefinition
 from ..config.plugin_list import (
     PluginListChange,
@@ -38,7 +36,8 @@ from ..config.plugin_list import (
     plugin_row,
     plugins_dir,
 )
-from ..publishing.process import readable, run
+from .marketplaces import MAX_AGE_SECONDS, Marketplace, MarketplaceStore
+from .plugin_download import download, repository_url
 from .plugin_files import (
     MARKETPLACES,
     find_file,
@@ -48,7 +47,8 @@ from .plugin_files import (
 )
 
 logger = get_logger(__name__)
-_GIT_SECONDS = 300
+# An update looks at the newest list, but updating ten plugins gets it once.
+_UPDATE_LIST_AGE = 60
 
 
 def plugin_data_dir(name: str) -> Path:
@@ -67,6 +67,9 @@ class Candidate:
 
 
 class PluginStore:
+    def __init__(self) -> None:
+        self.marketplaces = MarketplaceStore()
+
     def installed(self) -> list[InstalledPlugin]:
         return installed_plugins()
 
@@ -96,12 +99,13 @@ class PluginStore:
 
     # Installing
 
-    def fetch(self, source: str, name: str = "", ref: str = "") -> Candidate:
+    def fetch(self, source: str, name: str = "", ref: str = "", list_age: float = MAX_AGE_SECONDS) -> Candidate:
         """Get a plugin and read it. Nothing is installed or run."""
         source = source.strip()
         folder = Path(source).expanduser()
         if not folder.is_dir():
-            found = self._clone(source, name, ref, "", {})
+            market = self.marketplaces.checkout(source, list_age) if name and not ref else None
+            found = self._clone(source, name, ref, "", {}) if market is None else self._from_marketplace(market, name)
         elif ref:
             raise PluginError("a folder on this computer has no --ref")
         else:
@@ -118,7 +122,7 @@ class PluginStore:
     def fetch_update(self, plugin: InstalledPlugin) -> Candidate:
         if not plugin.commit:
             raise coded(PluginError(f"{plugin.name} is a folder on this computer and is always current"), "error.plugin_folder", name=plugin.name)
-        found = self.fetch(plugin.source, plugin.listed, plugin.ref)
+        found = self.fetch(plugin.source, plugin.listed, plugin.ref, _UPDATE_LIST_AGE)
         if found.plugin.name != plugin.name:
             self.discard(found)
             raise PluginError(f"{plugin.source} now holds a plugin with another name: {found.plugin.name}")
@@ -152,6 +156,20 @@ class PluginStore:
             raise coded(PluginError(f"nothing in {plugin.name} can be used: {reason}"), "error.plugin_empty", name=plugin.name, reason=reason)
         return Candidate(plugin, contents, fetched)
 
+    def _from_marketplace(self, market: Marketplace, name: str) -> Candidate:
+        root, entry, elsewhere = _choose(resolved(market.root), name)
+        if elsewhere is not None:
+            return self._clone(elsewhere[0], "", elsewhere[1], elsewhere[2], entry)
+        work = Path(tempfile.mkdtemp(prefix=".fetch-", dir=plugins_dir()))
+        try:
+            copy = resolved(work) / "repository"
+            shutil.copytree(root, copy, symlinks=True)
+            contents = read_plugin(copy, entry, plugin_data_dir("new"))
+            return self._candidate(InstalledPlugin(contents.name, copy, market.source, commit=market.commit, entry=entry), contents, work)
+        except BaseException:
+            remove_tree(work)
+            raise
+
     def _clone(self, source: str, name: str, ref: str, subdir: str, entry: Mapping[str, Any]) -> Candidate:
         url = repository_url(source)
         plugins_dir().mkdir(parents=True, exist_ok=True)
@@ -159,7 +177,7 @@ class PluginStore:
         work = Path(tempfile.mkdtemp(prefix=".fetch-", dir=plugins_dir()))
         try:
             checkout = work / "repository"
-            commit = _download(url, ref, checkout)
+            commit = download(url, ref, checkout)
             root = resolved(checkout / subdir)
             if not root.is_relative_to(resolved(checkout)) or not root.is_dir():
                 raise PluginError(f"{source} has no folder {subdir}")
@@ -175,6 +193,17 @@ class PluginStore:
         except BaseException:
             remove_tree(work)
             raise
+
+
+def unknown_origin(source: object) -> str:
+    """The kind of place a list says a plugin is in, when Wright cannot get it from there."""
+    if not isinstance(source, dict) or (source.get("source") in {"github", "url", "git", "git-subdir"} and _address(source)):
+        return ""
+    return str(source.get("source") or "?")
+
+
+def _address(source: Mapping[str, Any]) -> str:
+    return str(source.get("url") or source.get("repo") or "")
 
 
 def _choose(root: Path, name: str) -> tuple[Path, dict[str, Any], tuple[str, str, str] | None]:
@@ -199,51 +228,14 @@ def _choose(root: Path, name: str) -> tuple[Path, dict[str, Any], tuple[str, str
     entry = dict(entries[name])
     source = entry.pop("source", "./")
     if isinstance(source, dict):
-        kind, url = source.get("source"), str(source.get("url") or source.get("repo") or "")
-        if kind not in {"github", "url", "git", "git-subdir"} or not url:
+        if kind := unknown_origin(source):
             raise PluginError(f"{name} comes from {kind!r}, which Wright cannot install from")
-        return root, entry, (url, str(source.get("sha") or source.get("ref") or ""), str(source.get("path") or ""))
+        return root, entry, (_address(source), str(source.get("sha") or source.get("ref") or ""), str(source.get("path") or ""))
     base = (market.get("metadata") or {}).get("pluginRoot") or ""
     folder = resolved(root / (source if source.startswith("./") or not base else f"{base}/{source}"))
     if not folder.is_relative_to(root) or not folder.is_dir():
         raise PluginError(f"the folder of {name} is missing: {source}")
     return folder, entry, None
-
-
-def repository_url(source: str) -> str:
-    if re.fullmatch(r"[A-Za-z0-9][\w.-]*/[A-Za-z0-9_.][\w.-]*", source):
-        return f"https://github.com/{source}"
-    if re.match(r"(?:https|ssh|file)://[^-\s]", source) or re.match(r"[\w.-]+@[\w.-]+:[^-\s]", source):
-        return source
-    raise coded(PluginError(
-        f"{source!r} is neither a folder nor a repository. Write OWNER/REPO, an https:// address or a folder"
-    ), "error.plugin_source", source=source)
-
-
-def _download(url: str, ref: str, target: Path) -> str:
-    """One commit of a repository, without its history. Returns the commit."""
-    git = shutil.which("git")
-    if git is None:
-        raise coded(PluginError("git is not installed"), "error.plugin_git")
-    if ref.startswith("-"):
-        raise PluginError(f"{ref!r} is not a branch, tag or commit")
-    environment = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"}
-    target.mkdir()
-
-    def call(*arguments: str) -> str:
-        try:
-            done = run([git, "-c", "core.hooksPath=/dev/null", *arguments], env=environment, cwd=target, timeout=_GIT_SECONDS)
-        except PublicationError as exc:
-            raise PluginError(str(exc)) from exc
-        if done.code:
-            reason = readable(done.err, environment, 500)
-            raise coded(PluginError(f"{url} could not be downloaded: {reason}"), "error.plugin_download", source=url, reason=reason)
-        return done.out.strip()
-
-    call("init", "--quiet")
-    call("fetch", "--quiet", "--depth", "1", url, ref or "HEAD")
-    call("checkout", "--quiet", "FETCH_HEAD")
-    return call("rev-parse", "HEAD")
 
 
 class PluginLibrary:
@@ -320,4 +312,4 @@ def file_stamps(root: Path) -> list[tuple]:
     return rows
 
 
-__all__ = ["Candidate", "PluginLibrary", "PluginStore", "file_stamps", "plugin_data_dir", "repository_url"]
+__all__ = ["Candidate", "PluginLibrary", "PluginStore", "file_stamps", "plugin_data_dir", "unknown_origin"]

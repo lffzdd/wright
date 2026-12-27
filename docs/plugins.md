@@ -4,7 +4,27 @@
 
 A plugin is a folder that brings skills, subagents, MCP servers, language servers and hooks along, installed in one step. Wright uses the layout of Claude Code plugins, so many of those work as they are.
 
-## Install one
+## Find one
+
+In the web console, **Settings › Plugins › Marketplace** lists the plugins of Anthropic's official marketplace. Search them, choose a category, and install one with a click. Click a name to see what the plugin brings, what it runs, and which parts do not work in Wright. In a terminal:
+
+```bash
+wright plugin search review
+```
+
+```bash
+wright plugin install code-review@claude-plugins-official
+```
+
+The name alone is enough when only one marketplace has it. A marketplace is a repository or a folder with `.claude-plugin/marketplace.json`. Add others with **Add marketplace**, or:
+
+```bash
+wright plugin marketplace add OWNER/REPO
+```
+
+`marketplace list`, `marketplace update` and `marketplace remove` manage them. Wright downloads a list again when it is older than a day. Removing a marketplace keeps the plugins you installed from it.
+
+## Install from an address
 
 ```bash
 wright plugin install anthropics/claude-code commit-commands

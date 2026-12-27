@@ -10,7 +10,7 @@ from wright.application.composition.plugins import (
     plugin_language_servers,
 )
 from wright.infrastructure.config.plugin_list import plugin_folders, plugins_dir
-from wright.infrastructure.storage.plugins import repository_url
+from wright.infrastructure.storage.plugin_download import repository_url
 from wright.interfaces.cli.plugins import run_plugin_command
 
 HOOKS = {"hooks/hooks.json": {"hooks": {"pre_tool_use": [{"command": ["check", "${CLAUDE_PLUGIN_ROOT}"]}]}}}

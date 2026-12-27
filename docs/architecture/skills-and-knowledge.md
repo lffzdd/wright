@@ -221,6 +221,9 @@ rerank 模型给的相关度；它没打分的候选排在后面。失败时和�
 插件把技能、子 Agent、MCP 服务器和钩子放在一个文件夹里，沿用 Claude Code 的目录结构。
 
 - `infrastructure/config/plugin_list.py` 管 `~/.wright/plugins/installed.json`；`storage/plugins.py` 负责下载、安装和 `PluginLibrary`；`storage/plugin_files.py` 读文件夹。
+- 插件市场由 `storage/marketplaces.py` 管：名单在 `plugins/marketplaces.json`（没有这个文件时只有官方市场），每个市场的仓库整份存在 `plugins/marketplaces/<名称>`，因为列表常常自带插件。读列表不联网；超过一天由页面或命令触发更新，更新失败就继续用旧的。官方市场另外下载安装次数，只用来排序。
+- 从市场安装时用本地这份列表；更新插件时，列表超过 60 秒就先更新。列表里的文字和链接由别人写，只取需要的几种值，网站链接只收 `https://`。官方市场的名称只能由官方仓库使用。
+- 安装前先下载读一遍（`POST /settings/plugins/preview`，不安装），页面据此列出内容、要运行的程序和不能用的部分。直接点“安装”时，有要运行的程序或有不能用的部分就先问。
 - 技能和子 Agent 以 `插件:名称` 出现，MCP 服务器以 `插件-名称` 出现，所以不会替换用户自己写的。
 - 只有插件文件用宽松的读法（缺名称、描述里有冒号、Claude Code 的工具名）。放宽的只是写法：工具范围看不懂（如 `disallowedTools`）或一个工具都不剩时，子 Agent 不能启动，不会得到更多工具。
 - `PluginLibrary` 按文件时间判断变化，技能随改随用；MCP 服务器和钩子只在会话启动时读取。启用的插件钩子文件损坏时会话不启动，因为钩子可能是一道拦截。

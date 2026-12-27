@@ -4,7 +4,7 @@ import type {
   ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HookRun, HooksView,
   KnowledgeRebuildView, KnowledgeSearchView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView,
-  PluginOutcome, PluginRow, ProjectHooksView, ProviderForm,
+  Marketplace, PluginOutcome, PluginRow, ProjectHooksView, ProviderForm,
   ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
   SessionPanels, SessionSummary, SideSummary,
   SettingScope, SkillFileRow, SkillFileView,
@@ -161,8 +161,17 @@ export const api = {
   skillSwitches: (projectId: string | null) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills`),
   setSkillSwitch: (projectId: string | null, id: string, enabled: boolean) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
   plugins: () => json<{ plugins: PluginRow[] }>("/api/v1/settings/plugins"),
-  installPlugin: (body: { source: string; name?: string; agreed?: string[] }) =>
+  installPlugin: (body: { source: string; name?: string; agreed?: string[]; seen?: boolean }) =>
     json<PluginOutcome>("/api/v1/settings/plugins", { method: "POST", body: JSON.stringify(body) }),
+  previewPlugin: (body: { source: string; name: string }) =>
+    json<{ plugin: PluginRow }>("/api/v1/settings/plugins/preview", { method: "POST", body: JSON.stringify(body) }),
+  marketplaces: () => json<{ marketplaces: Marketplace[] }>("/api/v1/settings/marketplaces"),
+  addMarketplace: (source: string) =>
+    json<{ marketplaces: Marketplace[] }>("/api/v1/settings/marketplaces", { method: "POST", body: JSON.stringify({ source }) }),
+  refreshMarketplace: (name: string) =>
+    json<{ marketplaces: Marketplace[] }>(`/api/v1/settings/marketplaces/${encodeURIComponent(name)}/refresh`, { method: "POST" }),
+  removeMarketplace: (name: string) =>
+    json<{ marketplaces: Marketplace[] }>(`/api/v1/settings/marketplaces/${encodeURIComponent(name)}`, { method: "DELETE" }),
   updatePlugin: (name: string, agreed: string[]) =>
     json<PluginOutcome>(`/api/v1/settings/plugins/${encodeURIComponent(name)}/update`, { method: "POST", body: JSON.stringify({ agreed }) }),
   setPluginEnabled: (name: string, enabled: boolean) =>
