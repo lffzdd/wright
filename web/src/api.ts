@@ -31,7 +31,7 @@ async function readFailure(response: Response): Promise<{ message: string; lates
   return { message: present(detail?.code, detail?.params, message), latest: detail?.latest };
 }
 
-async function json<T>(path: string, init?: RequestInit): Promise<T> {
+export async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },

@@ -25,6 +25,7 @@ from ..i18n import t
 from ..i18n.locale import LOCALE_LABELS, SUPPORTED_LOCALES, get_locale, set_locale
 from ..session_operations import run_on_session
 from .auth import BootstrapAuth
+from .branch_routes import add_branch_routes
 from .diff import DiffError
 from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
@@ -674,6 +675,8 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     add_workspace_routes(router, manager, auth)
     def require(request: Request) -> None:
         _require_auth(request, auth)
+
+    add_branch_routes(router, manager, require)
 
     hooks_option = getattr(getattr(manager, "base_args", None), "hooks_config", None)
     add_settings_routes(

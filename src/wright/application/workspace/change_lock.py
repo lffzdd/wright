@@ -41,9 +41,17 @@ def change_operation(service: Any):
     """
     if service.summary().get("execution") != "idle":
         raise ChangeBusyError("a turn is executing; wait until the session is idle")
-    runtime = service.runtime
-    root = Path(runtime.session_state.workspace_dir)
-    coordinator = getattr(runtime, "directory_coordinator", None)
+    with directory_operation(service, Path(service.runtime.session_state.workspace_dir), "review changes"):
+        # A turn may have been queued between the first status read and lease.
+        if service.summary().get("execution") != "idle":
+            raise ChangeBusyError("a turn is executing; wait until the session is idle")
+        yield
+
+
+@contextmanager
+def directory_operation(service: Any, root: Path, label: str):
+    """Work in a directory that nobody uses right now, or refuse at once."""
+    coordinator = getattr(service.runtime, "directory_coordinator", None)
     lease = None
     if coordinator is not None:
         cancel = threading.Event()
@@ -54,7 +62,7 @@ def change_operation(service: Any):
                 kind="review",
                 holder_id=uuid4().hex,
                 session_id=service.session_id,
-                label="review changes",
+                label=label,
                 cancel=cancel,
             )
         except DirectoryWaitCancelled as exc:
@@ -62,9 +70,6 @@ def change_operation(service: Any):
                 "the execution directory is busy; refresh when the task finishes"
             ) from exc
     try:
-        # A turn may have been queued between the first status read and lease.
-        if service.summary().get("execution") != "idle":
-            raise ChangeBusyError("a turn is executing; wait until the session is idle")
         yield
     finally:
         if lease is not None:

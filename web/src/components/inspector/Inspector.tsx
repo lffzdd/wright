@@ -7,6 +7,7 @@ import type { Shortcut } from "../../app/shortcuts";
 import type { RequestedTab } from "../../app/useFocusRequests";
 import { useT } from "../../i18n";
 import type { MessageTarget, ViewState } from "../../types";
+import type { Ask } from "./branch/BranchBar";
 import { FileContext } from "../code/openFile";
 import { useSessionFiles } from "../code/useFileResolver";
 import { InspectorPermissionActivity } from "../permissions/InspectorPermissionActivity";
@@ -81,7 +82,7 @@ export function Inspector({
   subagentRequest?: { taskId: string; request: number } | null;
   close: () => void;
   onResume?: () => Promise<unknown>;
-  onFeedback?: (feedback: string) => void;
+  onFeedback?: Ask;
   onCommand?: (command: string) => void;
   onReference?: (path: string, lines?: string) => void;
   showCall?: (callId: string) => void;

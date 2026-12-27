@@ -29,7 +29,8 @@ import { useToast } from "./app/useToast";
 import { useTurnCancel } from "./app/useTurnCancel";
 import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
-import { hasDraftContent, withFileReference } from "./components/composer/draft";
+import { hasDraftContent, withFileReference, withRequest } from "./components/composer/draft";
+import type { Ask } from "./components/inspector/branch/BranchBar";
 import { effortOf } from "./components/composer/effort";
 import { ComposerBars } from "./components/composer/ComposerBars";
 import { Composer } from "./components/composer/Composer";
@@ -221,9 +222,7 @@ export default function App() {
     if (inspectorCompact) closeInspector();
     focusComposer();
   };
-  const appendPrompt = (text: string) => toComposer((current) => ({
-    ...current, prompt: `${current.prompt.trimEnd()}${current.prompt.trim() ? "\n\n" : ""}${text}`,
-  }));
+  const appendPrompt: Ask = (text, document) => toComposer((current) => withRequest(current, text, document));
   const setDraftCommand = (command: string) => toComposer((current) => ({ ...current, command }));
   const showMessage = (target: Parameters<typeof focus.revealCall>[1]) => {
     if (!selected) return;

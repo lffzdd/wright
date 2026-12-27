@@ -1,0 +1,49 @@
+/* The branch a session works on: how far it is, its pull request, the next step. */
+.branch-bar {
+  display: grid; gap: 8px; min-width: 0; margin: 10px 12px; padding: 8px 10px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card);
+  font-size: var(--text-sm); color: var(--text-primary);
+}
+.branch-line, .branch-pr-head, .branch-pr-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.branch-line > svg, .branch-pr-head > svg { flex: none; color: var(--text-muted); }
+.branch-route { flex: 0 1 auto; min-width: 6ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); }
+.branch-facts { flex: 1 1 auto; min-width: 0; color: var(--text-secondary); font-size: var(--text-xs); }
+.branch-line .button, .branch-pr .button { flex: none; white-space: nowrap; }
+.branch-split { display: inline-flex; flex: none; }
+.branch-split > .button:first-child:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.branch-split > .button + .button { padding: 0 6px; margin-left: 1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+
+/* ── .branch-pr ── */
+.branch-pr { display: grid; gap: 6px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+.branch-pr-title { flex: 1; display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-primary); text-decoration: none; }
+.branch-pr-title:hover span { text-decoration: underline; }
+.branch-pr-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.branch-pr-title small { flex: none; color: var(--text-muted); font-size: var(--text-xs); }
+.branch-pr-title svg { flex: none; color: var(--text-muted); }
+.branch-pr-state { flex: none; padding: 1px 7px; border-radius: var(--radius-full); font-size: var(--text-xs); background: var(--hover); color: var(--text-secondary); }
+.branch-pr-state.open { color: var(--green); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.branch-pr-state.merged { color: var(--accent); background: var(--accent-subtle); }
+.branch-pr-state.closed { color: var(--red); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.branch-pr-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.branch-pr-row > .branch-fold { flex: 1; min-width: 0; }
+.branch-counts { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
+.check-failed { color: var(--red); }
+.check-running { color: var(--warning); }
+.check-passed { color: var(--green); }
+.check-skipped { color: var(--text-muted); }
+.branch-fold ul { display: grid; gap: 4px; margin: 6px 0 2px; padding: 0; list-style: none; max-height: 260px; overflow: auto; }
+.branch-fold li { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); }
+.branch-fold li > svg { flex: none; }
+.branch-fold li a { color: var(--text-primary); overflow-wrap: anywhere; }
+.branch-fold li.branch-remark { display: grid; gap: 2px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--bg-sunken); }
+.branch-remark code { margin-left: 6px; color: var(--text-muted); font-size: var(--text-xs); }
+.branch-remark p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); max-height: 7.5em; overflow: auto; }
+
+/* ── .branch-dialog ── */
+.branch-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.branch-dialog .branch-dialog-route { margin: 0; font-size: var(--text-xs); overflow-wrap: anywhere; }
+.branch-dialog textarea { font-family: var(--font-sans); }
+.branch-dialog label.small-dialog-check { display: flex; }
+/* The panel draws its small buttons quietly; the next step of the branch is the one that stands out. */
+.changes-panel .branch-bar .button.sm.primary { background: var(--text-primary); border-color: transparent; color: var(--bg-main); }
+.changes-panel .branch-bar .button.sm.primary:disabled { background: var(--hover); color: var(--text-muted); opacity: 1; }

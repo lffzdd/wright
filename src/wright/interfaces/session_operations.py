@@ -18,7 +18,21 @@ from ..application.session_runtime.errors import (
     SessionClosedError,
     SessionUnreachableError,
 )
+from ..application.workspace.branch import (
+    branch_state,
+    describe_pull_request,
+    merge_locally,
+    merge_pull_request,
+    merged_commit,
+    open_pull_request,
+    pull_request,
+    pull_request_problems,
+    push_branch,
+    update_base,
+)
+from ..application.workspace.change_lock import ChangeBusyError
 from ..application.workspace.changes import (
+    ChangeConflict,
     DiffError,
     change_patch,
     git_action,
@@ -97,6 +111,16 @@ _OPERATIONS: dict[str, Callable[..., Any]] = {
     "changes": lambda handle, scope, patches=False: list_changes(handle.runtime.project_context, scope, patches),
     "change_patch": lambda handle, path, scope: change_patch(handle.runtime.project_context, path, scope),
     "change_action": _on_service(git_action),
+    "branch": _on_service(branch_state),
+    "push_branch": _on_service(push_branch),
+    "merge_locally": _on_service(merge_locally),
+    "open_pull_request": _on_service(open_pull_request),
+    "describe_pull_request": _on_service(describe_pull_request),
+    "pull_request": _on_service(pull_request),
+    "pull_request_problems": _on_service(pull_request_problems),
+    "merge_pull_request": _on_service(merge_pull_request),
+    "merged_commit": _on_service(merged_commit),
+    "update_base": _on_service(update_base),
     "grants": _on_service(session_grants),
     "add_grant": _grant_change(add_grant),
     "revoke_grant": _grant_change(revoke_grant),
@@ -125,7 +149,7 @@ def _on_open_session(operation: Callable[..., Any]) -> Callable[..., Any]:
 
 _SHARED = SessionOperations(
     table={name: _on_open_session(operation) for name, operation in _OPERATIONS.items()},
-    errors={error.__name__: error for error in (RuntimeManagerError, DiffError)},
+    errors={error.__name__: error for error in (RuntimeManagerError, DiffError, ChangeConflict, ChangeBusyError)},
 )
 
 

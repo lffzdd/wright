@@ -8,11 +8,13 @@ import { api } from "../../api";
 import { OpenInEditor } from "../code/OpenInEditor";
 import { DiffViewer, type DiffFeedbackLine } from "../code/DiffViewer";
 import { useT } from "../../i18n";
+import { sessionTitle } from "../session/session";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import type { ChangeAction, ChangePatch, ChangesSummary, GitChangeScope, ViewState } from "../../types";
 import { ChangeFold } from "./ChangeFold";
 import { undoQuestion } from "./undoQuestion";
 import { ChangeFeedbackForm } from "./ChangeFeedbackForm";
+import { BranchBar, type Ask } from "./branch/BranchBar";
 import { CommitBar } from "./CommitBar";
 import { RowStats } from "./RowStats";
 import { layoutRows } from "./changeTree";
@@ -38,7 +40,7 @@ export function ChangesPanel({
   /** The header's count is out of date: the list differs from it, or an action here changed files. */
   onChanged?: () => void;
   onWorkingChanges?: (changes: ChangesSummary["changes"]) => void;
-  onFeedback?: (feedback: string) => void;
+  onFeedback?: Ask;
   onOpenFile?: (path: string) => void;
   /** Contextual return link when jumped here from a file preview. */
   back?: { label: string; onClick: () => void };
@@ -349,6 +351,9 @@ export function ChangesPanel({
         {soloGroup && <div className="changes-actions">{groupActions(soloGroup)}</div>}
       </div>}
     </div>
+    <BranchBar key={sessionId} sessionId={sessionId} title={sessionTitle(state.session, tr)} busy={sessionBusy}
+      worktree={state.session.environment === "worktree"} changed={owned} onChanged={() => { reload(); onChanged?.(); }}
+      onAsk={onFeedback} />
     {/* What the scope covers is reference, not news: a tooltip for sight, a description for screen readers. */}
     <p className="sr-only" id={`changes-scope-help-${sessionId}`}>{tr(`web.changes.help.${view}`)}</p>
     {runtimeBusy && <p className="hint">{tr("web.changes.busy")}</p>}

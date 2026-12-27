@@ -155,7 +155,8 @@ class WorktreeManager:
         )
         return {"dirty": dirty, "new_commits": new_commits}
 
-    def archive(self, context: ProjectContext) -> ArchiveResult:
+    def archive(self, context: ProjectContext, merged: str = "") -> ArchiveResult:
+        """Remove the worktree with its branch when nothing is lost: its work is ``merged``, or there is none."""
         if context.environment != "worktree":
             return ArchiveResult(
                 removed=False,
@@ -165,6 +166,8 @@ class WorktreeManager:
             )
         self.validate(context)
         state = self.inspect(context)
+        if merged and _git(context.execution_root, "rev-parse", "HEAD") == merged:
+            state["new_commits"] = 0
         if state["dirty"] or state["new_commits"]:
             details = []
             if state["dirty"]:
@@ -184,7 +187,7 @@ class WorktreeManager:
         return ArchiveResult(
             removed=True,
             retained=False,
-            reason="clean worktree with no new commits removed",
+            reason="merged worktree removed" if merged else "clean worktree with no new commits removed",
             path=context.execution_root,
             branch_name=context.branch_name,
         )

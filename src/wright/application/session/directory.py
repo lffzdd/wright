@@ -1233,9 +1233,12 @@ class SessionDirectory:
                 link.end()
         return answer
 
-    def archive(self, session_id: str) -> ArchiveResult:
-        """Close the session, clean up its worktree, and hide it from the main list."""
-        with self._released(session_id, "archived") as result:
+    def archive(self, session_id: str, *, merged: str = "") -> ArchiveResult:
+        """Close the session, clean up its worktree, and hide it from the main list.
+
+        ``merged`` is the commit of its branch whose work is in another branch by now.
+        """
+        with self._released(session_id, "archived", merged) as result:
             try:
                 self.checkpoints.set_archived(session_id, True)
             except CheckpointError as exc:
@@ -1341,7 +1344,7 @@ class SessionDirectory:
                 lease.release()
 
     @contextmanager
-    def _released(self, session_id: str, reason: str) -> Iterator[ArchiveResult]:
+    def _released(self, session_id: str, reason: str, merged: str = "") -> Iterator[ArchiveResult]:
         """Close a session, give back its execution directory, and keep everyone from opening it meanwhile."""
         if (owner := self._owner_elsewhere(session_id)) is not None:
             raise _open_elsewhere(session_id, owner)
@@ -1353,7 +1356,7 @@ class SessionDirectory:
         self._sharing.expect_end(session_id, reason)
         context = self._closed_context(session_id)
         with self._while_closed(session_id):
-            yield self._release(session_id, context)
+            yield self._release(session_id, context, merged)
 
     def _close_host(self, root: Path) -> None:
         """End what runs the schedules of a worktree that is about to go."""
@@ -1405,7 +1408,7 @@ class SessionDirectory:
             branch_name=saved.branch_name,
         )
 
-    def _release(self, session_id: str, context: ProjectContext) -> ArchiveResult:
+    def _release(self, session_id: str, context: ProjectContext, merged: str = "") -> ArchiveResult:
         """Give back the execution directory of a closed session, refusing while it is in use."""
         root = context.execution_root.resolve()
         others = [owner for owner in self.links.owners() if Path(owner.execution_root) == root]
@@ -1439,7 +1442,7 @@ class SessionDirectory:
                 "error.worktree_host_elsewhere", path=root,
             ) from exc
         try:
-            return self.worktrees.archive(context)
+            return self.worktrees.archive(context, merged)
         finally:
             lock.release()
 

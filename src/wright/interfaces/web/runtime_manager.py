@@ -17,6 +17,8 @@ from ...application.session.directory import (
     SessionDirectoryError,
 )
 from ...application.session_runtime.publisher import EventPublisher
+from ...application.workspace.change_lock import ChangeBusyError
+from ...application.workspace.changes import DiffError
 from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import project_id
@@ -325,6 +327,22 @@ class RuntimeManager:
 
     def archive(self, session_id: str, *, registered_id: str | None = None) -> ArchiveResult:
         return self._release(session_id, registered_id, SessionDirectory.archive)
+
+    def finish(self, session_id: str) -> ArchiveResult:
+        """Archive a session whose branch is merged, with its worktree and branch."""
+        handle = self.get(session_id)
+        try:
+            merged = run_on_session(handle, "merged_commit")
+        except DiffError as exc:
+            raise RuntimeManagerError(str(exc), status_code=409) from exc
+        if not merged:
+            raise coded(RuntimeManagerError("the branch is not merged yet", status_code=409), "error.not_merged")
+        try:
+            run_on_session(handle, "update_base")
+        except (DiffError, ChangeBusyError) as exc:
+            # Only a convenience: the merge itself is done.
+            logger.warning("the local base branch was not updated: %s", exc)
+        return self._release(session_id, None, lambda directory, target: directory.archive(target, merged=merged))
 
     def delete(self, session_id: str, *, registered_id: str | None = None) -> ArchiveResult:
         return self._release(session_id, registered_id, SessionDirectory.delete)

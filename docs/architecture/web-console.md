@@ -107,6 +107,12 @@ Vite 会把产物写进 `src/wright/interfaces/web/static`，也就是 `wright` 
   - 未提交的改动先存成快照提交，保留在 `refs/wright/moved/<session>`，然后才动文件（`infrastructure/workspace/handoff.py`）。中途失败会逐步撤销。
   - 目标检出有未提交的已跟踪改动时拒绝。原有的未跟踪文件记下来，移走时不带。`.worktreeinclude` 和 `.wright/worktrees.json` 属于项目，也不带。
   - 对话里加一条 `session_moved` 消息，告诉模型旧路径已经失效。
+- 分支的去向在“变更”面板顶部（`web/src/components/inspector/branch/`，`application/workspace/branch.py`，路由在 `branch_routes.py`）：
+  - 用户点按钮就是批准，不再走权限审批。Agent 自己推送仍走 `git_push` 和 `create_pull_request`。两边共用 `GitPublisher`：不执行仓库里的配置和钩子，不强制推送。
+  - `GET …/branch` 只读本机，不联网。`GET …/pull-request` 通过 `gh api` 读一次 GraphQL；面板打开且页面可见时才定时刷新，检查进行中每 20 秒，否则每 2 分钟。
+  - 失败日志和评论来自外部，作为附件放进输入框，由用户发送。
+  - 本地合并先用 `git merge-tree` 判断冲突，有冲突就什么都不改。目标分支没被检出时，只更新引用，不碰文件。
+  - 清理（`…/branch/finish`）要求分支的提交已在目标分支里，或对应的 PR 已合并且最后一次提交就是当前提交。工作树不干净时仍然保留。
 - 归档时，只有 worktree 干净且在记录的基点之后没有新提交，才会删除它；否则保留分支和路径，留给人工检查。
   仍有其他打开的会话在用这个 worktree 时，归档和删除都会被拒绝。
   当前检出从不删除，所以使用当前检出的会话（包括分叉出来的会话）可以随时归档或删除，不受其他打开会话影响。

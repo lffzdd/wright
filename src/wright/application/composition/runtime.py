@@ -33,6 +33,7 @@ from ...core.paths import (
 )
 from ...core.temp_files import session_temp
 from ...core.true_paths import resolved
+from ...domain.gateway.publisher import PullRequests
 from ...domain.model.llm.catalog import ModelRouteError, ModelRouter
 from ...domain.model.llm.model_adapters import has_responses_state
 from ...domain.model.llm.pricing import PriceBook, PriceError, parse_price_entry
@@ -71,6 +72,7 @@ from ...infrastructure.persistence.autonomy_store import AutonomyStore
 from ...infrastructure.persistence.directory_turns import FileDirectoryTurns
 from ...infrastructure.persistence.request_log import FileRequestLog, prune_request_logs
 from ...infrastructure.persistence.session.repository import FileSessionRepository
+from ...infrastructure.publishing import GitHubPullRequests
 from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
 from ...infrastructure.storage.artifacts import ArtifactStore
 from ...infrastructure.storage.attachments import (
@@ -179,6 +181,10 @@ class WrightRuntime:
     interaction_broker: Any = None
     # Side model that names a session after its first turn; None turns it off.
     title_llm: Any = None
+    # Small model that writes the text of a pull request when asked.
+    text_llm: Any = None
+    # Reads and merges the pull request of the session's branch.
+    pull_requests: PullRequests | None = None
     # The skill catalog with the settings switches applied.
     skills: EnabledSkills | None = None
     # Effective settings this runtime was built with.
@@ -1105,6 +1111,8 @@ def assemble_runtime(
         directory_coordinator=coordinator,
         sandbox_control=LocalSandboxControl(),
         title_llm=(llm_client.fast_client or selector_llm) if settings.session.auto_title else None,
+        text_llm=llm_client.fast_client or selector_llm,
+        pull_requests=GitHubPullRequests(),
         skills=skill_registry,
         settings=settings,
         model_choices=lambda: live_model_choices(project_root, settings.llm),
