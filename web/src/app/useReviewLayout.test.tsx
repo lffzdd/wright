@@ -10,6 +10,7 @@ function resize(width: number) {
   window.dispatchEvent(new Event("resize"));
 }
 
+const ALONE = { beside: [], columns: false };
 const saved = vi.fn();
 beforeEach(() => { localStorage.clear(); saved.mockReset(); vi.stubGlobal("fetch", saved); });
 afterEach(() => { resize(original); vi.unstubAllGlobals(); });
@@ -22,7 +23,7 @@ function start(width = 1600) {
   });
   act(() => result.current.layout.applyPreferences({ inspector_open: true, inspector_width: 400, sidebar_width: 280 }));
   const show = (tab: "task" | "changes" | "files" | "page:http://localhost:1/") => act(() =>
-    result.current.layout.inspectorView.onTab(tab));
+    result.current.layout.inspectorView.onTab({ ...ALONE, tab }));
   const now = () => [result.current.review.sidebarOpen, result.current.review.inspectorWidth];
   return { result, show, now };
 }
@@ -67,6 +68,14 @@ it("remembers the width of a review apart from the usual one", () => {
   expect(saved).not.toHaveBeenCalled();
 });
 
+it("gives two tabs side by side the same room, until they are together again", () => {
+  const { result, now } = start();
+  act(() => result.current.layout.inspectorView.onTab({ tab: "files", beside: ["task"], columns: true }));
+  expect(now()).toEqual([false, 800]);
+  act(() => result.current.layout.inspectorView.onTab({ ...ALONE, tab: "task" }));
+  expect(now()).toEqual([true, 400]);
+});
+
 it("drops half-screen review on session switch and skips it when changes are not reviewable", () => {
   resize(1600);
   const { result, rerender } = renderHook(
@@ -77,18 +86,18 @@ it("drops half-screen review on session switch and skips it when changes are not
     { initialProps: { sid: "s1", allow: true } },
   );
   act(() => result.current.layout.applyPreferences({ inspector_open: true, inspector_width: 400, sidebar_width: 280 }));
-  act(() => result.current.layout.inspectorView.onTab("changes", null, "s1"));
+  act(() => result.current.layout.inspectorView.onTab({ ...ALONE, tab: "changes", owner: "s1" }));
   expect(result.current.review.reviewing).toBe(true);
 
   // Switching to s2 must not inherit s1's stale changes tab before s2 mounts its own tab.
   rerender({ sid: "s2", allow: true });
   expect(result.current.review.reviewing).toBe(false);
-  act(() => result.current.layout.inspectorView.onTab("files", null, "s2"));
+  act(() => result.current.layout.inspectorView.onTab({ ...ALONE, tab: "files", owner: "s2" }));
   expect(result.current.review.reviewing).toBe(false);
 
   // Non-Git empty session keeps normal inspector width on Changes tab.
   rerender({ sid: "s2", allow: false });
-  act(() => result.current.layout.inspectorView.onTab("changes", null, "s2"));
+  act(() => result.current.layout.inspectorView.onTab({ ...ALONE, tab: "changes", owner: "s2" }));
   expect(result.current.review.reviewing).toBe(false);
 });
 
@@ -105,7 +114,7 @@ it("keeps inspector docked side-by-side at 960px when sidebar is a drawer", () =
   });
   expect(result.current.layout.compactViewport).toBe(true);
   expect(result.current.layout.inspectorCompact).toBe(false);
-  act(() => result.current.layout.inspectorView.onTab("changes", null, "s1"));
+  act(() => result.current.layout.inspectorView.onTab({ ...ALONE, tab: "changes", owner: "s1" }));
   expect(result.current.review.reviewing).toBe(true);
   expect(result.current.review.inspectorWidth).toBe(480);
 });

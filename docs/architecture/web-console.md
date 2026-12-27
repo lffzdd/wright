@@ -56,11 +56,13 @@
 
 ## 右侧面板的标签
 
-概览固定在第一个，不能关闭；其余都是标签。状态是一个值：`{open, active, lower, recent}`，规则写成纯函数，放在 `web/src/components/inspector/panelTabs.ts`。
+概览不能关闭，在它那一组里总排第一；其余都是标签。标签分成一组或几组，左右、上下拆分，可以嵌套，和编辑器一样。状态是一个值：`{root, focus, recent}`，`root` 是拆分的树，`focus` 是最近用的那组，新打开的标签放在那里。规则写成纯函数：树在 `web/src/components/inspector/panelLayout.ts`，标签在 `panelTabs.ts`。
 
 - 标签 ID：固定的几种用名字（`changes`、`files` 等，各一个），文件是 `file:<路径>`，终端是 `shell:<id>`，旁问是 `aside:<旁问 ID>`。加新的一类时，图标和名称写在 `usePanelTabItems.tsx`，内容写在 `Inspector.tsx`。
 - 按会话存在浏览器的 `localStorage`，只留最近 30 个会话。终端标签以服务端实际还开着的 Shell 为准（`syncShells`）。
-- 变更、文件、单个文件和终端打开过就一直挂着，切走再回来滚动位置和终端画面都在；其余的只在显示时挂载。分屏只改顺序和高度，不重新挂载。
+- 变更、文件、单个文件和终端打开过就一直挂着，切走再回来滚动位置和终端画面都在；其余的只在显示时挂载。标签栏和内容都按树算出的位置绝对定位，拆分和移动只改位置和大小，不重新挂载，所以终端和 `iframe` 不会重来。
+- 拖动用 `@atlaskit/pragmatic-drag-and-drop`，落点和预览在 `PanelDocking.tsx`：标签栏上是插入的位置，离边不到四分之一是在那一边拆分，中间是并进那一组。左右并排时面板和看变更时一样占半个窗口。
+- 没有用 Dockview：它自带标签的结构和样式，gzip 后约 110 KB，键盘停靠只在付费版里。
 - 终端设在对话下方时，面板里没有终端标签，“终端”快捷键打开的是下方那块。
 
 ### 页面预览

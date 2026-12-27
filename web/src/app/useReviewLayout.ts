@@ -4,7 +4,7 @@ import type { ViewState } from "../types";
 import type { useWorkspaceLayout } from "./useWorkspaceLayout";
 
 /** The changes, and a page made for a window of its own. */
-const needsRoom = (tab: string | null) => tab === "changes" || Boolean(tab?.startsWith("page:"));
+const needsRoom = (tab: string) => tab === "changes" || tab.startsWith("page:");
 
 /** Non-Git sessions with no recorded edits have nothing to review in half the window. */
 export function hasReviewableChanges(
@@ -32,9 +32,10 @@ function storeWidth(width: number) {
 }
 
 /**
- * Reviewing changes, or a page, takes half the window: the inspector widens and the session list folds away until the
- * review ends. Both are for the review only, so the saved widths and the saved list come back by themselves. Going on
- * to a file, a terminal or another tab keeps the room, so the tabs stay where they are; the overview ends the review.
+ * Reviewing changes, a page, or two tabs side by side takes half the window: the inspector widens and the session list
+ * folds away until the review ends. Both are for the review only, so the saved widths and the saved list come back by
+ * themselves. Going on to a file, a terminal or another tab keeps the room, so the tabs stay where they are; the
+ * overview ends the review.
  */
 export function useReviewLayout(
   layout: ReturnType<typeof useWorkspaceLayout>,
@@ -42,7 +43,7 @@ export function useReviewLayout(
   sessionId?: string | null,
   allowChangesReview = true,
 ) {
-  const { compactViewport, inspectorCompact, inspectorOpen, inspectorView: { tab, lower, owner } } = layout;
+  const { compactViewport, inspectorCompact, inspectorOpen, inspectorView: { tab, beside, columns, owner } } = layout;
   const inspectorAsDrawer = inspectorCompact ?? compactViewport;
   const possible = shown && inspectorOpen && !inspectorAsDrawer;
   const [lastSession, setLastSession] = useState(sessionId);
@@ -58,10 +59,10 @@ export function useReviewLayout(
   // Ignore tabs still reported by the previous session before the new Inspector commits its own tab.
   const stale = Boolean(sessionId && owner && owner !== sessionId);
   const activeTab = stale ? "task" : tab;
-  const lowerTab = stale ? null : lower;
-  const wantsRoom = (id: string | null) => (id === "changes" ? allowChangesReview : needsRoom(id));
+  const wantsRoom = (id: string) => (id === "changes" ? allowChangesReview : needsRoom(id));
   const keepReview = !switched && reviewing && activeTab !== "task";
-  const next = possible && (wantsRoom(activeTab) || wantsRoom(lowerTab) || keepReview);
+  const others = !stale && (columns || beside.some(wantsRoom));
+  const next = possible && (wantsRoom(activeTab) || others || keepReview);
   if (next !== reviewing && !switched) {
     setReviewing(next);
     setListOpen(false);

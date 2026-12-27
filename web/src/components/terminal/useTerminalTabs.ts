@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import type { InspectorTabsState } from "../inspector/useInspectorTabs";
-import { shellIdOf, type TabId } from "../inspector/panelTabs";
+import { shellIdOf } from "../inspector/panelTabs";
 import { mayCloseShell } from "./AgentTab";
 import type { ShellInput } from "./ShellView";
 import { useUserShells } from "./useUserShells";
@@ -49,8 +49,7 @@ export function useTerminalTabs(
   };
   /** The shell looked at last, of those that are still there. */
   const latest = () => {
-    const order: TabId[] = [tabs.active, ...(tabs.lower ? [tabs.lower] : []), ...tabs.recent];
-    const found = order.map(shellIdOf).find((id) => shells.shells.some((shell) => shell.terminal_id === id));
+    const found = tabs.lookedAt.map(shellIdOf).find((id) => shells.shells.some((shell) => shell.terminal_id === id));
     return shells.shells.find((shell) => shell.terminal_id === found) ?? shells.shells[0];
   };
 

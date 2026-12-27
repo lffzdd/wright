@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { clampInspectorWidth, defaultInspectorWidth, fitInspectorWidth, parseInspectorWidth } from "../components/inspector/inspectorWidth";
-import type { TabId } from "../components/inspector/panelTabs";
+import type { ShownTabs } from "../components/inspector/useInspectorTabs";
 import { clampSidebarWidth, parseSidebarWidth, SIDEBAR_WIDTH_DEFAULT } from "../components/session/sidebarWidth";
 
 const SIDEBAR_COMPACT_QUERY = "(max-width: 1024px)";
@@ -28,14 +28,11 @@ export type LayoutPreferences = {
 export function useWorkspaceLayout() {
   const [railOpen, setRailOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [inspectorTabs, setInspectorTabs] = useState<{ tab: TabId; lower: TabId | null; owner?: string }>({
-    tab: "task", lower: null,
-  });
-  const showInspectorTabs = useCallback((tab: TabId, lower: TabId | null = null, owner?: string) => setInspectorTabs(
-    (current) => (current.tab === tab && current.lower === lower && current.owner === owner
-      ? current : { tab, lower, owner }),
+  const [inspectorTabs, setInspectorTabs] = useState<ShownTabs>({ tab: "task", beside: [], columns: false });
+  const showInspectorTabs = useCallback((shown: ShownTabs) => setInspectorTabs(
+    (current) => (current.tab === shown.tab && current.columns === shown.columns && current.owner === shown.owner
+      && current.beside.join("\n") === shown.beside.join("\n") ? current : shown),
   ), []);
-  const [inspectorSplitRatio, setInspectorSplitRatio] = useState(0.55);
   const [inspectorWidth, setInspectorWidth] = useState(() => defaultInspectorWidth());
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_WIDTH_DEFAULT);
@@ -119,12 +116,7 @@ export function useWorkspaceLayout() {
   const shownInspector = inspectorCompact ? inspectorWidth
     : fitInspectorWidth(inspectorWidth, viewportWidth, sidebarOffset);
 
-  const inspectorView = {
-    ...inspectorTabs,
-    onTab: showInspectorTabs,
-    splitRatio: inspectorSplitRatio,
-    onSplitRatio: setInspectorSplitRatio,
-  };
+  const inspectorView = { ...inspectorTabs, onTab: showInspectorTabs };
 
   return {
     railOpen, setRailOpen,

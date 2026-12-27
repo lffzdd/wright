@@ -1,6 +1,6 @@
 import {
   useEffect, useEffectEvent, useRef, useState,
-  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { api } from "../../api";
 import type { Shortcut } from "../../app/shortcuts";
@@ -16,7 +16,6 @@ import { AgentTab } from "../terminal/AgentTab";
 import { ShellView } from "../terminal/ShellView";
 import { useTerminalTabs, type PanelTerminal } from "../terminal/useTerminalTabs";
 import { trapTabKey } from "../ui/keyboard";
-import { followPointer } from "../ui/pointerDrag";
 import { SideList } from "../side/SideList";
 import { SidePanel } from "../side/SidePanel";
 import { useSidePanels } from "../side/useSidePanels";
@@ -27,11 +26,12 @@ import { FilesPanel, isWorkUse } from "./FilesPanel";
 import { InspectorTabs } from "./InspectorTabs";
 import { OverviewPanel } from "./OverviewPanel";
 import { ChangesCard, FilesCard } from "./PanelCards";
-import { clampSplit, SPLIT_DEFAULT, SplitBar } from "./SplitBar";
 import { mergeAccessed, normalizeRoot, projectRelative } from "./filesModel";
 import { PagePane } from "./PagePane";
+import { PanelDocking } from "./PanelDocking";
+import { placeNodes } from "./panelLayout";
 import { filePathOf, pageUrlOf, panelDomId, shellIdOf, sideIdOf, type InspectorTab, type TabId } from "./panelTabs";
-import { useInspectorTabs } from "./useInspectorTabs";
+import { useInspectorTabs, type ShownTabs } from "./useInspectorTabs";
 import { useContextLoaders, useGrants, useUncommitted } from "./usePanelData";
 import { usePanelTabItems } from "./usePanelTabItems";
 import { useSessionResume } from "./useSessionResume";
@@ -42,11 +42,13 @@ export { shortTime } from "./TaskOverview";
 export { projectRelative };
 
 export type InspectorView = {
-  /** Told what is shown: the active tab, the one under it, and which session owns them. */
-  onTab: (tab: TabId, lower: TabId | null, owner?: string) => void;
-  splitRatio: number;
-  onSplitRatio: (ratio: number) => void;
+  /** Told what is on view. */
+  onTab: (shown: ShownTabs) => void;
 };
+
+/** The bar at the top is as tall as the conversation's; those further down are lower. */
+const HEAD_TOP = 52;
+const HEAD_LOWER = 40;
 
 /** These keep their place once shown (scroll, open folders, context drill-down, filters, shell screen). */
 const staysMounted = (id: TabId) => id === "files" || id === "changes"
@@ -110,7 +112,7 @@ export function Inspector({
     };
   }, [open, narrow]);
   const tabs = useInspectorTabs(sessionId, view?.onTab);
-  const { active, lower, show } = tabs;
+  const { active, show } = tabs;
   const sides = useSidePanels(sessionId, tabs);
   const shells = useTerminalTabs(terminal, tabs, keepTerminalTabs);
   const { calls, onFix } = useAgentCalls(state, onFeedback);
@@ -137,35 +139,15 @@ export function Inspector({
     show("task");
   });
   useEffect(() => { if (subagentRequest) openSubagentRequest(subagentRequest.taskId); }, [subagentRequest]);
-  const [splitRatio, setSplitRatioState] = useState(view?.splitRatio ?? SPLIT_DEFAULT);
-  const setSplitRatio = (next: number | ((current: number) => number)) => {
-    setSplitRatioState((current) => {
-      const resolved = typeof next === "function" ? next(current) : next;
-      view?.onSplitRatio(resolved);
-      return resolved;
-    });
-  };
   const panesRef = useRef<HTMLDivElement>(null);
   const [everOpen, setEverOpen] = useState(open);
   if (open && !everOpen) setEverOpen(true);
   // Closed from the start, the panel reads nothing.
-  const shows = (id: TabId) => (active === id || lower === id) && (everOpen || id === "task");
+  const shows = (id: TabId) => tabs.shown.includes(id) && (everOpen || id === "task");
   const [mounted, setMounted] = useState<TabId[]>([]);
   const kept = [...mounted.filter((id) => tabs.open.includes(id)),
     ...tabs.open.filter((id) => staysMounted(id) && shows(id) && !mounted.includes(id))];
   if (kept.join("\n") !== mounted.join("\n")) setMounted(kept);
-  const splitDragCleanup = useRef<(() => void) | null>(null);
-  useEffect(() => () => { splitDragCleanup.current?.(); }, []);
-  const startSplitDrag = (event: ReactPointerEvent<HTMLElement>) => {
-    const panes = panesRef.current;
-    if (!panes || event.button !== 0) return;
-    event.preventDefault();
-    splitDragCleanup.current?.();
-    const rect = panes.getBoundingClientRect();
-    splitDragCleanup.current = followPointer("inspector-split-resizing", (moveEvent) => {
-      if (rect.height > 0) setSplitRatio(clampSplit((moveEvent.clientY - rect.top) / rect.height));
-    });
-  };
   const [changesFocus, setChangesFocus] = useState<{ path: string; request: number } | null>(null);
   const [filePath, setFilePath] = useState("");
   useEffect(() => {
@@ -256,14 +238,17 @@ export function Inspector({
     if (id === "task" && active === "task") setSubagentId(null);
     show(id);
   };
-  // In a split the active pane sits on top and the other below the bar.
+  const placed = placeNodes(tabs.layout.root).groups;
+  const headOf = (y: number) => (y > 0 ? HEAD_LOWER : HEAD_TOP);
   const pane = (id: TabId, className = "inspector-body in-body") => {
-    const share = lower === id ? 1 - splitRatio : splitRatio;
+    const at = placed.find(({ group }) => group.active === id);
+    const onUse = at && (() => tabs.focus(at.group.id));
     return {
-      className: `${className}${lower === id ? " inspector-pane-secondary" : ""}`,
-      role: "tabpanel", id: panelDomId(id), hidden: !shows(id),
-      "aria-label": panes.items.find((item) => item.id === id)?.label,
-      style: lower ? { order: lower === id ? 3 : 1, flexGrow: share } : undefined,
+      className, role: "tabpanel", id: panelDomId(id), hidden: !shows(id), "aria-label": panes.itemOf(id).label,
+      onPointerDownCapture: onUse, onFocusCapture: onUse,
+      style: at && { left: `${at.rect.x * 100}%`, width: `${at.rect.w * 100}%`,
+        top: `calc(${at.rect.y * 100}% + ${headOf(at.rect.y)}px)`,
+        height: `calc(${at.rect.h * 100}% - ${headOf(at.rect.y)}px)` },
     };
   };
   const focusedFile = focusPath ? projectRelative(focusPath, state.session.execution_root) ?? focusPath : null;
@@ -271,7 +256,7 @@ export function Inspector({
     setChangesFocus((current) => ({ path, request: (current?.request ?? 0) + 1 }));
     jumpTo("changes");
   };
-  const tabLabel = (id: TabId) => panes.items.find((item) => item.id === id)?.label ?? "";
+  const tabLabel = (id: TabId) => panes.itemOf(id).label;
   const subagentBack = jumpOrigin?.to === "task" && jumpOrigin.from !== "task" && tabs.open.includes(jumpOrigin.from)
     ? {
       label: tabLabel(jumpOrigin.from),
@@ -291,14 +276,17 @@ export function Inspector({
   const trapFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (open && narrow) trapTabKey(panelRef.current, event);
   };
-  const lowerItem = lower && panes.items.find((item) => item.id === lower);
   return <aside id="workspace-inspector" ref={panelRef} inert={!open} aria-hidden={!open || undefined}
     role={narrow ? "dialog" : undefined} aria-modal={narrow || undefined} aria-label={tr("web.inspector")}
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
-    <InspectorTabs items={panes.items} active={active} lower={lower} open={open} onShow={chooseTab} onClose={closeTab}
-      onSplit={tabs.split} add={panes.add} below={panes.below} onClosePanel={close} />
-    <FileContext.Provider value={files}><div ref={panesRef} className={`inspector-panes${lower ? " split" : ""}`}>
+    <FileContext.Provider value={files}><div ref={panesRef} className="inspector-panes">
+    {placed.map(({ group, rect }) => <InspectorTabs key={group.id} group={group.id} active={group.active} open={open}
+      items={group.tabs.map(panes.itemOf)} idle={active !== group.active}
+      style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: headOf(rect.y) }}
+      onFocus={() => tabs.focus(group.id)} onShow={chooseTab} onClose={closeTab}
+      onSplit={(id, side) => tabs.move(id, { group: group.id, side })} add={panes.add}
+      onClosePanel={rect.y === 0 && rect.x + rect.w > 0.999 ? close : undefined} />)}
     {shows("task") && <div {...pane("task", "inspector-pane")} id={undefined}>
       <OverviewPanel state={state} live={livePlan} subagentId={subagentId}
         onOpenSubagent={(next) => { if (!next) setJumpOrigin(null); setSubagentId(next); }}
@@ -308,7 +296,7 @@ export function Inspector({
         files={<><SideList sides={sides.list} onOpen={(id) => sides.show(`aside:${id}`)} onDelete={sides.remove} />
           <FilesCard used={workFiles} onOpen={() => show("files")} /></>} />
     </div>}
-    {/* These stay in place and only their order and size change, so none is drawn anew. */}
+    {/* These stay in place and only their position and size change, so none is drawn anew. */}
     {kept.includes("files") && <div {...pane("files")}>
       <FilesPanel sessionKey={sessionId} canReadFiles={canReadFiles}
         historyOnly={historyOnly} accessedFiles={accessedFiles} readTree={readTree}
@@ -391,8 +379,7 @@ export function Inspector({
         loadRequest={historyOnly ? undefined : loaders.loadRequest}
         loadSkills={historyOnly ? undefined : loaders.loadSkills} onToggleSkill={loaders.onToggleSkill} />
     </div>}
-    {lowerItem && <SplitBar item={lowerItem} ratio={splitRatio} onResize={setSplitRatio}
-      onDrag={startSplitDrag} onFocus={() => show(lowerItem.id)} onClose={() => tabs.split(null)} />}
+    <PanelDocking panes={panesRef} layout={tabs.layout} onMove={tabs.move} onResize={tabs.resize} />
     </div></FileContext.Provider>
     </div>
   </aside>;
