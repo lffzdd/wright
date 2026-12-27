@@ -176,6 +176,13 @@ html.light .code-block pre code {
 }
 .markdown-body pre, .code-block pre { margin: 0; overflow: auto; font: var(--text-sm)/1.5 var(--font-mono); }
 
+/* ── Diagrams and formulas ── */
+.code-block .diagram { overflow: auto; padding: 14px; text-align: center; }
+.code-block .diagram img { max-width: 100%; height: auto; vertical-align: top; }
+.formula.display { display: block; margin: 0 0 12px; overflow: auto hidden; }
+.formula.display > .katex-display { margin: 4px 0; }
+.formula.as-written { font: 0.9em var(--font-mono); white-space: pre-wrap; }
+
 /* ── .code-block ── */
 .code-block pre { padding: 12px 14px; font-size: 12.5px; line-height: 1.65; }
 /* Replies read as the page. */
@@ -213,7 +220,7 @@ html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(
   background: var(--accent-subtle);
   border-color: var(--accent);
 }
-.markdown-chunk:has(> table) {
+.table-scroll {
   overflow-x: auto;
   margin: 8px 0;
   max-width: 100%;
@@ -228,8 +235,7 @@ html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(
   background-size: 16px 100%, 16px 100%, 12px 100%, 12px 100%;
   background-attachment: local, local, scroll, scroll;
 }
-.markdown-chunk > table,
-.markdown-body > table {
+.table-scroll > table {
   width: 100%;
   min-width: 280px;
   border-collapse: collapse;
@@ -251,8 +257,7 @@ html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(
 .markdown-body :is(th, td) code:not(pre code) { white-space: nowrap; }
 .markdown-body th { white-space: nowrap; }
 /* Columns of numbers written as `---:` line up at their digits. */
-.markdown-body :is(th, td)[align="right"] { text-align: right; font-variant-numeric: tabular-nums; }
-.markdown-body :is(th, td)[align="center"] { text-align: center; }
+.markdown-body :is(th, td)[style*="right"] { font-variant-numeric: tabular-nums; }
 .markdown-chunk th,
 .markdown-body th {
   background: transparent;
@@ -290,11 +295,11 @@ html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(
 .markdown-chunk h1, .markdown-body h1 { font-size: 1.2em; }
 .markdown-chunk h2, .markdown-body h2 { font-size: 1.08em; }
 .markdown-chunk h3, .markdown-body h3 { font-size: 1em; color: var(--text-primary); }
-.markdown-chunk > table, .markdown-body > table { font-size: var(--text-sm); }
-.markdown-chunk:has(> table) { background: var(--bg-card); }
+.table-scroll > table { font-size: var(--text-sm); }
+.table-scroll { background: var(--bg-card); }
 .markdown-chunk th, .markdown-body th { background: var(--bg-card-secondary); color: var(--text-secondary); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0; border-bottom: 1px solid var(--border-subtle); }
-.markdown-chunk:has(> table) { border: 0; border-radius: 0; background: transparent; }
-.markdown-chunk > table, .markdown-body > table {
+.table-scroll { border: 0; border-radius: 0; background: transparent; }
+.table-scroll > table {
   border: 1px solid var(--border-subtle); border-radius: 10px; border-collapse: separate; border-spacing: 0;
   overflow: hidden; background: var(--bg-card);
 }

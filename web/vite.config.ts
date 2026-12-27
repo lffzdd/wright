@@ -1,3 +1,4 @@
+import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
@@ -5,8 +6,23 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
 
+// react-markdown is made of many small packages.
+const MARKDOWN = new RegExp("node_modules/(?:react-markdown|remend|unified|bail|trough|devlop|vfile|parse5|entities|"
+  + "(?:remark|rehype|mdast|hast|hastscript|micromark|unist|vfile|character|decode-named|property-information|"
+  + "comma-separated|space-separated|web-namespaces|html-|style-to|inline-style|markdown-table|zwitch|ccount|"
+  + "trim-lines|longest-streak|escape-string|estree-util|is-plain-obj|extend|@ungap)[^/]*)/");
+
+/** Leaves out what no page asks for: diagrams drawn as text, and older formats of the formulas' fonts. */
+const leaveOut: Plugin = {
+  name: "leave-out",
+  enforce: "pre",
+  load: (id) => (/mermaid[\\/]dist[\\/]ascii[\\/]generated[\\/]loaders\.js$/.test(id) ? "export const ASCII_LOADERS = {};" : null),
+  transform: (code, id) => (/katex\.min\.css$/.test(id)
+    ? code.replace(/,url\([^)]+\.(?:woff|ttf)\) format\("[a-z]+"\)/g, "") : null),
+};
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [leaveOut, react()],
   build: {
     outDir: resolve(rootDir, "../src/wright/interfaces/web/static"),
     emptyOutDir: true,
@@ -19,9 +35,9 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
           if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react";
-          if (/node_modules\/(marked|dompurify)\//.test(id)) return "markdown";
+          if (MARKDOWN.test(id)) return "markdown";
           if (id.includes("@phosphor-icons")) return "icons";
-          if (id.endsWith(".css")) return "vendor";
+          if (id.endsWith(".css") && !id.includes("/katex/")) return "vendor";
           // Anything else (e.g. code highlighting) is left to Rollup, so lazily
           // imported libraries stay out of the first load.
           return undefined;

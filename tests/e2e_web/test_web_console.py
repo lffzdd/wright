@@ -187,6 +187,19 @@ def test_regenerating_restores_the_files_the_turn_changed(stack, console):
     assert not (stack.workspace / "created.txt").exists()
 
 
+def test_formulas_and_diagrams_are_drawn_under_the_policy_of_the_page(stack, console):
+    console.new_task()
+    answer = "Energy \\(\\vec{E}=mc^2\\)\n\n```mermaid\nflowchart LR\n  A[开始] --> B\n```\n\nDrawn."
+    stack.script([{"content": answer, "finish_reason": "stop"}])
+    console.send("draw it")
+    arrow = console.page.locator(".katex svg")
+    arrow.wait_for(state="attached")
+    assert 0 < arrow.evaluate("(node) => node.getBoundingClientRect().width") < 30
+    picture = console.page.get_by_role("img", name="Diagram")
+    picture.wait_for()
+    assert picture.evaluate("(node) => node.decode().then(() => node.naturalWidth)") > 100
+
+
 @pytest.mark.parametrize("width", [390, 320])
 def test_the_composer_fits_a_narrow_page(stack, console, width):
     console.new_task()

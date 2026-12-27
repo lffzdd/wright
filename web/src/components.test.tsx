@@ -1,5 +1,4 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { marked } from "marked";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "./i18n";
 import { AssistantMessage, UserMessage } from "./components/cards/Messages";
@@ -9,7 +8,7 @@ import { SessionRail } from "./components/session/SessionRail";
 import { Composer, visibleModels } from "./components/composer/Composer";
 import { sessionTitle } from "./components/session/session";
 import { DiffViewer } from "./components/code/DiffViewer";
-import { MarkdownContent, markdownChunks } from "./components/code/Markdown";
+import { MarkdownContent } from "./components/code/Markdown";
 
 afterEach(() => {
   cleanup();
@@ -102,29 +101,14 @@ describe("MarkdownContent", () => {
     expect(container.querySelector("a")?.textContent).toBe("go");
   });
 
-  it("falls back to text when markdown parsing fails", () => {
-    vi.spyOn(marked, "lexer").mockImplementation(() => {
-      throw new Error("boom");
-    });
-    expect(markdownChunks("<b>raw</b>")).toEqual([{ type: "text", text: "<b>raw</b>" }]);
-    const { container } = render(<MarkdownContent content="<b>raw</b>" />);
-    expect(container.querySelector("b")).toBeNull();
-    expect(screen.getByText("<b>raw</b>")).toBeDefined();
-  });
-
-  it("reuses cached blocks and preserves DOM nodes when streaming new paragraphs", () => {
-    const parseSpy = vi.spyOn(marked, "parse");
+  it("keeps what is already drawn when an answer grows", () => {
     const first = "# Streaming Title\n\nFirst completed paragraph.";
-    const { container, rerender } = render(<MarkdownContent content={first} />);
-    const firstChunkEl = container.querySelector(".markdown-chunk");
-    const initialCalls = parseSpy.mock.calls.length;
-    expect(initialCalls).toBe(2);
-
-    parseSpy.mockClear();
-    rerender(<MarkdownContent content={`${first}\n\nSecond streaming paragraph`} />);
-    // Only the newly added paragraph should be parsed; earlier blocks hit the cache.
-    expect(parseSpy.mock.calls.length).toBe(1);
-    expect(container.querySelector(".markdown-chunk")).toBe(firstChunkEl);
+    const { container, rerender } = render(<MarkdownContent content={first} streaming />);
+    const drawn = [...container.querySelectorAll("h1, p")];
+    expect(drawn).toHaveLength(2);
+    rerender(<MarkdownContent content={`${first}\n\nSecond streaming paragraph`} streaming />);
+    expect([...container.querySelectorAll("h1, p")].slice(0, 2)).toEqual(drawn);
+    expect(container.querySelector("h1")).toBe(drawn[0]);
     expect(screen.getByText("Second streaming paragraph")).toBeDefined();
   });
 
