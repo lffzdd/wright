@@ -33,6 +33,8 @@ export function BranchBar({ sessionId, title, worktree, busy, changed, onChanged
   if (!state?.branch) return null;
   const { base = "", commits = 0, unpushed = 0, uncommitted = 0 } = state;
   const disabled = busy || pending;
+  // On the main branch itself there is only pushing, and what came of it.
+  if (!base && !(state.remote && unpushed) && !note) return null;
 
   const run = async (work: () => Promise<string | void>) => {
     setPending(true); setNote(""); setConflicts([]);

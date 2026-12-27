@@ -122,6 +122,18 @@ it("asks GitHub again when the changes were read again", async () => {
   expect(await screen.findByRole("region", { name: "Pull request 7" })).toBeTruthy();
 });
 
+it("stays away on the main branch until there is something to push", async () => {
+  vi.spyOn(branchApi, "state").mockResolvedValue({ branch: "main", base: "", remote: "origin", unpushed: 0 });
+  const bar = (changed: number) => <BranchBar sessionId="s" title="" worktree={false} busy={false} changed={changed}
+    onChanged={vi.fn()} />;
+  const { container, rerender } = render(bar(1));
+  await waitFor(() => expect(branchApi.state).toHaveBeenCalled());
+  expect(container.textContent).toBe("");
+  vi.mocked(branchApi.state).mockResolvedValue({ branch: "main", base: "", remote: "origin", unpushed: 2 });
+  rerender(bar(2));
+  expect(await screen.findByRole("button", { name: "Push 2" })).toBeTruthy();
+});
+
 it("reads nothing while the session works", async () => {
   await show(stateOf(), null, true);
   expect(branchApi.state).not.toHaveBeenCalled();
