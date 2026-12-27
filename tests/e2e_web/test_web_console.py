@@ -177,8 +177,8 @@ def test_regenerating_restores_the_files_the_turn_changed(stack, console):
     console.page.get_by_role("button", name="Regenerate").last.click()
     dialog = console.page.get_by_role("alertdialog")
     dialog.wait_for()
-    text = dialog.inner_text()
-    assert "hello.txt" in text and "created.txt (created since, will be deleted)" in text
+    rows = {" ".join(row.split()) for row in dialog.get_by_role("listitem").all_inner_texts()}
+    assert rows == {"Restore hello.txt", "Delete created.txt"}
     assert dialog.get_by_role("checkbox").is_checked()
     dialog.get_by_role("button", name="Regenerate").click()
     console.page.locator(".timeline").get_by_text("Second answer.").wait_for()
