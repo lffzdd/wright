@@ -185,14 +185,14 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     # cloned repository must not be able to switch it on.
     SettingSpec(
         "knowledge.embedding_model", "str", "", env=("WRIGHT_KNOWLEDGE_EMBEDDING_MODEL",),
-        description="Embedding model (provider/model) for vector search alongside keywords. Indexing and each "
-                    "search send text to its provider, so knowledge_search then asks before running. "
+        description="Embedding model (provider/model) for vector search alongside keywords. The documents and "
+                    "each question are sent to its provider. "
                     "Empty keeps search keyword-only and local.",
     ),
     SettingSpec(
         "knowledge.rerank_model", "str", "", env=("WRIGHT_KNOWLEDGE_RERANK_MODEL",),
-        description="Rerank model (provider/model) that reorders the best candidates. Each search sends the "
-                    "query and those passages to its provider, so knowledge_search then asks before running. "
+        description="Rerank model (provider/model) that reorders the best candidates. Each question is sent to "
+                    "its provider with those passages. "
                     "Empty keeps the merged ranking.",
     ),
     SettingSpec(

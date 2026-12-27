@@ -22,7 +22,8 @@
 ## 扩展与自动化
 
 - [连接 MCP 服务器](mcp.md)
-- [技能与文档检索](skills.md)
+- [技能](skills.md)
+- [知识库](knowledge.md)
 - [插件](plugins.md)
 - [自定义子 Agent](subagents.md)
 - [在编辑器中使用](editors.md)

@@ -103,6 +103,11 @@ def knowledge_index_path(workspace: Path) -> Path:
     return project_state_dir(workspace) / "knowledge.sqlite3"
 
 
+def knowledge_dir(workspace: Path | None) -> Path:
+    """What the person added to search: for one project, or for all of them."""
+    return (wright_home() if workspace is None else project_state_dir(workspace)) / "knowledge"
+
+
 def task_db_path(workspace: Path) -> Path:
     return project_state_dir(workspace) / "tasks.sqlite3"
 

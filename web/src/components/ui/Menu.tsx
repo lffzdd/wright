@@ -175,7 +175,7 @@ export function rectOf(element: Element): Anchor {
 /** A trigger button that opens a {@link MenuPopover}. */
 export function MenuButton({
   label, items, children, className = "icon-button", align = "end", wide = false, matchWidth = false, title, tip,
-  tipPos, header,
+  tipPos, header, disabled,
 }: {
   label: string;
   items: MenuEntry[] | (() => MenuEntry[]);
@@ -188,6 +188,7 @@ export function MenuButton({
   tip?: string;
   tipPos?: "top" | "bottom";
   header?: string;
+  disabled?: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
@@ -200,6 +201,7 @@ export function MenuButton({
       ref={trigger}
       type="button"
       className={className}
+      disabled={disabled}
       aria-label={label}
       title={tip ? undefined : title}
       data-tip={tip}

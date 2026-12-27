@@ -776,8 +776,7 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
 
     knowledge = client.get("/api/v1/workspaces/ws/settings/knowledge/status").json()
     assert knowledge["search"] == "keyword"
-    assert [item["entry"] for item in knowledge["sources"]] == ["docs", "README.md"]
-    assert knowledge["index"]["documents"] == 0
+    assert knowledge["project"]["sources"] == knowledge["everywhere"]["sources"] == []
 
     empty_mem = client.get("/api/v1/workspaces/ws/settings/memory/summary").json()
     assert empty_mem["facts"] == 0 and empty_mem["episodes"] == 0 and empty_mem["commitments"] == 0
@@ -790,22 +789,18 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
     assert populated_mem["facts"] == 1 and populated_mem["scope"] == "project"
 
 
-def test_knowledge_index_can_be_rebuilt_and_searched_from_the_settings_page(tmp_path):
+def test_documents_can_be_searched_from_the_settings_page(tmp_path):
     client = _workspace_client(tmp_path)
     docs = tmp_path / "project" / "docs"
     docs.mkdir()
     (docs / "release.md").write_text("Run make verify before releasing.\n", encoding="utf-8")
     (docs / "logo.bin").write_bytes(b"\x00\x01binary")
 
-    rebuilt = client.post("/api/v1/workspaces/ws/settings/knowledge/rebuild").json()
-    assert rebuilt["report"]["added"] == ["docs/release.md"]
-    files = {item["path"]: item for item in rebuilt["status"]["files"]}
-    assert files["docs/release.md"] == {"path": "docs/release.md", "status": "indexed", "chunks": 1}
-    assert files["docs/logo.bin"] == {"path": "docs/logo.bin", "status": "skipped", "reason": "binary"}
-
     found = client.post("/api/v1/workspaces/ws/settings/knowledge/search", json={"query": "verify releasing"}).json()
     assert found["mode"] == "keyword" and found["note"] == ""
     assert found["hits"][0]["source"] == "docs/release.md" and found["hits"][0]["line"] == 1
+    [row] = client.get("/api/v1/workspaces/ws/settings/knowledge/status").json()["project"]["sources"]
+    assert row["documents"] == 1 and row["skipped"] == [{"path": "docs/logo.bin", "reason": "binary"}]
     assert client.post("/api/v1/workspaces/ws/settings/knowledge/search", json={"query": ""}).status_code == 422
 
 

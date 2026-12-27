@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import os
+import threading
 
-from wright.application.knowledge import KnowledgeBase, skipped_files
+from wright.application.knowledge import KnowledgeBase, knowledge_base, skipped_files
 from wright.application.knowledge.knowledge_base import MAX_FILE_BYTES
-from wright.domain.model.knowledge import KnowledgeChunk, StoredDocument
+from wright.domain.model.knowledge import (
+    KnowledgeChunk,
+    KnowledgeSource,
+    StoredDocument,
+)
 from wright.infrastructure.knowledge.sqlite_store import (
     SqliteKnowledgeStore,
     query_terms,
@@ -61,10 +66,21 @@ def _base(tmp_path, paths=("docs",), **kwargs):
     return KnowledgeBase(store, tmp_path / "project", paths, refresh_interval=0, **kwargs), store
 
 
-def test_query_terms_split_cjk_runs_into_trigrams_and_keep_short_words_apart():
-    long, short = query_terms("部署流程 deploy go")
-    assert long == ["部署流", "署流程", "deploy"]
-    assert short == ["go"]
+def test_query_terms_are_words_and_pairs_of_chinese_characters():
+    assert query_terms("部署流程 deployStep go") == ["部署", "署流", "流程", "deploy", "step", "go"]
+    assert query_terms("退") == ["退"]
+
+
+def test_a_question_finds_a_passage_that_shares_some_of_its_words(tmp_path):
+    project = tmp_path / "project"
+    _write(project / "docs" / "refund.md", "审核通过后，退款会在 3 个工作日内到账。\n")
+    _write(project / "docs" / "other.md", "会议室需要提前一天预订。\n")
+    _write(project / "docs" / "en.md", "Deployments are approved by two reviewers.\n")
+    base, _store = _base(tmp_path)
+
+    assert [hit.source for hit in base.search("退款要多久到账")] == ["docs/refund.md"]
+    assert [hit.source for hit in base.search("who approves a deployment")] == ["docs/en.md"]
+    assert [hit.source for hit in base.search("eviewer")] == ["docs/en.md"]  # part of a word
 
 
 def test_searches_english_and_chinese_and_cites_the_file_and_line(tmp_path):
@@ -207,7 +223,7 @@ def test_changing_the_embedding_model_reembeds_every_document(tmp_path):
     report = again.refresh()
 
     assert report.updated == ["docs/a.md"]
-    assert store.get_meta("embedding_model") == "m2"
+    assert store.models() == {"m2"}
 
 
 def test_the_store_rebuilds_itself_after_a_schema_change(tmp_path):
@@ -253,7 +269,7 @@ def test_an_embedding_outage_falls_back_to_keywords_and_reembeds_once_it_answers
     assert base.last_mode == "keyword"
     assert "HTTP 503" in base.search_note()
     # new.md has no vectors, so the index is no longer complete for m1.
-    assert store.get_meta("embedding_model") == ""
+    assert store.models() == {"m1", ""}
 
     # Paused: no more calls until the pause is over, even once the API is back.
     embedder.down = False
@@ -263,7 +279,7 @@ def test_an_embedding_outage_falls_back_to_keywords_and_reembeds_once_it_answers
 
     clock.now += 301
     base.search("deploy")
-    assert store.get_meta("embedding_model") == "m1"
+    assert store.models() == {"m1"}
     assert base.last_mode == "hybrid" and base.search_note() == ""
 
 
@@ -358,3 +374,76 @@ def test_when_watching_stops_or_cannot_start_the_base_scans_on_its_interval(tmp_
         clock.now += 11
         base.search("deploy")
         assert store.put == [f"docs/new{works}.md"]
+
+
+def test_vectors_that_are_there_already_are_not_computed_again(tmp_path):
+    for name in ("a", "b"):
+        _write(tmp_path / "project" / "docs" / f"{name}.md", "deploy steps\n")
+    embedder, clock = FlakyEmbedder(), Clock()
+    base, store = _base(tmp_path, embedder=embedder, embedding_model="m1", clock=clock)
+    base.refresh()
+    embedder.down = True
+    _write(tmp_path / "project" / "docs" / "c.md", "deploy again\n")
+    base.refresh()
+    embedder.down, embedder.batches = False, []
+    clock.now += 301
+    base.refresh()
+    assert embedder.batches == [1] and store.models() == {"m1"}
+
+    # Without a model they wait, so turning it on again costs nothing.
+    KnowledgeBase(store, tmp_path / "project", ("docs",)).refresh()
+    embedder.batches = []
+    base.refresh()
+    assert embedder.batches == []
+
+
+def test_documents_of_all_projects_are_found_with_the_projects_own(tmp_path):
+    _write(tmp_path / "project" / "docs" / "a.md", "deploy here\n")
+    _write(tmp_path / "manuals" / "a.md", "deploy everywhere\n")
+    source = KnowledgeSource("manuals", str(tmp_path / "manuals"), key="manuals", id="path:manuals")
+    for embedder in (None, FakeEmbedder()):
+        model = "m1" if embedder else ""
+        folder = tmp_path / f"state{model}"
+        shared = KnowledgeBase(
+            SqliteKnowledgeStore(folder / "all.sqlite3"), tmp_path, sources=lambda: [source],
+            embedder=embedder, embedding_model=model,
+        )
+        base = KnowledgeBase(
+            SqliteKnowledgeStore(folder / "own.sqlite3"), tmp_path / "project", ("docs",), shared=shared,
+            embedder=embedder, embedding_model=model,
+        )
+        hits = base.search("deploy", top_k=5)
+        assert {hit.source for hit in hits} == {"docs/a.md", "manuals/a.md"}
+        assert {hit.methods for hit in hits} == {("keyword", "vector") if embedder else ("keyword",)}
+
+
+def test_a_search_does_not_wait_forever_for_another_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(knowledge_base, "BUSY_WAIT", 0.01)
+    _write(tmp_path / "project" / "docs" / "a.md", "deploy steps\n")
+    lock = threading.Lock()
+    base, _store = _base(tmp_path, lock=lock)
+    with lock:
+        assert base.search("deploy") == []
+        assert "still being processed" in base.search_note()
+    assert base.search("deploy") and base.search_note() == ""
+
+
+def test_a_file_that_could_not_be_read_is_not_opened_again_until_it_changes(tmp_path):
+    class Scans:
+        suffixes, text_suffix, paged = frozenset({".pdf"}), "", True
+
+        def __init__(self):
+            self.calls = 0
+
+        def extract(self, data):
+            self.calls += 1
+            return data.decode()
+
+    scans = Scans()
+    _write(tmp_path / "project" / "docs" / "scan.pdf", "")
+    base, _store = _base(tmp_path, extractors=(scans,))
+    assert base.refresh().skipped == base.refresh().skipped == [("docs/scan.pdf", "no_text")]
+    assert scans.calls == 1
+    _write(tmp_path / "project" / "docs" / "scan.pdf", "[page 1]\nalpha\n\n[page 2]\n" + "deploy bravo " * 200)
+    [hit] = base.search("bravo", top_k=1)
+    assert hit.page == 2 and hit.line is None

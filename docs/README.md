@@ -22,7 +22,8 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 ## Extend and automate
 
 - [Connect an MCP server](mcp.md)
-- [Skills and document search](skills.md)
+- [Skills](skills.md)
+- [Knowledge base](knowledge.md)
 - [Plugins](plugins.md)
 - [Your own subagents](subagents.md)
 - [Use Wright in an editor](editors.md)

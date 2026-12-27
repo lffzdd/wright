@@ -26,6 +26,8 @@ def _is_cjk(ch: str) -> bool:
         0x3400 <= code <= 0x4DBF
         or 0x4E00 <= code <= 0x9FFF
         or 0xF900 <= code <= 0xFAFF
+        or 0x3041 <= code <= 0x30FF
+        or 0xAC00 <= code <= 0xD7AF
     )
 
 

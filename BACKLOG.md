@@ -29,6 +29,7 @@
 ### 并行跑测试时有偶发失败
 - 现状：做 Anthropic 适配器的会话报告并行跑 pytest 时有 4–7 个测试偶发失败，单独跑能过，当时没记下测试名。后来记下名字的两个都已了结：`test_names_resolving_privately_are_decided_again_as_private` 由 `5a36d98` 修复（代理先记录拒绝再回应客户端），`test_api_embedder_missing_key_raises` 随旧知识库适配器一起删除
 - 又见一次（2026-12-25）：`tests/e2e_web/test_reconnect.py::test_a_reload_knows_which_parallel_calls_of_a_subagent_are_done` 和后端全量测试同时跑时失败，刷新后的页面与原页面文字不同，具体差异没记下。之后单条连跑 21 次、整套再跑一次都通过。同日又见一次，之后同样组合再跑 21 次都通过。现在失败时会直接打印两页的差异，再出现时照着查。
+- 2026-12-27：和 Playwright 同时跑时该用例又失败一次；单独重跑整个文件时，同文件的 `test_a_reload_keeps_messages_added_mid_turn_and_how_long_steps_took` 失败，差异是刷新后的页面在“正在写回复”旁多一行 `110 tokens`，原页面等了 8 秒也没有。之后改动前后的代码各连跑 3 遍都通过。看上去是一直开着的页面偶尔漏掉一次用量更新，下次从这里查
 - 2026-12-22 排查：出口代理测试 3 路并行循环 21 遍、`-n 3` 跑全量，都没有失败
 - 2026-12-25：三个真实模型任务同时在跑时，`tests/mcp_servers/test_project_servers.py` 的 `test_an_unanswered_server_does_not_take_the_place_of_the_users` 和 `test_what_the_user_adds_is_approved_but_an_edit_is_no_answer` 一起失败过一次，没留下报错。8 路并行重跑 64 遍都通过
 - 2026-12-25：`tests/test_plan2_execution.py::test_one_executor_refreshes_scope_for_shell_and_child` 在 `-n 10` 跑全量时失败过一次，没留下报错。14 路并行重跑 80 遍、再跑一次全量都通过
@@ -183,6 +184,12 @@
 - 相关：`src/wright/infrastructure/storage/plugin_files.py`、`src/wright/infrastructure/storage/marketplaces.py`
 
 ## 模型厂商
+
+### 知识库不能读表格和幻灯片，也不能收录整个文档站
+- 现状：能读 PDF、Word（.docx）、HTML 和纯文本。Excel、PPT、旧 .doc 会提示“不是文档”；添加网址只保存那一页
+- 为什么没做：这一批先做最常用的格式。整站收录要处理范围、频率和更新，是另一件事
+- 什么时候做：有人要放这类文件，或反复逐页添加同一个站时
+- 相关：`src/wright/infrastructure/knowledge/`
 
 ### 知识库向量检索还是 Python 逐条比较
 - 现状：嵌入、混合检索、rerank、PDF、按结构切块和文件监听都已做完。向量存在 SQLite 的普通列里，检索时 Python 逐条算余弦相似度

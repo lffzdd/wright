@@ -959,7 +959,7 @@ def _rememberable_rule(
 ) -> PermissionRule | None:
     """Return a bounded rule. The pattern is built from the canonical path."""
 
-    if tool_name in {"web_search", "knowledge_search"} and access.operations == frozenset({"network_read"}):
+    if tool_name == "web_search" and access.operations == frozenset({"network_read"}):
         return PermissionRule(tool_name, kind="tool", operations=("network_read",))
     if mcp_server_of(tool_name) and access.operations == frozenset({"external_unknown"}):
         return PermissionRule(tool_name, kind="tool")

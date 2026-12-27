@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from ...application.composition.lifecycle_loader import (
     describe_hooks,
@@ -26,9 +26,6 @@ from ...application.composition.settings import (
     check_mcp_connection,
     config_files,
     configuration_bundle,
-    knowledge_rebuild,
-    knowledge_status,
-    knowledge_try_search,
     load_settings,
     mcp_config_service,
     memory_summary,
@@ -52,14 +49,10 @@ from ...domain.model.settings import SettingsError
 from ...domain.model.skills import SkillNotFoundError
 from ..skill_text import localized_skills
 from .errors import error_detail
+from .knowledge_routes import add_knowledge_routes
 from .plugin_routes import add_plugin_routes
 
 Scope = Literal["user", "project"]
-
-
-class KnowledgeSearchRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=2_000)
-    top_k: int = Field(default=5, ge=1, le=10)
 
 
 class SettingUpdateRequest(BaseModel):
@@ -258,28 +251,7 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
     def model_usage(_: None = auth) -> dict[str, Any]:
         return usage_ledger().month()
 
-    @router.get(f"{base}/knowledge/status")
-    def read_knowledge_status(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
-        try:
-            return knowledge_status(root)
-        except SettingsError as exc:
-            raise _refused(exc, 409) from exc
-
-    @router.post(f"{base}/knowledge/rebuild")
-    def rebuild_knowledge_index(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
-        try:
-            return knowledge_rebuild(root)
-        except SettingsError as exc:
-            raise _refused(exc, 409) from exc
-
-    @router.post(f"{base}/knowledge/search")
-    def search_knowledge(
-        body: KnowledgeSearchRequest, _: None = auth, root: Path | None = root_dependency,
-    ) -> dict[str, Any]:
-        try:
-            return knowledge_try_search(root, body.query, body.top_k)
-        except SettingsError as exc:
-            raise _refused(exc, 409) from exc
+    add_knowledge_routes(router, base, auth, root_dependency)
 
     @router.get(f"{base}/memory/summary")
     def read_memory_summary(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:

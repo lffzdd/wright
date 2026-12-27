@@ -32,7 +32,7 @@ CHANNELS = ("chrome", "msedge", None)
 KEPT = 300
 PAGE_CHARACTERS = 24_000
 FULL_PAGE_PIXELS = 6_000
-LOAD_MS, SETTLE_MS, ACTION_MS = 20_000, 2_000, 5_000
+LOAD_MS, SETTLE_MS, ACTION_MS, NEW_TAB_MS = 20_000, 2_000, 5_000, 500
 
 
 class Failure(Exception):
@@ -150,11 +150,15 @@ class Browser:
             raise Failure(f"The page has no element {ref} now. Refs change with the page; take them from its latest text.")
         return element
 
-    def _settle(self):
+    def _settle(self, pause=100):
         if self._page is None:
             return
-        self._page.wait_for_timeout(100)
-        # What was just done may have opened another tab.
+        # What was just done may have opened another tab, which a busy machine reports late.
+        before = self._page
+        for _ in range(pause // 100):
+            before.wait_for_timeout(100)
+            if self._page is not before:
+                break
         page = self._page
         if page is None:
             return
@@ -242,7 +246,7 @@ class Browser:
             page.emulate_media(color_scheme=action)
         else:
             raise Failure(f"Unknown action {action}")
-        self._settle()
+        self._settle(NEW_TAB_MS if action in {"click", "double_click", "press"} else 100)
         return {**self.view(), "target": target}
 
     def view(self, ref=None):

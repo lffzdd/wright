@@ -17,6 +17,8 @@ class PdfTextExtractor:
     """Each page's text under a ``[page N]`` line, so passages say where they came from."""
 
     suffixes = frozenset({".pdf"})
+    text_suffix = ""
+    paged = True
 
     def extract(self, data: bytes) -> str:
         try:

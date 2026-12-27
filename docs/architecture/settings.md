@@ -254,7 +254,7 @@ value.
 ## Editing settings
 
 **Web console:** Settings has eight sections: General, Models, Context & cost,
-Permissions, Tools, Memory, Knowledge search and Advanced, and a search across
+Permissions, Tools, Memory, Knowledge and Advanced, and a search across
 all of them.
 
 - Each row edits the user file. For a project-safe key, the row's menu offers
@@ -321,8 +321,11 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `GET /settings/skills`, `PUT /settings/skills/{id}` | skill switches without a session |
 | `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `PUT /settings/mcp/{scope}/{name}/enabled`, `PUT /settings/mcp/{name}/trust`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, a `null` value keeps the stored one, and `enabled: false` skips the server when new sessions start |
 | `GET /settings/usage` | monthly cost, input/output tokens, session count and average duration, 14-day daily totals, previous-month comparison, and month-end pace forecast |
-| `GET /settings/knowledge/status` | the `knowledge.paths` entries as resolved, how many documents and chunks the index holds, each file's state (indexed, or skipped and why), and whether search is hybrid |
-| `POST /settings/knowledge/rebuild` | drop the index and build it again; may call the embedding API |
+| `GET /settings/knowledge/status` | the sources of the project and those of all projects, each with its state and the files left out; how far indexing is; whether search is hybrid |
+| `POST /settings/knowledge/index` | bring both indexes up to date in the background, or build them again (`rebuild`); may call the embedding API |
+| `POST /settings/knowledge/sources` | add a path, or fetch a web page (`url`; again to refresh it), for the `project` or `everywhere` |
+| `POST /settings/knowledge/sources/remove` | take a source off; deletes only copies that Wright made |
+| `POST /settings/knowledge/files` | store one uploaded file (multipart: `where`, `name`, `file`); indexing starts with the next `index` |
 | `POST /settings/knowledge/search` | a trial search (`query`, `top_k` 1–10) returning the hits, the mode and any fallback note |
 | `GET /settings/memory/summary` | read-only counts of active/quarantined facts, episodes and open commitments, plus the memory storage directory |
 | `GET /settings/files/{key}` | one of Wright's configuration files, read-only and at most 256 KB; `key` is `settings`, `permissions`, `keys`, `mcp`, or with a project `project_settings`, `project_permissions`, `project_mcp`. The `.env` behind `keys` comes back with every value masked |

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from ...common.errors import DomainError
+
 MAX_HIT_CONTENT_CHARS = 2_000
 MAX_SEARCH_OUTPUT_CHARS = 8_000
 MAX_TOP_K = 10
@@ -11,6 +13,28 @@ MAX_TOP_K = 10
 
 class KnowledgeUnavailable(RuntimeError):
     """检索能力当前不可用；工具层应转成 ToolResult.fail，而不是炸掉回合。"""
+
+
+class KnowledgeError(DomainError):
+    """A document, folder or page that cannot be added."""
+
+
+@dataclass(frozen=True)
+class KnowledgeSource:
+    """A file, folder or web page to search, and whether it is there."""
+
+    # What the person named it by: a path, a file name, or an address.
+    entry: str
+    path: str
+    ok: bool = True
+    reason: str = ""
+    # Its documents are stored as ``key`` itself, or under ``key/``.
+    key: str = ""
+    id: str = ""
+    # ``path`` is read where it is, ``file`` is a copy, ``page`` is a copy of a web page.
+    kind: str = "path"
+    # When the page was fetched.
+    fetched: float = 0
 
 
 @dataclass(frozen=True)
@@ -22,6 +46,8 @@ class StoredDocument:
     size: int
     mtime_ns: int
     chunks: int = 0
+    # The embedding model its vectors came from; empty without vectors.
+    model: str = ""
 
 
 @dataclass(frozen=True)
@@ -33,6 +59,7 @@ class KnowledgeChunk:
     content: str
     line: int | None = None
     embedding: tuple[float, ...] = ()
+    page: int | None = None
 
 
 @dataclass(frozen=True)
@@ -43,6 +70,9 @@ class KnowledgeHit:
     line: int | None = None
     chunk_index: int | None = None
     chunk_total: int | None = None
+    page: int | None = None
+    # How it was found: ``keyword``, ``vector`` or both.
+    methods: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -50,6 +80,7 @@ class KnowledgeHit:
             "score": self.score,
             "source": self.source,
             "line": self.line,
+            **({"page": self.page} if self.page else {}),
             "chunk_index": self.chunk_index,
             "chunk_total": self.chunk_total,
         }
@@ -87,7 +118,9 @@ __all__ = [
     "MAX_SEARCH_OUTPUT_CHARS",
     "MAX_TOP_K",
     "KnowledgeChunk",
+    "KnowledgeError",
     "KnowledgeHit",
+    "KnowledgeSource",
     "KnowledgeUnavailable",
     "StoredDocument",
     "truncate_hits",
