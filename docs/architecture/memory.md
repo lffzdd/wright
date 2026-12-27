@@ -155,6 +155,13 @@
 5. 两轮合计最多选 5 条事实和 3 条 episode。事实以 `wright-fact-recall` 提醒注入（约 1200 估算 token），并记录使用次数；episode 以 `wright-episode-recall` 注入（总计 800、单条 400 估算 token），上下文不足时可被丢弃。
 6. 首次选择失败时不注入召回内容，复核失败时保留首轮已选的偏好。常驻块不受影响。同一回合的选择计量合并实际调用次数、耗时和用量。任一请求缺少用量时，总用量标为未知。
 
+**按意思召回**（`application/memory/vectors.py`，默认关闭）。选了 `memory.embedding_model` 后，第 1、2 步和 `memory_search` 除了 BM25，再按向量取意思最近的（事实 20 条、经历 10 条），两份排名用 RRF（k=60）合并。它只改变候选和顺序，选哪几条仍由 selector 决定。补查不用向量。`memory_search` 里只靠意思找到的结果带 `match: meaning`，提醒 Agent 它可能无关。
+
+- 选模型就是同意把记忆和问题发给它的厂商，所以项目文件不能设置。`sensitive` 事实从不发送，只能按字词找到；问题本身含敏感内容或凭据时，这一次也不发。
+- 新增不到 32 条时和问题一起算。更多时（比如刚开启）在后台分批算，这一回合先用已有的向量。
+- 请求失败、超时（8 秒）或返回数量不对时退回关键词，暂停 5 分钟再试。
+- 正文或模型变了就重算，按正文的哈希判断。
+
 同一回合内记忆有改动时，按当前状态重新渲染已选事实和经历，不再调用 selector。遗忘事务更新数据库 `meta.last_forget` 中的不透明标记。启用记忆的请求复用缓存前检查一次标记，能看到其他会话和控制台的删除。selector 返回后再次检查，期间如果发生遗忘或本会话替换旧事实，同时丢弃已选的事实和经历，不再用旧候选补查。重新渲染缓存时也会核对关联事实，避免旧版事实经写入经历重新出现。
 
 ## Episode
@@ -182,6 +189,13 @@ episode 记录目标、状态、交付回答、工具与子 Agent 轨迹、验�
 - 模型为每条候选标注 `scope`：`project`、`user_global`（跨项目的用户习惯）、`personal` 或 `other_party`（他人、其他团队或项目）。只写入 `project`，其余丢弃并记为 `out_of_scope:<scope>` 原因码，不算失败。缺少或无法识别 `scope` 时拒绝该条。混合句只保留项目部分，正文和理由里不提其他项目或用户的一般习惯。
 - 提炼结果只写入快照所属的仓库空间，记为 `agent_inferred` + `archived`，`sources` 包含 episode id。
 - `semantic_extract_receipts` 按 root run 记录状态，`queued` 表示待提炼。恢复时从对应的经历重新读取证据，核对会话、仓库和来源，避免重新扫描对话或重复处理已完成批次。整批调用和写入数只统计一次。回退会移除被撤回的待处理回合，并删除这些回合本会话的经历，已写入的事实保留，同时更新遗忘标记让其他会话丢弃缓存的召回。分叉不继承原会话的队列。成功执行 `memory_forget` 时取消本会话尚未发出的批次，避免从其他回合重新推断已遗忘的信息。
+
+**经验**（`application/memory/lessons.py`）。出过错或被用户纠正的工作，会再单独问一次小模型：下次做类似的事，应该有什么不同。它和事实提炼用同一批证据，两次请求并行，同样由 `memory.auto_extract` 控制。
+
+- 先由规则判断值不值得问（`domain/policy/memory/lesson.py` 的 `may_teach`）：有失败的工具调用、没做完的回合、被拒的完成检查，或用户在工具工作后又回来说话。一路顺利的工作不问。批次里有任何一句要求不保存的话，整批不问。
+- 每条经验包含任务、当时的情况、做了什么、结论和适用条件，必须引用实际给出的证据。引用不存在的证据、含凭据或敏感内容的不保存。声称成功但证据里没有后续成功步骤或用户确认时，结果记为 `uncertain`。
+- 经验存在它引用的最后一段经历的 `lessons` 字段里，一段最多 3 条。遗忘引用到的任何一段经历，都会删掉这条经验。经历满 30 天压缩时保留经验。
+- 召回时经验的权重是经历正文的两倍，注入时优先显示经验，不再列工具轨迹。
 
 ## 承诺
 
@@ -293,6 +307,8 @@ episode 记录目标、状态、交付回答、工具与子 Agent 轨迹、验�
 
 默认数据库是 `~/.wright/memory/memory.db`，可用 `WRIGHT_HOME` 或 `WRIGHT_MEMORY_DIR` 改写。使用 WAL 模式和 busy timeout，多个 Wright 进程可以共用。每条记录以 JSON 存储，另有少量列用于过滤；排序在 Python 里用 BM25 完成，因为 SQLite 的分词器对中文支持不好，而记录量不大。
 
+开启按意思召回后，向量存在同一个数据库的 `vectors` 表里。向量能反映原文内容，所以由触发器在删除事实或经历的同一事务里一起删掉；计算期间原文已被遗忘的，不再写入。
+
 事实更新带 `revision`，基于旧版本的更新会被拒绝。
 
 旧版的 `core_memory.json`、Markdown 语义记忆和 episode JSON 文件不会被读取，也不会被删除。
@@ -316,7 +332,7 @@ episode 记录目标、状态、交付回答、工具与子 Agent 轨迹、验�
 记忆页有事实、经历、承诺、变更记录四个标签，顶部的搜索作用于当前标签。
 
 - 事实按进入上下文的方式分组（常驻 / 索引 / 按需），隔离区事实单独放在顶部等用户保留或丢弃，被取代的版本默认折叠。
-- 经历按日期排列，显示本回合产生的 commit 和 PR。
+- 经历按日期排列，显示本回合产生的 commit 和 PR。有经验的标出“学到的经验”，展开后能看到全文。
 - 承诺可以新建、改到期日，按到期远近排序。
 - 每个类型顶部两行说明什么时候记、什么时候用。设置里的记忆页列出三类和数量，点一行打开这一页的对应标签，不另做一份。
 - 推断的事实标出“事后补记”（来自回合后的提炼）或“Agent 推断”，用户点“确认”后变成 `user_confirmed`，可以设为常驻。
@@ -335,6 +351,8 @@ episode 记录目标、状态、交付回答、工具与子 Agent 轨迹、验�
 - `tests/memory/test_corrections.py` 覆盖按改动部分核对来源的替换、带单位的更正、置顶和标记的沿用、事务回滚和常驻块刷新。
 - `tests/memory/test_recall.py`：常驻块、回合召回、selector 失败。
 - `tests/memory/test_semantic_recall.py` 覆盖检索词扩展、候选隔离、复核失败、计量和缓存。
+- `tests/memory/test_vector_recall.py` 覆盖按意思召回：发送什么、不发送什么、失败退回、遗忘时删除向量。
+- `tests/memory/test_lessons.py` 覆盖经验的触发、证据核对、保存和遗忘。真实模型对比见[经验基准](../../tests/memory/lesson_cases.md)。
 - `tests/memory/test_turn_memory_pause.py` 覆盖单回合停用、工具拦截、中途补充和下一轮恢复。
 - `tests/memory/test_egress.py`：出口检查的 L 系列用例。
 - `tests/memory/test_unpushed_commits.py`：从真实仓库读取待推送的内容。
@@ -349,12 +367,13 @@ episode 记录目标、状态、交付回答、工具与子 Agent 轨迹、验�
 
 `llm.memory_model`（`OPENAI_MEMORY_MODEL`）用于 selector、自动提炼和出口检查的小模型判断，未配置时复用主模型。
 
-三个开关只能写在用户设置文件或环境变量里，项目文件不能设置，避免克隆来的仓库在用户关掉记忆后重新打开：
+这些设置只能写在用户设置文件或环境变量里，项目文件不能设置，避免克隆来的仓库在用户关掉记忆后重新打开：
 
 | 设置 | 默认 | 关闭后 |
 | --- | --- | --- |
 | `memory.enabled`（`WRIGHT_MEMORY_ENABLED`） | 开 | 主 Agent 不带记忆：没有常驻块、回合召回、记忆工具，也不记录 episode 和自动提炼。出口检查照常运行，因为恢复的会话里可能已有召回过的内容。控制台的记忆页仍可查看和编辑 |
 | `memory.recall`（`WRIGHT_MEMORY_RECALL`） | 开 | 跳过回合召回及其 selector 调用，常驻块、工具和 episode 不变 |
-| `memory.auto_extract`（`WRIGHT_MEMORY_AUTO_EXTRACT`） | 开 | 不做自动提炼；episode 照常记录，事实只来自显式写入 |
+| `memory.auto_extract`（`WRIGHT_MEMORY_AUTO_EXTRACT`） | 开 | 不做自动提炼；episode 照常记录，不提炼经验，事实只来自显式写入 |
+| `memory.embedding_model`（`WRIGHT_MEMORY_EMBEDDING_MODEL`） | 空 | 默认就是关闭：只按字词召回，不发送任何内容。填 `厂商/模型` 开启按意思召回 |
 
 设置在组装会话运行时读取，恢复的旧会话也按当前设置运行：系统提示每次请求重新渲染（见 [native-tool-calling.md](native-tool-calling.md#system-prompt-每次请求重新渲染)），关掉 `memory.enabled` 后旧会话里不再出现记忆说明和记忆工具。

@@ -437,7 +437,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_search",
-            description="Search facts, past episodes and commitments. Defaults to the readable spaces of this session.",
+            description="Search facts, past episodes and commitments. Defaults to the readable spaces of this session. A result marked match=meaning shares no words with the query and may be unrelated.",
             parameters={
                 "type": "object",
                 "properties": {

@@ -7,7 +7,7 @@ a consolidation pass can change several records atomically.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -79,6 +79,14 @@ class IMemoryStore(ABC):
     def delete_episode(self, episode_id: str) -> bool: ...
 
     # commitments
+    @abstractmethod
+    def list_vectors(self, model: str, item_ids: Sequence[str]) -> dict[str, tuple[str, Sequence[float]]]:
+        """``{item id: (digest of the text, vector)}`` as computed by one embedding model."""
+
+    @abstractmethod
+    def save_vectors(self, model: str, vectors: Mapping[str, tuple[str, Sequence[float]]]) -> None:
+        """Keep vectors of facts and episodes that still exist. They are deleted with them."""
+
     @abstractmethod
     def save_commitment(self, item: Commitment) -> Commitment: ...
 

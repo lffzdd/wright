@@ -80,6 +80,8 @@ class SearchHit:
     score: float
     created_at: str = ""
     status: str = ""
+    # "meaning": near the question, but none of its words are in it, so it may be unrelated.
+    match: str = "words"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -90,6 +92,7 @@ class SearchHit:
             "score": round(self.score, 4),
             "created_at": self.created_at,
             "status": self.status,
+            **({"match": self.match} if self.match != "words" else {}),
         }
 
 

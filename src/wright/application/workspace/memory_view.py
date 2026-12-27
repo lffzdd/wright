@@ -95,6 +95,7 @@ def project_memory(service: MemoryService | None, *, bound_project_id: str) -> d
                 "created_at": item.created_at,
                 "links": {key: list(value) for key, value in item.links.items()},
                 "compacted": item.compacted,
+                "lessons": [{"lesson": lesson.lesson, "applies_when": lesson.applies_when} for lesson in item.lessons],
             }
             for item in episodes
         ],

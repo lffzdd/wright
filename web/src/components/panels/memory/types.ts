@@ -37,6 +37,7 @@ export type Episode = {
   created_at: string;
   links: { commits?: string[]; prs?: string[] };
   compacted: boolean;
+  lessons: Array<{ lesson: string; applies_when: string }>;
 };
 
 export type Commitment = {

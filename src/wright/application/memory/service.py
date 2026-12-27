@@ -97,6 +97,7 @@ from ...domain.policy.memory.write import (
     states_value,
 )
 from .dto import SearchHit, WriteOutcome, WriteRequest
+from .vectors import MemoryVectors, embedded_texts, fuse
 
 # A one-time reminder at most a year out.
 MAX_DUE_MINUTES = 366 * 24 * 60
@@ -139,10 +140,12 @@ class MemoryService:
         selector: IContextSelector | None = None,
         evidence_source: IEpisodeEvidenceSource | None = None,
         episode_policy: EpisodePolicy | None = None,
+        vectors: MemoryVectors | None = None,
         clock: Callable[[], datetime] = _now,
     ) -> None:
         self.store = store
         self.selector = selector
+        self.vectors = vectors
         self.evidence_source = evidence_source
         self.episode_policy = episode_policy or EpisodePolicy()
         self.clock = clock
@@ -1075,17 +1078,20 @@ class MemoryService:
     ) -> list[SearchHit]:
         space_set = list(dict.fromkeys(space_ids))
         documents: list[tuple[SearchHit, str]] = []
+        texts: dict[str, str] = {}
         if "fact" in types:
             statuses = ["active", "superseded", "quarantined"] if include_inactive else ["active"]
             for fact in self.store.list_facts(space_ids=space_set, statuses=statuses):
                 hit = SearchHit(fact.id, "fact", fact.space_id, fact.summary, 0.0, fact.created_at, fact.status)
                 documents.append((hit, " ".join([fact.content, fact.why, *fact.markers, fact.kind])))
+                texts.update(embedded_texts([fact], ()) if fact.is_active else {})
         if "episode" in types:
             project_ids = [item.split(":", 1)[1] for item in space_set if item.startswith("repo:")]
             for episode in self.store.list_episodes(project_ids=project_ids):
                 pieces = episode_fact_pieces(episode)
                 summary = f"{episode.created_at[:10]} {episode.status}: {' '.join(episode.goal.split())[:110]}"
                 text = " ".join([episode.goal, episode.goal, episode.outcome, pieces["errors"], pieces["objects"], pieces["names"], pieces["lessons"]])
+                texts.update(embedded_texts((), [episode]))
                 documents.append((SearchHit(episode.id, "episode", episode.space_id, summary, 0.0, episode.created_at, episode.status), text))
         if "commitment" in types:
             statuses = None if include_inactive else ["open"]
@@ -1104,7 +1110,13 @@ class MemoryService:
             key=lambda pair: (pair[0], pair[1].created_at),
             reverse=True,
         )
-        return [replace(hit, score=score) for score, hit in ranked_scores[:limit]]
+        hits = [replace(hit, score=score) for score, hit in ranked_scores]
+        near = self.vectors.closest(query, texts)[:(limit + 1) // 2] if self.vectors is not None else []
+        if not near:
+            return hits[:limit]
+        found = {hit.id: hit for hit in hits}
+        by_meaning = {hit.id: replace(hit, match="meaning") for hit, _text in documents if hit.id in near}
+        return [(found.get(item) or by_meaning[item]) for item in fuse([hit.id for hit in hits], near)[:limit]]
 
     # change log --------------------------------------------------------
 

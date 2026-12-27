@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import replace
 
 import pytest
 
-from tests.memory.helpers import make_service, write
+from tests.memory.helpers import episode, make_service, write
 from wright.application.memory.service import MemoryServiceError
 from wright.application.workspace.memory_view import (
     MemoryViewError,
@@ -18,7 +19,7 @@ from wright.application.workspace.memory_view import (
     revert_change,
     update_commitment,
 )
-from wright.domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
+from wright.domain.model.memory import GLOBAL_SPACE_ID, Lesson, repo_space_id
 from wright.infrastructure.persistence.memory import SqliteMemoryStore
 
 
@@ -132,3 +133,13 @@ def test_console_creates_and_reschedules_commitments(tmp_path):
     service.ensure_repo_space("proj-b", "/work/proj-b")
     with pytest.raises(MemoryViewError, match="another project"):
         update_commitment(service, created["id"], bound_project_id="proj-b", status="done")
+
+
+def test_an_episode_shows_what_it_taught(tmp_path):
+    service = make_service(tmp_path)
+    lesson = Lesson(task="run tests", lesson="Add --group e2e", applies_when="tests/e2e_web", outcome="success", sources=("ep-1#a",))
+    service.save_episode(replace(episode("ep-1"), lessons=(lesson,)))
+
+    [shown] = project_memory(service, bound_project_id="proj-a")["episodes"]
+
+    assert shown["lessons"] == [{"lesson": "Add --group e2e", "applies_when": "tests/e2e_web"}]

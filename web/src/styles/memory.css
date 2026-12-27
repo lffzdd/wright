@@ -148,6 +148,10 @@
 .mem-episode.open .mem-item-text { -webkit-line-clamp: unset; display: block; }
 .mem-episode-outcome { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mem-episode-outcome.full { display: block; }
+.mem-learned { color: var(--accent); }
+.mem-lessons { list-style: none; display: flex; flex-direction: column; gap: 10px; margin: 10px 0 2px; padding: 0 0 0 12px; border-left: 2px solid var(--accent); }
+.mem-lessons p { margin: 0; color: var(--text-primary); font-size: var(--text-sm); line-height: 1.55; }
+.mem-lessons small { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; }
 .mem-status.ok { color: var(--ok); }
 .mem-status.danger { color: var(--danger); }
 .mem-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

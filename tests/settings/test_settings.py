@@ -30,6 +30,7 @@ _LEGACY = {
     "WRIGHT_MEMORY_ENABLED": ("memory.enabled", "off", False),
     "WRIGHT_MEMORY_RECALL": ("memory.recall", "no", False),
     "WRIGHT_MEMORY_AUTO_EXTRACT": ("memory.auto_extract", "0", False),
+    "WRIGHT_MEMORY_EMBEDDING_MODEL": ("memory.embedding_model", "siliconflow/BAAI/bge-m3", "siliconflow/BAAI/bge-m3"),
     "WRIGHT_LOG_LEVEL": ("logging.level", "debug", "DEBUG"),
     "WRIGHT_REQUEST_LOG_DAYS": ("logging.request_days", "3", 3),
     "WRIGHT_KNOWLEDGE_ENABLED": ("knowledge.enabled", "1", True),

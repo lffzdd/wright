@@ -51,6 +51,7 @@ from .projection import (
     render_episode_for_budget,
 )
 from .service import MemoryService
+from .vectors import embedded_texts, fuse
 
 logger = get_logger(__name__)
 
@@ -78,6 +79,9 @@ FACT_MANIFEST_TOKENS = 2_048
 FACT_RECALL_TOKENS = 1_200
 MAX_SELECTED_FACTS = 5
 EXPANSION_FACT_LIMIT = 12
+# How many of the nearest in meaning join those found by their words.
+NEAR_FACT_LIMIT = 20
+NEAR_EPISODE_LIMIT = 10
 EXPANSION_EPISODE_LIMIT = 6
 EXPANSION_MANIFEST_TOKENS = 1_024
 
@@ -290,12 +294,17 @@ def build_resident(
     )
 
 
-def _rank_facts(terms: list[str], facts: list[Fact], limit: int, *, include_recent: bool) -> list[Fact]:
+def _rank_facts(
+    terms: list[str], facts: list[Fact], limit: int, *, include_recent: bool, near: Sequence[str] = (),
+) -> list[Fact]:
     if not terms:
         return sorted(facts, key=lambda item: item.updated_at, reverse=True)[:limit]
     scores = bm25_scores([tokenize(" ".join([item.content, item.why, *item.markers])) for item in facts], terms)
     ranked = sorted(zip(scores, facts, strict=True), key=lambda pair: (pair[0], pair[1].updated_at), reverse=True)
     hits = [fact for score, fact in ranked if score > 0][:limit]
+    if near:
+        by_id = {fact.id: fact for fact in facts}
+        hits = [by_id[item] for item in fuse([fact.id for fact in hits], near)][:limit]
     if include_recent and len(hits) < limit:
         recent = [item for item in sorted(facts, key=lambda item: item.updated_at, reverse=True) if item not in hits]
         hits.extend(recent[: min(10, limit - len(hits))])
@@ -354,9 +363,14 @@ class _Candidates:
 def _candidates(
     terms: list[str], facts: list[Fact], episodes: list[EpisodeRecord], policy: EpisodePolicy,
     *, include_recent: bool = False, expansion: bool = False, current: str = "", project_name: str = "",
+    near: Sequence[str] = (),
 ) -> _Candidates:
     limit = EXPANSION_FACT_LIMIT if expansion else FACT_CANDIDATE_LIMIT
-    ranked = _rank_facts(terms, facts, limit, include_recent=not expansion)
+    fact_ids = {item.id for item in facts}
+    ranked = _rank_facts(
+        terms, facts, limit, include_recent=not expansion,
+        near=[item for item in near if item in fact_ids][:NEAR_FACT_LIMIT],
+    )
     # The selector must know which project "this project" is, or a question about
     # another project looks answerable by this one's facts.
     header = f"Facts labeled `this project` belong to the project `{project_name}`." if project_name else ""
@@ -366,7 +380,12 @@ def _candidates(
         ranked, EXPANSION_MANIFEST_TOKENS if expansion else FACT_MANIFEST_TOKENS, current=current, header=header,
     )
     recent = episodes[:policy.recent_candidate_limit] if include_recent else []
-    merged = policy.merge_candidates(_rank_episodes(terms, episodes), recent)
+    found = _rank_episodes(terms, episodes)
+    if near_episodes := [item for item in near if item not in fact_ids][:NEAR_EPISODE_LIMIT]:
+        by_id = {item.id: item for item in episodes}
+        order = fuse([hit.episode.id for hit in found if hit.lexical_score > 0], near_episodes)
+        found = [EpisodeSearchHit(by_id[item], 1 / place) for place, item in enumerate(order, 1)]
+    merged = policy.merge_candidates(found, recent)
     budget = policy.selector_input_token_budget
     if expansion:
         merged = merged[:EXPANSION_EPISODE_LIMIT]
@@ -420,7 +439,8 @@ def prepare_turn_context(
     ]
     terms = tokenize(task)
     labels = {"current": repo_space_id(project_id) if project_id else current_space, "project_name": project_name}
-    offered = _candidates(terms, facts, episodes, policy, include_recent=include_recent, **labels)
+    near = service.vectors.closest(task, embedded_texts(facts, episodes)) if service.vectors is not None else ()
+    offered = _candidates(terms, facts, episodes, policy, include_recent=include_recent, near=near, **labels)
     can_expand = len(facts) > len(offered.facts) or (
         policy.selector_input_token_budget > 0 and len(episodes) > len(offered.episodes)
     )

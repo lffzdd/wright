@@ -164,6 +164,27 @@ describe("workspace panels", () => {
     await vi.waitFor(() => expect(calls).toContain("POST /api/v1/workspaces/ws/memory/facts/f-2/confirm"));
   });
 
+  it("shows what an episode taught once it is open, and finds it by that", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true, statusText: "OK", json: async () => ({
+        facts: [], commitments: [], changes: [], episodes: [
+          { id: "ep-1", goal: "Run the browser tests", status: "completed", outcome: "Passed", created_at: "2026-12-01T10:00:00Z",
+            links: {}, lessons: [{ lesson: "Add --group e2e", applies_when: "running tests/e2e_web" }] },
+          { id: "ep-2", goal: "Rename a file", status: "completed", outcome: "Done", created_at: "2026-12-01T09:00:00Z", links: {} },
+        ],
+      }),
+    })));
+    render(<Memory projectId="ws" start="episodes" />);
+    const episode = await screen.findByRole("button", { name: /Run the browser tests.*Learned/ });
+    expect(screen.queryByText("Add --group e2e")).toBeNull();
+    fireEvent.click(episode);
+    expect(screen.getByText("Add --group e2e")).toBeTruthy();
+    expect(screen.getByText("Applies when: running tests/e2e_web")).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "--group" } });
+    expect(screen.queryByText("Rename a file")).toBeNull();
+    expect(screen.getByText("Run the browser tests")).toBeTruthy();
+  });
+
   it("lets the reader confirm what the agent worked out on its own", async () => {
     const calls: string[] = [];
     const inferred = { kind: "fact", space_id: "repo:p", tier: "archived", status: "active", sensitivity: "none", origin: "agent_inferred", revision: 1 };
