@@ -2,9 +2,26 @@ import { GitBranch } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { ViewState } from "../../types";
-import { PanelIcon } from "../ui/chromeIcons";
+import { PanelIcon, SidebarIcon } from "../ui/chromeIcons";
 import { HeaderTitle } from "./HeaderTitle";
 import { TakeConversation } from "./TakeConversation";
+
+/** Sidebar toggle with an amber dot when a collapsed session list has background approvals waiting. */
+export function RailToggle({ expanded, compact, waitingCount, onToggle }: {
+  expanded: boolean; compact: boolean; waitingCount: number; onToggle: () => void;
+}) {
+  const tr = useT();
+  const alert = !expanded && waitingCount > 0;
+  const base = tr(expanded ? "web.close_sessions" : "web.open_sessions");
+  const label = alert ? `${base} · ${tr("web.rail_bg_waiting", { count: waitingCount })}` : base;
+  return <button type="button"
+    className={`icon-button rail-toggle${expanded && !compact ? " on" : ""}${alert ? " has-alert" : ""}`}
+    onClick={onToggle} aria-label={label} aria-expanded={expanded}
+    title={alert ? label : tr("web.toggle_sessions_title")}>
+    <SidebarIcon />
+    {alert && <span className="rail-alert-dot" aria-hidden="true" />}
+  </button>;
+}
 
 /** The checked-out branch and every uncommitted file there; `null` is unknown and shows no number. */
 export function BranchChip({ branch, uncommitted }: { branch: string; uncommitted: number | null }) {

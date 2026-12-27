@@ -103,10 +103,65 @@
   animation: pop-in var(--dur-base) var(--ease-out);
 }
 .small-dialog h2 { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--text-primary); line-height: 1.4; overflow-wrap: anywhere; }
-.small-dialog p {
-  margin: 0; max-height: 40vh; overflow: auto; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5;
+.small-dialog p, .small-dialog-body {
+  margin: 0; max-height: 44vh; overflow: auto; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5;
   white-space: pre-line; overflow-wrap: anywhere;
 }
+.rewind-details { display: flex; flex-direction: column; gap: 10px; white-space: normal; }
+.rewind-help, .rewind-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.rewind-note { font-size: var(--text-xs); color: var(--text-muted); margin-top: 4px; }
+.rewind-section { display: flex; flex-direction: column; gap: 6px; }
+.rewind-section-title { font-size: var(--text-xs); font-weight: 600; color: var(--text-primary); }
+.rewind-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.rewind-row {
+  display: flex; align-items: flex-start; gap: 8px; padding: 5px 8px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-main);
+}
+.rewind-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rewind-path { font: 500 var(--text-xs)/1.4 var(--font-mono); color: var(--text-primary); overflow-wrap: anywhere; }
+.rewind-reason { font-size: var(--text-xs); line-height: 1.4; color: var(--text-muted); }
+.rewind-badge {
+  flex: none; padding: 1px 6px; border-radius: var(--radius-sm); font: 500 var(--text-2xs)/1.5 var(--font-sans);
+  border: 1px solid transparent;
+}
+.rewind-badge.restore { background: var(--accent-subtle); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+.rewind-badge.delete { background: var(--danger-soft); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 28%, transparent); }
+.rewind-badge.blocked { background: var(--bg-card-secondary); color: var(--text-muted); border-color: var(--border-subtle); }
+.rewind-warn {
+  display: flex; align-items: flex-start; gap: 7px; margin: 0; padding: 7px 9px;
+  border-radius: var(--radius-sm); background: var(--warning-soft); border: 1px solid var(--warning-border);
+  color: var(--text-primary); font-size: var(--text-xs); line-height: 1.45;
+}
+.rewind-warn > svg { flex: none; margin-top: 2px; color: var(--warning); }
+
+/* ── In-app image lightbox ── */
+.lightbox-backdrop {
+  position: fixed; inset: 0; z-index: var(--z-dialog); display: flex; flex-direction: column;
+  background: rgba(10, 11, 15, .86); backdrop-filter: blur(4px); color: #f4f4f6;
+  animation: fade-in var(--dur-fast) var(--ease-out);
+}
+.lightbox-head {
+  flex: none; display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 14px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, .45), transparent);
+}
+.lightbox-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--text-sm) var(--font-mono); }
+.lightbox-count { flex: none; font: 500 var(--text-xs) var(--font-mono); color: rgba(244, 244, 246, .72); font-variant-numeric: tabular-nums; }
+.lightbox-action { color: rgba(244, 244, 246, .88); text-decoration: none; display: inline-grid; place-items: center; }
+.lightbox-action:hover { background: rgba(255, 255, 255, .14); color: #fff; }
+.lightbox-stage {
+  position: relative; flex: 1; min-height: 0; display: grid; place-items: center; padding: 16px 56px 28px;
+}
+.lightbox-img {
+  max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--radius-md);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, .55); background: rgba(255, 255, 255, .04);
+}
+.lightbox-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); width: 38px; height: 38px;
+  border-radius: var(--radius-full); background: rgba(255, 255, 255, .14); color: #fff;
+}
+.lightbox-nav:hover { background: rgba(255, 255, 255, .26); color: #fff; }
+.lightbox-nav.prev { left: 12px; }
+.lightbox-nav.next { right: 12px; }
 .small-dialog-check { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); color: var(--text-primary); cursor: pointer; }
 .small-dialog input:not([type="checkbox"]), .menu-search input {
   width: 100%; padding: 7px 9px; font: inherit; font-size: var(--text-sm); color: var(--text-primary);

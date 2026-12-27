@@ -40,19 +40,20 @@ export { shortTime } from "./TaskOverview";
 export { projectRelative };
 
 export type InspectorView = {
-  /** Told what is shown: the active tab, and the one under it. */
-  onTab: (tab: TabId, lower: TabId | null) => void;
+  /** Told what is shown: the active tab, the one under it, and which session owns them. */
+  onTab: (tab: TabId, lower: TabId | null, owner?: string) => void;
   splitRatio: number;
   onSplitRatio: (ratio: number) => void;
 };
 
-/** These keep their place once shown (scroll, open folders, a shell's screen); the rest are drawn anew. */
-const staysMounted = (id: TabId) => id === "files" || id === "changes" || id.includes(":");
+/** These keep their place once shown (scroll, open folders, aside draft, shell screen); the rest draw anew. */
+const staysMounted = (id: TabId) => id === "files" || id === "changes" || id === "aside" || id.includes(":");
 
 export function Inspector({
   onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
   focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onCommand, onReference, showCall,
-  showMessage, terminal = null, onTerminal, uncommitted = null, onFilesChanged, view, shortcuts,
+  showMessage, terminal = null, keepTerminalTabs = false, onTerminal, uncommitted = null, onFilesChanged, view,
+  shortcuts, sendWithModifier = false,
 }: {
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
@@ -75,6 +76,8 @@ export function Inspector({
   showMessage?: (target: MessageTarget) => void;
   /** Set while the terminal sits here, each shell in a tab. */
   terminal?: PanelTerminal | null;
+  /** True while a compact viewport temporarily moves the terminal below without forgetting side-panel tabs. */
+  keepTerminalTabs?: boolean;
   /** Opens the terminal where it is, when that is not here. */
   onTerminal?: () => void;
   /** Uncommitted files in the session's directory, the header's own number; null when unknown. */
@@ -84,6 +87,7 @@ export function Inspector({
   view?: InspectorView;
   /** Shortcuts the person changed. */
   shortcuts?: Partial<Record<Shortcut, string>>;
+  sendWithModifier?: boolean;
 }) {
   const tr = useT();
   const panelRef = useRef<HTMLElement>(null);
@@ -98,9 +102,10 @@ export function Inspector({
   }, [open, narrow]);
   const tabs = useInspectorTabs(sessionId, view?.onTab);
   const { active, lower, show } = tabs;
-  const shells = useTerminalTabs(terminal, tabs);
+  const shells = useTerminalTabs(terminal, tabs, keepTerminalTabs);
   const { calls, onFix } = useAgentCalls(state, onFeedback);
   const [subagentId, setSubagentId] = useState<string | null>(null);
+  const [asideFocusRequest, setAsideFocusRequest] = useState(0);
   // Other parts of the window (the header's context meter) can ask for a tab.
   const answerRequest = useEffectEvent((tab: RequestedTab) => {
     if (tab === "terminal") shells.show();
@@ -108,6 +113,7 @@ export function Inspector({
     else {
       show(tab);
       if (tab === "task") setSubagentId(null);
+      if (tab === "aside") setAsideFocusRequest((count) => count + 1);
     }
   });
   const requestedTab = tabRequest?.tab;
@@ -197,7 +203,10 @@ export function Inspector({
     keepFile, uncommitted: uncommitted ?? 0, changes, shortcuts });
   const closeTab = (id: TabId) => {
     const shell = shellIdOf(id);
-    if (shell !== null) { shells.close(shell); return; }
+    if (shell !== null && shells.shells.shells.some((item) => item.terminal_id === shell)) {
+      shells.close(shell);
+      return;
+    }
     tabs.close(id);
     if (id === "files") setFilePath("");
   };
@@ -233,7 +242,7 @@ export function Inspector({
     role={narrow ? "dialog" : undefined} aria-modal={narrow || undefined} aria-label={tr("web.inspector")}
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
-    <InspectorTabs items={panes.items} active={active} lower={lower} onShow={chooseTab} onClose={closeTab}
+    <InspectorTabs items={panes.items} active={active} lower={lower} open={open} onShow={chooseTab} onClose={closeTab}
       onSplit={tabs.split} add={panes.add} below={panes.below} onClosePanel={close} />
     <FileContext.Provider value={files}><div ref={panesRef} className={`inspector-panes${lower ? " split" : ""}`}>
     {shows("task") && <div {...pane("task", "inspector-pane")} id={undefined}>
@@ -275,7 +284,8 @@ export function Inspector({
       const url = pageUrlOf(id);
       if (url === null) return null;
       return <div key={id} {...pane(id, "inspector-body in-body page-pane")}>
-        <PagePane url={url} shown={open && shows(id)} onOpen={(next) => tabs.replace(id, `page:${next}`)}
+        <PagePane url={url} shown={open && shows(id)} takesFocus={tabs.touched}
+          onOpen={(next) => tabs.replace(id, `page:${next}`)}
           ports={(state.background_tasks ?? []).flatMap((task) => task.ports)} />
       </div>;
     })}
@@ -306,9 +316,11 @@ export function Inspector({
       />
       </>}
     </div>}
-    {shows("aside") && <div {...pane("aside", "inspector-body in-body aside-body")}>
+    {kept.includes("aside") && <div {...pane("aside", "inspector-body in-body aside-body")}>
       {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.history_unavailable")}</p>
-        : <AsidePanel sessionId={sessionId} asides={asides} />}
+        : <AsidePanel sessionId={sessionId} asides={asides} active={open && shows("aside")}
+          takesFocus={tabs.touched || asideFocusRequest > 0} focusRequest={asideFocusRequest}
+          sendWithModifier={sendWithModifier} />}
     </div>}
     {shows("context") && <div {...pane("context")}>
       <ContextPanel breakdown={breakdown} usage={state.usage} historyOnly={historyOnly} model={state.session.model}

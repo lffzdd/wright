@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import type { CheckOption } from "../ui/dialogs";
 
 /** A sent message being rewritten in its own bubble. */
@@ -9,6 +9,7 @@ export type MessageEdit = {
   text: string;
   /** What resending removes and what it leaves as it is. */
   message: string;
+  body?: ReactNode;
   check?: CheckOption;
   /** Ends the edit, with the new text or null when it was dropped. */
   settle: (text: string | null) => void;

@@ -30,6 +30,8 @@ export function TurnFooter({
 }) {
   const tr = useT();
   const suggestions = summary.ended === "interrupted" && latest ? [tr("web.turn.continue")] : summary.suggestions;
+  const hasUsage = summary.inputTokens != null || summary.outputTokens != null;
+  const hasFoot = summary.ended !== "failed" || hasUsage || reply !== undefined;
   return <div className={`turn-footer-block${latest ? " latest" : ""}${enter ? " enter" : ""}`}>
     {summary.fileChanges && <FileSummary files={summary.fileChanges} count={summary.files}
       additions={summary.additions} deletions={summary.deletions} reply={reply} onViewChanges={onViewChanges} />}
@@ -38,12 +40,12 @@ export function TurnFooter({
         <Sparkle className="ic" size={13} aria-hidden="true" />{text}
       </button>)}
     </div>}
-    <div className="turn-foot">
+    {hasFoot && <div className="turn-foot">
       <TurnResult summary={summary} />
       {reply !== undefined && <span className="tf-actions">
         <ReplyActions text={reply} onFork={onFork} onRegenerate={onRegenerate} onViewRequests={onViewRequests} />
       </span>}
-    </div>
+    </div>}
   </div>;
 }
 

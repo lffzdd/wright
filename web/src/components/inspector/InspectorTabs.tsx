@@ -63,23 +63,28 @@ function Tab({ item, active, lower, onShow, onClose, onMenu }: {
   </div>;
 }
 
-/** Arrow keys walk along the tabs; Enter opens the one with the focus. */
+/** Arrow, Home and End keys walk along the tabs; Enter opens the one with the focus. */
 function walkTabs(event: KeyboardEvent<HTMLElement>) {
-  const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-  if (!step || !(event.target as HTMLElement).matches('[role="tab"]')) return;
+  if (!(event.target as HTMLElement).matches('[role="tab"]')) return;
   const tabs = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')];
+  if (!tabs.length) return;
+  if (event.key === "Home") { event.preventDefault(); tabs[0]?.focus(); return; }
+  if (event.key === "End") { event.preventDefault(); tabs[tabs.length - 1]?.focus(); return; }
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  if (!step) return;
   event.preventDefault();
   tabs[(tabs.indexOf(event.target as HTMLElement) + step + tabs.length) % tabs.length]?.focus();
 }
 
 /** The panel's top bar: the open tabs, what else can be opened, the split, and the way out. */
 export function InspectorTabs({
-  items, active, lower, onShow, onClose, onSplit, add, below, onClosePanel,
+  items, active, lower, open = true, onShow, onClose, onSplit, add, below, onClosePanel,
 }: {
   /** The overview first. */
   items: TabItem[];
   active: TabId;
   lower: TabId | null;
+  open?: boolean;
   onShow: (id: TabId) => void;
   onClose: (id: TabId) => void;
   onSplit: (id: TabId | null) => void;
@@ -89,22 +94,58 @@ export function InspectorTabs({
   onClosePanel: () => void;
 }) {
   const tr = useT();
+  const stripRef = useRef<HTMLDivElement>(null);
+  const restoreTabFocus = useRef(false);
+  const [overflow, setOverflow] = useState({ left: false, right: false });
   const [menu, setMenu] = useState<{ item: TabItem; anchor: Anchor; rename?: () => void } | null>(null);
   const closeMenu = useRef(() => setMenu(null)).current;
+  const syncOverflow = () => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const left = strip.scrollLeft > 2;
+    const right = strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 2;
+    setOverflow((current) => current.left === left && current.right === right ? current : { left, right });
+  };
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const keepActiveVisible = () => {
+      syncOverflow();
+      if (!open) return;
+      const current = strip.querySelector<HTMLElement>(".panel-tab.on");
+      current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    };
+    keepActiveVisible();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(keepActiveVisible);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [active, open, items.length]);
+  useEffect(() => {
+    if (!restoreTabFocus.current) return;
+    restoreTabFocus.current = false;
+    stripRef.current?.querySelector<HTMLElement>('.panel-tab.on [role="tab"]')?.focus();
+  }, [active, items.length]);
+  const closeWithFocus = (id: TabId) => {
+    if (id === active && stripRef.current?.contains(document.activeElement)) restoreTabFocus.current = true;
+    onClose(id);
+  };
   const lowerName = items.find((item) => item.id === lower)?.label;
   const menuEntries = ({ item, rename }: NonNullable<typeof menu>): MenuEntry[] => [
     ...(item.menu ?? []),
     ...(rename ? [{ label: tr("web.rename"), onSelect: rename }] : []),
     ...(item.id === lower ? [{ label: tr("web.panel.unsplit"), onSelect: () => onSplit(null) }]
       : [{ label: tr("web.panel.move_below"), onSelect: () => onSplit(item.id), disabled: items.length < 2 }]),
-    ...(item.id === "task" ? [] : ["separator" as const, { label: tr("web.close"), onSelect: () => onClose(item.id) }]),
+    ...(item.id === "task" ? [] : ["separator" as const, { label: tr("web.close"), onSelect: () => closeWithFocus(item.id) }]),
   ];
   const splitLabel = lower ? tr("web.split_close", { name: lowerName ?? "" }) : tr("web.panel.split");
   return <div className="inspector-head">
-    <div className="panel-tabs" role="tablist" aria-label={tr("web.inspector")} onKeyDown={walkTabs}
+    <div ref={stripRef} className="panel-tabs" role="tablist" aria-label={tr("web.inspector")}
+      data-overflow-left={overflow.left || undefined} data-overflow-right={overflow.right || undefined}
+      onScroll={syncOverflow} onKeyDown={walkTabs}
       onWheel={(event) => { if (!event.deltaX) event.currentTarget.scrollLeft += event.deltaY; }}>
       {items.map((item) => <Tab key={item.id} item={item} active={item.id === active} lower={item.id === lower}
-        onShow={() => onShow(item.id)} onClose={item.id === "task" ? undefined : () => onClose(item.id)}
+        onShow={() => onShow(item.id)} onClose={item.id === "task" ? undefined : () => closeWithFocus(item.id)}
         onMenu={(anchor, rename) => setMenu({ item, anchor, rename })} />)}
     </div>
     <MenuButton label={tr("web.panel.add")} title={tr("web.panel.add")} items={add} className="icon-button panel-add">

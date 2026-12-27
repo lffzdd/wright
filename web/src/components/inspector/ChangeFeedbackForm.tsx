@@ -39,7 +39,7 @@ export function ChangeFeedbackForm({ path, line, scope, onSubmit, onCancel }: {
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); }
       }} />
     <div className="changes-actions">
-      <button type="submit" className="button" disabled={!text.trim()}>{tr("web.changes.add_feedback")}</button>
+      <button type="submit" className="button primary" disabled={!text.trim()}>{tr("web.changes.add_feedback")}</button>
       <button type="button" className="text-button" onClick={onCancel}>{tr("web.changes.feedback_cancel")}</button>
     </div>
   </form>;

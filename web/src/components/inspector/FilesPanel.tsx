@@ -81,6 +81,19 @@ export function FilesPanel({
   // The header switches the body between the project tree and the files this session used.
   const [view, setView] = useState<"tree" | "session">("tree");
   const spinStarted = useRef(0);
+  // Rapid second click on a file row pins it even if click 1 shifted the tree into a split.
+  const lastRowClick = useRef<{ path: string; at: number } | null>(null);
+  const pickFile = (path: string) => {
+    const now = Date.now();
+    const prev = lastRowClick.current;
+    if (onKeep && prev && prev.path === path && now - prev.at < 400) {
+      lastRowClick.current = null;
+      onKeep(path);
+      return;
+    }
+    lastRowClick.current = { path, at: now };
+    openFile(path);
+  };
 
   const changeStatus = useMemo(() => new Map(changes.map((item) => [item.path, item.status])), [changes]);
 
@@ -287,7 +300,7 @@ export function FilesPanel({
       const used = usedKinds.get(entry.path);
       return <button key={entry.path} type="button" {...shared} className={rowClass(kind, ...marks)}
         aria-current={filePath === entry.path ? "true" : undefined}
-        disabled={!canReadFiles} onClick={() => openFile(entry.path)}>
+        disabled={!canReadFiles} onClick={() => pickFile(entry.path)}>
         <span className="tree-slot" aria-hidden="true" />
         <FileIcon name={entry.name} />
         <span className="name">{entry.name}</span>
@@ -323,7 +336,8 @@ export function FilesPanel({
 
   // The open file sits beside the tree (or under it when narrow), so both stay in view.
   const file = filePath ? <FilePreview path={filePath} canRead={canReadFiles} readFile={readFile} focusLine={focusLine}
-    status={changeStatus.get(filePath)} usage={accessedFiles.find((item) => item.path === filePath && item.access !== "list")}
+    takesFocus={false} status={changeStatus.get(filePath)}
+    usage={accessedFiles.find((item) => item.path === filePath && item.access !== "list")}
     showCall={showCall} onKeep={onKeep && (() => onKeep(filePath))} onClose={() => openFile("")} openChanges={openChanges} onReference={onReference} /> : undefined;
   const browser = <>
     {historyOnly && !canReadFiles && <p className="hint">{tr("web.inspector_history_files")}</p>}

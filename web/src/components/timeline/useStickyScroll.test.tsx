@@ -3,27 +3,27 @@ import { useRef } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useStickyScroll } from "./timelineHooks";
 
-afterEach(() => { VIEW = 400; cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { VIEW = 400; cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); });
 
 let VIEW = 400;
 let resized: () => void = () => undefined;
 
-function Box() {
+function Box({ restore = false, followSeq = 0 }: { restore?: boolean; followSeq?: number }) {
   const scroller = useRef<HTMLDivElement>(null);
   const { stuck, onScroll } = useStickyScroll(scroller, {
-    restore: false, scrollKey: "k", growth: { history: 0 },
+    restore, scrollKey: "k", growth: { history: 0 }, followSeq,
   });
   return <div ref={scroller} data-testid="box" data-stuck={stuck} onScroll={onScroll}><p /></div>;
 }
 
 /** A scroll box whose content height is set by hand, and which clamps its position as a browser does. */
-function setup() {
+function setup(props?: { restore?: boolean; followSeq?: number }) {
   vi.stubGlobal("ResizeObserver", class {
     constructor(callback: () => void) { resized = callback; }
     observe() { /* Fired by hand. */ }
     disconnect() { /* Nothing is held. */ }
   });
-  const view = render(<Box />);
+  const view = render(<Box {...props} />);
   const node = view.getByTestId("box");
   let height = 1000;
   let top = 600;
@@ -36,7 +36,7 @@ function setup() {
   });
   fireEvent.scroll(node);
   return {
-    node, move,
+    node, move, rerender: view.rerender,
     /** The height changes, the browser keeps the position valid and then reports the new size. */
     resize: (next: number) => { height = next; move(top); act(() => resized()); },
     height: (next: number) => { height = next; },
@@ -117,4 +117,20 @@ it("keeps following while a fold closes frame by frame", () => {
   box.resize(1500);
   expect(box.top()).toBe(1100);
   expect(box.node.dataset.stuck).toBe("true");
+});
+
+it("saves numeric scroll position after a gentle upward scroll and re-pins when followSeq advances", () => {
+  const box = setup({ restore: true, followSeq: 0 });
+  box.move(580);
+  fireEvent.scroll(box.node);
+  expect(sessionStorage.getItem("k")).toBe("580");
+
+  // Even after tocjump unpins far up, submitting a new message (followSeq) brings the view back to bottom.
+  box.move(100);
+  fireEvent.scroll(box.node);
+  act(() => { box.node.dispatchEvent(new Event("tocjump")); });
+  box.rerender(<Box restore followSeq={1} />);
+  expect(box.top()).toBe(600);
+  expect(box.node.dataset.stuck).toBe("true");
+  expect(sessionStorage.getItem("k")).toBe("bottom");
 });

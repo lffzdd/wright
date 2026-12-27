@@ -63,3 +63,26 @@ it("shows answers as text, a failure with its reason, and clears the list", () =
   fireEvent.click(screen.getByRole("button", { name: "Clear" }));
   expect(requests[0]).toMatchObject({ path: "/api/v1/sessions/s/asides", method: "DELETE" });
 });
+
+it("respects takesFocus, re-focuses on shortcut request, honors sendWithModifier and stops Escape bubbling", () => {
+  const parentKey = vi.fn();
+  const { rerender } = render(<div onKeyDown={parentKey}>
+    <AsidePanel sessionId="s" asides={[]} takesFocus={false} focusRequest={0} sendWithModifier />
+  </div>);
+  expect(document.activeElement).not.toBe(box());
+
+  rerender(<div onKeyDown={parentKey}>
+    <AsidePanel sessionId="s" asides={[]} takesFocus focusRequest={1} sendWithModifier />
+  </div>);
+  expect(document.activeElement).toBe(box());
+
+  fireEvent.change(box(), { target: { value: "Check mod send" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  expect(requests).toEqual([]);
+  parentKey.mockClear();
+  fireEvent.keyDown(box(), { key: "Escape" });
+  expect(parentKey).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+  expect(requests).toHaveLength(1);
+});

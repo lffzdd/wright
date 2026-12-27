@@ -28,9 +28,13 @@ export type LayoutPreferences = {
 export function useWorkspaceLayout() {
   const [railOpen, setRailOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [inspectorTabs, setInspectorTabs] = useState<{ tab: TabId; lower: TabId | null }>({ tab: "task", lower: null });
-  const showInspectorTabs = useCallback((tab: TabId, lower: TabId | null = null) => setInspectorTabs((current) => (
-    current.tab === tab && current.lower === lower ? current : { tab, lower })), []);
+  const [inspectorTabs, setInspectorTabs] = useState<{ tab: TabId; lower: TabId | null; owner?: string }>({
+    tab: "task", lower: null,
+  });
+  const showInspectorTabs = useCallback((tab: TabId, lower: TabId | null = null, owner?: string) => setInspectorTabs(
+    (current) => (current.tab === tab && current.lower === lower && current.owner === owner
+      ? current : { tab, lower, owner }),
+  ), []);
   const [inspectorSplitRatio, setInspectorSplitRatio] = useState(0.55);
   const [inspectorWidth, setInspectorWidth] = useState(() => defaultInspectorWidth());
   const [sidebarOpen, setSidebarOpen] = useState(true);

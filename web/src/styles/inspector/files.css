@@ -278,7 +278,13 @@ body.files-split-resizing-stack { cursor: row-resize; user-select: none; }
 .page-bar .icon-button { flex: none; }
 .page-note { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 14px; }
 .page-note > p { flex-basis: 100%; margin: 0; }
+.page-retrying { align-items: center; flex-wrap: nowrap; }
+.page-spin {
+  flex: none; width: 12px; height: 12px; border-radius: 50%;
+  border: 1.6px solid var(--accent); border-right-color: transparent; animation: spin .7s linear infinite;
+}
 /* A page without a background of its own expects a white window, in the dark theme too. */
 .page-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: white; }
+html.dark .page-frame { box-shadow: inset 0 1px 0 rgba(0, 0, 0, .28); }
 /* A frame keeps the pointer to itself, and a drag across it would stop there. */
 body[data-dragging] .page-frame { pointer-events: none; }

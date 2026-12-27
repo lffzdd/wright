@@ -41,8 +41,11 @@ def _may_frame(headers: http.client.HTTPMessage, console: str) -> bool:
         if directive.split()[:1] and directive.split()[0].lower() == "frame-ancestors"
     ]
     if policies:
-        host = console.rpartition(":")[0]
-        allowed = {"*", "http:", console, f"{console.partition('://')[2]}", f"{host}:*", f"{host.partition('://')[2]}:*"}
+        parts = urlsplit(console)
+        scheme = f"{parts.scheme}:"
+        host = parts.hostname or ""
+        origin = f"{parts.scheme}://{parts.netloc}"
+        allowed = {"*", scheme, origin, parts.netloc, f"{parts.scheme}://{host}:*", f"{host}:*"}
         return all(allowed.intersection(sources) for sources in policies)
     return headers.get("X-Frame-Options") is None
 

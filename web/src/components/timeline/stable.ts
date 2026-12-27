@@ -19,6 +19,7 @@ export function useStableActions(actions: MessageActions | undefined): MessageAc
   const offered = actions !== undefined;
   return useMemo(() => offered ? {
     regenerate: (id) => latest.current?.regenerate(id),
+    retry: (id) => (latest.current?.retry ?? latest.current?.regenerate)?.(id),
     edit: (id, text) => latest.current?.edit(id, text),
     fork: (id) => latest.current?.fork(id),
     modelSettings: () => latest.current?.modelSettings?.(),

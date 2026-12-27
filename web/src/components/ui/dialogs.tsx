@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { isImeComposing, trapTabKey } from "./keyboard";
 
 /** An extra choice under the message; it reports every change. */
 export type CheckOption = { label: string; initial: boolean; onChange: (checked: boolean) => void };
 type ConfirmOptions = {
-  title: string; message?: string; confirmLabel?: string; danger?: boolean; check?: CheckOption;
+  title: string; message?: string; body?: ReactNode; confirmLabel?: string; danger?: boolean; check?: CheckOption;
 };
 type PromptOptions = {
   title: string; message?: string; initial?: string; placeholder?: string; confirmLabel?: string;
@@ -112,7 +112,7 @@ function SmallDialog({ request }: { request: Request }) {
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="small-dialog-title"
-      aria-describedby={options.message ? "small-dialog-message" : undefined}
+      aria-describedby={options.message || (request.kind === "confirm" && request.options.body) ? "small-dialog-message" : undefined}
       onSubmit={submit}
       onKeyDown={(event) => {
         if (isImeComposing(event)) return;
@@ -121,7 +121,9 @@ function SmallDialog({ request }: { request: Request }) {
       }}
     >
       <h2 id="small-dialog-title">{options.title}</h2>
-      {options.message && <p id="small-dialog-message">{options.message}</p>}
+      {request.kind === "confirm" && request.options.body
+        ? <div id="small-dialog-message" className="small-dialog-body">{request.options.body}</div>
+        : options.message && <p id="small-dialog-message">{options.message}</p>}
       {prompt && <input ref={field} aria-label={options.title} value={value} placeholder={prompt.placeholder}
         onChange={(event) => setValue(event.target.value)} />}
       {request.kind === "confirm" && request.options.check && <DialogCheck option={request.options.check} />}

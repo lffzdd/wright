@@ -40,24 +40,28 @@
 .msg-row.user-msg.editing .msg-actions { display: none; }
 .msg-editor { display: grid; gap: 8px; }
 .msg-editor textarea {
-  field-sizing: content; width: 100%; min-height: 1.6em; max-height: 40vh; padding: 0; border: 0; outline: 0; resize: none;
-  background: none; color: var(--text-primary); font: inherit;
+  field-sizing: content; width: 100%; min-height: 44px; max-height: 40vh; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: var(--radius-md); outline: 0; resize: none;
+  background: var(--bg-card); color: var(--text-primary); font: inherit;
   font-size: var(--message-font-size, var(--text-md)); line-height: var(--leading-body);
 }
-.msg-row.user-msg .msg-card:has(.msg-editor textarea:focus) { border-color: var(--accent); }
+.msg-editor textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
+.msg-row.user-msg .msg-card:has(.msg-editor textarea:focus) { border-color: var(--border-strong); }
 .msg-editor-note {
-  max-height: 200px; margin: 0; overflow: auto; color: var(--text-muted); font-size: var(--text-xs);
+  max-height: 220px; margin: 0; overflow: auto; color: var(--text-muted); font-size: var(--text-xs);
   line-height: 1.5; white-space: pre-line;
 }
 .msg-editor-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .msg-editor-actions { display: flex; gap: 6px; margin-left: auto; }
 .msg-images + .msg-editor, .msg-editor + .msg-files { margin-top: 8px; }
 .msg-files { display: flex; flex-wrap: wrap; gap: 6px; }
-.msg-images { display: flex; flex-wrap: wrap; gap: 6px; }
+.msg-images { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
 .msg-images + .msg-body, .msg-images + .msg-files { margin-top: 8px; }
-.msg-images a {
-  display: block; max-width: 100%; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden;
+.msg-images a, .msg-images .msg-image-btn {
+  display: block; max-width: 100%; padding: 0; border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md); background: transparent; overflow: hidden; cursor: zoom-in;
 }
+.msg-images .msg-image-btn:hover { border-color: var(--border-strong); }
 .msg-images img { display: block; max-width: 100%; max-height: 180px; }
 .msg-fold {
   display: block; margin: 2px 0; padding: 0; border: 0; background: none;
@@ -176,6 +180,12 @@ html.light .markdown-body code:not(pre code) {
 }
 .markdown-body a[href] > code:not(pre code) { color: inherit; }
 html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(pre code) {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
   cursor: pointer;
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 28%, var(--border-subtle));

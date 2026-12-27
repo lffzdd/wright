@@ -474,16 +474,19 @@ a.web-hit-title:hover { color: var(--accent); }
 }
 .timeline .sum-head .text-button:hover:not(:disabled) { background: var(--bg-hover); color: inherit; }
 .timeline .sum-row {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 14px;
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 14px;
   border: 0; background: none; color: inherit; text-align: inherit;
   font-family: var(--font-mono); font-size: 12.5px; transition: background .12s;
+}
+.timeline .sum-row > span:first-of-type {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .timeline .sum-row:hover:not(:disabled) { background: var(--bg-hover); }
 .timeline .sum-row.deleted > span:first-of-type { text-decoration: line-through; color: var(--text-3); }
 .timeline .sum-note { color: var(--text-3); font-family: var(--font-sans); }
 .timeline .sum-more { color: var(--text-2); font-family: var(--font-sans); }
 .timeline .sum-row .ic { color: var(--text-3); }
-.timeline .sum-row .fs { margin-left: auto; font-size: 12px; }
+.timeline .sum-row .fs { flex: none; margin-left: auto; font-size: 12px; white-space: nowrap; }
 .timeline .sum-pictures { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px 14px; border-top: 1px solid var(--border); }
 .timeline .sum-pictures button {
   display: block; max-width: 100%; padding: 0; border: 1px solid var(--border); border-radius: 8px;

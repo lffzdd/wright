@@ -1,17 +1,18 @@
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import type { Dispatch, MutableRefObject, ReactNode, SetStateAction } from "react";
 import { api, ApiError } from "../api";
 import { useT } from "../i18n";
 import type { FileReference, ReasoningEffort, SessionSummary, ViewState } from "../types";
 import type { Draft } from "../components/composer/draft";
-import { rewindImpact, rewindNotes, sessionTitle } from "../components/session/session";
+import { rewindEntries, rewindImpact, rewindNotes, sessionTitle } from "../components/session/session";
 import { editMessage } from "../components/cards/messageEdit";
 import type { MessageActions } from "../components/timeline/Timeline";
 import { confirmDialog, type CheckOption } from "../components/ui/dialogs";
+import { rewindDetailsNode } from "../components/ui/RewindDetails";
 import type { DraftPolicy, UpdateDraft } from "./useDrafts";
 import type { useSessionList } from "./useSessionList";
 import type { useWorkspaces } from "./useWorkspaces";
 
-type RewindDialog = { message: string; check?: CheckOption };
+type RewindDialog = { message: string; body?: ReactNode; check?: CheckOption };
 type Outcome = "accepted" | "rejected" | "unknown";
 
 /**
@@ -20,7 +21,7 @@ type Outcome = "accepted" | "rejected" | "unknown";
  * and rewinding or forking a conversation. Async work checks `epoch` so a
  * reply for a view that was replaced meanwhile changes nothing.
  */
-export function useSessionActions({ list, workspaces, state, setState, epoch, drafts, setFatal }: {
+export function useSessionActions({ list, workspaces, state, setState, epoch, drafts, setFatal, onRewound }: {
   list: ReturnType<typeof useSessionList>;
   workspaces: ReturnType<typeof useWorkspaces>;
   state: ViewState | null;
@@ -33,6 +34,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     draftPolicy: DraftPolicy;
   };
   setFatal: (message: string) => void;
+  onRewound?: () => void;
 }) {
   const tr = useT();
   const { sessions, selected, browsing, refreshSessions } = list;
@@ -270,21 +272,28 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
    * Asks with ``ask``, then drops the turn and sends it again. ``ask`` gets the
    * dialog text and resolves to null when dismissed; "" resends the original.
    */
-  const rewind = async (messageId: string, ask: (dialog: RewindDialog) => Promise<string | null>) => {
+  const rewind = async (
+    messageId: string,
+    ask: (dialog: RewindDialog, clean: boolean) => Promise<string | null>,
+  ) => {
     if (!state) return;
     const impact = rewindImpact(state.timeline ?? [], messageId);
     const liveId = await ensureLive(state.session.session_id);
     const plan = await api.rewindFiles(liveId, messageId);
     const { message, restorable } = rewindNotes(impact, plan);
+    const display = rewindEntries(impact, plan, tr);
+    const clean = !restorable && display.blocked.length === 0 && !display.shell;
     let restore = restorable;
     const check = { label: tr("web.rewind_restore"), initial: true, onChange: (value: boolean) => { restore = value; } };
-    const prompt = await ask({ message, check: restorable ? check : undefined });
+    const body = !clean ? rewindDetailsNode(display) : undefined;
+    const prompt = await ask({ message, body, check: restorable ? check : undefined }, clean);
     if (prompt === null) return;
     await api.rewind(liveId, {
       message_id: messageId, command_id: crypto.randomUUID(),
       ...(prompt ? { prompt } : {}),
       ...(restore ? { files_revision: plan.revision } : {}),
     });
+    onRewound?.();
     refreshLater();
   };
 
@@ -296,6 +305,14 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     regenerate: (messageId) => {
       rewind(messageId, async (dialog) => {
         const ok = await confirmDialog({ title: tr("web.regenerate_title"), ...dialog, confirmLabel: tr("web.regenerate") });
+        return ok ? "" : null;
+      }).catch(fail);
+    },
+    retry: (messageId) => {
+      rewind(messageId, async (dialog, clean) => {
+        // A clean failed turn (e.g. HTTP 500 with no file/shell side-effects) retries directly without a scary confirm.
+        if (clean) return "";
+        const ok = await confirmDialog({ title: tr("web.retry_title"), ...dialog, confirmLabel: tr("web.retry") });
         return ok ? "" : null;
       }).catch(fail);
     },

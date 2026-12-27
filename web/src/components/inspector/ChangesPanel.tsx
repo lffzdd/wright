@@ -74,14 +74,16 @@ export function ChangesPanel({
 
   const handledFocus = useRef(0);
   useEffect(() => {
-    if (!focus || handledFocus.current === focus.request || owned?.view !== "git") return;
+    if (!focus || handledFocus.current === focus.request) return;
+    if (view !== "git") { setView("git"); return; }
+    if (owned?.view !== "git") return;
+    handledFocus.current = focus.request;
     const group = gitGroups.find((item) => owned.groups[item]?.rows.some((row) => row.path === focus.path));
     if (!group) return;
-    handledFocus.current = focus.request;
     const selection = { group, path: focus.path };
     setExpanded((open) => open.some(sameFile(selection)) ? open : [...open, selection]);
     setFocusTarget(keyOf(selection));
-  }, [focus, owned, setExpanded]);
+  }, [focus, view, owned, setExpanded]);
   // Bring a file opened from elsewhere into view once its row is rendered.
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);

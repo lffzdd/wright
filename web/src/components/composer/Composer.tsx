@@ -81,8 +81,11 @@ export function ComposerHints({ sendWithModifier = false }: { sendWithModifier?:
 }
 
 export function Composer({
-  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running, models = [], currentModel = "", modelOverview, interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onPermissionPanel, onModel, effort, onEffort, onManageModels, onPolicy,
-  projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment, git = false, workLabel = "", context, mcpServers,
+  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running,
+  waitingQuestion = false, models = [], currentModel = "", modelOverview, interactionMode = "agent",
+  permissionMode = "default", executionMode = "sandbox", onPermissionPanel, onModel, effort, onEffort,
+  onManageModels, onPolicy, projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment,
+  git = false, workLabel = "", context, mcpServers,
 }: {
   sessionId: string;
   connection: ViewState["connection"];
@@ -92,6 +95,8 @@ export function Composer({
   cancel: () => Promise<void>;
   cancelAll?: () => Promise<void>;
   running: boolean;
+  /** True when an ask_user question card sits directly above, so the composer dims subtly. */
+  waitingQuestion?: boolean;
   models?: string[];
   currentModel?: string;
   modelOverview?: ModelOverview;
@@ -253,7 +258,10 @@ export function Composer({
   );
   const modelRow = resolveCatalogModel(modelOverview, currentModel);
   const modelTitle = modelRow ? `${modelRow.providerName} · ${modelRow.ref}` : currentModel;
-  return <form ref={composerRef} className={`composer${dragOver ? " drag" : ""}`} data-mode={composerMode} data-perm={permissionMode || "default"} data-drop={tr("web.drop_files")} onDragEnter={(event) => { event.preventDefault(); setDragOver(true); }} onDragOver={(event) => { event.preventDefault(); setDragOver(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); }} onDrop={(event) => { event.preventDefault(); setDragOver(false); if (event.dataTransfer.files?.length) upload(event.dataTransfer.files); }} onSubmit={(event) => { send(event).catch((reason) => updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: String(reason) }))); }}>
+  let placeholderKey = "web.message_placeholder";
+  if (waitingQuestion) placeholderKey = "web.queue_while_question_placeholder";
+  else if (running) placeholderKey = "web.queue_placeholder";
+  return <form ref={composerRef} className={`composer${dragOver ? " drag" : ""}${waitingQuestion ? " is-subdued" : ""}`} data-mode={composerMode} data-perm={permissionMode || "default"} data-drop={tr("web.drop_files")} onDragEnter={(event) => { event.preventDefault(); setDragOver(true); }} onDragOver={(event) => { event.preventDefault(); setDragOver(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); }} onDrop={(event) => { event.preventDefault(); setDragOver(false); if (event.dataTransfer.files?.length) upload(event.dataTransfer.files); }} onSubmit={(event) => { send(event).catch((reason) => updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: String(reason) }))); }}>
     <input ref={fileInput} className="file-input" type="file" multiple tabIndex={-1} aria-hidden="true" onChange={(event) => { if (event.target.files) upload(event.target.files); event.target.value = ""; }} />
     {open && menu && anchor && <MentionPopup
       menu={menu}
@@ -270,7 +278,7 @@ export function Composer({
         workLabel={workLabel} />
     )}
     <AttachmentChips sessionId={sessionId} draft={draft} updateDraft={updateDraft} />
-    <textarea ref={box} aria-label={tr("web.message")} rows={2} value={draft.prompt} placeholder={running ? tr("web.queue_placeholder") : tr("web.message_placeholder")} onChange={(event) => {
+    <textarea ref={box} aria-label={tr("web.message")} rows={2} value={draft.prompt} placeholder={tr(placeholderKey)} onChange={(event) => {
       const value = event.target.value;
       updateDraft(sessionId, (item) => ({ ...item, prompt: value }));
       refresh(value, event.target.selectionStart);
@@ -314,7 +322,14 @@ export function Composer({
         }
         if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); applyMenu(results[menu.index]); return; }
       }
-      if (menu && (menuLoading || menuError) && event.key === "Enter") { event.preventDefault(); return; }
+      if (menu && (menuLoading || menuError) && event.key === "Enter") {
+        // Allow immediate submit of a typed-out slash command (e.g. /compact) while the menu loads.
+        const readyCommand = menu.kind === "command" && menuLoading && !sendWithModifier
+          && /^\/[a-z][a-z0-9_-]*(?:\s.*)?$/i.test(draft.prompt.trim());
+        event.preventDefault();
+        if (readyCommand) { close(); event.currentTarget.form?.requestSubmit(); }
+        return;
+      }
       if (event.key === "Tab" && event.shiftKey && !menu && onPolicy) {
         event.preventDefault();
         onPolicy(nextMode(interactionMode, permissionMode, running)).catch(

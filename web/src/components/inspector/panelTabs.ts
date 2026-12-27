@@ -62,13 +62,20 @@ export function closeTab(tabs: PanelTabs, id: TabId): PanelTabs {
 /** Puts a tab under the active one, or with null ends the split. */
 export function splitTabs(tabs: PanelTabs, id: TabId | null): PanelTabs {
   if (id !== tabs.active) return { ...tabs, open: id ? opened(tabs.open, id) : tabs.open, lower: id };
-  const active = tabs.recent.find((item) => item !== id) ?? "task";
+  const fallback = id === "task" ? tabs.open.find((item) => item !== id) ?? "task" : "task";
+  const active = tabs.recent.find((item) => item !== id) ?? fallback;
   return active === id ? tabs : { ...tabs, active, lower: id, recent: without(tabs.recent, active) };
 }
 
 /** Gives a tab another id in its place, as when a page tab goes to another address. */
 export function replaceTab(tabs: PanelTabs, from: TabId, to: TabId): PanelTabs {
-  if (tabs.open.includes(to)) return showTab(closeTab(tabs, from), to);
+  if (tabs.open.includes(to)) {
+    // Navigating the active tab to what is already open in the lower half merges the split cleanly.
+    if (from === tabs.active && to === tabs.lower) {
+      return { open: without(tabs.open, from), active: to, lower: null, recent: without(tabs.recent, from, to) };
+    }
+    return showTab(closeTab(tabs, from), to);
+  }
   const swap = (id: TabId) => (id === from ? to : id);
   return {
     open: tabs.open.map(swap), active: swap(tabs.active), lower: tabs.lower && swap(tabs.lower),

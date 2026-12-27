@@ -61,7 +61,7 @@ export function useTerminalPanel(settingDock: "right" | "bottom", compact: boole
     else setBottomOpen(false);
   };
   return {
-    open, collapsed, maximized, placement, height, canDock: !compact, show, toggle,
+    open, collapsed, maximized, placement, chosen, height, canDock: !compact, show, toggle,
     close: () => { setBottomOpen(false); setMaximized(false); },
     toggleCollapsed: () => { setCollapsed((value) => !value); setMaximized(false); },
     toggleMaximized: () => { setMaximized((value) => !value); setCollapsed(false); },

@@ -128,14 +128,8 @@ body.inspector-resizing * {
 .inspector-backdrop { display: none; }
 @media (max-width: 1024px) {
   .inspector-backdrop { display: block; position: fixed; inset: var(--head-height) 0 0; background: var(--backdrop-soft); border: 0; z-index: 24; animation: fade-in 200ms var(--ease-out); }
+  .inspector, .inspector.is-closed { transition: transform 240ms var(--ease-out), visibility 0s 240ms; box-shadow: var(--shadow); }
   .inspector.narrow-open { transition: transform 240ms var(--ease-out), visibility 0s; transform: none; }
-
-}
-@media (max-width: 1180px) {
-  .inspector, .inspector.is-closed { transition: transform .28s var(--ease), visibility 0s .28s; box-shadow: var(--shadow); }
-}
-@media (max-width: 1180px) {
-  .inspector.narrow-open { transition: transform .28s var(--ease), visibility 0s; }
 }
 /* Inspector: one quiet line instead of a stack of empty cards. */
 .inspector .inspector-task-empty { margin: 0; padding: 20px; }
@@ -151,7 +145,15 @@ body.inspector-resizing * {
 
 /* ── .panel-tabs ── */
 /* The overview, then whatever was opened; the plus stays right after the last one. */
-.panel-tabs { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; padding: 4px 2px; overflow-x: auto; scrollbar-width: none; }
+.panel-tabs {
+  --tab-hover-opaque: color-mix(in srgb, var(--text-primary) 6%, var(--bg-panel));
+  flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; padding: 4px 2px;
+  overflow-x: auto; scrollbar-width: none;
+}
+.panel-tabs[data-overflow-right="true"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+}
 .panel-tabs::-webkit-scrollbar { display: none; }
 .panel-tab {
   position: relative; flex: none; display: flex; align-items: center; height: 32px; border-radius: var(--radius-md);
@@ -172,7 +174,11 @@ body.inspector-resizing * {
 .panel-tab.temporary .panel-tab-label { font-style: italic; }
 /* The overview stays in reach while the others scroll under it. */
 .panel-tab:first-child { position: sticky; left: -2px; z-index: 2; background-color: var(--bg-panel); }
-.panel-tab:first-child:is(:hover, .on) { background-image: linear-gradient(var(--bg-active), var(--bg-active)); }
+.panel-tabs[data-overflow-left="true"] .panel-tab:first-child {
+  box-shadow: 6px 0 10px -6px rgba(0, 0, 0, .28), 1px 0 0 var(--border-subtle);
+}
+.panel-tab:first-child:hover:not(.on) { background-color: var(--tab-hover-opaque); }
+.panel-tab:first-child.on { background-image: linear-gradient(var(--bg-active), var(--bg-active)); }
 .panel-tab.on:has(.panel-tab-close) .panel-tab-name { padding-right: 2px; }
 .panel-tab-close {
   flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; padding: 0; border: 0;
@@ -180,9 +186,11 @@ body.inspector-resizing * {
 }
 /* On the others it lies over the end of the name, so a tab keeps its width under the pointer. */
 .panel-tab:not(.on) .panel-tab-close {
-  position: absolute; right: 4px; margin: 0; opacity: 0; background: var(--bg-panel); box-shadow: 0 0 0 3px var(--bg-panel);
+  position: absolute; right: 4px; margin: 0; opacity: 0;
+  background: var(--tab-hover-opaque); box-shadow: -6px 0 6px var(--tab-hover-opaque);
 }
-.panel-tab:not(.on):is(:hover, :focus-within) .panel-tab-close { opacity: 1; }
+.panel-tab:not(.on):hover .panel-tab-close { opacity: 1; }
+.panel-tab:not(.on) .panel-tab-close:focus-visible { opacity: 1; }
 @media (hover: none) { .panel-tab:not(.on) .panel-tab-close { display: none; } }
 .panel-tab-close:hover { background: var(--bg-active); color: var(--text-primary); }
 .panel-tab-rename { width: 110px; height: 22px; margin: 0 4px 0 8px; font-size: var(--text-xs); }

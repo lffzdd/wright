@@ -126,6 +126,11 @@
 /* ── Top bar ──────────────────────────────────────────────────────────────── */
 .topbar { border-bottom-color: var(--border-subtle); }
 .conversation-head.topbar { height: var(--head-height); flex-basis: var(--head-height); padding: 0 10px; gap: 8px; background: var(--bg); justify-content: flex-start; }
+.rail-toggle { position: relative; }
+.rail-alert-dot {
+  position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--warning); box-shadow: 0 0 0 2px var(--bg); pointer-events: none;
+}
 
 /* ── .branch-pill ── */
 .branch-pill { background: var(--hover); border-color: transparent; font-family: var(--font-mono); }

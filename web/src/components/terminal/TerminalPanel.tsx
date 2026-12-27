@@ -68,21 +68,30 @@ export function TerminalPanel({ panel, shells, calls, onShow, onFix }: {
   onFix?: (call: ShellCall) => void;
 }) {
   const tr = useT();
-  const [active, setActive] = useState<string>(AGENT);
+  const [active, setActive] = useState<string>(() => (
+    shells.shells.find((item) => item.running)?.terminal_id ?? AGENT
+  ));
+  const picked = useRef(false);
   const [inputs, setInputs] = useState<Record<string, ShellInput>>({});
   const startDrag = useResizeDrag(panel);
   const current = shells.shells.find((item) => item.terminal_id === active);
   const tab = current ? active : AGENT;
   const runningCalls = calls.some((call) => call.phase === "running");
+  const selectTab = (next: string) => { picked.current = true; setActive(next); };
+  useEffect(() => {
+    if (picked.current || runningCalls || active !== AGENT) return;
+    const live = shells.shells.find((item) => item.running);
+    if (live) setActive(live.terminal_id);
+  }, [shells.shells, runningCalls, active]);
   const newShell = async () => {
     const shell = await shells.open();
-    if (shell) setActive(shell.terminal_id);
+    if (shell) selectTab(shell.terminal_id);
     return shell;
   };
   const runInShell = async (command: string) => {
     const target = current?.running ? current : await newShell();
     if (!target) return;
-    setActive(target.terminal_id);
+    selectTab(target.terminal_id);
     const id = target.terminal_id;
     setInputs((map) => ({ ...map, [id]: { text: `${command}\r`, request: (map[id]?.request ?? 0) + 1 } }));
   };
@@ -97,7 +106,7 @@ export function TerminalPanel({ panel, shells, calls, onShow, onFix }: {
   };
   const closeShell = async (item: UserShells["shells"][number]) => {
     if (!await mayCloseShell(item, tr)) return;
-    if (tab === item.terminal_id) setActive(AGENT);
+    if (tab === item.terminal_id) selectTab(AGENT);
     shells.close(item.terminal_id).catch(() => undefined);
   };
   return <section className={`terminal-panel${panel.collapsed ? " collapsed" : ""}${panel.maximized ? " max" : ""}`}
@@ -109,12 +118,12 @@ export function TerminalPanel({ panel, shells, calls, onShow, onFix }: {
     <header className="terminal-head">
       <div className="terminal-tabs" role="tablist" aria-label={tr("web.terminal.title")}>
         <button type="button" role="tab" aria-selected={tab === AGENT} className={`terminal-tab terminal-tab-name agent${tab === AGENT ? " on" : ""}`}
-          onClick={() => setActive(AGENT)}>
+          onClick={() => selectTab(AGENT)}>
           {runningCalls ? <span className="terminal-live" aria-hidden="true" /> : <Icon name="zap" size={12} />}
           <span>{tr("web.terminal.agent")}</span>{calls.length > 0 && <small>{calls.length}</small>}
         </button>
         {shells.shells.map((item) => <ShellTab key={item.terminal_id} title={item.title} running={item.running}
-          busy={item.busy} active={tab === item.terminal_id} onSelect={() => setActive(item.terminal_id)}
+          busy={item.busy} active={tab === item.terminal_id} onSelect={() => selectTab(item.terminal_id)}
           onRename={(title) => { shells.rename(item.terminal_id, title).catch(() => undefined); }}
           onClose={() => { closeShell(item).catch(() => undefined); }} />)}
         {shells.available && <button type="button" className="icon-button terminal-add" aria-label={tr("web.terminal.new_shell")}
