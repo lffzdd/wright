@@ -82,6 +82,19 @@ def _seed(manager, corpus: dict, project: str) -> dict[str, str]:
     return keys
 
 
+def _embed_all(service) -> None:
+    """The first use works through the store in the background; measure what comes after."""
+    from wright.application.memory.vectors import embedded_texts
+
+    texts = embedded_texts(service.list_facts(), service.list_episodes())
+    for _ in range(60):
+        service.vectors.closest("warm up", texts)
+        if len(service.store.list_vectors(service.vectors.model, list(texts))) == len(texts):
+            return
+        time.sleep(0.5)
+    raise RuntimeError("the embedding model did not answer")
+
+
 def run_case(data: dict, model: str) -> dict:
     from wright.application.composition.runtime import (
         RuntimeConfig,
@@ -101,6 +114,10 @@ def run_case(data: dict, model: str) -> dict:
         keys = _seed(manager, data["corpus"], project)
         if data.get("personal"):
             manager.enter_space(data["personal"])
+        if os.environ.get("WRIGHT_MEMORY_EMBEDDING_MODEL"):
+            if manager.service.vectors is None:
+                raise RuntimeError("the embedding model is not in use")
+            _embed_all(manager.service)
         selector = manager.service.selector
         passes: list[dict] = []
         select = selector.select
@@ -139,16 +156,28 @@ def run_case(data: dict, model: str) -> dict:
         shutdown_runtime(runtime)
 
 
-def isolated(data: dict, model: str, key: str, sign_in: SignIn | None) -> dict:
+def isolated(data: dict, model: str, key: str, sign_in: SignIn | None, embedding: tuple[str, str] = ("", "")) -> dict:
     with tempfile.TemporaryDirectory(prefix="wright-recall-") as root:
         if sign_in is not None:
             sign_in.copy_to(Path(root) / "home")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("WRIGHT_", "OPENAI_", "DEEPSEEK_"))}
         env.update(WRIGHT_HOME=str(Path(root) / "home"), WRIGHT_AUTO_TITLE="0", DEEPSEEK_API_KEY=key or "sk-offline")
+        if embedding[0]:
+            home = Path(root) / "home"
+            home.mkdir(exist_ok=True)
+            (home / "providers.json").write_text(json.dumps({"providers": {"siliconflow": {
+                "name": "SiliconFlow", "base_url": "https://api.siliconflow.cn/v1"}}}), encoding="utf-8")
+            env.update(WRIGHT_MEMORY_EMBEDDING_MODEL=embedding[0], SILICONFLOW_API_KEY=embedding[1])
         proc = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--worker", "--model", model],
                               input=json.dumps(data), cwd=root, env=env, capture_output=True, text=True,
                               timeout=600)
-        clean = (lambda text: text.replace(key, "[redacted]")) if key else (lambda text: text)
+        secrets = [secret for secret in (key, embedding[1]) if secret]
+
+        def clean(text: str) -> str:
+            for secret in secrets:
+                text = text.replace(secret, "[redacted]")
+            return text
+
         if proc.returncode:
             raise RuntimeError(clean(proc.stderr)[-800:])
         return json.loads(clean(proc.stdout.splitlines()[-1]))
@@ -163,6 +192,7 @@ def main() -> None:
     parser.add_argument("--file", type=Path, help="A blind case file instead of the repository cases")
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=6)
+    parser.add_argument("--embedding", default="", help="Also recall by meaning, such as siliconflow/BAAI/bge-m3")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.worker:
@@ -186,9 +216,13 @@ def main() -> None:
     else:
         from live_models import _key
         key = _key("DEEPSEEK_API_KEY")
+    embedding = ("", "")
+    if args.embedding:
+        from live_models import _key
+        embedding = (args.embedding, _key("SILICONFLOW_API_KEY"))
     revision, dirty = _revision()
     meta = {"cases_sha256": sha, "file": args.file.name if args.file else "repository", "model": args.model,
-            "runs": args.runs, "revision": revision, "src_dirty": dirty, "subset": bool(args.cases)}
+            "runs": args.runs, "embedding": args.embedding, "revision": revision, "src_dirty": dirty, "subset": bool(args.cases)}
     jobs = [(case, run) for case in cases for run in range(1, args.runs + 1)]
     failed = []
     with args.output.open("x", encoding="utf-8") as output, ThreadPoolExecutor(args.jobs) as pool:
@@ -196,7 +230,7 @@ def main() -> None:
         for case, run in jobs:
             # The selector sees the question and the store, never the expected keys.
             visible = {k: v for k, v in case.items() if k not in HIDDEN}
-            futures[pool.submit(isolated, {**visible, "corpus": suite["corpus"]}, args.model, key, sign_in)] = (
+            futures[pool.submit(isolated, {**visible, "corpus": suite["corpus"]}, args.model, key, sign_in, embedding)] = (
                 case["id"], run)
         for future in as_completed(futures):
             case_id, run = futures[future]

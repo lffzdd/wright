@@ -22,6 +22,7 @@
 ```bash
 mkdir -p .wright/evals/m2
 uv run python scripts/live_recall.py --live --model openai/gpt-6-luna --runs 3 --output .wright/evals/m2/dev.jsonl
+uv run python scripts/live_recall.py --live --model openai/gpt-6-luna --embedding siliconflow/BAAI/bge-m3 --runs 3 --output .wright/evals/m2/dev-vectors.jsonl
 uv run python scripts/recall_eval.py .wright/evals/m2/dev.jsonl > .wright/evals/m2/dev.report.json
 uv run python scripts/recall_eval.py --compare base.report.json cand.report.json
 ```
