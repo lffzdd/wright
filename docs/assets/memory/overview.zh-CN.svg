@@ -65,7 +65,7 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", 
 <g class="ic ep-i" transform="translate(580.8,308.8) scale(1.6)"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V3h6v1"/><path d="m8.5 10 1.5 1.5 2.5-2.5M8.5 16l1.5 1.5 2.5-2.5M14.5 10.5h1.5M14.5 16.5h1.5"/></g>
 <text x="652" y="322" class="big">记录</text>
 <text x="652" y="346" class="lead">这个回合保存</text>
-<text x="652" y="366" class="lead">为一段情景</text>
+<text x="652" y="366" class="lead">为一段经历</text>
 <circle class="ring" cx="300" cy="328" r="32"/>
 <g class="ic " transform="translate(280.8,308.8) scale(1.6)"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></g>
 <text x="248" y="322" class="big" text-anchor="end">提炼</text>
@@ -74,7 +74,7 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", 
 <circle class="fact-bg" cx="300" cy="200" r="32"/>
 <g class="ic fact-i" transform="translate(280.8,180.8) scale(1.6)"><ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></g>
 <text x="248" y="194" class="big" text-anchor="end">长期记忆</text>
-<text x="248" y="218" class="lead" text-anchor="end">事实、情景</text>
+<text x="248" y="218" class="lead" text-anchor="end">事实、经历</text>
 <text x="248" y="238" class="lead" text-anchor="end">和承诺</text>
 <circle class="ring" cx="470.0" cy="200" r="32"/>
 <g class="ic " transform="translate(450.8,180.8) scale(1.6)"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.6-4 3.6-6.3 7.5-6.3s6.9 2.3 7.5 6.3"/></g>

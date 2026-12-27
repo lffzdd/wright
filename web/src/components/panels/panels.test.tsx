@@ -3,11 +3,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Inspector } from "../inspector/Inspector";
 import type { ViewState } from "../../types";
 import { MemoryPage } from "./memory/MemoryPage";
+import type { MemoryTab } from "./memory/types";
 import { SkillsPage } from "./SkillsPage";
 import { SchedulesPage } from "./SchedulesPage";
 import { SearchDialog } from "./SearchDialog";
 import { SettingsPage } from "./SettingsPage";
 import { openPanel } from "../../testing/inspectorPanel";
+import { useState } from "react";
+
+function Memory({ projectId, start = "facts" }: { projectId: string | null; start?: MemoryTab }) {
+  const [tab, setTab] = useState<MemoryTab>(start);
+  return <MemoryPage projectId={projectId} tab={tab} onTab={setTab} />;
+}
 
 afterEach(() => {
   cleanup();
@@ -137,7 +144,7 @@ describe("workspace panels", () => {
         episodes: [], commitments: [], changes: [],
       }) };
     }));
-    render(<MemoryPage projectId="ws" />);
+    render(<Memory projectId="ws" />);
     expect(await screen.findByText("Answer in Chinese.")).toBeTruthy();
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/workspaces/ws/memory");
     expect(within(screen.getByRole("region", { name: "Always on" })).getByText("Answer in Chinese.")).toBeTruthy();
@@ -157,8 +164,38 @@ describe("workspace panels", () => {
     await vi.waitFor(() => expect(calls).toContain("POST /api/v1/workspaces/ws/memory/facts/f-2/confirm"));
   });
 
+  it("lets the reader confirm what the agent worked out on its own", async () => {
+    const calls: string[] = [];
+    const inferred = { kind: "fact", space_id: "repo:p", tier: "archived", status: "active", sensitivity: "none", origin: "agent_inferred", revision: 1 };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      return { ok: true, statusText: "OK", json: async () => ({
+        facts: [{ ...inferred, id: "f-1", content: "Production runs Python 3.10." }, { ...inferred, id: "f-2", content: "CI uses uv." }],
+        episodes: [], commitments: [],
+        changes: [{ id: 1, actor: "extractor", action: "create", target_id: "f-1", target_type: "fact" }],
+      }) };
+    }));
+    render(<Memory projectId="ws" />);
+    const late = (await screen.findByText("Production runs Python 3.10.")).closest("li") as HTMLElement;
+    expect(within(late).getByText("Added afterwards")).toBeTruthy();
+    expect(within(screen.getByText("CI uses uv.").closest("li") as HTMLElement).getByText("Agent inferred")).toBeTruthy();
+    fireEvent.click(within(late).getByRole("button", { name: "Confirm" }));
+    await vi.waitFor(() => expect(calls).toContain("POST /api/v1/workspaces/ws/memory/facts/f-1/confirm"));
+  });
+
+  it("opens on the kind it was asked for and says when that is saved and used", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true, statusText: "OK", json: async () => ({ facts: [], episodes: [], commitments: [], changes: [] }),
+    })));
+    render(<Memory projectId="ws" start="commitments" />);
+    expect((await screen.findByRole("tab", { name: /Commitments/ })).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("From a week before it is due, the agent brings it up.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "History" }));
+    expect(screen.queryByText("Saved")).toBeNull();
+  });
+
   it("explains that memory needs a workspace instead of showing an unusable form", () => {
-    render(<MemoryPage projectId={null} />);
+    render(<Memory projectId={null} />);
     expect(screen.getByText("No project is selected.")).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("tablist")).toBeNull();
@@ -173,7 +210,7 @@ describe("workspace panels", () => {
         episodes: [], commitments: [], changes: [],
       }) };
     }));
-    render(<MemoryPage projectId="ws" />);
+    render(<Memory projectId="ws" />);
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     const editor = screen.getByLabelText("Fact") as HTMLTextAreaElement;
     expect(editor.value).toBe("Use uv, never pip install globally.");
@@ -193,7 +230,7 @@ describe("workspace panels", () => {
           fields: [{ name: "tier", before: "indexed", after: "pinned" }], note: "", reverted: false, forgotten: false, undoable: true }],
       }) };
     }));
-    render(<MemoryPage projectId="ws" />);
+    render(<Memory projectId="ws" />);
     fireEvent.click(await screen.findByRole("tab", { name: "History" }));
     expect(screen.getByText("You edited a fact")).toBeTruthy();
     expect(screen.getByText("Indexed")).toBeTruthy();
@@ -208,7 +245,7 @@ describe("workspace panels", () => {
       if (init?.method === "POST") posts.push(JSON.parse(String(init.body)));
       return { ok: true, statusText: "OK", json: async () => ({ facts: [], episodes: [], commitments: [], changes: [] }) };
     }));
-    render(<MemoryPage projectId="ws" />);
+    render(<Memory projectId="ws" />);
     fireEvent.click(await screen.findByRole("tab", { name: /Commitments/ }));
     fireEvent.click(screen.getByRole("button", { name: "New commitment" }));
     fireEvent.change(screen.getByLabelText("Commitment"), { target: { value: "Rotate staging keys" } });

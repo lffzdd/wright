@@ -155,16 +155,16 @@ it("shows each indexed path, what the index holds, and no embedding key", async 
   expect(container.querySelector('[data-secret="SILICONFLOW_API_KEY"]')).toBeNull();
 });
 
-it("shows memory counts, storage directory, and jumps to MemoryPage", async () => {
+it("lists the kinds of memory with their counts and opens the page on one", async () => {
   stubApi();
   const openMemory = vi.fn();
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" onOpenMemory={openMemory} />);
   openSection("Memory");
 
-  expect(await screen.findByText("4 facts · 2 episodes · 1 open commitments")).toBeTruthy();
-  expect(screen.getByText("/home/.wright/memory")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Manage memories" }));
-  expect(openMemory).toHaveBeenCalledTimes(1);
+  expect(await screen.findByRole("button", { name: /^Facts.*4$/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Commitments.*1$/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^Episodes.*2$/ }));
+  expect(openMemory).toHaveBeenCalledWith("episodes");
 });
 
 it("jumps from the Skills switches to the skill files page", async () => {

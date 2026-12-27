@@ -30,7 +30,8 @@ export function ModelRolePicker({ label, value, empty, detail, overview, disable
       })));
     }
     if (!groups.length) items.push({ section: tr("web.models.no_available") });
-    if (overview) items.push("separator", {
+    // The provider list is on the Models page only.
+    if (overview && document.getElementById("settings-providers")) items.push("separator", {
       label: tr("web.settings.manage_models"), icon: <Icon name="sliders" size={15} />,
       onSelect: () => document.getElementById("settings-providers")?.scrollIntoView?.({ block: "start" }),
     });

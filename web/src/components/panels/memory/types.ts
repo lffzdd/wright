@@ -81,3 +81,6 @@ export type MemorySnapshot = {
 
 /** Runs one console action, shows progress or the error, then reloads. */
 export type RunAction = (action: () => Promise<unknown>) => Promise<boolean>;
+
+export type MemoryKind = "facts" | "episodes" | "commitments";
+export type MemoryTab = MemoryKind | "changes";

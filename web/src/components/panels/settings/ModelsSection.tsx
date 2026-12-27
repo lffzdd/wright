@@ -85,8 +85,15 @@ export function contextEntries(ctx: SectionContext): Entry[] {
   ]);
 }
 
+/** The row that picks the model of one role, for the sections that use it. */
+export function modelRoleEntry(ctx: SectionContext, key: string, group: string): Entry | null {
+  const overview = ctx.runtime.view?.models;
+  const main = resolveCatalogModel(overview, display(ctx.runtime.item("llm.model")?.value));
+  return roleEntry(ctx, key, overview, main, group, false);
+}
+
 function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | undefined,
-  main: ReturnType<typeof resolveCatalogModel>, group = "models"): Entry | null {
+  main: ReturnType<typeof resolveCatalogModel>, group = "models", showHint = true): Entry | null {
   const item = ctx.runtime.item(key);
   if (!item) return null;
   const { tr } = ctx;
@@ -105,7 +112,7 @@ function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | u
   if (key === "llm.fallback_model") empty = tr("web.models.no_fallback");
   if (key === "llm.review_model") empty = tr("web.models.small_of_provider");
   return ctx.row(key, {
-    advice, problem: overview?.problems?.[key], showMenu: false, resetInControl: Boolean(empty),
+    advice, problem: overview?.problems?.[key], showHint, showMenu: false, resetInControl: Boolean(empty),
     control: ({ label, stored, disabled, apply, actions }: ControlProps) => <ModelRolePicker
       label={label} value={display(stored ?? item.value)}
       empty={empty} detail={followsMain ? fastDefault || main?.name : undefined}

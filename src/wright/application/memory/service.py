@@ -750,9 +750,10 @@ class MemoryService:
         return updated
 
     def confirm_fact(self, fact_id: str) -> Fact:
-        """User action: accept a quarantined fact as their own."""
+        """User action: accept a quarantined or inferred fact as their own."""
         current = self.store.get_fact(fact_id)
-        if current is None or current.status != "quarantined":
+        inferred = current is not None and current.status == "active" and current.origin == "agent_inferred"
+        if current is None or not (inferred or current.status == "quarantined"):
             raise MemoryServiceError(f"{fact_id} is not waiting for confirmation")
         updated = current.evolve(
             status="active", origin="user_confirmed", tier="indexed",

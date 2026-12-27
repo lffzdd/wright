@@ -6,7 +6,7 @@ import { composerConnection, tabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
 import { consoleSettings, useDocumentStyle } from "./app/consoleSettings";
 import {
-  Inspector, MemoryPage, SchedulesPage, SearchDialog, SettingsPage, SkillsPage, usePartsAhead,
+  Inspector, MemoryPage, type MemoryTab, SchedulesPage, SearchDialog, SettingsPage, SkillsPage, usePartsAhead,
 } from "./app/parts";
 import { useAppearance } from "./app/useAppearance";
 import { useDefaultModel } from "./app/useDefaultModel";
@@ -78,6 +78,7 @@ export default function App() {
   const appearance = useAppearance();
   const [panel, setPanel] = useState<Panel>(null);
   const [page, setPage] = useState<Page>(null);
+  const [memoryTab, setMemoryTab] = useState<MemoryTab>("facts");
   const settings = useSettingsDialog();
   const openSettings = (section?: SectionId, trigger?: HTMLElement) => {
     settings.open(section, trigger);
@@ -299,7 +300,8 @@ export default function App() {
       {page ? <main className="conversation capability-main">
         <CapabilityTopbar railToggle={railToggle} sessionTitle={state ? headerTitle : undefined}
           onBack={() => setPage(null)} />
-        {page === "memory" && <MemoryPage projectId={selectedProjectId || null} onChanged={refreshCounts} />}
+        {page === "memory" && <MemoryPage projectId={selectedProjectId || null} onChanged={refreshCounts}
+          tab={memoryTab} onTab={setMemoryTab} />}
         {page === "skills" && <SkillsPage projectId={selectedProjectId || null} onChanged={refreshCounts} />}
         {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} openSession={openSession} onChanged={refreshCounts} />}
       </main> : <main className="conversation">
@@ -399,17 +401,15 @@ export default function App() {
     {panel === "search" && <SearchDialog sessionId={selected} projectId={state?.session.project_id || workspaceId.current || launchProject || null} previewFiles={!selected} close={() => setPanel(null)}
       openFile={(path) => { setPanel(null); openFileAt(path); }} openSession={openSession} openSettings={openSettings}
       sessions={sessions} newSession={() => { setPanel(null); startDraft(); list.remember(null); }} />}
-    {settings.mounted && <SettingsPage key={settings.generation} theme={appearance.themeChoice}
+    {settings.mounted && <SettingsPage key={settings.generation} theme={appearance.themeChoice} shown={settings.shown}
       onRuntimeSaved={runtimeSaved} onPermissionDefault={drafts.setDefaultPermission} liveMcp={liveMcp}
-      onConfigurationApplied={() => preferences.refreshConfiguration(selectedProjectId || null)}
+      onConfigurationApplied={() => preferences.refreshConfiguration(selectedProjectId || null)} save={savePreference}
       thoughtStyle={appearance.thoughtStyle} turnSteps={appearance.turnSteps} inspectorOpen={inspectorOpen}
-      save={savePreference} projectId={selectedProjectId || null} section={settings.section}
-      shown={settings.shown} onSection={settings.setSection} onClose={settings.close}
-      onOpenMemory={() => { settings.close(); setPage("memory"); setRailOpen(false); }}
-      onOpenSkills={() => { settings.close(); setPage("skills"); setRailOpen(false); }} />}
+      onSection={settings.setSection} projectId={selectedProjectId || null} section={settings.section}
+      onOpenMemory={(kind) => { settings.close(); setMemoryTab(kind); setPage("memory"); setRailOpen(false); }}
+      onOpenSkills={() => { settings.close(); setPage("skills"); setRailOpen(false); }} onClose={settings.close} />}
     {addingWorkspace && <AddWorkspaceDialog close={() => setAddingWorkspace(false)}
       register={async (path) => { await workspaces.registerWorkspace(path); await refreshSessions(); }} />}
-    <DialogHost />
-    <TooltipHost />
+    <DialogHost /><TooltipHost />
   </CodeWrapContext></div>;
 }
