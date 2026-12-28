@@ -47,3 +47,16 @@ it("offers a newer version at the foot of the sidebar, and nothing otherwise", a
   await Promise.resolve();
   expect(screen.queryByRole("button")).toBeNull();
 });
+
+it("leaves the update to the desktop app, and says when its page was opened instead", async () => {
+  const update = vi.fn().mockResolvedValue("page");
+  window.wrightDesktop = { platform: "darwin", pickFolder: vi.fn(), update, onFullScreen: vi.fn() };
+  fetcher.mockImplementation(() => reply({ ...RELEASE, url: "https://github.com/x", previous: "", in_app: true }));
+  render(<ReleaseCard />);
+  fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+  await screen.findByText(/Download it there and replace the app/);
+  expect(update).toHaveBeenCalledWith("https://github.com/x");
+  expect(fetcher).toHaveBeenCalledOnce();
+  delete window.wrightDesktop;
+});
