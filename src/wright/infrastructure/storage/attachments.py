@@ -106,6 +106,17 @@ def checked_image(data: bytes) -> bytes:
     return data
 
 
+def image_as(data: bytes, format: str) -> bytes:
+    """The picture as PNG, JPEG or WEBP; the same bytes when it already is."""
+    with _decoding(), Image.open(BytesIO(data)) as image:
+        if image.format == format:
+            return data
+        converted = image.convert("RGB") if format == "JPEG" else image
+        target = BytesIO()
+        converted.save(target, format, **({} if format == "PNG" else {"quality": 92}))
+        return target.getvalue()
+
+
 class AttachmentStore:
     """Own image bytes for one project; records remain owned by a session."""
 

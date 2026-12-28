@@ -28,6 +28,8 @@ class RuntimeServices:
     goal_clock: GoalClock | None = None
     # Managed artifact store; tool output images are registered here.
     artifact_store: Any = None
+    # What the person attached to the session's messages.
+    attachment_store: Any = None
     # Memory egress check (IEgressGuard); None when memory is not assembled.
     egress_guard: Any = None
     # What the instruction files that apply in a directory say; subagents are given it too.

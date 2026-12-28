@@ -7,7 +7,7 @@ import { Tag } from "../capability";
 import type { SecretsState } from "./resources";
 
 /**
- * Set, replace or remove one API key in ~/.wright/.env. The field is
+ * Set, replace or remove one API key in the system keychain or ~/.wright/.env. The field is
  * write-only and clears after each save. Saved provider keys have a masked preview.
  */
 export function SecretControl({ name, secrets, onChanged, inline = false, busy = false, onRecheck }: {
@@ -25,7 +25,7 @@ export function SecretControl({ name, secrets, onChanged, inline = false, busy =
   const [revealed, setRevealed] = useState(false);
   const secret = secrets.data?.secrets.find((item) => item.name === name);
   if (!secret) return null;
-  const { source, preview } = secret;
+  const { source, preview, unreadable } = secret;
   const recheck = onRecheck && <button type="button" className="button sbtn" disabled={busy} onClick={onRecheck}>
     <Icon name="retry" size={12} />{tr("web.providers.check_again")}
   </button>;
@@ -81,7 +81,9 @@ export function SecretControl({ name, secrets, onChanged, inline = false, busy =
   }
   return <span className={`secret-control${inline ? " saved" : ""}`}>
     {inline && <code className="prov-key-mask" aria-hidden="true">{preview ?? "••••••••"}</code>}
-    <Tag tone="ok">{tr("web.secret.saved")}</Tag>
+    {unreadable
+      ? <Tag tone="warning">{tr("web.secret.unreadable")}</Tag>
+      : <Tag tone="ok">{tr(source === "keychain" ? "web.secret.in_keychain" : "web.secret.in_file")}</Tag>}
     {recheck}
     <button type="button" className="text-button" disabled={busy} onClick={() => setEditing(true)}>{tr("web.secret.replace")}</button>
     <button type="button" className={inline ? "text-button danger" : "text-button"}

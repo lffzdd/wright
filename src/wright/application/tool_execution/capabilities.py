@@ -22,6 +22,8 @@ from ...domain.gateway.tool_capabilities import (
     SchedulingOperations,
     ToolCapabilities,
 )
+from ...domain.model.tool import ArtifactRef
+from ...utils.token_counter import tool_image_references
 from ..execution.agent_operations import AgentExecution
 from ..execution.identity import bind_identity
 from ..permission.service import PermissionService
@@ -145,7 +147,10 @@ def assemble_tool_capabilities(
             ),
             loop_registry=services.loop_registry if services is not None else None,
             artifacts=(
-                ArtifactOperations(register=services.artifact_store.register_bytes)
+                ArtifactOperations(
+                    register=services.artifact_store.register_bytes,
+                    recent=lambda count: _recent_images(session, services, count),
+                )
                 if services is not None and services.artifact_store is not None
                 else None
             ),
@@ -157,6 +162,21 @@ def assemble_tool_capabilities(
         permissions,
         services.egress_guard if services is not None else None,
     )
+
+
+def _recent_images(session: Session, services: RuntimeServices, count: int) -> list[bytes]:
+    found: list[bytes] = []
+    for record in reversed(session.message_records):
+        message = record.message
+        for attachment_id in reversed(message.get("attachments") or []):
+            attachment = session.attachments.get(attachment_id)
+            if attachment is not None and services.attachment_store is not None:
+                found.append(services.attachment_store.read_bytes(attachment))
+        for reference in reversed(tool_image_references(message)):
+            found.append(services.artifact_store.path_for(ArtifactRef(**reference)).read_bytes())
+        if len(found) >= count:
+            break
+    return found[:count][::-1]
 
 
 def _command_operations(resources: RuntimeResources | None) -> CommandOperations | None:

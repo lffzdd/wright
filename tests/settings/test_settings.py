@@ -36,6 +36,9 @@ _LEGACY = {
     "WRIGHT_KNOWLEDGE_ENABLED": ("knowledge.enabled", "1", True),
     "WRIGHT_KNOWLEDGE_PATHS": ("knowledge.paths", "docs,notes", ("docs", "notes")),
     "WRIGHT_KNOWLEDGE_EMBEDDING_MODEL": ("knowledge.embedding_model", "siliconflow/BAAI/bge-m3", "siliconflow/BAAI/bge-m3"),
+    "WRIGHT_KEY_STORAGE": ("keys.storage", "file", "file"),
+    "WRIGHT_IMAGE_MODEL": ("images.model", "siliconflow/Kwai-Kolors/Kolors", "siliconflow/Kwai-Kolors/Kolors"),
+    "WRIGHT_IMAGE_QUALITY": ("images.quality", "high", "high"),
     "WRIGHT_KNOWLEDGE_RERANK_MODEL": (
         "knowledge.rerank_model", "siliconflow/BAAI/bge-reranker-v2-m3", "siliconflow/BAAI/bge-reranker-v2-m3",
     ),
@@ -64,6 +67,8 @@ _LEGACY = {
     "WRIGHT_UI_FILE_EDITOR": ("ui.file_editor", "zed", "zed"),
     "WRIGHT_UI_REDUCE_MOTION": ("ui.reduce_motion", "1", True),
     "WRIGHT_UI_SHORTCUTS": ("ui.shortcuts", "settings=Mod+KeyG", ("settings=Mod+KeyG",)),
+    "WRIGHT_REMOTE_ENABLED": ("remote.enabled", "true", True),
+    "WRIGHT_REMOTE_RELAY": ("remote.relay", "https://relay.example.com", "https://relay.example.com"),
     "WRIGHT_SESSION_KEEP_RUNNING": ("session.keep_running", "false", False),
     "WRIGHT_SESSION_REPLY_LANGUAGE": ("session.reply_language", "en", "en"),
     "WRIGHT_LLM_MONTHLY_BUDGET": ("llm.monthly_budget", "50", 50),

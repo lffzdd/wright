@@ -233,6 +233,29 @@ def test_leaving_one_keeps_it_unless_nothing_was_asked(directory, main, model):
     settle(busy, working)
 
 
+@pytest.mark.parametrize("ended", ["leave_side", "delete_side"])
+def test_ending_one_that_is_still_being_opened(directory, main, monkeypatch, ended):
+    side = side_of(directory, main)
+    say(side, "why?")
+    directory.close(side.session_id)
+    held, go, assemble = threading.Event(), threading.Event(), directory._assemble
+
+    def slow(*args, **kwargs):
+        held.set()
+        assert go.wait(5)
+        return assemble(*args, **kwargs)
+
+    monkeypatch.setattr(directory, "_assemble", slow)
+    opening = threading.Thread(target=side_of, args=(directory, main, side.session_id))
+    opening.start()
+    assert held.wait(5)
+    threading.Timer(0.2, go.set).start()
+    getattr(directory, ended)(main.session_id, side.session_id)
+    opening.join(5)
+    assert directory.active(side.session_id) is None
+    assert directory.checkpoints.exists(side.session_id) is (ended == "leave_side")
+
+
 def test_it_never_gives_back_the_worktree_it_shares(directory):
     opened = directory.open(environment="worktree", interaction_broker=InteractionHub())
     root = opened.runtime.project_context.execution_root

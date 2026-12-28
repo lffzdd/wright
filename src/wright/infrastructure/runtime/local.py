@@ -432,7 +432,10 @@ class LocalExecutionBackend:
             return source.read()
 
     def write_text(self, path: ExecutionPath, content: str, *, encoding: str) -> None:
-        local, data = self._local(path), content.encode(encoding)
+        self.write_bytes(path, content.encode(encoding))
+
+    def write_bytes(self, path: ExecutionPath, data: bytes) -> None:
+        local = self._local(path)
         if _replace_file(local, data):
             return
         _write_all(_open_nofollow(local, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), data)

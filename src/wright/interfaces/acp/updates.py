@@ -38,7 +38,7 @@ _KINDS = {
 }
 _FILE_TOOLS = frozenset({"read", "edit", "write", "notebook_edit", "ls", "glob", "grep", "code_lookup"})
 _PATH_ARGUMENTS = ("file", "directory", "path")
-_SUBJECT_ARGUMENTS = ("symbol", "file", "pattern", "query", "url", "path", "directory", "question", "task", "name", "command_id")
+_SUBJECT_ARGUMENTS = ("symbol", "file", "pattern", "query", "url", "path", "directory", "question", "task", "name", "command_id", "prompt")
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 Json = dict[str, Any]

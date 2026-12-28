@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ...application.command.user_terminals import UserTerminals
+from ...application.composition.remote import RemoteHost
 from ...application.composition.settings import (
     chatgpt_service,
     load_settings,
@@ -23,6 +24,7 @@ from ...application.composition.settings import (
 )
 from ...application.composition.terminals import user_terminals
 from ...application.session.directory import SessionDirectoryError
+from ...application.session.sharing import release_name
 from ...core.true_paths import resolved
 from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import CALLBACK_PATH
@@ -38,6 +40,7 @@ from .auth import BootstrapAuth
 from .errors import error_detail
 from .local_page import FRAME_SOURCES, create_local_page_router
 from .page_proxy import PageProxies
+from .phone_notices import PhoneNotices
 from .routes import create_api_router
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 from .terminal_routes import create_terminal_router, handle_terminal_stream
@@ -262,6 +265,12 @@ def run_web(args: Any) -> None:
         in_use=lambda: bool(server.server_state.connections) or terminals.any_open(), end=end,
     )
 
+    phones = RemoteHost(
+        f"http://127.0.0.1:{listener.getsockname()[1]}", f"{auth.cookie_name}={auth.exchange(auth.bootstrap_token)}",
+        version=release_name(), look=PhoneNotices().look,
+    )
+    phones.start()
+
     def lose_terminal() -> None:
         home.unwound()
         keeper.begin()
@@ -280,6 +289,7 @@ def run_web(args: Any) -> None:
     except KeyboardInterrupt:
         # uvicorn has shut down cleanly and re-raised the signal it caught.
         pass
+    phones.close()
     keeper.close()
     if keep and home.can_leave and not home.lost and manager.has_schedules() and keep_schedules(project_root):
         print(t("background.schedules"))

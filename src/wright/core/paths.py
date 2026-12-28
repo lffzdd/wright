@@ -152,6 +152,11 @@ def project_permission_settings_path(workspace: Path) -> Path:
     return project_state_dir(workspace) / "permissions.json"
 
 
+def remote_dir() -> Path:
+    """The keys for reaching this computer from a phone, and the phones that may."""
+    return wright_home() / "remote"
+
+
 def user_preferences_path() -> Path:
     """Application preferences. Not project-scoped and not part of a session."""
     return wright_home() / "preferences.json"

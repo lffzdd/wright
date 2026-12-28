@@ -28,6 +28,7 @@ CREATE_PULL_REQUEST = "create_pull_request"
 BROWSER_OPEN = "browser_open"
 SUBMIT_RESULT = "submit_result"
 REPORT_FINDINGS = "report_findings"
+GENERATE_IMAGE = "generate_image"
 
 LEGACY_TOOL_NAMES: dict[str, str] = {
     "read_file": READ,
@@ -44,7 +45,7 @@ LEGACY_TOOL_NAMES: dict[str, str] = {
 # another name never applies, and the person is told so.
 BUILTIN_TOOL_NAMES = frozenset({
     "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "code_lookup", "cancel_agent", "cancel_schedule", "cancel_schedule_run", "commitment_create",
-    "commitment_update", "create_pull_request", "create_schedule", "edit", "get_agent", "get_agent_tree",
+    "commitment_update", "create_pull_request", "create_schedule", "edit", "generate_image", "get_agent", "get_agent_tree",
     "get_schedule", "get_schedule_run", "git_push", "glob", "grep", "http_request", "knowledge_search",
     "list_commands", "list_schedule_runs", "list_schedules", "load_skill", "ls", "manage_loop", "memory_forget",
     "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "notebook_edit", "pause_schedule", "read",
@@ -87,6 +88,7 @@ __all__ = [
     "CREATE_PULL_REQUEST",
     "EDIT",
     "FILE_CHANGE_TOOLS",
+    "GENERATE_IMAGE",
     "GIT_PUSH",
     "LEGACY_TOOL_NAMES",
     "LIST",

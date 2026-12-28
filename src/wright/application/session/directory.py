@@ -326,7 +326,9 @@ class SessionDirectory:
         request_lock = (
             self._request_lock(client_request_id) if client_request_id else nullcontext()
         )
-        with request_lock:
+        # Closing its tab or deleting it waits for this, and then finds it open.
+        side_lock = self._request_lock(resume) if resume and is_side_session(resume) else nullcontext()
+        with request_lock, side_lock:
             return self._open(
                 environment=environment,
                 model=model,
@@ -1021,6 +1023,10 @@ class SessionDirectory:
     def delete_side(self, session_id: str, side_id: str) -> None:
         """Forget one of its side conversations, if it is there. The directory they share stays as it is."""
         self._require_side(session_id, side_id)
+        with self._request_lock(side_id):
+            self._delete_side(side_id)
+
+    def _delete_side(self, side_id: str) -> None:
         self._close_side(side_id)
         if self.checkpoints.exists(side_id):
             with self._while_closed(side_id):
@@ -1030,13 +1036,14 @@ class SessionDirectory:
     def leave_side(self, session_id: str, side_id: str) -> None:
         """Nobody looks at it any more: it stops taking up memory, unless it still works. An empty one is forgotten."""
         self._require_side(session_id, side_id)
-        opened = self.active(side_id)
-        if opened is not None and (opened.attached or not opened.service.is_evictable()):
-            return
-        if any(item["session_id"] == side_id for item in self.side_sessions(session_id)):
-            self.close(side_id)
-        else:
-            self.delete_side(session_id, side_id)
+        with self._request_lock(side_id):
+            opened = self.active(side_id)
+            if opened is not None and (opened.attached or not opened.service.is_evictable()):
+                return
+            if any(item["session_id"] == side_id for item in self.side_sessions(session_id)):
+                self.close(side_id)
+            else:
+                self._delete_side(side_id)
 
     def _side_ids(self, session_id: str) -> list[str]:
         """All of them: saved ones, and those open that were not saved yet."""

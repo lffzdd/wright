@@ -34,6 +34,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from live_episodes import SignIn  # noqa: E402
 
+from wright.infrastructure.config.secret_store import UserSecretStore  # noqa: E402
+
 # The test provider's key variable; the vendor's own key is copied into it.
 LIVE_KEY_ENV = "WRIGHT_LIVE_API_KEY"
 
@@ -223,13 +225,7 @@ def _key(key_env: str) -> str:
     value = os.environ.get(key_env, "").strip()
     if value:
         return value
-    env_file = Path.home() / ".wright" / ".env"
-    if env_file.is_file():
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            name, _, raw = line.partition("=")
-            if name.strip() == key_env:
-                return raw.strip().strip("'\"")
-    return ""
+    return UserSecretStore().stored().get(key_env, "")
 
 
 def _prepare_home(home: Path, vendor: Vendor, protocol: str, sign_in: SignIn | None) -> None:

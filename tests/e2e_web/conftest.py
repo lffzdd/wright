@@ -46,6 +46,7 @@ class WebServer:
         ]
         self.env = {**os.environ, "FAKE_API_KEY": "sk-e2e", "OPENAI_MODEL": "fake-model",
                     "WRIGHT_HOME": str(root / "home"),
+                    "WRIGHT_KEY_STORAGE": "file",  # never the keychain of whoever runs this
                     # The console's terminals start this one: a personal zsh theme can take seconds to be ready.
                     "SHELL": "/bin/sh"}
         self.process: subprocess.Popen | None = None
@@ -129,16 +130,21 @@ def stack(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def page(stack):
+def driver():
     playwright_api = pytest.importorskip("playwright.sync_api")
-    with playwright_api.sync_playwright() as driver:
-        browser = driver.chromium.launch()
-        context = browser.new_context(viewport={"width": 1440, "height": 900})
-        tab = context.new_page()
-        tab.goto(stack.url)
-        tab.wait_for_timeout(2000)
-        yield tab
-        browser.close()
+    with playwright_api.sync_playwright() as started:
+        yield started
+
+
+@pytest.fixture(scope="module")
+def page(stack, driver):
+    browser = driver.chromium.launch()
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    tab = context.new_page()
+    tab.goto(stack.url)
+    tab.wait_for_timeout(2000)
+    yield tab
+    browser.close()
 
 
 class Console:

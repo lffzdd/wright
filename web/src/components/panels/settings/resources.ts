@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
 import type {
-  BackgroundView,
-  HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, PluginRow, ProjectHooksView, SettingScope,
+  BackgroundView, RemoteView,
+  HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, PluginRow, ProjectHooksView, SecretPlace,
+  SettingScope,
   SkillSwitchesView, UserBrowserView,
 } from "../../../types";
 import type { Run } from "./useRuntimeSettings";
@@ -66,6 +67,7 @@ export function useSecrets(run: Run) {
   return {
     ...resource,
     set: (name: string, value: string | null) => resource.apply(() => api.setSecret(name, value)),
+    move: (to: SecretPlace) => resource.apply(() => api.moveSecrets(to)),
   };
 }
 export type SecretsState = ReturnType<typeof useSecrets>;
@@ -115,6 +117,15 @@ export function useBackground(run: Run) {
   return {
     ...resource,
     change: (body: { running?: boolean; at_login?: boolean }) => resource.apply(() => api.changeBackground(body)),
+  };
+}
+
+export function useRemote(run: Run) {
+  const resource = useResource<RemoteView>(() => api.remote(), "remote", run);
+  return {
+    ...resource,
+    change: (body: Parameters<typeof api.changeRemote>[0]) => resource.apply(() => api.changeRemote(body)),
+    remove: (id: string) => resource.apply(() => api.removePhone(id)),
   };
 }
 

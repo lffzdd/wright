@@ -210,6 +210,9 @@ class AuthorizedExecution:
     def write_text(self, path: ExecutionPath, content: str, *, encoding: str) -> None:
         self._backend.write_text(self._target(path, "file_write"), content, encoding=encoding)
 
+    def write_bytes(self, path: ExecutionPath, data: bytes) -> None:
+        self._backend.write_bytes(self._target(path, "file_write"), data)
+
     def check_edit(
         self, path: ExecutionPath, before: str | None, after: str, *, cancelled: Callable[[], bool] = lambda: False,
     ) -> list[tuple[ExecutionPath, CodeProblem]]:

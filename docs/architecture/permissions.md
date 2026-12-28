@@ -304,6 +304,14 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 
 已知限制：浏览器进程本身不在 OS 沙箱里，页面隔离依赖浏览器自己的沙箱。
 
+### 图片模型
+
+`generate_image` 把描述和要修改的图片发给用户在设置里选的厂商（标记 `CHOSEN_PROVIDER`）。默认模式询问（`permission.image_model`）；`acceptEdits`、`auto` 和 `bypass` 下，只要读写的文件都在授权范围内就直接放行。读取和保存文件仍按文件规则检查。
+
+### 系统钥匙串
+
+存进钥匙串的 Key 和 `.env` 里的一样，不交给用户命令的环境变量。沙箱里的命令读不到钥匙串：Seatbelt 没有放行钥匙串服务（`tests/runtime/test_native_sandbox.py` 用一个临时的真实钥匙串检查），Linux 沙箱看不到 `/run` 里的 D-Bus。在沙箱外运行的命令以用户身份运行，可以读到，和 `.env` 一样。
+
 ### 用户自己的浏览器
 
 `browser_open` 的 `browser: user` 使用用户平时用的浏览器和登录。它和上面的浏览器分开管理（`application/browser/browsers.py` 决定用哪个，`user_browser.py` 管用户的这个），出口代理管不到它，所以限制放在两处：打开前逐个网站批准，之后每条调试消息都检查。
@@ -343,7 +351,7 @@ sandbox 模式的命令能写工作区，所以 Wright 在沙箱外读取工作�
 * 沙箱内不能写 `.git/config`、`.git/config.worktree` 和 `.git/hooks`，启动时已存在的子模块 gitdir 里的这三项同样只读（命令运行中新初始化的子模块不会再次匹配），所以沙箱内的 `git config` 和安装钩子会失败，`git add`、`git commit` 正常。沙箱内也不能重命名 `.git`。
 * Git 目录不在项目里时（worktree 的主仓库、子模块在父仓库里的目录、项目是大仓库的一个子文件夹），沙箱启动时由 `core/git.py` 的 `outside_git_folder` 找出来并允许写入，否则这些项目里无法提交。`.git` 是文件时，它指向的目录必须指回本项目才算数，因为能写项目的人都能写这个文件。主目录本身是仓库时不算。同样只有内容可写：上面三项、`.git` 文件和 worktree 的 `commondir`、`gitdir` 都只读。只对沙箱命令开放，文件工具照旧按项目外的路径处理。
 * 项目 `.env` 取自启动 Wright 时的项目（`--workspace` 或当前目录），之后在 Web 控制台打开的其他项目不会加载。它只提供 `OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_CONTEXT_LIMIT`、`OPENAI_MEMORY_MODEL` 和 `TAVILY_API_KEY`。其他设置（全部 `WRIGHT_*`）放在 `~/.wright/.env` 或真实环境变量。模型厂商（决定 Key 发往哪里）只能写在用户的 `~/.wright/providers.json`，项目无法添加，所以 `OPENAI_API_KEY` 只会发给 OpenAI。
-* `~/.wright` 下影响主机执行的文件属于保护范围：`.env`、`mcp.json`、`mcp_trust.json`、`hook_trust.json`、`skills`、`agents`、`memory`、`preferences.json`、`workspaces.json`、`backups`、`chatgpt`（登录信息）和 `run`（会话的 socket 和回合排队）。`worktrees` 不在其中，因为 worktree 会话以它为工作区。`skills` 只保护写入：技能自带的参考文件和脚本可以读取、在沙箱里运行（`AccessScope.extensions`），但任何授权都不能写。
+* `~/.wright` 下影响主机执行的文件属于保护范围：`.env`、`keychain.json`（钥匙串里有哪些 Key）、`mcp.json`、`mcp_trust.json`、`hook_trust.json`、`skills`、`agents`、`memory`、`preferences.json`、`workspaces.json`、`backups`、`chatgpt`（登录信息）、`remote`（手机访问的密钥和已配对的手机）和 `run`（会话的 socket 和回合排队）。`worktrees` 不在其中，因为 worktree 会话以它为工作区。`skills` 只保护写入：技能自带的参考文件和脚本可以读取、在沙箱里运行（`AccessScope.extensions`），但任何授权都不能写。
 * `pre_tool_use` 钩子失败时拒绝工具调用，其余事件的钩子失败只记录。
 
 macOS Seatbelt 的已知限制：`file-read-metadata` 全局开放，沙箱内可以 `stat` 工作区外的路径，得知文件是否存在及其大小，但不能列目录或读内容。收紧后经符号链接启动的运行时（uv、venv）无法启动，所以保留。Seatbelt 规则按路径生效，因此受保护路径的所有上级目录（到可写根为止）禁止重命名，这些目录本身的权限和时间戳也不能修改，其中的其他文件不受影响。

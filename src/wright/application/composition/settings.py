@@ -38,7 +38,7 @@ from ...infrastructure.config.permission_store import (
     default_settings_path,
 )
 from ...infrastructure.config.provider_store import JsonProviderConfigStore
-from ...infrastructure.config.secret_store import DotenvSecretStore
+from ...infrastructure.config.secret_store import DotenvSecretStore, UserSecretStore
 from ...infrastructure.config.settings_store import JsonSettingsStore
 from ...infrastructure.llm.model_listing import HttpModelLister
 from ...infrastructure.llm.models_dev import ModelsDevFetcher
@@ -111,7 +111,14 @@ def settings_service(project_root: Path | None) -> SettingsService:
 
 
 def secrets_service() -> SecretsService:
-    return SecretsService(DotenvSecretStore(), model_keys=_model_keys)
+    return SecretsService(UserSecretStore(prefer_keychain=_keys_go_to_keychain), model_keys=_model_keys)
+
+
+def _keys_go_to_keychain() -> bool:
+    try:
+        return settings_service(None).load().keys.storage != "file"
+    except SettingsError:
+        return True
 
 
 def project_hooks(project_root: Path) -> ProjectHooks:

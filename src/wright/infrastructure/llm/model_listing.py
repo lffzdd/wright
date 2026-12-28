@@ -24,6 +24,12 @@ _MAX_PAGES = 20
 # Fields an endpoint may use for a model's context window, by provider family.
 _WINDOW_KEYS = ("context_length", "context_window", "max_context_length", "max_input_tokens", "inputTokenLimit")
 _GOOGLE_HOST = "generativelanguage.googleapis.com"
+# Names such as "Kwai-Kolors/Kolors" do not tell what a model is for; SiliconFlow's list does when it is asked.
+_SILICONFLOW_HOSTS = frozenset({"api.siliconflow.cn", "api.siliconflow.com"})
+_SILICONFLOW_KINDS = (
+    ("other", {"type": "audio"}), ("other", {"type": "video"}), ("image", {"type": "image"}),
+    ("speech", {"sub_type": "text-to-speech"}), ("transcription", {"sub_type": "speech-to-text"}),
+)
 _ISO_DATE_PREFIX = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 # Ignore placeholder timestamps (0, 1, etc.) from local stubs; accept 2020-01-01 onward.
 _MIN_CREATED_EPOCH = 1_577_836_800
@@ -57,11 +63,15 @@ class HttpModelLister:
             if urlparse(provider.base_url).hostname == _GOOGLE_HOST:
                 # Google's OpenAI-compatible list leaves out the limits; its own list has them.
                 windows = {**_google_windows(client, provider.base_url, api_key), **windows}
+            kinds: dict[str, str] = {}
+            if urlparse(provider.base_url).hostname in _SILICONFLOW_HOSTS:
+                kinds = _siliconflow_kinds(client, url, headers)
         finally:
             if self._http is None:
                 client.close()
         # Preserve provider order; the directory sorts chat models by release date and version.
-        usable = [name for name in dict.fromkeys(names) if model_kind(name) != "other"][:_MAX_MODELS]
+        kinds = {name: kind for name, kind in ((name, kinds.get(name, model_kind(name))) for name in names) if kind != "other"}
+        usable = list(kinds)[:_MAX_MODELS]
         usable_windows = {name: windows[name] for name in usable if name in windows}
         usable_meta: dict[str, ModelMetadata] = {}
         for name in usable:
@@ -73,7 +83,7 @@ class HttpModelLister:
             )
             if not combined.is_empty():
                 usable_meta[name] = combined
-        return ModelNames(usable, usable_windows, usable_meta)
+        return ModelNames(usable, usable_windows, usable_meta, kinds)
 
 
 def _get(client: httpx.Client, url: str, headers: dict[str, str], params: dict[str, Any], label: str) -> Any:
@@ -89,6 +99,19 @@ def _get(client: httpx.Client, url: str, headers: dict[str, str], params: dict[s
         return response.json()
     except json.JSONDecodeError as exc:
         raise ModelListError(f"{label} returned a model list that is not JSON") from exc
+
+
+def _siliconflow_kinds(client: httpx.Client, url: str, headers: dict[str, str]) -> dict[str, str]:
+    """What the models are for; a question that fails leaves it to the names."""
+    kinds: dict[str, str] = {}
+    for kind, params in _SILICONFLOW_KINDS:
+        try:
+            found = _names(_get(client, url, headers, params, "SiliconFlow"))
+        except ModelListError:
+            continue
+        # A model of a kind Wright has no word for may still say in its name what it is.
+        kinds.update({name: model_kind(name) if kind == "other" and model_kind(name) != "chat" else kind for name in found})
+    return kinds
 
 
 def _google_windows(client: httpx.Client, base_url: str, api_key: str) -> dict[str, int]:

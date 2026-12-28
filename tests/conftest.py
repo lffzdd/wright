@@ -40,6 +40,14 @@ def isolated_permission_state(the_environment_stays_as_it_was, tmp_path, monkeyp
     monkeypatch.delenv("WRIGHT_PERMISSION_CONFIG", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def never_the_real_keychain(monkeypatch):
+    """Keys of a test go to its own ``.env``, unless it brings a keychain."""
+    from wright.infrastructure.config import keychain
+
+    monkeypatch.setattr(keychain, "system_keychain", lambda: None)
+
+
 @pytest.fixture
 def asks_first(monkeypatch):
     """New permission files start in ``default`` mode, for tests of the questions themselves."""

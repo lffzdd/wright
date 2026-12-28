@@ -149,6 +149,19 @@ class SessionChangeJournal:
             after_info=info,
         )
 
+    def note_bytes(self, absolute: Path, *, before: bytes | None, call_id: str, tool_name: str) -> None:
+        """A tool wrote a file that is not text. ``before`` is None for a new one."""
+        relative = self._relative(absolute)
+        if relative is None:
+            return
+        info = self._read_path(relative)
+        self._record_task(
+            relative, kind="add" if before is None else "modify", before=before, after=info.get("bytes"),
+            call_id=call_id, tool_name=tool_name,
+            before_info={"exists": before is not None, "mode": info.get("mode"), "sha256": _sha(before), "bytes": before},
+            after_info=info,
+        )
+
     def capture(self) -> dict[str, dict[str, Any]]:
         with self._lock:
             self.ensure_baseline()

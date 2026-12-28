@@ -916,3 +916,19 @@ checks = dict(
 print([name for name, passed in checks.items() if not passed], len(checks))
 """)
     assert code == 0 and output.strip() == "[] 11", output
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS Keychain")
+def test_a_command_cannot_ask_the_keychain(sandbox, tmp_path):
+    """Keys that Wright keeps there must not be one ``security`` command away."""
+    path = tmp_path / "test.keychain-db"
+    subprocess.run(["security", "create-keychain", "-p", "x", str(path)], check=True)
+    try:
+        subprocess.run(["security", "add-generic-password", "-a", "KEY", "-s", "Wright", "-w", "kept-value", str(path)], check=True)
+        ask = ["/usr/bin/security", "find-generic-password", "-a", "KEY", "-s", "Wright", "-w", str(path)]
+        assert subprocess.run(ask, capture_output=True, text=True).stdout.strip() == "kept-value"
+        _, output, _ = run_script(sandbox, f"import subprocess\ndone = subprocess.run({ask!r}, capture_output=True, text=True)\n"
+                                        "print('ended', done.returncode, done.stdout, done.stderr)")
+        assert "ended" in output and "ended 0" not in output and "kept-value" not in output
+    finally:
+        subprocess.run(["security", "delete-keychain", str(path)], check=False)

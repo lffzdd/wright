@@ -258,11 +258,14 @@ def test_http_lister_reads_openai_anthropic_and_chatgpt_shapes():
             return httpx.Response(401, json={})
         return httpx.Response(200, json={"data": [
             {"id": "gpt-x"}, {"id": "text-embedding-3-small"}, {"id": "models/gemini-y"}, {"id": "whisper-1"},
+            {"id": "omni-moderation-latest"},
         ]})
 
     lister = HttpModelLister(httpx.Client(transport=httpx.MockTransport(handler)))
     openai_like = ProviderSpec("p", "P", "https://api.example/v1/", "P_API_KEY")
-    assert lister.list_models(openai_like, api_key="k", protocol="chat") == ("gpt-x", "text-embedding-3-small", "gemini-y")
+    assert lister.list_models(openai_like, api_key="k", protocol="chat") == (
+        "gpt-x", "text-embedding-3-small", "gemini-y", "whisper-1",
+    )
     assert seen[-1].headers["authorization"] == "Bearer k"
     assert str(seen[-1].url) == "https://api.example/v1/models"
     anthropic = ProviderSpec("a", "A", "https://api.anthropic.com/v1/", "A_API_KEY")

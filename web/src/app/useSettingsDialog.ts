@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { onPhone, transport } from "../transport";
 import type { SectionId } from "../components/panels/settings/entries";
 
-export function useSettingsDialog() {
+/** `elsewhere` is called on a phone when a certain section is asked for: the settings are only on the computer. */
+export function useSettingsDialog(elsewhere: () => void) {
   const [section, setSection] = useState<SectionId>("general");
   const [shown, setShown] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -25,7 +27,15 @@ export function useSettingsDialog() {
     fallback?.focus({ preventScroll: true });
   }, [shown]);
 
+  const notThere = useRef(elsewhere);
+  notThere.current = elsewhere;
+
   const open = useCallback((next?: SectionId, trigger?: HTMLElement | null) => {
+    if (onPhone()) {
+      if (next) notThere.current();
+      else transport().aboutPhone?.();
+      return;
+    }
     if (next) setSection(next);
     if (openRef.current) return;
     window.clearTimeout(exitTimer.current);

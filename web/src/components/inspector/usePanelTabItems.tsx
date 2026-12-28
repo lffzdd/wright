@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { resolvedShortcut, type Shortcut } from "../../app/shortcuts";
 import { useT } from "../../i18n";
+import { onPhone } from "../../transport";
 import type { GitChange, UserTerminal } from "../../types";
 import type { useTerminalTabs } from "../terminal/useTerminalTabs";
 import type { SidePanels } from "../side/useSidePanels";
@@ -90,7 +91,8 @@ export function usePanelTabItems({
       label: tr("web.terminal.title"), icon: <Icon name="terminal" size={15} />, end: keys("terminal"),
       onSelect: openTerminal,
     }] : []),
-    page(tabs.show), aside(tabs.show), "separator",
+    // A local page is one of the computer; the phone cannot reach it.
+    ...(onPhone() ? [] : [page(tabs.show)]), aside(tabs.show), "separator",
     ...(terminal ? [open("agent", tabs.show)] : []), open("context", tabs.show), open("permissions", tabs.show),
   ];
   return { itemOf, add };

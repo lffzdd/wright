@@ -54,6 +54,7 @@ from .browser_routes import add_browser_routes
 from .errors import error_detail
 from .knowledge_routes import add_knowledge_routes
 from .plugin_routes import add_plugin_routes
+from .remote_routes import add_remote_routes
 
 Scope = Literal["user", "project"]
 
@@ -68,6 +69,10 @@ class SettingUpdateRequest(BaseModel):
 class SecretRequest(BaseModel):
     # null or empty removes the key.
     value: str | None = None
+
+
+class SecretMoveRequest(BaseModel):
+    to: Literal["keychain", "file"]
 
 
 class ModeRequest(BaseModel):
@@ -190,6 +195,7 @@ def add_settings_routes(
     add_plugin_routes(router, Depends(require))
     add_browser_routes(router, Depends(require))
     add_background_routes(router, Depends(require))
+    add_remote_routes(router, Depends(require))
 
 
 def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependency: Any) -> None:
@@ -423,6 +429,10 @@ def _add_user_routes(router: APIRouter, auth: Any) -> None:
             return secrets_service().set(name, body.value)
         except SettingsError as exc:
             raise _refused(exc) from exc
+
+    @router.post("/settings/secrets/move")
+    def move_secrets(body: SecretMoveRequest, _: None = auth) -> dict[str, Any]:
+        return secrets_service().move(body.to)
 
     @router.delete("/settings/secrets/{name}")
     def remove_secret(name: str, _: None = auth) -> dict[str, Any]:

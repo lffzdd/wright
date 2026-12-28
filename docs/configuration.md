@@ -9,7 +9,7 @@
 | `~/.wright/settings.json` | Personal defaults for new sessions |
 | `.wright/settings.json` in a project | Supported project preferences such as document search paths |
 | `~/.wright/AGENTS.md` | Your own [instructions](#give-standing-instructions) for every project |
-| `~/.wright/.env` | Provider credentials |
+| System keychain, or `~/.wright/.env` | [Provider keys](models.md#where-keys-are-kept) |
 | `~/.wright/providers.json` | [Provider endpoints](models.md) and model IDs |
 | `~/.wright/mcp.json` | [MCP servers](mcp.md) |
 | `~/.wright/skills/` | [Skills](skills.md) shared across projects |

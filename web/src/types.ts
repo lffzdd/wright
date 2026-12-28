@@ -770,6 +770,9 @@ export type ModelOverview = {
   templates: ProviderTemplate[];
   /** Knowledge-base models of ready providers, as provider/model. */
   embedding_models?: string[];
+  image_models?: string[];
+  /** The image models that offer a choice of quality. */
+  image_qualities?: Record<string, string[]>;
   rerank_models?: string[];
 };
 
@@ -810,10 +813,17 @@ export type RuntimeSettingsView = {
 };
 
 /** The source and optional masked preview of a locally saved provider key. */
-export type SecretSource = "file" | "env" | "missing";
+export type SecretPlace = "keychain" | "file";
+export type SecretSource = SecretPlace | "env" | "missing";
 export type SecretsView = {
   path: string;
-  secrets: Array<{ name: string; group: "models" | "search" | "knowledge"; source: SecretSource; preview?: string }>;
+  secrets: Array<{ name: string; group: "models" | "search" | "knowledge"; source: SecretSource; preview?: string; unreadable?: boolean }>;
+  /** Which keychain this system has; empty when it has none. */
+  keychain?: "macos" | "windows" | "linux" | "";
+  /** Where a key saved now goes. */
+  storage?: SecretPlace;
+  /** After a move: why keys stayed where they were. */
+  failed?: Record<string, string>;
 };
 
 export type PermissionRuleRow = {
@@ -925,6 +935,17 @@ export type McpServerRow = {
 };
 /** The console that runs without a terminal. */
 export type BackgroundView = { available: boolean; running: boolean; serves_this_page: boolean; at_login: boolean };
+/** Reaching this console from a phone, through a relay. */
+export type RemoteView = {
+  enabled: boolean;
+  relay: string;
+  has_password: boolean;
+  state: "off" | "connecting" | "connected" | "failed";
+  problem: string;
+  devices: { id: string; name: string; paired_at: number; seen_at: number; notifications: boolean }[];
+};
+/** `code` is the QR code of `url`, a row per entry with "1" for the dark squares. */
+export type PhoneInvitation = { url: string; expires_at: number; code: string[] };
 /** Wright's extension in the browsers the user works in. */
 export type UserBrowserView = {
   available: boolean;

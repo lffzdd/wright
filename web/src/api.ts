@@ -4,9 +4,10 @@ import type {
   ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HookRun, HooksView,
   KnowledgeSearchView, KnowledgeStatusView, KnowledgeWhere,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView,
-  BackgroundView,
+  BackgroundView, PhoneInvitation, RemoteView,
   Marketplace, PluginOutcome, PluginRow, ProjectHooksView, UserBrowserView, WorktreeSetupView, ProviderForm,
-  ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
+  ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretPlace,
+  SecretsView,
   SessionPanels, SessionSummary, SideSummary,
   SettingScope, SkillFileRow, SkillFileView,
   SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
@@ -15,6 +16,7 @@ import type {
 import { present } from "./i18n";
 import type { ThoughtStyle } from "./thoughtStyle";
 import type { TurnSteps } from "./turnSteps";
+import { transport } from "./transport";
 
 function sessionRead(id: string, resource: string, projectId?: string) {
   const path = `/api/v1/sessions/${id}/${resource}`;
@@ -34,7 +36,7 @@ async function readFailure(response: Response): Promise<{ message: string; lates
 }
 
 export async function json<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const response = await transport().request(path, {
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     ...init,
@@ -109,7 +111,7 @@ export const api = {
     body.append("where", where);
     body.append("name", name);
     body.append("file", file);
-    const response = await fetch(`${settingsPath(projectId)}/knowledge/files`, { method: "POST", credentials: "same-origin", body });
+    const response = await transport().request(`${settingsPath(projectId)}/knowledge/files`, { method: "POST", credentials: "same-origin", body });
     if (!response.ok) throw new Error((await readFailure(response)).message);
   },
   knowledgeSearch: (projectId: string | null, query: string, topK = 5) => json<KnowledgeSearchView>(
@@ -166,6 +168,7 @@ export const api = {
     `/api/v1/settings/providers/${encodeURIComponent(id)}/models`, { method: "POST", body: JSON.stringify({}) },
   ),
   // A null or empty value removes the key. The response never carries a value.
+  moveSecrets: (to: SecretPlace) => json<SecretsView>("/api/v1/settings/secrets/move", { method: "POST", body: JSON.stringify({ to }) }),
   setSecret: (name: string, value: string | null) => json<SecretsView>(`/api/v1/settings/secrets/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   permissionDefaults: (projectId: string | null) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions`),
   setReadOnlyCommands: (projectId: string | null, enabled: boolean) => json<PermissionDefaultsView>(
@@ -179,6 +182,12 @@ export const api = {
   removePermissionRule: (projectId: string | null, scope: string, id: string) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions/rules/${encodeURIComponent(scope)}/${encodeURIComponent(id)}`, { method: "DELETE" }),
   skillSwitches: (projectId: string | null) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills`),
   setSkillSwitch: (projectId: string | null, id: string, enabled: boolean) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
+  remote: () => json<RemoteView>("/api/v1/settings/remote"),
+  changeRemote: (body: { enabled?: boolean; relay?: string; password?: string }) =>
+    json<RemoteView>("/api/v1/settings/remote", { method: "PUT", body: JSON.stringify(body) }),
+  invitePhone: () => json<PhoneInvitation>("/api/v1/settings/remote/invitation", { method: "POST" }),
+  removePhone: (id: string) => json<RemoteView>(
+    `/api/v1/settings/remote/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   background: () => json<BackgroundView>("/api/v1/settings/background"),
   changeBackground: (body: { running?: boolean; at_login?: boolean }) =>
     json<BackgroundView>("/api/v1/settings/background", { method: "PUT", body: JSON.stringify(body) }),
@@ -264,7 +273,7 @@ export const api = {
   uploadAttachment: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);
-    const response = await fetch(`/api/v1/sessions/${id}/attachments`, { method: "POST", credentials: "same-origin", body });
+    const response = await transport().request(`/api/v1/sessions/${id}/attachments`, { method: "POST", credentials: "same-origin", body });
     if (!response.ok) throw new Error((await readFailure(response)).message);
     return response.json();
   },
@@ -402,7 +411,7 @@ export const api = {
   uploadDocument: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);
-    const response = await fetch(`/api/v1/sessions/${id}/documents`, { method: "POST", credentials: "same-origin", body });
+    const response = await transport().request(`/api/v1/sessions/${id}/documents`, { method: "POST", credentials: "same-origin", body });
     if (!response.ok) throw new Error((await readFailure(response)).message);
     return response.json() as Promise<{ id: string; filename: string }>;
   },

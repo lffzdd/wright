@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any, Literal
 
 from ...common.errors import coded
+from .llm.image_models import IMAGE_QUALITIES
 from .llm.model_names import EFFORT_LEVELS
 
 SettingScope = Literal["user", "project"]
@@ -203,6 +204,22 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
                     "Empty keeps the merged ranking.",
     ),
     SettingSpec(
+        "keys.storage", "choice", "keychain", env=("WRIGHT_KEY_STORAGE",), choices=("keychain", "file"),
+        description="Where API keys saved in the settings go: the system keychain, or ~/.wright/.env. "
+                    "Without a keychain they go to the file either way.",
+    ),
+    # Not project_safe: descriptions and images go to the provider, which bills for them.
+    SettingSpec(
+        "images.model", "str", "", env=("WRIGHT_IMAGE_MODEL",),
+        description="Image model (provider/model) for generate_image. Descriptions and images to change are sent to its "
+                    "provider. Empty means the agent cannot make images.",
+    ),
+    SettingSpec(
+        "images.quality", "choice", "auto", env=("WRIGHT_IMAGE_QUALITY",), choices=IMAGE_QUALITIES,
+        description="Quality of generated images, for models that offer it. Higher is slower and costs more; "
+                    "auto leaves it to the provider.",
+    ),
+    SettingSpec(
         "tools.web_search", "choice", "auto", env=("WRIGHT_SEARCH_PROVIDER",),
         choices=("auto", "tavily", "brave", "off"),
         description="Search provider for web_search; auto uses the first one with a key, off removes the tool.",
@@ -275,6 +292,10 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
                 description="Preferred language for Agent replies."),
     SettingSpec("session.keep_running", "bool", True, env=("WRIGHT_SESSION_KEEP_RUNNING",),
                 description="Go on with unfinished work, the Web console and schedules after the terminal is closed."),
+    SettingSpec("remote.enabled", "bool", False, env=("WRIGHT_REMOTE_ENABLED",), fail_closed=True,
+                description="Let paired phones reach the Web console through the relay."),
+    SettingSpec("remote.relay", "str", "", env=("WRIGHT_REMOTE_RELAY",), fail_closed=True,
+                description="Address of the relay that phones use, such as https://wright.example.com."),
     SettingSpec("llm.monthly_budget", "int", 0, env=("WRIGHT_LLM_MONTHLY_BUDGET",), minimum=0, fail_closed=True,
                 description="Global monthly model budget in USD. Zero disables the cap."),
     SettingSpec("llm.budget_alert", "bool", True, env=("WRIGHT_LLM_BUDGET_ALERT",), description="Show a reminder at 80 percent of the configured budget."),
@@ -362,6 +383,12 @@ class SessionSettings:
 
 
 @dataclass(frozen=True)
+class RemoteSettings:
+    enabled: bool = False
+    relay: str = ""
+
+
+@dataclass(frozen=True)
 class SkillsSettings:
     disabled: tuple[str, ...] = ()
 
@@ -386,6 +413,17 @@ class KnowledgeSettings:
     paths: tuple[str, ...] = ("docs", "README.md")
     embedding_model: str = ""
     rerank_model: str = ""
+
+
+@dataclass(frozen=True)
+class KeysSettings:
+    storage: str = "keychain"
+
+
+@dataclass(frozen=True)
+class ImagesSettings:
+    model: str = ""
+    quality: str = "auto"
 
 
 @dataclass(frozen=True)
@@ -448,10 +486,13 @@ class UiSettings:
 _SECTIONS: Mapping[str, type] = {
     "llm": LlmSettings,
     "session": SessionSettings,
+    "remote": RemoteSettings,
     "skills": SkillsSettings,
     "memory": MemorySettings,
     "logging": LoggingSettings,
     "knowledge": KnowledgeSettings,
+    "keys": KeysSettings,
+    "images": ImagesSettings,
     "tools": ToolsSettings,
     "mcp": McpSettings,
     "sandbox": SandboxSettings,
@@ -470,10 +511,13 @@ class WrightSettings:
 
     llm: LlmSettings = field(default_factory=LlmSettings)
     session: SessionSettings = field(default_factory=SessionSettings)
+    remote: RemoteSettings = field(default_factory=RemoteSettings)
     skills: SkillsSettings = field(default_factory=SkillsSettings)
     memory: MemorySettings = field(default_factory=MemorySettings)
     logging: LoggingSettings = field(default_factory=LoggingSettings)
     knowledge: KnowledgeSettings = field(default_factory=KnowledgeSettings)
+    keys: KeysSettings = field(default_factory=KeysSettings)
+    images: ImagesSettings = field(default_factory=ImagesSettings)
     tools: ToolsSettings = field(default_factory=ToolsSettings)
     mcp: McpSettings = field(default_factory=McpSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
@@ -523,6 +567,8 @@ __all__ = [
     "SETTING_SPECS",
     "SPECS_BY_KEY",
     "HooksSettings",
+    "ImagesSettings",
+    "KeysSettings",
     "KnowledgeSettings",
     "LlmSettings",
     "LoggingSettings",

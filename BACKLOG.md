@@ -142,6 +142,15 @@
 - 什么时候做：正式对外发布时。上架后扩展 ID 会变，要一起改 `extension_setup.py` 的 `EXTENSION_ID`
 - 相关：`src/wright/infrastructure/browser/extension/`、`docs/architecture/permissions.md`（“用户自己的浏览器”）
 
+## 用手机访问
+
+### 真手机和真服务器还没走过
+
+- 现状：配对、发消息、审批、断线重连和撤销在本机用 Chromium 和 WebKit 走通，通知只用 Chromium 模拟推送。`deploy/relay` 没有在真服务器上跑过。
+- 为什么没做：要一台服务器、一个域名和一部手机；iPhone 模拟器要先装好 Xcode。
+- 什么时候做：有域名和服务器时。用流量走一遍同样的流程，确认锁屏通知，并确认添加到主屏幕时 iOS 保留了地址里 `#` 后面的部分（不保留时要在主屏幕上的页面里粘贴地址）。
+- 相关：`docs/architecture/phone-access.md`
+
 ## 后台运行
 
 ### Windows 上关掉窗口仍会中断工作
@@ -234,6 +243,18 @@
 - 相关：`src/wright/infrastructure/storage/plugin_files.py`、`src/wright/infrastructure/storage/marketplaces.py`
 
 ## 模型厂商
+
+### OpenAI、Google 和阿里的图片接口没有用真实 Key 测过
+- 现状：请求格式按各家文档写，用模拟的回复测过。硅基流动的生成和改图用真实请求测过
+- 为什么没做：没有 OpenAI 和阿里的 Key；Google 的免费额度每天是 0 张
+- 什么时候做：有对应的 Key 时，各生成一张、改一张
+- 相关：`src/wright/infrastructure/llm/image_api.py`
+
+### Windows 和 Linux 的系统钥匙串没有在真机上用过
+- 现状：macOS 用真实钥匙串测过。Windows 和 Linux 通过 `keyring` 库，只用替身测过；失败时退回文件，Key 不会丢
+- 为什么没做：手头没有这两种桌面系统
+- 什么时候做：有 Windows 或 Linux 桌面时，存一个 Key、重启、再搬回文件
+- 相关：`src/wright/infrastructure/config/keychain.py`
 
 ### 知识库不能读表格和幻灯片，也不能收录整个文档站
 - 现状：能读 PDF、Word（.docx）、HTML 和纯文本。Excel、PPT、旧 .doc 会提示“不是文档”；添加网址只保存那一页

@@ -49,6 +49,8 @@ class ArtifactOperations:
     """Store tool output bytes (images) so the next model request can show them."""
 
     register: Callable[..., Any]
+    # The newest images of the conversation, attached or made by tools; oldest first, fewer when there are fewer.
+    recent: Callable[[int], list[bytes]] | None = None
 
 
 @dataclass(frozen=True)

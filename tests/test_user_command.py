@@ -198,7 +198,7 @@ def _recovered(tmp_path) -> list[dict]:
 def test_the_environment_is_the_persons_without_wrights_keys(monkeypatch):
     stored = {"OPENAI_API_KEY": "from-wright", "OTHER_KEY": "from-wright"}
     monkeypatch.setattr(
-        "wright.infrastructure.runtime.host.DotenvSecretStore", lambda: SimpleNamespace(stored=lambda: stored),
+        "wright.infrastructure.runtime.host.UserSecretStore", lambda: SimpleNamespace(stored=lambda: stored),
     )
     monkeypatch.setenv("OPENAI_API_KEY", "from-wright")
     monkeypatch.setenv("OTHER_KEY", "their own")
