@@ -33,6 +33,15 @@
 .work-made-of:hover .work-chip.act { color: var(--text); }
 .welcome-pane .sug > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
+.work-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 640px; margin-bottom: 20px; }
+.work-picker > button { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); color: var(--text); font: 400 13.5px var(--font-sans); text-align: left; cursor: pointer; }
+.work-picker > button:hover { border-color: var(--border-strong); }
+.work-picker > .own { border-style: dashed; background: none; }
+.work-picker span:last-child { display: grid; gap: 2px; min-width: 0; }
+.work-picker b { font-weight: 500; }
+.work-picker small { color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+@media (max-width: 620px) { .work-picker { grid-template-columns: 1fr; } }
+
 .workbench-body { container: bench / inline-size; display: flex; flex: 1; min-height: 0; }
 .work-build { flex: 1 1 58%; min-width: 0; overflow: auto; padding: 20px 24px 40px; }
 .work-try { display: flex; flex: 1 1 42%; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); }
@@ -81,6 +90,16 @@
 .work-schedule-open b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .work-schedule-open span { flex: none; color: var(--text-2); }
 .schedule-work { display: inline-flex; align-items: center; gap: 5px; }
+
+.work-schedules > .cap-form { margin-top: 8px; }
+.shared-work { display: grid; gap: 12px; max-height: 60vh; overflow: auto; }
+.shared-work h3 { margin: 4px 0 0; color: var(--text-2); font-size: var(--text-sm); font-weight: 500; }
+.shared-work section { display: grid; gap: 10px; }
+.shared-work header { display: flex; align-items: center; gap: 10px; }
+.shared-work header > div { display: grid; min-width: 0; font-size: 13px; }
+.shared-work header span { color: var(--text-2); }
+.shared-blocks { display: flex; flex-wrap: wrap; gap: 5px; }
+.shared-work pre { max-height: 220px; margin: 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-main); color: var(--text); font: 400 13px/1.6 var(--font-sans); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {
   .workbench-body { flex-direction: column; overflow: auto; }

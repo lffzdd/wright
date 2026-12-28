@@ -26,11 +26,13 @@ function ConnectModel({ onConnect }: { onConnect?: () => void }) {
 /** The new-session screen: starters, where the work runs, and the first prompt. Nothing is created until it is sent. */
 export function WelcomePane({
   draftKey, draft, updateDraft, projectName, railToggle, branchChip, git, workLabel, composer, view, effort, work,
-  onEditWork,
+  onEditWork, picker,
 }: {
   /** Who will answer. */
   work: Work;
   onEditWork?: () => void;
+  /** Stands in for the work until one was chosen for the first time. */
+  picker?: ReactNode;
   draftKey: string;
   draft: Draft;
   updateDraft: ComposerProps["updateDraft"];
@@ -70,10 +72,10 @@ export function WelcomePane({
       <div className="conversation-scroll">
         <div className="conversation-main">
           <div className="timeline welcome-pane empty">
-            <WorkFront work={work} projectName={projectName} onEdit={onEditWork} />
+            {picker || <WorkFront work={work} projectName={projectName} onEdit={onEditWork} />}
             {composer.modelOverview && !chosen && !composer.models?.length
               ? <ConnectModel onConnect={composer.onManageModels} />
-              : <WorkStarters work={work} onPick={applyStarter} />}
+              : !picker && <WorkStarters work={work} onPick={applyStarter} />}
             <EnvironmentChoice sessionId={draftKey} draft={draft} updateDraft={updateDraft}
               git={git} workLabel={workLabel} setup={setup} />
           </div>

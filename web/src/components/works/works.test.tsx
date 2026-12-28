@@ -4,8 +4,10 @@ import { api } from "../../api";
 import type { DraftPolicy } from "../../app/useDrafts";
 import { useWorks } from "../../app/useWorks";
 import type { Work } from "../../types";
+import { SharedWorkView } from "./SharedWorkView";
 import { InstructionsBrick, StartersEditor } from "./WorkCard";
 import { fromBoard } from "./workBricks";
+import { WorkPicker } from "./WorkPicker";
 import { WorkSchedules } from "./WorkSchedules";
 import { WorksNav } from "./WorksNav";
 
@@ -106,4 +108,23 @@ it("lists when a work starts by itself, and adds a time for it", async () => {
   fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Review it" } });
   fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
   await waitFor(() => expect(create).toHaveBeenCalledWith("p", expect.objectContaining({ name: "Daily", work: "review" })));
+});
+
+it("shows what a file brings before the work is added", () => {
+  const { container } = render(<SharedWorkView shared={{
+    work: { ...review, name: "Lead", instructions: "Ask others." }, includes: [review], missing: ["nowhere"],
+  }} />);
+  expect([...container.querySelectorAll("pre")].map((item) => item.textContent)).toEqual(["Ask others.", "Be strict."]);
+  expect(screen.getAllByText("Task plan").length + screen.getAllByText(/nowhere/).length).toBe(3);
+});
+
+it("asks which work to begin with until one was chosen", async () => {
+  vi.spyOn(api, "works").mockResolvedValue({ works: [review] });
+  const { result } = renderHook(() => useWorks(true, vi.fn()));
+  await waitFor(() => expect(result.current.works).toHaveLength(2));
+  expect(result.current.first).toBe(true);
+  render(<WorkPicker works={result.current.works} onStart={(id) => result.current.choose(id)} />);
+  fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
+  await waitFor(() => expect(result.current.current.id).toBe("review"));
+  expect(result.current.first).toBe(false);
 });

@@ -13,11 +13,16 @@ function lastWork(): string {
   try { return localStorage.getItem(LAST_WORK) || DEFAULT_WORK; } catch { return DEFAULT_WORK; }
 }
 
+function neverChose(): boolean {
+  try { return !localStorage.getItem(LAST_WORK); } catch { return false; }
+}
+
 /** The works, and the one a new conversation starts with: the one used last. */
 export function useWorks(booted: boolean, onError: (error: unknown) => void) {
   const tr = useT();
   const [saved, setSaved] = useState<Work[]>([]);
   const [chosen, setChosen] = useState(lastWork);
+  const [first, setFirst] = useState(neverChose);
   /** The one on the workbench. */
   const [editing, setEditing] = useState(DEFAULT_WORK);
   const [saving, setSaving] = useState(0);
@@ -42,12 +47,15 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
 
   const choose = (id: string) => {
     setChosen(id);
+    setFirst(false);
     try { localStorage.setItem(LAST_WORK, id); } catch { /* storage unavailable */ }
   };
   const put = (work: Work) => setSaved((now) => (
     now.some(({ id }) => id === work.id) ? now.map((item) => item.id === work.id ? work : item) : [...now, work]
   ));
   return {
+    /** Nothing was ever chosen in this browser. */
+    first,
     works, current, find, choose, reload, editing, edit: setEditing, saving: saving > 0, setTrial,
     withoutTrial: (sessions: SessionSummary[]) => sessions.filter(({ session_id }) => session_id !== trial),
     /** Which one the main area is about; empty while it is a conversation. */
@@ -79,6 +87,12 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
         put(work);
         return work;
       } catch (error) { onError(error); return null; }
+    },
+    /** Adds the work of a file that was looked at. */
+    take: async (text: string): Promise<string> => {
+      const { works: all, id } = await api.importWork(text);
+      setSaved(all);
+      return id;
     },
     remove: async (id: string) => {
       try { setSaved((await api.deleteWork(id)).works); } catch (error) { onError(error); }

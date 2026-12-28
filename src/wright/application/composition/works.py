@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
@@ -21,8 +22,9 @@ from ...domain.model.work import (
     Work,
     WorkError,
 )
-from ...infrastructure.storage.works import FileWorks
+from ...infrastructure.storage.works import FileWorks, parse_shared, write_shared
 from ...utils.token_counter import estimate_tokens
+from .work_agents import fitted_works
 
 _ORDER = ("coding", "ask", "review", "writing")
 
@@ -73,6 +75,52 @@ class WorkSettings:
             return _view(self._works.save(_changed(before, values)))
         except WorkError as exc:
             raise coded(exc, "error.work", reason=str(exc)) from exc
+
+    def share(self, work_id: str) -> dict[str, str]:
+        """The work as one file to give to someone."""
+        try:
+            work = self._works.get(work_id)
+        except WorkError as exc:
+            raise coded(exc, "error.work", reason=str(exc)) from exc
+        # Everyone has those that come with Wright, as long as they are as they came.
+        own = [item for item in fitted_works(self._works, work) if not item.builtin or item.changed]
+        file_name = re.sub(r"[^\w -]+", "_", work.name).strip() or work.id
+        return {"file_name": f"{file_name}.md", "text": write_shared(work, own)}
+
+    def _shared(self, text: str) -> tuple[Work, tuple[Work, ...], list[str]]:
+        """The work in a file, the ones that come with it, and the ids of those that are nowhere to be found."""
+        work, included = parse_shared(text)
+        known = {item.id for item in included} | {item.id for item in self._works.all() if item.builtin}
+        missing = [item for item in work.works if item not in known]
+        return replace(work, works=tuple(item for item in work.works if item in known)), included, missing
+
+    def read_shared(self, text: str) -> dict[str, Any]:
+        """What a file would bring, to look at before it is taken in."""
+        try:
+            work, included, missing = self._shared(text)
+        except WorkError as exc:
+            raise coded(exc, "error.work", reason=str(exc)) from exc
+        return {"work": _view(work), "includes": [_view(item) for item in included], "missing": missing}
+
+    def take_shared(self, text: str) -> dict[str, Any]:
+        """Add the work in a file. It never takes the place of one that is there."""
+        try:
+            work, included, _ = self._shared(text)
+            there = self._works.all()
+            taken = {item.id for item in there} | {DEFAULT_WORK}
+            named: dict[str, str] = {}
+            for item in included:
+                # The same one again, as when two works that share it are taken in.
+                same = next((old.id for old in there if replace(item, id=old.id, builtin=old.builtin, changed=old.changed) == old), "")
+                named[item.id] = same or _new_id(item.name, taken)
+                taken.add(named[item.id])
+                if not same:
+                    self._works.save(replace(item, id=named[item.id]))
+            fitted = tuple(named.get(item, item) for item in work.works)
+            made = self._works.save(replace(work, id=_new_id(work.name, taken), works=fitted))
+        except WorkError as exc:
+            raise coded(exc, "error.work", reason=str(exc)) from exc
+        return {**self.describe(), "id": made.id}
 
     def delete(self, work_id: str) -> dict[str, Any]:
         self._works.delete(work_id)

@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { api } from "../../api";
+import { downloadText } from "../../app/browser";
 import type { useDrafts } from "../../app/useDrafts";
 import { DEFAULT_WORK, type Works } from "../../app/useWorks";
 import { useT } from "../../i18n";
@@ -62,7 +64,7 @@ export function Workbench({
       {own && <span className="hint" role="status" data-tip={tr("web.work.autosave")}>
         {tr(works.saving ? "web.work.saving" : "web.work.saved")}</span>}
       <span className="spacer" />
-      <WorkMenu work={work} works={works} onGone={() => works.edit(DEFAULT_WORK)} />
+      <WorkMenu work={work} works={works} onError={onError} onGone={() => works.edit(DEFAULT_WORK)} />
       <button type="button" className="button primary" onClick={() => onStart(work.id)}>{tr("web.work.use")}</button>
     </header>
     <div className="workbench-body">
@@ -93,7 +95,9 @@ function ModelBrick({ work, settings, onModel }: {
     onChange={onModel} title={tr("web.block.model")} />;
 }
 
-function WorkMenu({ work, works, onGone }: { work: Work; works: Works; onGone: () => void }) {
+function WorkMenu({ work, works, onGone, onError }: {
+  work: Work; works: Works; onGone: () => void; onError: (error: unknown) => void;
+}) {
   const tr = useT();
   const copy = async () => {
     const { description, icon, color, instructions, model, effort, blocks, works: fitted, starters } = work;
@@ -101,6 +105,12 @@ function WorkMenu({ work, works, onGone }: { work: Work; works: Works; onGone: (
     const values = { name, description, icon, color, instructions, model, effort, blocks, works: fitted, starters };
     const made = await works.create(values);
     if (made) works.edit(made.id);
+  };
+  const share = async () => {
+    try {
+      const file = await api.shareWork(work.id);
+      downloadText(file.file_name, file.text);
+    } catch (error) { onError(error); }
   };
   const reset = async () => {
     const title = `${tr("web.work.reset")}?`;
@@ -116,6 +126,8 @@ function WorkMenu({ work, works, onGone }: { work: Work; works: Works; onGone: (
   };
   const items: MenuEntry[] = [
     { label: tr("web.work.copy"), icon: <Icon name="copy" size={14} />, onSelect: () => { void copy(); } },
+    ...(work.id === DEFAULT_WORK ? [] : [{ label: tr("web.work.export"), icon: <Icon name="download" size={14} />,
+      onSelect: () => { void share(); } }]),
     ...(work.changed && work.builtin ? [{ label: tr("web.work.reset"), icon: <Icon name="retry" size={14} />,
       onSelect: () => { void reset(); } }] : []),
     ...(work.builtin ? [] : [{ label: tr("web.work.delete"), icon: <Icon name="trash" size={14} />, danger: true,

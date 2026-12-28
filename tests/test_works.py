@@ -112,3 +112,38 @@ def test_a_work_fitted_into_another_is_a_subagent_with_its_own_blocks(opened):  
 
 def _spawn(runtime):
     return next(tool for tool in runtime.session_tools.prepared.tools if tool.name == "spawn_agent")
+
+
+def test_a_shared_work_brings_the_works_fitted_into_it_and_takes_no_place(opened):  # noqa: F811
+    works = WorkSettings("en")
+    reader = works.save(None, {"name": "Reader", "instructions": "Cite.", "blocks": ["web"], "model": "slow"})
+    lead = works.save(None, {
+        "name": "Lead", "instructions": "Ask others.\n---\nEnd.", "blocks": ["agents"], "works": [reader["id"], "review"],
+    })
+    file = works.share(lead["id"])
+    assert file["file_name"] == "Lead.md" and "slow" not in file["text"]
+    seen = works.read_shared(file["text"])
+    assert seen["work"]["instructions"] == lead["instructions"] and seen["missing"] == []
+    assert [item["name"] for item in seen["includes"]] == ["Reader"]
+
+    works.delete(reader["id"])
+    works.save(None, {"name": "Reader", "instructions": "Another one."})
+    taken = works.take_shared(file["text"])
+    by_id = {item["id"]: item for item in taken["works"]}
+    made = by_id[taken["id"]]
+    assert made["id"] != lead["id"] and by_id[lead["id"]] == lead
+    brought, builtin = made["works"]
+    assert builtin == "review" and by_id[brought]["instructions"] == "Cite."
+    # Taken in once more, the one fitted into it is there already.
+    again = works.take_shared(file["text"])
+    assert {item["id"]: item for item in again["works"]}[again["id"]]["works"][0] == brought
+
+
+def test_a_file_that_is_no_work_is_refused_and_unknown_ones_are_named(opened):  # noqa: F811
+    works = WorkSettings("en")
+    before = works.describe()
+    with pytest.raises(WorkError):
+        works.take_shared("---\nblocks: 3\n---\n")
+    seen = works.read_shared("---\nname: X\nblocks: [agents]\nworks: [nowhere, review]\n---\n")
+    assert seen["missing"] == ["nowhere"] and seen["work"]["works"] == ["review"]
+    assert works.describe() == before

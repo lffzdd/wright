@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -34,12 +35,35 @@ class WorkRequest(BaseModel):
     starters: list[StarterBody] | None = Field(default=None, max_length=6)
 
 
+class WorkFile(BaseModel):
+    text: str = Field(max_length=1_000_000)
+
+
 def add_work_routes(router: APIRouter, auth: Any) -> None:
     def save(work_id: str | None, body: WorkRequest) -> dict[str, Any]:
         try:
             return WorkSettings(get_locale()).save(work_id, body.model_dump(exclude_unset=True))
         except (WorkError, OSError) as exc:
             raise HTTPException(status_code=400, detail=error_detail(exc)) from exc
+
+    def answer(call: Callable[..., dict[str, Any]], value: str) -> dict[str, Any]:
+        try:
+            return call(value)
+        except (WorkError, OSError) as exc:
+            raise HTTPException(status_code=400, detail=error_detail(exc)) from exc
+
+    @router.get("/works/{work_id}/file")
+    def share_work(work_id: str, _: None = auth) -> dict[str, Any]:
+        return answer(WorkSettings(get_locale()).share, work_id)
+
+    @router.post("/works/read")
+    def read_shared_work(body: WorkFile, _: None = auth) -> dict[str, Any]:
+        """What the file would bring. Nothing is saved."""
+        return answer(WorkSettings(get_locale()).read_shared, body.text)
+
+    @router.post("/works/import")
+    def take_shared_work(body: WorkFile, _: None = auth) -> dict[str, Any]:
+        return answer(WorkSettings(get_locale()).take_shared, body.text)
 
     @router.get("/works")
     def works(_: None = auth) -> dict[str, Any]:

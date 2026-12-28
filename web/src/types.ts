@@ -36,6 +36,8 @@ export type Work = {
   builtin: boolean;
   changed: boolean;
 };
+/** What a file with a work would bring: the work, those that come with it, and ids it names that are not there. */
+export type SharedWork = { work: Work; includes: Work[]; missing: string[] };
 export type WorkPatch = Partial<Omit<Work, "id" | "builtin" | "changed" | "instruction_tokens" | "mention_tokens">>;
 
 export type SessionSummary = {

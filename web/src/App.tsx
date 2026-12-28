@@ -149,7 +149,7 @@ export default function App() {
   const newDraft = () => { startDraft(); list.remember(null); };
   const workActions = useWorkActions({ works, clearChoices: drafts.chooseDraftPolicy,
     start: () => { newDraft(); setRailOpen(false); },
-    showWorkbench: () => { setPage("workbench"); setRailOpen(false); } });
+    showWorkbench: () => { setPage("workbench"); setRailOpen(false); }, onError: fail });
 
   useGlobalShortcuts({
     overrides: ui.shortcuts,
@@ -240,7 +240,7 @@ export default function App() {
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
     draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName} view={settingsView}
     railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
-    effort={drafts.draftPolicy.effort ?? works.effort} work={works.current} onEditWork={workActions.onEditCurrent}
+    effort={drafts.draftPolicy.effort ?? works.effort} {...workActions.front(sessions.length > 0)}
     workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
     composer={{
       ...draftComposer(drafts, projectKey() || null, defaultModel, settingsView, openSettings, fail,

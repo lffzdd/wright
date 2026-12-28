@@ -99,6 +99,29 @@ def write_work(work: Work) -> str:
     return f"---\n{top}---\n\n{work.instructions.strip()}\n"
 
 
+def write_shared(work: Work, fitted: Sequence[Work] = ()) -> str:
+    """One file to give to someone: the work, and in it the ones fitted into it that they do not have.
+
+    Models stay behind: which there are depends on whose computer it is.
+    """
+    text = write_work(replace(work, model="", effort=""))
+    if not fitted:
+        return text
+    values, body = parse_frontmatter(text)
+    values["includes"] = {item.id: write_work(replace(item, model="", effort="", works=())) for item in fitted}
+    top = yaml.safe_dump(values, allow_unicode=True, sort_keys=False, width=1_000)
+    return f"---\n{top}---\n\n{body.strip()}\n"
+
+
+def parse_shared(text: str) -> tuple[Work, tuple[Work, ...]]:
+    work = parse_work("shared", text)
+    includes = parse_frontmatter(text)[0].get("includes") or {}
+    if not isinstance(includes, Mapping) or not all(isinstance(item, str) for item in includes.values()):
+        raise WorkError("includes must hold the text of other works")
+    fitted = tuple(parse_work(str(name), item) for name, item in includes.items() if name in work.works)
+    return replace(work, model="", effort=""), tuple(replace(item, model="", effort="", works=()) for item in fitted)
+
+
 def _read(path: Path) -> Work:
     try:
         if path.is_symlink() or not path.is_file():
@@ -161,4 +184,4 @@ class FileWorks:
         (self._directory / f"{work_id}.md").unlink(missing_ok=True)
 
 
-__all__ = ["FileWorks", "parse_work", "write_work"]
+__all__ = ["FileWorks", "parse_shared", "parse_work", "write_shared", "write_work"]
