@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,9 @@ from wright.core.paths import (
     wright_home,
 )
 from wright.infrastructure.storage.agent_definitions import parse_agent_markdown
+
+# Rules that allow a command are for POSIX shells only.
+COMMANDS = sys.platform != "win32"
 
 
 @pytest.fixture
@@ -55,10 +59,12 @@ def test_claude_code_is_shown_taken_over_and_left_as_it_was(project: Path) -> No
     assert titles(found, "mcp") == ["docs", "shop-db"]
     assert sorted(titles(found, "skills")) == ["release", "tidy"]
     assert titles(found, "agents") == ["reviewer"]
-    assert titles(found, "permissions") == ["Bash(git push:*)", "Read(./.env)", "Bash(git log:*)", "WebFetch(domain:docs.python.org)"]
+    assert titles(found, "permissions") == [
+        "Bash(git push:*)", "Read(./.env)", *(["Bash(git log:*)"] if COMMANDS else []), "WebFetch(domain:docs.python.org)",
+    ]
     left = {item["what"]: item["reason"] for item in found["left_out"]}
     assert left == {"Bash(git * main)": "allow_rule", "Bash(no-such-tool:*)": "program_missing", "defaultMode": "own_choice", "model": "own_choice", "env": "environment",
-                    "Old folder": "folder_missing"}
+                    "Old folder": "folder_missing", **({} if COMMANDS else {"Bash(git log:*)": "allow_rule"})}
     assert not [path for path in wright_home().glob("*.*") if not path.name.startswith("permission")], "looking takes nothing over"
 
     done = service.take("claude")
@@ -121,10 +127,11 @@ def test_codex_is_taken_over(project: Path, monkeypatch: pytest.MonkeyPatch) -> 
     before = files(Path.home())
     service = migration(project)
     found = service.preview("codex")
-    assert titles(found, "permissions") == ["git fetch origin", "git push", "rm -r", "rm -rf"]
+    assert titles(found, "permissions") == [*(["git fetch origin"] if COMMANDS else []), "git push", "rm -r", "rm -rf"]
     assert titles(found, "sessions") == ["Add coupons"]
     assert {item["what"]: item["reason"] for item in found["left_out"]} == {
         "model": "own_choice", "sandbox_mode": "own_choice", "docs: enabled_tools, disabled_tools": "server_tools",
+        **({} if COMMANDS else {"git fetch origin": "allow_rule"}),
     }
     assert service.take("codex")["failed"] == []
     assert files(Path.home()) == before
