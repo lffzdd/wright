@@ -118,12 +118,44 @@ def test_a_part_of_the_bar_finds_its_brick_and_card(page):
     # The details have the switch too.
     card.get_by_role("button", name="Schedules").click()
     drawer = page.locator(".block-drawer")
-    drawer.get_by_role("switch").click()
+    drawer.get_by_role("switch", name="Schedules and loops", exact=True).click()
     expect(drawer).to_contain_text("Off")
     expect(board.locator("[data-brick=schedule]")).to_have_count(0)
     expect(part).to_have_count(0)
     page.keyboard.press("Escape")
     _saved(page)
+    _close(page)
+
+
+def test_the_tools_page_and_the_details_share_their_switches(page):
+    board = _board(page)
+    page.get_by_role("radio", name="Everything", exact=True).click()
+    board.locator("[data-brick=background]").wait_for()
+    page.locator("#block-card-background").get_by_role("button", name="Background commands").click()
+    drawer = page.locator(".block-drawer")
+    drawer.get_by_role("switch", name="Enable Stop a command").click()
+    expect(drawer).to_contain_text("1 off")
+    drawer.get_by_role("button", name="What the model is told about Stop a command").click()
+    expect(drawer.locator(".tool-told")).to_contain_text("Terminate a shell command")
+    page.keyboard.press("Escape")
+    expect(page.locator("#block-card-background")).to_contain_text("1 off")
+
+    page.get_by_role("tab", name="Tools", exact=True).click()
+    group = page.locator(".tool-group[data-block=background]")
+    expect(group).to_contain_text("1 of 3 off")
+    group.get_by_role("button", name="Tools of Background commands").click()
+    group.get_by_role("switch", name="Enable Stop a command").click()
+    expect(group).to_contain_text("3 tools")
+
+    # A block taken off is off here too, and can be put on from here.
+    page.get_by_role("tab", name="Blocks", exact=True).click()
+    page.locator("#block-card-background").get_by_role("switch").click()
+    page.get_by_role("tab", name="Tools", exact=True).click()
+    expect(group).to_contain_text("Not on")
+    group.get_by_role("switch", name="Background commands", exact=True).click()
+    expect(group).to_contain_text("3 tools")
+    _saved(page)
+    _close(page)
 
 
 def test_a_conversation_has_a_set_of_its_own(stack, console):

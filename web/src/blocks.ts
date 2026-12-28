@@ -1,4 +1,4 @@
-import type { BlocksView, BlockView } from "./types";
+import type { BlocksView, BlockTool, BlockView } from "./types";
 
 export const PRESETS = ["minimal", "coding", "all"] as const;
 
@@ -53,6 +53,30 @@ export function sameSet(left: readonly string[], right: readonly string[]): bool
 /** The name of the user's own set that this is. */
 export function savedName(view: BlocksView, on: readonly string[]): string {
   return view.saved?.find(({ blocks }) => sameSet(blocks, on))?.name ?? "";
+}
+
+/** The view with these tools on or off, until the server has answered with what that really costs. */
+export function withTools(view: BlocksView, names: readonly string[], on: boolean): BlocksView {
+  const turn = <T extends { tokens: number; tools: BlockTool[] }>(row: T): T => {
+    let { tokens } = row;
+    const tools = row.tools.map((tool) => {
+      if (!names.includes(tool.name) || Boolean(tool.off) !== on) return tool;
+      tokens += on ? tool.tokens : -tool.tokens;
+      return { ...tool, off: on ? undefined : tool.name };
+    });
+    return { ...row, tokens, tools };
+  };
+  return { ...view, basic: turn(view.basic), blocks: view.blocks.map(turn) };
+}
+
+/** The tools of this block are not there, whatever their own switches say. */
+export function isIdle(view: BlocksView, id: string): boolean {
+  const block = view.blocks.find((item) => item.id === id);
+  return Boolean(block) && block?.needs !== "tools" && !view.on.includes(id);
+}
+
+export function toolsOff(tools: readonly BlockTool[]): number {
+  return tools.filter(({ off }) => off).length;
 }
 
 export function shortTokens(tokens: number): string {

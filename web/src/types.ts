@@ -691,14 +691,20 @@ export type FolderListing = {
 
 export type SettingScope = "user" | "project";
 
-export type BlockTool = { name: string; tokens: number };
+export type BlockTool = {
+  name: string; tokens: number;
+  /** Switched off: the switch that does it, its own or that of the tool it cannot do without. */
+  off?: string;
+};
+/** What the model is told about a tool, word for word. */
+export type ToolText = { name: string; description: string; parameters: Record<string, unknown>; on_demand: boolean };
 /** One block of an agent, and what it adds to every request. */
 export type BlockView = {
   id: string; group: string; tokens: number; prompt_tokens: number; tools: BlockTool[];
   /** The setting that also has to be on. */
   switch: string;
   /** What has to be set up first; empty when nothing. */
-  needs: "" | "model" | "server" | "setup" | "system";
+  needs: "" | "model" | "server" | "setup" | "system" | "tools";
   /** The environment variable that decides that setting. */
   locked?: string;
   /** Its cost shows only once a session has used it. */
@@ -717,6 +723,8 @@ export type BlocksView = {
   /** In the settings: which file decides, and the variable that does so before any file. */
   source?: string;
   locked?: string;
+  /** The variable that decides which tools are off. */
+  tools_locked?: string;
   saved?: Array<{ name: string; blocks: string[] }>;
   /** In a session: it has a set of its own. */
   own?: boolean;

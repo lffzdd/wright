@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterable
 from pathlib import Path
 
 from ...domain.gateway.skills import ISkillCatalog
+from ...domain.model.blocks import block_of
 from ...domain.model.settings import WrightSettings
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import (
@@ -49,6 +50,13 @@ def shared_tools(mode: str, settings: WrightSettings, workspace_dir: Path, image
     return [tool for tool in tools if not any(names_tool(off, tool.name) for off in settings.tools.disabled)]
 
 
+def why_off(tool_name: str, disabled: Collection[str]) -> str:
+    """The switch that takes a tool away: its own, or that of the tool it cannot do without."""
+    if block_of(tool_name) == "browser" and BROWSER_OPEN in disabled:
+        return BROWSER_OPEN
+    return next((off for off in disabled if off != tool_name and names_tool(off, tool_name)), tool_name)
+
+
 def main_agent_tools(
     delegating: Iterable[Tool], *, mode: str, disabled: Collection[str], browser, memory, skills: ISkillCatalog,
 ) -> list[Tool]:
@@ -69,4 +77,4 @@ def main_agent_tools(
     return [tool for tool in tools if tool.name not in disabled]
 
 
-__all__ = ["has_browser", "main_agent_tools", "shared_tools"]
+__all__ = ["has_browser", "main_agent_tools", "shared_tools", "why_off"]

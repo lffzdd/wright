@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from ...domain.model.blocks import (
     MCP,
     PRESETS,
     block,
+    block_of,
     compact,
     expand,
     saved_sets,
@@ -26,6 +28,7 @@ from ...domain.model.settings import (
     WrightSettings,
 )
 from ...domain.model.skills import SKILL_LOADER_NAME
+from ...domain.model.tool_definition import Tool
 from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ...infrastructure.tools.knowledge.search import build_knowledge_tools
 from ...utils.token_counter import estimate_tokens
@@ -36,9 +39,9 @@ from ..memory.prompt import build_memory_instructions
 from ..skills import catalog_section
 from .block_costs import describe_blocks
 from .images import image_tool
-from .session_tools import SessionTools, prepare_blocks, seen_mcp_tools
+from .session_tools import SessionTools, prepare_blocks, seen_mcp_tools, tools_of
 from .settings import mcp_config_service, settings_service, skill_switches
-from .toolset import has_browser, main_agent_tools, shared_tools
+from .toolset import has_browser, main_agent_tools, shared_tools, why_off
 
 _DEFAULT_ON = {spec.key: spec.default for spec in SETTING_SPECS}
 
@@ -78,13 +81,18 @@ class BlockSettings:
                 prepared, _MemoryText() if prepared.memory else None, skill_catalog=catalog_section(metas) if loads else "",
             )
 
-        view = describe_blocks(self._tools(settings, skills), render, chosen, prepare=prepare_blocks, left_out=_never_on(settings))
+        def weigh(of: WrightSettings) -> dict[str, Any]:
+            return describe_blocks(self._tools(of, skills), render, chosen, prepare=prepare_blocks, left_out=_never_on(settings))
+
+        view = weigh(settings)
+        if settings.tools.disabled:
+            _add_switched_off(view, weigh(_all_tools(settings)), settings.tools.disabled)
         servers = self._has_servers()
         for row in view["blocks"]:
             row["locked"] = self._locked(row["switch"])
             if row["id"] == "browser" and not has_browser("coding"):
                 row["needs"] = "system"
-            if row["id"] == MCP and servers and row["needs"]:
+            if row["id"] == MCP and servers and row["needs"] == "server":
                 # What they cost shows once a session has connected them.
                 row.update(needs="", unmeasured=True)
                 if MCP in chosen:
@@ -94,6 +102,7 @@ class BlockSettings:
             "project_tokens": estimate_tokens(ProjectInstructions()(self._root)) if self._root is not None else 0,
             "source": settings.sources.get("tools.blocks", "default"),
             "locked": self._locked("tools.blocks"),
+            "tools_locked": self._locked("tools.disabled"),
             "saved": [{"name": name, "blocks": list(ids)} for name, ids in saved_sets(settings.tools.block_sets).items()],
         }
 
@@ -141,7 +150,27 @@ class BlockSettings:
         self._service.update("user", "tools.block_sets", store_sets(sets) or None)
         return self.describe()
 
-    def _tools(self, settings: WrightSettings, skills) -> list:
+    def switch_tools(self, names: Collection[str], on: bool) -> dict[str, Any]:
+        """Turn single tools on or off, for all projects."""
+        off = [name for name in self._service.load().tools.disabled if name not in names]
+        if not on:
+            off += names
+        self._service.update("user", "tools.disabled", off)
+        return self.describe()
+
+    def tool(self, name: str) -> dict[str, Any]:
+        """What the model is told about a tool, word for word."""
+        settings = self._service.load()
+        there = {*chosen_blocks(settings), block_of(name)}
+        tools = tools_of(self._tools(_all_tools(settings), skill_switches(self._root)), there)
+        found = next((tool for tool in tools if tool.name == name), None)
+        if found is None:
+            raise coded(SettingsError(f"unknown tool: {name}"), "error.no_such_tool", name=name)
+        return {
+            "name": name, "description": found.description, "parameters": found.parameters, "on_demand": found.defer_to_model,
+        }
+
+    def _tools(self, settings: WrightSettings, skills) -> list[Tool]:
         root = self._root or Path.home()
         shared = [
             *shared_tools("coding", settings, root, image_tool(self._root, None)),
@@ -166,6 +195,22 @@ class BlockSettings:
         spec = next(spec for spec in SETTING_SPECS if spec.key == key)
         environment = self._service.store.environment()
         return next((name for name in spec.env if (environment.get(name) or "").strip()), "")
+
+
+def _all_tools(settings: WrightSettings) -> WrightSettings:
+    return replace(settings, tools=replace(settings.tools, disabled=()))
+
+
+def _add_switched_off(view: dict[str, Any], full: dict[str, Any], disabled: Collection[str]) -> None:
+    """List the tools that are switched off too, with what they would cost. ``full`` is the view without switches."""
+    for row, whole in zip([view["basic"], *view["blocks"]], [full["basic"], *full["blocks"]], strict=True):
+        there = {tool["name"]: tool for tool in row["tools"]}
+        row["tools"] = [
+            there.get(tool["name"]) or {**tool, "off": why_off(tool["name"], disabled)} for tool in whole["tools"]
+        ]
+        if not there and whole["tools"] and "id" in row:
+            row["needs"] = whole["needs"] or "tools"
+            view["on"] = [name for name in view["on"] if name != row["id"]]
 
 
 def _never_on(settings: WrightSettings) -> set[str]:

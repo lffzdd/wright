@@ -1,12 +1,14 @@
 import type { PointerEvent } from "react";
+import { toolsOff } from "../../../../blocks";
 import { useT } from "../../../../i18n";
 import type { BlocksView, BlockView } from "../../../../types";
-import { Switch } from "../../capability";
 import { BlockIcon } from "./BlockIcon";
-import { SETUP_SECTION } from "./setup";
 import type { SectionId } from "../entries";
+import { BlockSwitch } from "./BlockSwitch";
+import type { BlocksState } from "./useBlocks";
 
 type Shared = {
+  blocks: BlocksState;
   disabled: boolean;
   onToggle: (id: string, on: boolean) => void;
   onOpen: (id: string) => void;
@@ -22,12 +24,11 @@ export function BlockCards({ view, on, lit, ...shared }: Shared & { view: Blocks
   </ul>;
 }
 
-function BlockCard({ block, on, lit, disabled, onToggle, onOpen, onGrab, openSection }: Shared & {
+function BlockCard({ block, on, lit, blocks, disabled, onToggle, onOpen, onGrab, openSection }: Shared & {
   block: BlockView; on: boolean; lit: boolean;
 }) {
   const tr = useT();
   const name = tr(`web.block.${block.id}`);
-  const setup = block.needs && block.needs !== "system" ? SETUP_SECTION[block.id] : undefined;
   const loose = !on && !disabled && !block.needs;
   return <li id={`block-card-${block.id}`} className={`block-card${on ? " on" : ""}${loose ? " loose" : ""}${lit ? " lit" : ""}`} data-group={block.group}
     onPointerDown={(event) => { if (loose && event.pointerType === "mouse") onGrab(block.id, event); }}>
@@ -37,11 +38,7 @@ function BlockCard({ block, on, lit, disabled, onToggle, onOpen, onGrab, openSec
       <p>{tr(`web.block.${block.id}.hint`)}</p>
       <p className="block-cost"><BlockCost block={block} /></p>
     </div>
-    <div className="block-side" onPointerDown={(event) => event.stopPropagation()}>{block.needs
-      ? setup && <button type="button" className="button sbtn" onClick={() => openSection(setup)}>{tr("web.blocks.set_up")}</button>
-      : <Switch compact label={name} checked={on} disabled={disabled || Boolean(block.locked)}
-        title={block.locked ? tr("web.blocks.locked", { name: block.locked }) : name}
-        onChange={(next) => onToggle(block.id, next)} />}</div>
+    <div className="block-side" onPointerDown={(event) => event.stopPropagation()}><BlockSwitch block={block} on={on} blocks={blocks} onToggle={onToggle} openSection={openSection} /></div>
   </li>;
 }
 
@@ -49,5 +46,7 @@ export function BlockCost({ block }: { block: BlockView }) {
   const tr = useT();
   if (block.needs) return tr(`web.blocks.needs.${block.needs}`);
   if (block.unmeasured) return tr("web.blocks.unmeasured");
-  return tr("web.blocks.tokens", { count: block.tokens.toLocaleString() });
+  const off = toolsOff(block.tools);
+  const cost = tr("web.blocks.tokens", { count: block.tokens.toLocaleString() });
+  return off ? `${cost} · ${tr("web.blocks.tools_off", { count: off })}` : cost;
 }
