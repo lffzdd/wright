@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { json } from "../../../api";
+import { desktopApp } from "../../../app/desktop";
 import { useT } from "../../../i18n";
 import { LogoMark } from "../../ui/chromeIcons";
 import { Icon } from "../../ui/Icon";
@@ -8,6 +9,8 @@ import { PanelNotice, noteOf, type Notice } from "../shared";
 
 type Release = {
   current: string; latest: string | null; available: boolean; url: string | null; notes: string; previous: string;
+  /** Whether this Wright is a part of the desktop app, which replaces itself. */
+  in_app?: boolean;
 };
 const RELEASE = "/api/v1/settings/release";
 
@@ -16,6 +19,7 @@ export function ReleaseCard({ app }: { app?: { version: string; platform: string
   const tr = useT();
   const [state, setState] = useState<Release | null>(null);
   const [installed, setInstalled] = useState("");
+  const [pageOpened, setPageOpened] = useState(false);
   const [notice, setNotice] = useState<Notice>({ tone: "idle", text: "" });
   const busy = notice.tone === "busy";
 
@@ -29,6 +33,10 @@ export function ReleaseCard({ app }: { app?: { version: string; platform: string
     }
   };
   const check = () => run(tr("web.panel.loading"), async () => setState(await json<Release>(RELEASE)));
+  // Taken care of by the app: it ends when the new version is ready, or shows where to get it.
+  const updateApp = () => run(tr("web.release.installing"), async () => {
+    if (await desktopApp()?.update(state?.url ?? "") === "page") setPageOpened(true);
+  });
   const change = (way: "install" | "back") => run(tr("web.release.installing"), async () => {
     const { version } = await json<{ version: string }>(`${RELEASE}/${way}`, { method: "POST", body: "{}" });
     setInstalled(version);
@@ -57,7 +65,9 @@ export function ReleaseCard({ app }: { app?: { version: string; platform: string
     {installed && <p className="about-release" role="status">
       <Icon name="check" size={14} />{tr("web.release.restart", { version: installed })}
     </p>}
-    {state && !installed && <ReleaseFound state={state} busy={busy} change={(way) => void change(way)} />}
+    {pageOpened && <p className="about-release" role="status">{tr("web.release.page_opened")}</p>}
+    {state && !installed && <ReleaseFound state={state} busy={busy}
+      change={(way) => void (state.in_app && desktopApp() ? updateApp() : change(way))} />}
   </>;
 }
 

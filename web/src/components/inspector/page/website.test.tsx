@@ -12,6 +12,7 @@ it.each([
   ["file:///etc/passwd", null], ["javascript:alert(1)", null], ["", null],
 ])("reads %s as a website or not", (text, url) => { expect(websiteUrl(text)).toBe(url); });
 
+const desktop = { platform: "darwin", pickFolder: vi.fn(), update: vi.fn(), onFullScreen: vi.fn() };
 const pane = (url: string, onOpen = vi.fn()) => <PagePane url={url} shown ports={[]} onOpen={onOpen} />;
 const type = (text: string) => {
   const input = screen.getByRole("textbox");
@@ -26,14 +27,14 @@ it("takes a website only in the desktop app", () => {
   expect(onOpen).not.toHaveBeenCalled();
   expect(screen.getByRole("alert").textContent).toContain("Only pages on this machine");
   cleanup();
-  window.wrightDesktop = { platform: "darwin", pickFolder: vi.fn(), onFullScreen: vi.fn() };
+  window.wrightDesktop = desktop;
   render(pane("", onOpen));
   type("example.com");
   expect(onOpen).toHaveBeenCalledExactlyOnceWith("https://example.com/");
 });
 
 it("shows the website apart from Wright, and says when it cannot", () => {
-  window.wrightDesktop = { platform: "darwin", pickFolder: vi.fn(), onFullScreen: vi.fn() };
+  window.wrightDesktop = desktop;
   const onOpen = vi.fn();
   const { container } = render(pane("https://example.com/", onOpen));
   const view = container.querySelector("webview")!;

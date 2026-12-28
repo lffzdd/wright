@@ -19,7 +19,10 @@ NEW = Release("99.0.0", "https://x/99", "Notes", "https://x/99.whl")
 
 class Installer:
     def __init__(self, broken=False):
-        self.installed, self.broken = [], broken
+        self.installed, self.broken, self.app = [], broken, False
+
+    def in_app(self):
+        return self.app
 
     def requirement(self):
         return "https://x/old.whl"
@@ -40,6 +43,23 @@ def test_an_update_remembers_the_way_back(tmp_path):
     assert updates.previous() == __version__
     updates.back()
     assert installer.installed == [NEW.wheel, "https://x/old.whl"]
+
+
+def test_the_copy_in_the_desktop_app_is_left_to_the_app(tmp_path):
+    installer = Installer()
+    updates = Updates(tmp_path / "updates.json", installer, release=lambda version: NEW)
+    updates.update()
+    installer.app = True
+    assert updates.check()["in_app"] and updates.previous() == ""
+
+    (tmp_path / "python").mkdir()
+    (tmp_path / "runtime.json").write_text("{}")
+    bundled = Installation(tmp_path / "python")
+    assert bundled.in_app() and bundled.requirement() == ""
+    with pytest.raises(InstallError) as refused:
+        bundled.install("https://x/99.whl")
+    assert refused.value.display_code == "error.update_app"
+    assert not Installation(tmp_path).in_app()
 
 
 def test_a_new_version_that_does_not_start_is_taken_back(tmp_path):

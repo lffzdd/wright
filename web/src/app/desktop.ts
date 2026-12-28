@@ -2,6 +2,8 @@
 type DesktopApp = {
   platform: string;
   pickFolder: () => Promise<string | null>;
+  /** Replaces the app with the new version and starts it again, or opens the page it can be had from. */
+  update: (page: string) => Promise<"restart" | "page">;
   onFullScreen: (listen: (on: boolean) => void) => void;
 };
 

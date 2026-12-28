@@ -37,6 +37,9 @@ class Installation:
         self._find = find
         self._platform = platform
 
+    def in_app(self) -> bool:
+        return (self._prefix.parent / "runtime.json").is_file()  # written by desktop/scripts/runtime.mjs
+
     def _origin(self) -> dict:
         """What the installing tool noted about where this copy came from (``direct_url.json``)."""
         found = self._find()
@@ -59,6 +62,8 @@ class Installation:
         return ""
 
     def requirement(self) -> str:
+        if self.in_app():
+            return ""
         origin = self._origin()
         url = str(origin.get("url") or "")
         if not url or (origin.get("dir_info") or {}).get("editable"):
@@ -71,6 +76,8 @@ class Installation:
         return f"{url}#sha256={digest}" if digest else url
 
     def command(self, requirement: str) -> list[str]:
+        if self.in_app():
+            raise coded(InstallError("this Wright is a part of the desktop app; update it in the app"), "error.update_app")
         origin = self._origin()
         if self._find() is None or (origin.get("dir_info") or {}).get("editable"):
             raise coded(InstallError("this Wright runs from its source folder; update it there with git pull"), "error.update_source")
