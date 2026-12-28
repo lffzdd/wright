@@ -39,7 +39,7 @@ Everything goes through SSH: the server opens no port, and whoever may log in as
 In the console you just opened:
 
 - **Models:** **Settings → Models**, as on your own computer. Keys are kept in `~/.wright/.env` on the server, which only your account there can read. Signing in with ChatGPT works through `wright connect`.
-- **Projects:** choose **Add workspace** in the project menu. Pick a folder on the server, or clone a Git repository into it.
+- **Projects:** choose **Add project** in the project menu. Pick a folder on the server, or clone a Git repository into it.
 - **Git:** private repositories need a sign-in on the server. Open a terminal in the console and run `gh auth login`, or add an SSH key. Set your name there too: `git config --global user.name` and `user.email`.
 
 ## Open it from a phone
