@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BookOpen, Code, Lightning, Plug, Robot, Terminal } from "@phosphor-icons/react";
+import { BookOpen, Code, GithubLogo, GlobeSimple, Lightning, Plug, Robot, Terminal } from "@phosphor-icons/react";
 import { useT } from "../../../i18n";
 import type { PluginParts } from "../../../types";
 import { counted, PART_KINDS, type PartKind } from "./pluginText";
@@ -50,6 +50,34 @@ export function ListingCard({ name, badge, by, text, tags, side, off = false, on
     <p className="listing-text">{text}</p>
     <div className="listing-tags">{tags}</div>
   </li>;
+}
+
+/** Where a link leads, in short: the repository on GitHub, or the site. Null for what is no address. */
+function placeOf(address: string) {
+  const [, hostname, path = ""] = /^https?:\/\/([^/?#:]+)[^/?#]*([^?#]*)/i.exec(address) ?? [];
+  if (!hostname) return null;
+  const [owner, name] = path.split("/").filter(Boolean);
+  if (hostname.toLowerCase() === "github.com" && name) return { github: true, text: `${owner}/${name.replace(/\.git$/, "")}` };
+  return { github: false, text: hostname.replace(/^www\./, "") };
+}
+
+/** The code and the website of a plugin or server; one button when both are the same repository. */
+export function SourceLinks({ code, website }: { code?: string; website?: string }) {
+  const tr = useT();
+  const links = ([["code", code], ["homepage", website]] as const).flatMap(([kind, address = ""]) => {
+    const place = placeOf(address);
+    return place ? [{ kind, address, ...place }] : [];
+  });
+  const shown = links.filter(({ text }, index) => (
+    links.findIndex((link) => link.text.toLowerCase() === text.toLowerCase()) === index));
+  if (!shown.length) return null;
+  return <div className="source-links">{shown.map(({ kind, address, github, text }) => {
+    const label = tr(`web.plugins.${github ? "code" : kind}`);
+    return <a key={kind} className="button" href={address} target="_blank" rel="noreferrer" data-tip={label}
+      aria-label={`${label}: ${text}`}>
+      {github ? <GithubLogo size={16} aria-hidden="true" /> : <GlobeSimple size={16} aria-hidden="true" />}
+      <span>{text}</span></a>;
+  })}</div>;
 }
 
 /** The top of the panel about one plugin or server. */

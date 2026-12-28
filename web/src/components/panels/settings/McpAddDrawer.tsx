@@ -5,7 +5,7 @@ import { Drawer } from "../../ui/Drawer";
 import { Icon } from "../../ui/Icon";
 import { Select } from "../../ui/Select";
 import { Field } from "../shared";
-import { ListingHead } from "./ListingCard";
+import { ListingHead, SourceLinks } from "./ListingCard";
 import { formFor, isKept, isLocal, nameFor, type McpListing } from "./mcpListing";
 import type { McpConfigState } from "./resources";
 
@@ -38,18 +38,12 @@ export function McpAddDrawer({ listing, mcp, keysGoTo, onClose, onAdded }: {
   };
   const by = [listing.publisher, tr(isLocal(listing) ? "web.mcp.local" : "web.mcp.remote")].filter(Boolean).join(" · ");
   const keeps = listing.inputs.some((_, index) => isKept(listing, index));
-  const footer = <>
-    <div className="drawer-links">
-      {listing.website && <a className="text-button" href={listing.website} target="_blank" rel="noreferrer">
-        <Icon name="external" size={12} />{tr("web.plugins.homepage")}</a>}
-    </div>
-    <button type="button" className="button" onClick={onClose}>{tr("web.cancel")}</button>
-    <button type="submit" form={FORM} className="button primary" disabled={pending || missing || taken || !trimmed}>
-      {tr("web.mcp.add_this")}</button>
-  </>;
+  const footer = <button type="submit" form={FORM} className="button primary"
+    disabled={pending || missing || taken || !trimmed}>{tr("web.mcp.add_this")}</button>;
   return <Drawer title={tr("web.mcp.add_title", { name: listing.title })} head={<ListingHead name={listing.title} by={by} />}
     onClose={onClose} className="plugin-drawer" footer={footer}>
     <p>{listing.description}</p>
+    <SourceLinks website={listing.website} />
     <div className="plugin-programs">
       <Icon name="alert" size={15} />
       <div><b>{tr(isLocal(listing) ? "web.mcp.will_run" : "web.mcp.will_connect")}</b><code>{shown}</code></div>

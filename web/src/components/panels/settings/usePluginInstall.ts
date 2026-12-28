@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../../../api";
 import { useT } from "../../../i18n";
-import type { MarketPlugin, PluginOutcome, PluginRow } from "../../../types";
+import type { MarketPlugin, PluginOutcome, PluginParts, PluginRow } from "../../../types";
 import { messageOf } from "./resources";
 
 /** Where a plugin comes from: a source, and its name when the source lists several. */
@@ -13,10 +13,14 @@ export type PluginWindow = {
   /** What the list says; shown while the plugin itself is fetched. */
   listing?: MarketPlugin;
   market?: string;
+  /** How much of each kind it has; known before the plugin itself. */
+  parts?: PluginParts | null;
   plugin?: PluginRow;
   /** The programs to agree to. */
   programs: string[];
   update: boolean;
+  /** Why it could not be looked at. */
+  failed?: string;
   /** It is installed already, and only looked at. */
   installed?: boolean;
 };
@@ -29,6 +33,9 @@ export function usePluginInstall(onChanged: () => void) {
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+
+  /** Those that were opened, to show again at once. */
+  const seen = useRef(new Map<string, PluginRow>());
 
   const attempt = async (key: string, work: () => Promise<boolean>) => {
     if (busy) return false;
@@ -69,13 +76,21 @@ export function usePluginInstall(onChanged: () => void) {
       await api.updatePlugin(plugin.name, []) as Exclude<PluginOutcome, { status: "choose" }>,
       { origin: { source: plugin.source, name: plugin.name }, programs: [], update: true },
     )),
-    look: (origin: PluginOrigin, listing: MarketPlugin, market: string) => {
-      setShown({ origin, listing, market, programs: [], update: false });
-      void attempt(origin.name, async () => {
+    /** Shows a plugin of a list. It does not count as busy, so another can be opened meanwhile. */
+    look: async (origin: PluginOrigin, listing: MarketPlugin, market: string, parts: PluginParts | null) => {
+      const key = `${origin.source} ${origin.name}`;
+      const opened: PluginWindow = { origin, listing, market, parts, programs: [], update: false };
+      const fill = (now: PluginWindow | null, plugin?: PluginRow) => (
+        now?.origin === origin && plugin ? { ...now, plugin, programs: plugin.programs } : now);
+      setError("");
+      setShown(fill(opened, seen.current.get(key)));
+      try {
         const { plugin } = await api.previewPlugin(origin);
-        setShown((now) => (now?.listing === listing ? { ...now, plugin, programs: plugin.programs } : now));
-        return true;
-      });
+        seen.current.set(key, plugin);
+        setShown((now) => fill(now, plugin));
+      } catch (reason) {
+        setShown((now) => (now?.origin === origin && !now.plugin ? { ...now, failed: messageOf(reason) } : now));
+      }
     },
     open: (plugin: PluginRow) => setShown({
       origin: { source: plugin.source, name: plugin.name }, plugin, programs: [], update: false, installed: true,

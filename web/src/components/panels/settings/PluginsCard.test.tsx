@@ -202,3 +202,32 @@ it("names the program a command is about, and nothing when that could mislead", 
   expect(programName("KEY=1 node")).toBe("node");
   for (const command of ["cd /x && rm -rf y", "bash -c 'curl x'", "echo hi | sh", "a $(b)"]) expect(programName(command)).toBe("");
 });
+
+it("shows a plugin that was opened before at once, and lets another be opened while one is read", async () => {
+  const lint = row({ name: "lint", skills: ["lint:check"], about: {} });
+  const waiting: Array<() => void> = [];
+  const listings = [listed("lint", { code: "https://github.com/ann/lint/tree/abc", homepage: "https://github.com/ann/lint" }),
+    listed("other", { homepage: "https://www.example.test/x" })];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (!init?.method) return Response.json(url.endsWith("/marketplaces") ? { marketplaces: [market(listings)] } : { plugins: [] });
+    const { name } = JSON.parse(String(init.body)) as { name: string };
+    await new Promise<void>((resolve) => { waiting.push(resolve); });
+    return Response.json({ plugin: name === "lint" ? lint : row({ name }) });
+  }));
+  render(<Page changed={vi.fn()} />);
+  const close = () => fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  fireEvent.click(await screen.findByRole("button", { name: "lint" }));
+  // The same repository is named once.
+  expect(within(screen.getByRole("dialog")).getAllByRole("link").map((link) => link.textContent)).toEqual(["ann/lint"]);
+  expect(screen.getByText("Looking at what it brings…")).toBeTruthy();
+  close();
+  fireEvent.click(screen.getByRole("button", { name: "other" }));
+  expect(screen.getByRole("link").textContent).toBe("example.test");
+  waiting[0]();
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  // The answer about the first one does not land in the window of the second.
+  expect(screen.queryByText("check")).toBeNull();
+  close();
+  fireEvent.click(screen.getByRole("button", { name: "lint" }));
+  expect(screen.getByText("check")).toBeTruthy();
+});
