@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import socket
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -146,3 +149,14 @@ def test_a_code_for_the_camera():
     rows = qr_rows("https://wright.example.com/")
     assert len(rows) == len(rows[0]) and rows[0].startswith("1111111")
     assert len(qr_text("https://wright.example.com/").splitlines()) == (len(rows) + 5) // 2
+
+
+def test_the_relay_says_it_listens_only_once_it_does():
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        ended = subprocess.run(
+            [sys.executable, "-m", "wright.main", "relay", "--port", str(taken.getsockname()[1])],
+            capture_output=True, text=True, timeout=60,
+        )
+    assert ended.returncode != 0 and not ended.stdout

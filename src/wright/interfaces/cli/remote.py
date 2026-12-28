@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import socket
 import sys
 import time
 from datetime import datetime
@@ -116,13 +117,22 @@ def run_relay_command(arguments: list[str]) -> int:
     password = os.environ.get(PASSWORD, "")
     if not password:
         print(t("cli.relay.open"), file=sys.stderr)
-    print(t("cli.relay.listening", host=given.host, port=given.port), flush=True)
-    uvicorn.run(
+    class Relay(uvicorn.Server):
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            await super().startup(sockets)
+            if self.started:  # said once it is true: whoever waits for the line connects at once
+                print(t("cli.relay.listening", host=given.host, port=given.port), flush=True)
+
+    server = Relay(uvicorn.Config(
         create_relay(static, password=password), host=given.host, port=given.port, log_level="warning",
         # Behind a proxy that takes care of https the browser's address differs from ours.
         proxy_headers=False, ws_max_size=65535, ws_ping_interval=20, ws_ping_timeout=20,
-    )
-    return 0
+    ))
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    return 0 if server.started else 1
 
 
 __all__ = ["run_relay_command", "run_remote_command"]
