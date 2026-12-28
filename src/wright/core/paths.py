@@ -218,6 +218,15 @@ def hook_trust_path() -> Path:
     return wright_home() / "hook_trust.json"
 
 
+def copies_dir() -> Path:
+    """Copies of projects in which test questions are answered; each goes with its conversation."""
+    return wright_home() / "copies"
+
+
+def project_copies_dir(project_root: Path) -> Path:
+    return copies_dir() / project_id(project_root)
+
+
 def worktree_setup_trust_path() -> Path:
     return wright_home() / "worktree_setup_trust.json"
 

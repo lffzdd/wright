@@ -4,6 +4,7 @@ import type { CheckAnswer, Work, WorkCheck, WorkChecks } from "../../types";
 import { MarkdownContent } from "../code/Markdown";
 import { Icon } from "../ui/Icon";
 import { MenuButton } from "../ui/Menu";
+import { CheckFiles } from "./CheckFiles";
 import { answerChanges, isStale, sharedChanges } from "./checkChanges";
 import type { WorkChecksState } from "./useWorkChecks";
 
@@ -83,6 +84,8 @@ function Answer({ answer, label, project }: { answer: CheckAnswer; label: string
         count: answer.tokens.toLocaleString(), model: answer.model,
       })}>{shortTokens(answer.tokens)}</span>}</h3>
     <div className="check-text"><MarkdownContent content={answer.text} /></div>
+    <CheckFiles changes={answer.changes ?? []} />
+    {answer.read_only && <p className="hint">{tr(`web.check.read_only.${answer.read_only}`)}</p>}
     {what && <p className="hint" data-tip={tr("web.check.not_done_tip")}>{tr("web.check.not_done", { what })}</p>}
   </section>;
 }

@@ -30,7 +30,11 @@ Something meant for once, such as "this one in English", gets no card. Who you a
 While you try an agent on the workbench, point at the end of an answer and choose **Keep as a test question**. The question is kept, and a page **Test questions** appears on the right. After you change the instructions, the model or the blocks, choose **Ask again**: every question is asked again with the agent as it is now, and the answers before and after stand side by side, each with the tokens it took. You decide which is better. **Take the new one** makes it the answer that later ones are compared with.
 
 - Each question is asked by itself, without the conversation before it and without attachments. Up to three are asked at a time, and an agent can have 20.
-- Test questions only read. They change no files, run no commands and use no MCP tools. What the agent wanted to do and did not is written below its answer.
+- Your project stays as it is. An agent with **Change files** or **Run commands** really changes files and runs commands, in a copy of the project that is deleted afterwards. The files it changed are listed below its answer; click one to see what changed. Changes you have not committed are in the copy too, so an agent that reviews them can see them.
+- When you keep a question whose answer changed files, asking it again starts from the files as they were before.
+- Commands in the copy have no network. Nothing is pushed, no MCP tools or subagents are used, and whatever needs your approval is not done. What was not done is written below the answer.
+- The copy has `node_modules`, but not a Python `.venv` or other files that Git ignores. List the ones you need in [`.worktreeinclude`](worktrees.md).
+- In some cases there is no copy and the question only reads, which is said below the answer: the project has more than 20,000 files or 300 MB, you have hooks, or you are on Windows.
 - They use as many tokens as asking in earnest. The button says about how many.
 - They stay on this computer and are not part of an exported agent.
 

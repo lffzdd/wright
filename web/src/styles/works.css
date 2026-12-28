@@ -156,4 +156,11 @@
 .check-text :is(p, ul, ol):first-child { margin-top: 0; }
 .check-text :is(p, ul, ol):last-child { margin-bottom: 0; }
 .check-answers .hint { margin: 6px 0 0; }
+.check-files { display: grid; gap: 2px; margin: 8px 0 0 -6px; padding: 0; list-style: none; }
+.check-files .text-button { display: flex; gap: 8px; max-width: 100%; padding: 2px 6px; font-size: var(--text-sm); }
+.check-files code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer.check-drawer { width: min(760px, 100%); }
+.check-diffs { display: grid; gap: 20px; min-width: 0; }
+.check-diffs > section { min-width: 0; }
+.check-diffs h3 { display: flex; gap: 8px; margin: 0 0 6px; font-size: var(--text-md); font-weight: 500; }
 @container checks (min-width: 440px) { .check-answers.two { grid-template-columns: 1fr 1fr; } }

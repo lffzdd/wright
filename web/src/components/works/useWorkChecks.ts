@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import type { ViewState, Work, WorkChecks } from "../../types";
+import type { TimelineItem, ViewState, Work, WorkChecks } from "../../types";
 import { splitSentText } from "../session/sentText";
 import { startsTurn, summarizeTurns, turnKeys } from "../timeline/turnSummary";
 
 const POLL_MS = 1200;
 const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+
+const CALLS = new Set<TimelineItem["kind"]>(["tool", "shell", "edit"]);
 
 /** The question a reply answers. Only the first has a cost to compare: later ones carry the talk so far. */
 function questionOf(state: ViewState, replyId: string) {
@@ -17,7 +19,9 @@ function questionOf(state: ViewState, replyId: string) {
   const keys = turnKeys(timeline);
   const usage = asked.length === 1 ? summarizeTurns(timeline, keys).get(keys[at]) : undefined;
   const tokens = usage?.inputTokens == null ? undefined : usage.inputTokens + (usage.outputTokens ?? 0);
-  return { prompt, session_id: state.session.session_id, answer: timeline[at].text ?? "", tokens };
+  // Names the turn, which may have changed files. Not every item of a live talk has a turn id of the server's.
+  const call_id = timeline.find((item, index) => keys[index] === keys[at] && CALLS.has(item.kind))?.id;
+  return { prompt, session_id: state.session.session_id, answer: timeline[at].text ?? "", call_id, tokens };
 }
 
 /** The test questions of the work on the workbench, followed while they are being answered. */

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import sys
-from functools import partial
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from ...core.logger import get_logger
+from ...core.paths import copies_dir
 from ...domain.gateway.runtime_types import CodeAnswer, CodeProblem, CodeQuery
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
@@ -55,6 +56,17 @@ def optional_code_lookup(workspace: Path) -> list[Tool]:
         return []
 
 
+def _local_backend(workspace: Path, cwd: Callable[[], Path], **options: Any) -> LocalExecutionBackend:
+    # In a copy that is thrown away commands reach nothing outside it, servers on this computer included, and no
+    # language server is started for it: few run at a time, and they would outlive the copy.
+    apart = Path(workspace).is_relative_to(copies_dir().resolve())
+    return LocalExecutionBackend(workspace, cwd, **{
+        "egress_setting": sandbox_egress, "network_policy": (lambda: "deny") if apart else sandbox_network_policy,
+        "local_servers": (lambda: False) if apart else sandbox_local_servers, "cache_limit_gb": sandbox_cache_limit,
+        "edit_checker": None if apart else _check_edit, "code_lookup": None if apart else _look_up_code, **options,
+    })
+
+
 def bind_local_runtime(permissions: PermissionService) -> PermissionService:
     permissions.execution_factory = permissions.execution_factory or AuthorizedExecution
     permissions.network_factory = permissions.network_factory or AuthorizedNetwork
@@ -66,11 +78,7 @@ def bind_local_runtime(permissions: PermissionService) -> PermissionService:
     permissions.sandbox_local_servers = lambda: sys.platform == "darwin" and sandbox_local_servers()
     if not isinstance(permissions.temporary_roots, TemporaryRoots):
         permissions.temporary_roots = TemporaryRoots()
-    permissions.backend_factory = permissions.backend_factory or partial(
-        LocalExecutionBackend, egress_setting=sandbox_egress, network_policy=sandbox_network_policy,
-        local_servers=sandbox_local_servers,
-        cache_limit_gb=sandbox_cache_limit, edit_checker=_check_edit, code_lookup=_look_up_code,
-    )
+    permissions.backend_factory = permissions.backend_factory or _local_backend
     return permissions
 
 

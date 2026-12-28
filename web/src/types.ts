@@ -47,7 +47,11 @@ export type CheckAnswer = {
   model: string;
   tokens: number | null;
   seconds: number | null;
-  /** What it wanted to do and could not: a test question only reads. */
+  /** What it did to the files, in a copy of the project that is gone; `patch` is empty for a long or binary one. */
+  changes?: Array<{ path: string; additions: number; deletions: number; patch: string }>;
+  /** Why a work that changes files could only read here. */
+  read_only?: "" | "large" | "system" | "failed" | "hooks";
+  /** What it wanted to do and could not. */
   refused: Array<{ tool: string; subject: string }>;
   project: string;
 };

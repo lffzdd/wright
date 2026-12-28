@@ -70,6 +70,22 @@ it("tells what was not done, and why a question has no answer", () => {
   expect(screen.getByRole("button", { name: "Ask again" })).toBeDefined();
 });
 
+it("shows what an answer did to the files, and why it could only read", () => {
+  const patch = "--- a/shop.py\n+++ b/shop.py\n@@ -1 +1 @@\n-old line\n+new line\n";
+  const changes = [
+    { path: "shop.py", additions: 1, deletions: 1, patch }, { path: "logo.png", additions: 0, deletions: 0, patch: "" },
+  ];
+  show(viewOf(check({ base: answer({ changes }) }), check({ id: "c2", base: answer({ read_only: "hooks" }) })));
+  const files = screen.getByRole("list", { name: "Changed files" });
+  expect(files.textContent).toContain("shop.py+1−1");
+  fireEvent.click(screen.getByRole("button", { name: /shop.py/ }));
+  expect(screen.getByRole("region", { name: "shop.py" }).textContent).toContain("new line");
+  expect(screen.getByRole("region", { name: "logo.png" }).textContent).toContain("Too long to keep, or not text");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("Only read: you have hooks, which run outside the sandbox")).toBeDefined();
+});
+
 it("follows the questions while they are answered, and no longer", async () => {
   const load = vi.spyOn(api, "workChecks").mockResolvedValue(viewOf(check()));
   vi.spyOn(api, "runChecks").mockResolvedValue(viewOf(check({ state: "running" })));
@@ -84,7 +100,7 @@ it("follows the questions while they are answered, and no longer", async () => {
   expect(load).toHaveBeenCalledTimes(2);
 });
 
-it("keeps the question of a reply, with a cost only for the first", async () => {
+it("keeps the question of a reply, with a cost only for the first and a call to tell its turn by", async () => {
   vi.spyOn(api, "workChecks").mockResolvedValue(viewOf());
   const keep = vi.spyOn(api, "keepCheck").mockResolvedValue(viewOf(check()));
   const { result } = renderHook(() => useWorkChecks(work, "p"));
@@ -93,13 +109,13 @@ it("keeps the question of a reply, with a cost only for the first", async () => 
     session: { session_id: "trial-1" },
     timeline: [
       said("msg_1", "user", "Broken pot?"), { ...said("msg_2", "assistant", "New one."), turn_usage: { input_tokens: 900, output_tokens: 20 } },
-      said("msg_3", "user", "Shorter"), { ...said("msg_4", "assistant", "New."), turn_usage: { input_tokens: 1900, output_tokens: 9 } },
+      said("msg_3", "user", "Shorter"), { id: "call_1", kind: "edit", name: "edit" }, { ...said("msg_4", "assistant", "New."), turn_usage: { input_tokens: 1900, output_tokens: 9 } },
     ],
   } as unknown as ViewState;
   await act(async () => { result.current.keep("msg_2", state); result.current.keep("msg_4", state); });
   const kept = { session_id: "trial-1" };
   expect(keep.mock.calls.map((call) => call[2])).toEqual([
     { ...kept, prompt: "Broken pot?", answer: "New one.", tokens: 920 },
-    { ...kept, prompt: "Shorter", answer: "New.", tokens: undefined },
+    { ...kept, prompt: "Shorter", answer: "New.", call_id: "call_1", tokens: undefined },
   ]);
 });

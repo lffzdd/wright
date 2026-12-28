@@ -26,6 +26,7 @@ from ...infrastructure.storage.artifacts import ArtifactStore
 from ...infrastructure.storage.attachments import AttachmentStore
 from ...infrastructure.storage.skills import FileSkillStore
 from ...infrastructure.workspace.agent_worktrees import GitAgentWorktrees
+from ...infrastructure.workspace.project_copies import ProjectCopies
 from ...infrastructure.workspace.worktrees import WorktreeManager
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..workspace.documents import delete_documents
@@ -83,6 +84,10 @@ def delete_session_files(project_root: Path, session_id: str) -> None:
 
 def project_worktrees(project_root: Path) -> WorktreeManager:
     return WorktreeManager(project_root)
+
+
+def project_copies(project_root: Path) -> ProjectCopies:
+    return ProjectCopies(project_root)
 
 
 def worktree_setup(project_root: Path) -> WorktreeSetup:

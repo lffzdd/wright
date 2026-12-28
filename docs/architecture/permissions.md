@@ -102,6 +102,10 @@ Shell 的 deny 和 ask 规则按 bash 语义解析后匹配：路径、引号、
 
 `scripts/auto_review_eval.py` 用两组样本评测审查模型，默认离线，`--live` 才调用真实模型。改动 `review_prompt.py` 或 `review_evidence.py` 后要重新评测；不要把样本写进提示词。
 
+## 试题的临时副本
+
+作品的试题在项目副本里运行（环境 `copy`），没人看着，所以比普通会话更严：用户允许过的目录、联网、沙箱外运行和发布都不算，`deny` 和 `ask` 规则照旧，命令没有网络出口，要批准的一律拒绝。细节见[作品](works.md#试题)。
+
 ## 调用、网络与事务边界
 
 Dispatcher 准备工具与调度执行，调用 `PermissionService.authorize` 得到 `AuthorizedInvocation`。文件引用共用这个入口，界面资源授权使用 `grant_resource`。纯领域 Resolver 解析资源、判断准入并描述许可事实；应用 `AuthorizationWorkflow` 使用注入的审批适配器，重新判断被改写的参数。工具提供审批详情描述器，应用投影生成现有审批卡和策略摘要。Ask/Plan 操作上限来自同一份领域定义。

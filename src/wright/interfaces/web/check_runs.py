@@ -1,10 +1,14 @@
-"""Asks a work its test questions again: each in a conversation of its own that may only read and is deleted after."""
+"""Asks a work its test questions again: each in a conversation of its own that is deleted after.
+
+A work that changes files or runs commands does so in a copy of the project, which goes with the conversation. Where
+there can be none, and for every other work, the conversation may only read.
+"""
 
 from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 from uuid import uuid4
 
@@ -13,8 +17,10 @@ from ...application.session.directory import SessionDirectory, SessionDirectoryE
 from ...application.session_runtime.publisher import EventPublisher
 from ...core.logger import get_logger
 from ...core.paths import project_id
+from ...domain.model.blocks import COMMANDS, EDITING
 from ...domain.model.session.trial import new_check_session_id
 from ...domain.model.work import DEFAULT_WORK
+from ...domain.model.workspace.copy import ProjectCopyError
 from ..refusing import RefusingHub
 from ..run_report import report_runs
 
@@ -68,7 +74,7 @@ class CheckRuns:
                 stop = threading.Event()
                 self._running[key] = (stop, False)
             threading.Thread(
-                target=self._run, args=(key, check["prompt"], directory, stop), name=f"check-{check['id']}", daemon=True,
+                target=self._run, args=(key, check, directory, stop), name=f"check-{check['id']}", daemon=True,
             ).start()
 
     def stop(self, work_id: str) -> None:
@@ -77,7 +83,7 @@ class CheckRuns:
                 if work == work_id:
                     stop.set()
 
-    def _run(self, key: tuple[str, str], prompt: str, directory: SessionDirectory, stop: threading.Event) -> None:
+    def _run(self, key: tuple[str, str], check: Mapping[str, Any], directory: SessionDirectory, stop: threading.Event) -> None:
         work_id, check_id = key
         try:
             with self._places:
@@ -85,7 +91,7 @@ class CheckRuns:
                     return
                 with self._lock:
                     self._running[key] = (stop, True)
-                answer, error = _ask(work_id, prompt, directory, stop)
+                answer, error = _ask(work_id, check, directory, stop)
             if stop.is_set():
                 return
             if answer is None:
@@ -101,23 +107,28 @@ class CheckRuns:
 
 
 def _ask(
-    work_id: str, prompt: str, directory: SessionDirectory, stop: threading.Event,
+    work_id: str, check: Mapping[str, Any], directory: SessionDirectory, stop: threading.Event,
 ) -> tuple[dict[str, Any] | None, str]:
     """The answer, or None and why there is none."""
     session_id, hub, began = new_check_session_id(), RefusingHub(), time.monotonic()
     made = made_of(work_id, directory.project_root)
     try:
-        opened = directory.open(
-            session_id=session_id, interaction_broker=hub, publisher=EventPublisher(project_id=project_id(directory.project_root), session_id=session_id),
+        opened, read_only = _open(
+            directory, session_id, hub, apart=bool({EDITING, COMMANDS} & set(made["blocks"])), start=check.get("start"),
         )
         service, state = opened.service, opened.runtime.session_state
         if work_id != DEFAULT_WORK:
             service.set_work(work_id)
-        # The ceiling holds whatever the user's rules and mode allow.
-        service.set_execution_policy(interaction_mode="ask")
+        in_copy = state.environment == "copy" and not read_only
+        if in_copy:
+            # The sandbox keeps commands to the copy, so there is no running them without it.
+            service.set_execution_policy(interaction_mode="agent", permission_mode="acceptEdits", execution_mode="sandbox")
+        else:
+            # The ceiling holds whatever the user's rules and mode allow.
+            service.set_execution_policy(interaction_mode="ask")
         service.publisher.add_listener(hub.on_event)
         command_id = uuid4().hex
-        service.submit(prompt, command_id)
+        service.submit(check["prompt"], command_id)
         late = _wait(service, command_id, began, stop)
         runs = list(state.runs.values())
         report = report_runs(state, runs, state.turns, {})
@@ -130,10 +141,31 @@ def _ask(
         return answer_of(
             report["answer"], made, tokens=tokens,
             seconds=round(time.monotonic() - began, 1), model=report["model"], refused=_not_done(state, hub),
-            project=directory.project_root.name,
+            project=directory.project_root.name, read_only=read_only,
+            changes=directory.copies.changes(opened.runtime.project_context) if in_copy else [],
         ), ""
     finally:
         _forget(directory, session_id)
+
+
+def _open(
+    directory: SessionDirectory, session_id: str, hub: RefusingHub, *, apart: bool, start: Mapping[str, Any] | None,
+) -> tuple[Any, str]:
+    """The conversation, and why it may only read although the work does more."""
+    project, copy, why = project_id(directory.project_root), None, ""
+    if apart:
+        # The files are those of one project; elsewhere the question starts from what is there.
+        files = start["files"] if start and start["project_id"] == project else {}
+        try:
+            copy = directory.copies.create(session_id, files)
+        except ProjectCopyError as exc:
+            logger.info("a test question is asked without a copy of the project: %s", exc)
+            why = exc.reason
+    opened = directory.open(
+        session_id=session_id, interaction_broker=hub, copy=copy, publisher=EventPublisher(project_id=project, session_id=session_id),
+    )
+    # Hooks are programs of the user's that run outside the sandbox, and may do anything after an edit or a command.
+    return opened, "hooks" if copy is not None and opened.runtime.lifecycle.has_hooks else why
 
 
 def _wait(service: Any, command_id: str, began: float, stop: threading.Event) -> bool:
@@ -161,6 +193,7 @@ def _forget(directory: SessionDirectory, session_id: str) -> None:
         directory.delete(session_id)
     except SessionDirectoryError as exc:  # Deleted with the other trials next time.
         logger.info("could not delete the conversation of a test question: %s", exc)
+    directory.copies.remove(session_id)  # still there when the conversation could not be opened
 
 
 __all__ = ["CheckRuns"]

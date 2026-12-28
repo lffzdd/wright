@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import socket
+import sys
 import time
+from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
@@ -13,10 +17,18 @@ from fastapi.testclient import TestClient
 from tests.model_helpers import use_local_provider
 from tests.responses import response
 from wright.application.composition import runtime as assembly
+from wright.application.composition.capabilities import local_permission_service
 from wright.application.composition.work_checks import MAX_CHECKS, WorkChecks
 from wright.application.composition.works import WorkSettings
 from wright.application.lifecycle import LifecycleManager
-from wright.core.paths import project_id
+from wright.application.permission.start import StartPermissions
+from wright.core.paths import project_copies_dir, project_id
+from wright.domain.model.lifecycle import HookRegistration
+from wright.domain.model.session.authorization import SessionAuthorization
+from wright.domain.policy.permission.rule_names import rule_for_run
+from wright.domain.policy.permission.settings import PermissionRule
+from wright.domain.policy.permission.types import AuthorizationChange
+from wright.infrastructure.workspace import project_copies
 from wright.interfaces.web.check_routes import add_check_routes
 from wright.interfaces.web.runtime_manager import RuntimeManager
 
@@ -99,21 +111,140 @@ def test_the_first_answer_counts_until_the_user_takes_a_newer_one(web):
     assert not checkpoints.trial_session_ids() and not web.manager.list_sessions()
 
 
-@pytest.mark.parametrize("call", [
-    {"name": "write", "arguments": {"file": "a.txt", "content": "x"}},
-    {"name": "shell", "arguments": {"command": "touch a.txt"}},
-])
-def test_nothing_is_changed_and_what_the_work_wanted_is_told(web, call, monkeypatch):
-    monkeypatch.setenv("WRIGHT_PERMISSION_MODE", "bypass")
-    work = _work(blocks=["read", "edit", "shell"])
+WRITE = {"name": "write", "arguments": {"file": "a.txt", "content": "x\n"}}
+sandboxed = pytest.mark.skipif(sys.platform != "darwin", reason="runs commands in the macOS sandbox")
+
+
+def _shell(command, **more):
+    return {"name": "shell", "arguments": {"command": command, **more}}
+
+
+def _ask(web, call, **values):
+    work = _work(**{"blocks": ["read", "edit", "shell"], **values})
     web.model.calls = [{"id": "c1", **call}]
-    web.post(f"/works/{work}/checks", json={"prompt": "Make a file"})
+    web.post(f"/works/{work}/checks", json={"prompt": "Do it"})
     check = _run(web, work)["checks"][0]
-    assert not (web.root / "a.txt").exists()
-    assert [item["tool"] for item in check["base"]["refused"]] == [call["name"]]
-    # Told where it meets the limit, and not before: the answer is to be the one it gives in earnest.
-    assert "test question" not in json.dumps(web.model.requests[0]) and "interaction-mode" not in json.dumps(web.model.requests[0])
-    assert "test question" in json.dumps(web.model.requests[1])
+    assert not check["error"]
+    return check["base"]
+
+
+@pytest.mark.parametrize("call", [WRITE, pytest.param(_shell("echo x > a.txt"), marks=sandboxed)], ids=["write", "shell"])
+def test_a_work_that_changes_files_does_so_in_a_copy_that_is_thrown_away(web, call):
+    answer = _ask(web, call)
+    assert [(item["path"], item["additions"]) for item in answer["changes"]] == [("a.txt", 1)]
+    assert "+x" in answer["changes"][0]["patch"] and not answer["refused"] and not answer["read_only"]
+    assert not list(web.root.iterdir()) and not list(project_copies_dir(web.root).iterdir())
+    # It is not told, so that it answers as it does in earnest.
+    assert "test question" not in json.dumps(web.model.requests)
+
+
+def _allow_everything(web):
+    """What a user may have allowed for their own conversations."""
+    allowed = resource_rules(web.root)
+    web.manager.directory.base_args.start_permissions = StartPermissions(
+        mode="bypass", allow=(rule_for_run("outside_sandbox(echo *)", "allow"),), for_run_only=True)
+    service = local_permission_service(web.root)
+    service.commit(AuthorizationChange(persistent_rules=allowed), SimpleNamespace(
+        authorization=SessionAuthorization("grants"), session_id="grants", workspace_dir=web.root, project_root=web.root,
+        execution_mode="sandbox", environment="local"))
+
+
+def resource_rules(root):
+    return tuple(replace(rule, id=f"r{number}", lifetime="user") for number, rule in enumerate((
+        PermissionRule("*", kind="directory", root=str(root.resolve()), operations=("file_read", "file_write"), recursive=True),
+        PermissionRule.sandbox_network_grant(), PermissionRule.host_grant("127.0.0.1", 0, allow_private=True),
+    )))
+
+
+@pytest.mark.parametrize("call", [
+    lambda root: {"name": "write", "arguments": {"file": f"{root}/a.txt", "content": "x"}},
+    pytest.param(lambda root: _shell(f"echo x > {root}/a.txt"), marks=sandboxed),
+    pytest.param(lambda root: _shell(f"echo x > {root}/a.txt", outside_sandbox=True, description="d"), marks=sandboxed),
+    pytest.param(lambda root: _shell(f"echo x > {root}/a.txt", network=True), marks=sandboxed),
+], ids=["write", "shell", "outside", "network"])
+def test_the_project_itself_stays_as_it_is_whatever_the_user_allowed(web, call, monkeypatch):
+    monkeypatch.setenv("WRIGHT_PERMISSION_MODE", "bypass")
+    _allow_everything(web)
+    answer = _ask(web, call(web.root.resolve()))
+    assert not list(web.root.iterdir()) and not answer["changes"]
+
+
+@sandboxed
+def test_commands_in_a_copy_reach_no_server(web):
+    _allow_everything(web)
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(0.2)
+        port = server.getsockname()[1]
+        answer = _ask(web, _shell(f"curl -s -m 3 http://127.0.0.1:{port}/ ; echo done > a.txt"))
+        with pytest.raises(TimeoutError):
+            server.accept()
+    assert [item["path"] for item in answer["changes"]] == ["a.txt"]
+
+
+def test_what_leaves_the_computer_or_outlives_the_copy_is_not_done(web):
+    answer = _ask(web, {"name": "git_push", "arguments": {}}, blocks=["read", "edit", "shell", "git"])
+    assert [item["tool"] for item in answer["refused"]] == ["git_push"]
+    assert "copy of the project" in json.dumps(web.model.requests[1])
+
+
+@pytest.mark.parametrize("why", ["hooks", "large"])
+def test_without_a_copy_nothing_is_changed_and_what_the_work_wanted_is_told(web, why, monkeypatch):
+    monkeypatch.setenv("WRIGHT_PERMISSION_MODE", "bypass")
+    if why == "large":
+        (web.root / "b.txt").write_text("b")
+        monkeypatch.setattr(project_copies, "MAX_FILES", 0)
+    else:
+        def with_hook(*_args, **_options):
+            manager = LifecycleManager("test")
+            manager.register(HookRegistration(event="post_tool_use", callback=lambda _: None, name="mine"))
+            return manager
+        monkeypatch.setattr(assembly, "load_lifecycle_manager", with_hook)
+    answer = _ask(web, WRITE)
+    assert answer["read_only"] == why and [item["tool"] for item in answer["refused"]] == ["write"] and not answer["changes"]
+    assert not (web.root / "a.txt").exists() and not list(project_copies_dir(web.root).iterdir())
+    # Told where it meets the limit, and not before.
+    first, second = map(json.dumps, web.model.requests[:2])
+    assert "test question" not in first and "interaction-mode" not in first and "test question" in second
+
+
+def test_a_question_that_changed_the_project_starts_again_from_before(web):
+    (web.root / "a.txt").write_text("old\n")
+    work = _work(blocks=["read", "edit", "shell"])
+    talk = web.manager.create(environment="local", work=work, trial=True)
+    talk.service.set_execution_policy(permission_mode="acceptEdits")
+    web.model.calls = [{"id": "r", "name": "read", "arguments": {"file": "a.txt"}}]
+    talk.submit("Read it", "c0")
+    _until(lambda: talk.command_status("c0")["status"] == "completed")
+    web.model.calls = [{"id": "e", "name": "edit", "arguments": {"file": "a.txt", "old_text": "old", "new_text": "new"}}]
+    talk.submit("Fix it", "c1")
+    _until(lambda: talk.command_status("c1")["status"] == "completed")
+    assert (web.root / "a.txt").read_text() == "new\n"
+    call = list(talk.runtime.session_state.tool_executions)[-1]
+    where = {"project_id": project_id(web.root)}
+    kept = {"prompt": "Fix it", "session_id": talk.session_id, "answer": "Done.", "call_id": call}
+    check = web.post(f"/works/{work}/checks", json=kept, params=where).json()["checks"][0]
+    assert [item["path"] for item in check["base"]["changes"]] == ["a.txt"] and "start" not in check
+    web.model.calls = [{"id": "s", "name": "write", "arguments": {"file": "seen.txt", "content": "x"}},
+                       {"id": "g", "name": "read", "arguments": {"file": "a.txt"}}]
+    web.model.requests.clear()
+    latest = _run(web, work)["checks"][0]["latest"]
+    assert "old" in json.dumps([item for item in web.model.requests[-1] if item["role"] == "tool"])
+    # Where the question starts from is no change of the answer.
+    assert [item["path"] for item in latest["changes"]] == ["seen.txt"]
+    assert (web.root / "a.txt").read_text() == "new\n"
+
+
+def _until(done):
+    deadline = time.monotonic() + 10
+    while not done():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+def test_a_work_that_only_reads_needs_no_copy(web, monkeypatch):
+    monkeypatch.setattr(project_copies.ProjectCopies, "create", lambda *_: pytest.fail("made a copy"))
+    answer = _ask(web, WRITE, blocks=["read"])
+    assert not answer["read_only"] and not (web.root / "a.txt").exists()
 
 
 def test_questions_run_beside_the_open_session_and_take_no_place(web):

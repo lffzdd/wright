@@ -71,6 +71,7 @@ from ..composition.stores import (
     directory_coordinator,
     open_autonomy_store,
     project_checkpoints,
+    project_copies,
     project_session_links,
     project_worktrees,
     run_conversations,
@@ -213,6 +214,7 @@ class SessionDirectory:
         self._opened_any = False
         self.coordinator = coordinator or directory_coordinator()
         self.worktrees = project_worktrees(self.project_root)
+        self.copies = project_copies(self.project_root)
         # Sessions that moved to a new worktree and were not opened there yet.
         self._unprepared: set[str] = set()
         self.checkpoints = project_checkpoints(self.project_root)
@@ -324,6 +326,7 @@ class SessionDirectory:
         fork: bool = False,
         wanted: Callable[[], bool] = lambda: True,
         shown: Callable[[], bool] = lambda: True,
+        copy: ProjectContext | None = None,
     ) -> OpenSession | AttachedSession:
         """Open a new local session, an explicit worktree, or a saved checkpoint.
 
@@ -334,7 +337,9 @@ class SessionDirectory:
         A saved session that another process runs is joined there; ``wanted``
         then says whether anybody here still uses it. With ``fork`` a copy of
         the saved session is opened instead. A new worktree starts from
-        ``branch``, or from what is checked out.
+        ``branch``, or from what is checked out. A new session for a test
+        question may work in ``copy``, which ``copies`` made for its id and
+        which goes when the session is deleted.
         """
 
         request_lock = (
@@ -358,6 +363,7 @@ class SessionDirectory:
                 fork=fork,
                 wanted=wanted,
                 shown=shown,
+                copy=copy,
             )
 
     def _open(
@@ -377,6 +383,7 @@ class SessionDirectory:
         fork: bool,
         wanted: Callable[[], bool],
         shown: Callable[[], bool],
+        copy: ProjectContext | None,
     ) -> OpenSession | AttachedSession:
         if client_request_id:
             reused = self._reuse_request(client_request_id)
@@ -414,7 +421,7 @@ class SessionDirectory:
             opened = self._open_here(
                 found, session_id, resuming=resume_id is not None, environment=environment, model=model,
                 branch=branch, workspace=workspace, interaction_broker=interactions, publisher=publisher,
-                mode=self._start_mode() if named or resume_id is None else None,
+                mode=self._start_mode() if named or resume_id is None else None, copy=copy,
             )
         except BaseException:
             found.release()
@@ -577,6 +584,7 @@ class SessionDirectory:
         unsaved_reply: str = "",
         mode: str | None = None,
         branch: str = "",
+        copy: ProjectContext | None = None,
     ) -> OpenSession:
         """Run a session in this process. The caller has its claim, and releases it if this fails.
 
@@ -630,6 +638,8 @@ class SessionDirectory:
                 if selected == "worktree":
                     context = self.worktrees.create(session_id, branch)
                     created_worktree = True
+                elif copy is not None:
+                    context = copy
                 else:
                     context = ProjectContext.local(self.project_root)
             root = context.execution_root.resolve()
@@ -1193,6 +1203,7 @@ class SessionDirectory:
 
     def forget_trials(self) -> None:
         """Delete the conversations on a workbench that nobody has open, which a stopped process could not."""
+        self.copies.remove_left_behind()
         for session_id in self.checkpoints.trial_session_ids():
             with self._lock:
                 if session_id in self._sessions:
@@ -1535,6 +1546,10 @@ class SessionDirectory:
                 item.session_id for item in self._sessions.values()
                 if item.execution_root == root
             ]
+        if context.environment == "copy":
+            self._close_host(root)
+            self.copies.remove(session_id)
+            return ArchiveResult(removed=True, retained=False, reason="the copy was thrown away", path=root)
         if context.environment != "worktree":
             # A checkout is never removed, and its host runs the schedules of the project: leave both.
             if context.branch_name:

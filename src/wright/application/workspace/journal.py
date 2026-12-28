@@ -301,6 +301,15 @@ class SessionChangeJournal:
                 "display_kind", "rename_with", "patch")
         return [{key: row[key] for key in kept if key in row} for row in changes]
 
+    def before(self, call_ids: Container[str]) -> dict[str, bytes | None]:
+        """The files these calls changed, as they were before; None for one that was not there."""
+        with self._lock:
+            return {
+                name: self._blob(row["before_sha256"]) if exists else None
+                for row in self._changes_of(self._load()["heads"], call_ids, {})
+                for name, exists in ((row["path"], row["before_exists"]),)
+            }
+
     def turn_patch(self, path: str, call_ids: Container[str]) -> dict[str, Any]:
         _relative_parts(path)
         with self._lock:

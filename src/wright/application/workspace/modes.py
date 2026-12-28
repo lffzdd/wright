@@ -47,6 +47,8 @@ PLAN_TOOLS = ASK_TOOLS | frozenset({
 
 # A question asked again on the workbench: what only reads, as a work would use it in earnest.
 CHECK_TOOLS = ASK_TOOLS | frozenset({"load_skill"})
+# The same in a copy of the project: what stays in the copy, and nothing that outlives it or leaves the computer.
+CHECK_COPY_TOOLS = CHECK_TOOLS | frozenset({"edit", "write", "notebook_edit", "shell", "shell_kill", "update_plan"})
 
 
 def interaction_mode_of(session: object | None) -> InteractionMode:
@@ -82,12 +84,16 @@ def _checking(session: object | None) -> bool:
     return is_check_session(str(getattr(session, "session_id", "")))
 
 
+def _in_copy(session: object | None) -> bool:
+    return getattr(session, "environment", "") == "copy" and ceiling_for(session) == "agent"
+
+
 def tool_visible(name: str, session: object | None) -> bool:
     ceiling = ceiling_for(session)
+    if _checking(session):
+        return name in (CHECK_COPY_TOOLS if _in_copy(session) else CHECK_TOOLS)
     if ceiling == "agent":
         return True
-    if _checking(session):
-        return name in CHECK_TOOLS
     if ceiling == "ask":
         return name in ASK_TOOLS
     return name in PLAN_TOOLS
@@ -131,6 +137,11 @@ def plan_ready(session: Any) -> bool:
 
 def mode_blocked_message(name: str, session: object | None) -> str:
     ceiling = ceiling_for(session)
+    if _checking(session) and _in_copy(session):
+        return (
+            f"{name} was not run: this is a test question in a copy of the project, where only its files and commands can be "
+            "used. Do not try it another way. Go on without it, and say in one short sentence what you would have done here."
+        )
     if ceiling == "agent":
         return f"{name} is not allowed in this mode"
     if _checking(session):

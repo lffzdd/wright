@@ -26,10 +26,10 @@ class ProjectContext:
     def __post_init__(self) -> None:
         object.__setattr__(self, "project_root", resolved(self.project_root))
         object.__setattr__(self, "execution_root", resolved(self.execution_root))
-        if self.environment not in {"local", "worktree"}:
+        if self.environment not in {"local", "worktree", "copy"}:
             raise ValueError(f"unknown execution environment: {self.environment}")
-        if self.environment == "worktree" and not self.base_commit:
-            raise ValueError("worktree environments require base_commit")
+        if self.environment != "local" and not self.base_commit:
+            raise ValueError(f"{self.environment} environments require base_commit")
 
     @classmethod
     def local(cls, root: Path) -> ProjectContext:

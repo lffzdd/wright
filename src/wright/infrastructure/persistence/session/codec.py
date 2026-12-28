@@ -286,8 +286,8 @@ def _deserialize_session(payload: Any) -> Session:
     if execution_mode not in {"sandbox", "host"}:
         raise CheckpointError("execution_mode must be sandbox or host")
     environment = data.get("environment", "local")
-    if environment not in {"local", "worktree"}:
-        raise CheckpointError("environment must be local or worktree")
+    if environment not in {"local", "worktree", "copy"}:
+        raise CheckpointError("environment must be local, worktree or copy")
     base_commit = _optional_string(data.get("base_commit"), "base_commit")
     branch_name = _optional_string(data.get("branch_name"), "branch_name")
     base_branch = _optional_string(data.get("base_branch"), "base_branch")

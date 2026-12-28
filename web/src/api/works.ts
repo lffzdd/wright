@@ -28,7 +28,7 @@ export const worksApi = {
   ),
   workChecks: (work: string, projectId: string | null) => checks(work, projectId),
   keepCheck: (work: string, projectId: string | null, kept: {
-    prompt: string; session_id: string; answer: string; tokens?: number;
+    prompt: string; session_id: string; answer: string; call_id?: string; tokens?: number;
   }) => checks(work, projectId, "", { method: "POST", body: JSON.stringify(kept) }),
   /** Without ids all of them. */
   runChecks: (work: string, projectId: string | null, ids: string[] = []) => checks(work, projectId, "/run", {

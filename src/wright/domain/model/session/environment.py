@@ -4,4 +4,5 @@ from __future__ import annotations
 
 from typing import Literal
 
-ExecutionEnvironment = Literal["local", "worktree"]
+# ``copy`` is a copy of the project that is thrown away with the conversation, for test questions only.
+ExecutionEnvironment = Literal["local", "worktree", "copy"]

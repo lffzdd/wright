@@ -2,6 +2,9 @@
 
 Each has the answer that counts so far (``base``) and the newest one (``latest``). Whether the new one is better is
 for the user to say; nothing here judges.
+
+An answer on the workbench may have changed the project. The files it changed are kept as they were before (``start``),
+so that asking again starts from there and does not find the work done.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from .works import works_store
 MAX_CHECKS = 20
 MAX_CHECK_CHARS = 4_000
 _MAX_ANSWER_CHARS = 20_000
+_MAX_START_FILES, _MAX_START_CHARS = 50, 400_000
 # What of a work has a say in its answers.
 _PARTS = ("instructions", "blocks", "works", "knowledge", "model", "effort")
 
@@ -48,6 +52,17 @@ def made_of(work_id: str, project_root: Path | None = None, seen: Mapping[str, A
     return made
 
 
+def begun_with(project: str, files: Mapping[str, bytes | None]) -> dict[str, Any] | None:
+    """What a question starts from; None when nothing was changed or it is too much to keep."""
+    try:
+        texts = {name: None if data is None else data.decode("utf-8") for name, data in files.items()}
+    except UnicodeDecodeError:
+        return None
+    if not texts or len(texts) > _MAX_START_FILES or sum(len(text or "") for text in texts.values()) > _MAX_START_CHARS:
+        return None
+    return {"project_id": project, "files": texts}
+
+
 def answer_of(text: str, made: Mapping[str, Any], **details: Any) -> dict[str, Any]:
     return {"text": text[:_MAX_ANSWER_CHARS], "made": dict(made), **details}
 
@@ -59,7 +74,9 @@ class WorkChecks:
     def list(self, work_id: str) -> list[dict[str, Any]]:
         return self._store.load(work_id)
 
-    def keep(self, work_id: str, prompt: str, answer: dict[str, Any] | None) -> str:
+    def keep(
+        self, work_id: str, prompt: str, answer: dict[str, Any] | None, start: dict[str, Any] | None = None,
+    ) -> str:
         """Add a question; one that is there already stays as it is."""
         prompt = prompt.strip()
         if not prompt:
@@ -74,7 +91,7 @@ class WorkChecks:
             if len(checks) >= MAX_CHECKS:
                 raise coded(WorkError(f"a work has {MAX_CHECKS} test questions at most"), "error.work_checks_full", count=MAX_CHECKS)
             kept = uuid4().hex[:8]
-            return [*checks, {"id": kept, "prompt": prompt, "base": answer, "latest": None, "error": ""}]
+            return [*checks, {"id": kept, "prompt": prompt, "base": answer, "latest": None, "error": "", "start": start}]
 
         self._store.change(work_id, add)
         return kept
@@ -105,4 +122,4 @@ class WorkChecks:
         self._store.change(work_id, lambda checks: [item for item in checks if item["id"] != check_id])
 
 
-__all__ = ["MAX_CHECKS", "MAX_CHECK_CHARS", "WorkChecks", "answer_of", "checks_store", "made_of"]
+__all__ = ["MAX_CHECKS", "MAX_CHECK_CHARS", "WorkChecks", "answer_of", "begun_with", "checks_store", "made_of"]
