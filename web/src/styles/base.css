@@ -73,6 +73,15 @@
   --dur-base: 200ms;
   --info: #60a5fa;
   --purple: #c4a7ff;
+  /* Things told apart by colour alone, such as bricks: one deep tone for lines and text, on its own wash. */
+  --tint-blue: #92bdf4;
+  --tint-violet: #b8adf6;
+  --tint-orange: #f0a883;
+  --tint-green: #82cc9a;
+  --wash-blue: rgba(88, 152, 240, 0.16);
+  --wash-violet: rgba(140, 124, 240, 0.17);
+  --wash-orange: rgba(236, 130, 80, 0.15);
+  --wash-green: rgba(70, 180, 110, 0.15);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
   --shadow-md: 0 10px 28px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
   --shadow-lg: 0 18px 48px -10px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08);
@@ -209,6 +218,14 @@ html.light {
   --faint: var(--text-muted);
   --info: #2563eb;
   --purple: #8037d6;
+  --tint-blue: #1c5cab;
+  --tint-violet: #5443b1;
+  --tint-orange: #a8431b;
+  --tint-green: #17703a;
+  --wash-blue: rgba(42, 120, 230, 0.12);
+  --wash-violet: rgba(104, 84, 235, 0.12);
+  --wash-orange: rgba(236, 104, 40, 0.13);
+  --wash-green: rgba(24, 160, 80, 0.13);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
   --shadow-md: 0 8px 24px -12px rgba(0, 0, 0, 0.18), 0 1px 2px rgba(0, 0, 0, 0.04);
   --shadow-lg: 0 12px 32px -8px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.06);

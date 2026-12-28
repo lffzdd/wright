@@ -698,7 +698,7 @@ export type BlockView = {
   /** The setting that also has to be on. */
   switch: string;
   /** What has to be set up first; empty when nothing. */
-  needs: "" | "model" | "server" | "setup";
+  needs: "" | "model" | "server" | "setup" | "system";
   /** The environment variable that decides that setting. */
   locked?: string;
   /** Its cost shows only once a session has used it. */

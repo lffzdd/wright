@@ -35,24 +35,24 @@ def _block(block_id: str, group: str, *tools: str, switch: str = "") -> Block:
     return Block(block_id, group, frozenset(tools), switch)
 
 
-# In the order the board shows them.
+# In the order the board shows them: what costs most comes first.
 BLOCKS: tuple[Block, ...] = (
-    _block(PLAN, "code", "update_plan"),
-    _block("files", "code", "glob", "ls", "notebook_edit", "code_lookup"),
-    _block(BACKGROUND, "code", "shell_output", "shell_kill", "list_commands"),
-    _block("git", "code", "git_push", "create_pull_request", "report_findings"),
     _block(MEMORY, "knowledge", "memory_write", "memory_search", "memory_read", "memory_update", "memory_forget",
            "memory_space", "commitment_create", "commitment_update", switch="memory.enabled"),
-    _block(SKILLS, "knowledge", "load_skill"),
-    _block(KNOWLEDGE, "knowledge", "knowledge_search", switch="knowledge.enabled"),
     _block(AGENTS, "teamwork", "spawn_agent", "message_agent", "merge_agent", "wait_agent", "cancel_agent",
            "get_agent", "get_agent_tree"),
+    _block("browser", "online", "browser_open", "browser_read", "browser_act", "browser_screenshot", "browser_eval"),
+    _block(BACKGROUND, "code", "shell_output", "shell_kill", "list_commands"),
+    _block(PLAN, "code", "update_plan"),
+    _block("files", "code", "glob", "ls", "notebook_edit", "code_lookup"),
+    _block(SKILLS, "knowledge", "load_skill"),
+    _block("web", "online", "web_fetch", "http_request", "web_search"),
+    _block("git", "code", "git_push", "create_pull_request", "report_findings"),
     _block("ask", "teamwork", "ask_user"),
     _block("schedule", "teamwork", "manage_loop", "create_schedule", "get_schedule", "list_schedules",
            "pause_schedule", "resume_schedule", "cancel_schedule", "list_schedule_runs", "get_schedule_run",
            "wait_schedule_run", "cancel_schedule_run"),
-    _block("web", "online", "web_fetch", "http_request", "web_search"),
-    _block("browser", "online", "browser_open", "browser_read", "browser_act", "browser_screenshot", "browser_eval"),
+    _block(KNOWLEDGE, "knowledge", "knowledge_search", switch="knowledge.enabled"),
     _block(IMAGES, "online", "generate_image"),
     _block(MCP, "online"),
 )
@@ -63,7 +63,7 @@ _BY_TOOL: Mapping[str, str] = {tool: block.id for block in BLOCKS for tool in bl
 # Sets with a name. ``all`` also takes in the blocks of later versions.
 PRESETS: Mapping[str, tuple[str, ...]] = {
     "minimal": (),
-    "coding": (PLAN, "files", BACKGROUND, "git", SKILLS, AGENTS, "ask", "web", MCP),
+    "coding": (AGENTS, BACKGROUND, PLAN, "files", SKILLS, "web", "git", "ask", MCP),
     "all": BLOCK_IDS,
 }
 

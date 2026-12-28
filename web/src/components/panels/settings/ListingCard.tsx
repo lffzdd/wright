@@ -1,4 +1,4 @@
-import type { PointerEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { BookOpen, Code, GithubLogo, GlobeSimple, Lightning, Plug, Robot, Terminal } from "@phosphor-icons/react";
 import { useT } from "../../../i18n";
 import type { PluginParts } from "../../../types";
@@ -33,24 +33,19 @@ export function PartTags({ parts }: { parts: PluginParts }) {
 }
 
 /** A plugin or a server in a list. A click anywhere opens it, apart from the controls in its corner. */
-export function ListingCard({
-  name, badge, by, text, tags, side, tile, off = false, className = "", group, onOpen, onPointerDown,
-}: {
+export function ListingCard({ name, badge, by, text, tags, side, off = false, onOpen }: {
   name: string; badge?: ReactNode; by: ReactNode; text: string; tags?: ReactNode; side: ReactNode;
-  /** In place of the first letter. */
-  tile?: ReactNode;
-  off?: boolean; className?: string; group?: string; onOpen?: () => void;
-  onPointerDown?: (event: PointerEvent<HTMLLIElement>) => void;
+  off?: boolean; onOpen?: () => void;
 }) {
-  return <li className={`listing-card${off ? " off" : ""} ${className}`.trim()} data-group={group} onPointerDown={onPointerDown}>
+  return <li className={`listing-card${off ? " off" : ""}`}>
     <div className="listing-head">
-      {tile ?? <LetterTile name={name} />}
+      <LetterTile name={name} />
       <div className="listing-who">
         <div className="listing-title">
           <button type="button" className="listing-name" disabled={!onOpen} onClick={onOpen}>{name}</button>{badge}</div>
         <span className="hint">{by}</span>
       </div>
-      <div className="listing-side" onPointerDown={(event) => event.stopPropagation()}>{side}</div>
+      <div className="listing-side">{side}</div>
     </div>
     <p className="listing-text">{text}</p>
     <div className="listing-tags">{tags}</div>

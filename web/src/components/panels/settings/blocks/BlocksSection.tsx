@@ -19,15 +19,15 @@ export function blocksEntries(ctx: SectionContext): Entry[] {
   if (ctx.searching && !blocks.view) return [];
   return [{
     id: "tools.blocks", terms: [tr("web.settings.section.blocks"), "token", ...names].join(" "),
-    node: <BlocksSection blocks={blocks} hasProject={Boolean(ctx.projectId)} openSection={ctx.openSection} />,
+    node: <BlocksSection blocks={blocks} openSection={ctx.openSection} />,
   }];
 }
 
 /** How long the drop of a brick shows. */
 const LANDING_MS = 260;
 
-function BlocksSection({ blocks, hasProject, openSection }: {
-  blocks: BlocksState; hasProject: boolean; openSection: (section: SectionId) => void;
+function BlocksSection({ blocks, openSection }: {
+  blocks: BlocksState; openSection: (section: SectionId) => void;
 }) {
   const tr = useT();
   const board = useRef<HTMLDivElement>(null);
@@ -58,8 +58,7 @@ function BlocksSection({ blocks, hasProject, openSection }: {
   };
   return <div className="blocks">
     <div className="blocks-top">
-      <BlocksBar blocks={blocks} view={view} next={drag ? dropped(on, drag) : on}
-        hasProject={hasProject} disabled={disabled} />
+      <BlocksTotal view={view} next={drag ? dropped(on, drag) : on} />
       <BlockBoard ref={board} view={view} on={on} drag={drag} fresh={fresh} disabled={disabled} onGrab={begin}
         onOpen={setOpened} onRemove={(id) => toggle(id, false)} onPoint={setLit} />
     </div>
@@ -71,16 +70,29 @@ function BlocksSection({ blocks, hasProject, openSection }: {
   </div>;
 }
 
-/** The total, the ready-made sets, and what else can be done with a set. */
-function BlocksBar({ blocks, view, next, hasProject, disabled }: {
-  blocks: BlocksState; view: BlocksView;
-  /** The set as it would be if the brick were let go now. */
-  next: string[];
-  hasProject: boolean; disabled: boolean;
-}) {
+/** What every request holds with the set as it would be if the brick were let go now. */
+function BlocksTotal({ view, next }: { view: BlocksView; next: string[] }) {
   const tr = useT();
   const total = fixedTokens(view, next);
   const difference = total - fixedTokens(view);
+  return <div className="blocks-total" aria-live="polite" aria-atomic="true">
+    <strong>{tr("web.blocks.total", { count: total.toLocaleString() })}</strong>
+    <span>{tr("web.blocks.every_request")}</span>
+    {difference !== 0 && <span className="blocks-difference">
+      {difference > 0 ? "+" : "−"}{Math.abs(difference).toLocaleString()}</span>}
+  </div>;
+}
+
+/** Beside the title of the section: the ready-made sets, and what else can be done with a set. */
+export function BlockSets({ blocks, hasProject }: { blocks: BlocksState; hasProject: boolean }) {
+  const { view } = blocks;
+  return view && <SetsOf blocks={blocks} view={view} hasProject={hasProject} disabled={Boolean(view.locked)} />;
+}
+
+function SetsOf({ blocks, view, hasProject, disabled }: {
+  blocks: BlocksState; view: BlocksView; hasProject: boolean; disabled: boolean;
+}) {
+  const tr = useT();
   const own = savedName(view, view.on);
   const preset = presetOf(view, view.on);
   const here = view.source === "project";
@@ -104,12 +116,6 @@ function BlocksBar({ blocks, view, next, hasProject, disabled }: {
     }] : []),
   ];
   return <div className="blocks-bar">
-    <div className="blocks-total" aria-live="polite" aria-atomic="true">
-      <strong>{tr("web.blocks.total", { count: total.toLocaleString() })}</strong>
-      <span className="hint">{tr("web.blocks.every_request")}</span>
-      {difference !== 0 && <span className={`blocks-difference${difference > 0 ? " more" : ""}`}>
-        {difference > 0 ? "+" : "−"}{Math.abs(difference).toLocaleString()}</span>}
-    </div>
     {here && <span className="tag">{tr("web.blocks.project_only")}</span>}
     <SegmentedControl ariaLabel={tr("web.blocks.sets")} value={own && !preset ? own : preset} disabled={disabled}
       onChange={(name) => { void blocks.usePreset(name); }}

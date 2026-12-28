@@ -18,7 +18,7 @@ import { permissionsEntries } from "./settings/PermissionsSection";
 import {
   useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useReloadOnChange, useSecrets, useSkillSwitches,
 } from "./settings/resources";
-import { blocksEntries } from "./settings/blocks/BlocksSection";
+import { BlockSets, blocksEntries } from "./settings/blocks/BlocksSection";
 import { useBlocks } from "./settings/blocks/useBlocks";
 import { pluginEntries } from "./settings/PluginsCard";
 import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
@@ -168,7 +168,7 @@ export function SettingsPage({
   };
   return <SettingsFrame
     shown={shown} section={section} title={title} notice={status.notice} search={search} searching={Boolean(needle)}
-    control={!needle && (section === "memory" || section === "knowledge") ? sectionSwitch(ctx, section) : undefined}
+    control={needle ? undefined : sectionControl(ctx, section)}
     help={needle ? undefined : sectionHelp(section, tr)}
     onEscape={escape} onClose={onClose}
     navigation={<div className="set-tabs" role="tablist" aria-orientation="vertical" onKeyDown={(event) => {
@@ -214,6 +214,12 @@ export function SettingsPage({
       </section>)}
     </div>
   </SettingsFrame>;
+}
+
+/** What stands beside the title of a section. */
+function sectionControl(ctx: SectionContext, section: SectionId) {
+  if (section === "blocks") return <BlockSets blocks={ctx.blocks} hasProject={Boolean(ctx.projectId)} />;
+  return section === "memory" || section === "knowledge" ? sectionSwitch(ctx, section) : undefined;
 }
 
 /** The settings that change which blocks are on, or what they cost. */

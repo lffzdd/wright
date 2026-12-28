@@ -2,7 +2,6 @@ import type { PointerEvent } from "react";
 import { useT } from "../../../../i18n";
 import type { BlocksView, BlockView } from "../../../../types";
 import { Switch } from "../../capability";
-import { ListingCard } from "../ListingCard";
 import { BlockIcon } from "./BlockIcon";
 import { SETUP_SECTION } from "./setup";
 import type { SectionId } from "../entries";
@@ -17,7 +16,7 @@ type Shared = {
 
 /** Every block there is, on or off. A mouse takes a card up to the board; a finger scrolls past it. */
 export function BlockCards({ view, on, lit, ...shared }: Shared & { view: BlocksView; on: string[]; lit: string }) {
-  return <ul className="listing-grid block-cards">
+  return <ul className="block-cards">
     {view.blocks.map((block) => <BlockCard key={block.id} block={block} on={on.includes(block.id)}
       lit={lit === block.id} {...shared} />)}
   </ul>;
@@ -28,18 +27,22 @@ function BlockCard({ block, on, lit, disabled, onToggle, onOpen, onGrab, openSec
 }) {
   const tr = useT();
   const name = tr(`web.block.${block.id}`);
-  const setup = block.needs ? SETUP_SECTION[block.id] : undefined;
+  const setup = block.needs && block.needs !== "system" ? SETUP_SECTION[block.id] : undefined;
   const loose = !on && !disabled && !block.needs;
-  return <ListingCard name={name} text={tr(`web.block.${block.id}.hint`)} onOpen={() => onOpen(block.id)}
-    className={`block-card${loose ? " loose" : ""}${lit ? " lit" : ""}`} group={block.group}
-    onPointerDown={(event) => { if (loose && event.pointerType === "mouse") onGrab(block.id, event); }}
-    tile={<span className="block-tile"><BlockIcon id={block.id} size={18} /></span>}
-    by={<BlockCost block={block} />}
-    side={block.needs
+  return <li className={`block-card${on ? " on" : ""}${loose ? " loose" : ""}${lit ? " lit" : ""}`} data-group={block.group}
+    onPointerDown={(event) => { if (loose && event.pointerType === "mouse") onGrab(block.id, event); }}>
+    <span className="block-tile"><BlockIcon id={block.id} size={17} /></span>
+    <div className="block-text">
+      <button type="button" className="block-name" onClick={() => onOpen(block.id)}>{name}</button>
+      <p>{tr(`web.block.${block.id}.hint`)}</p>
+      <p className="block-cost"><BlockCost block={block} /></p>
+    </div>
+    <div className="block-side" onPointerDown={(event) => event.stopPropagation()}>{block.needs
       ? setup && <button type="button" className="button sbtn" onClick={() => openSection(setup)}>{tr("web.blocks.set_up")}</button>
       : <Switch compact label={name} checked={on} disabled={disabled || Boolean(block.locked)}
         title={block.locked ? tr("web.blocks.locked", { name: block.locked }) : name}
-        onChange={(next) => onToggle(block.id, next)} />} />;
+        onChange={(next) => onToggle(block.id, next)} />}</div>
+  </li>;
 }
 
 export function BlockCost({ block }: { block: BlockView }) {
