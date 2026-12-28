@@ -15,7 +15,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ...domain.model.tool_names import CALL_TOOL
+from ...domain.model.tool_names import CALL_TOOL, SHELL
 from ...domain.prompt import build_system_prompt
 from ..tool_execution.tool_search import DISCOVERY_TOOL_NAMES
 from ..workspace.git_status import current_branch
@@ -47,7 +47,7 @@ def render_system_prompt(
         agent_instructions=prepared.profile.agent_instructions,
         work=(prepared.profile.work_name, prepared.profile.work_instructions),
         call_tool=any(tool.name == CALL_TOOL for tool in prepared.tools),
-        environment=environment,
+        environment=_environment_for(environment, {tool.name for tool in prompt_tools}),
         skill_catalog=skill_catalog,
     )
 
@@ -57,6 +57,16 @@ _PROGRAMS = (
     "python", "python3", "uv", "node", "npm", "pnpm", "yarn", "bun", "deno", "go", "cargo", "java", "mvn", "gradle",
     "ruby", "php", "dotnet", "swift", "cmake", "make", "docker", "gh",
 )
+
+
+_INSTALLED, _BRANCH, _NO_BRANCH = "- Installed: ", "- Git branch: ", "- Not a git checkout"
+
+
+def _environment_for(environment: str, names: set[str]) -> str:
+    """Without commands it does not matter what is installed, nor which branch is checked out."""
+    if SHELL in names:
+        return environment
+    return "\n".join(line for line in environment.splitlines() if not line.startswith((_INSTALLED, _BRANCH, _NO_BRANCH)))
 
 
 def _programs() -> str:
@@ -92,9 +102,9 @@ def describe_environment(
         *(f"- Also open to you: {folder} ({'read and write' if writable else 'read only'}; belongs to the task, but is not the project)"
           for folder, writable in folders),
         f"- Platform: {system}",
-        *([f"- Installed: {programs}"] if programs else []),
+        *([f"{_INSTALLED}{programs}"] if programs else []),
         f"- Date: {(today or date.today()).isoformat()}",
-        f"- Git branch: {branch}" if branch else "- Not a git checkout",
+        f"{_BRANCH}{branch}" if branch else _NO_BRANCH,
     ]
     return "\n".join(lines)
 

@@ -75,7 +75,7 @@ def test_a_conversation_runs_as_a_work_and_follows_its_changes(opened):  # noqa:
 
     allowed = runtime.session_state.authorization.permission_mode
     assert service.set_work(made["id"])["work"] == made["id"]
-    assert _names(runtime) == BASIC and "Answer in one word." in _prompt(runtime) and '"Bare"' in _prompt(runtime)
+    assert _names(runtime) == set() and "Answer in one word." in _prompt(runtime) and '"Bare"' in _prompt(runtime)
     assert runtime.session_state.authorization.permission_mode == allowed
 
     works.save(made["id"], {"instructions": "Answer in two words.", "blocks": ["plan"]})

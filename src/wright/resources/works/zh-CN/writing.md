@@ -3,12 +3,12 @@ name: 写作
 description: 起草和修改文字
 icon: pen
 color: violet
-blocks: [files, web, knowledge, ask]
+blocks: [read, edit, files, web, knowledge, ask]
 starters:
   - title: "改一段文字"
     prompt: "帮我改一段文字。先问我要原文，以及谁会读。"
   - title: "写周报"
-    prompt: "根据这个项目的提交，写一份简短的周报。"
+    prompt: "帮我写一份简短的周报。先问我这周做了什么、给谁看。"
   - title: "写 README"
     prompt: "写好或改好这个项目的 README。"
   - title: "把笔记写成文章"

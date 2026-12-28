@@ -1,6 +1,6 @@
 import type { BlocksView, BlockTool, BlockView } from "./types";
 
-export const PRESETS = ["minimal", "coding", "all"] as const;
+export const PRESETS = ["bare", "minimal", "coding", "all"] as const;
 
 /** The kinds of blocks, in the order of the bar. */
 export const GROUPS = ["basic", "knowledge", "teamwork", "online", "code"] as const;
@@ -29,6 +29,12 @@ function lookupTokens(view: BlocksView, on: readonly string[]): number {
 /** What every request holds before anything is said, with these blocks on. */
 export function fixedTokens(view: BlocksView, on: readonly string[] = view.on): number {
   return shares(view, on).reduce((sum, { tokens }) => sum + tokens, 0);
+}
+
+/** Background commands are nothing without commands, so one comes and goes with the other. */
+export function together(before: readonly string[], on: readonly string[]): string[] {
+  if (!on.includes("background") || on.includes("shell")) return [...on];
+  return before.includes("shell") ? on.filter((id) => id !== "background") : [...on, "shell"];
 }
 
 /** What cannot be on now makes no difference to which preset this is. */

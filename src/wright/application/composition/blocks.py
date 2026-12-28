@@ -18,6 +18,7 @@ from ...domain.model.blocks import (
     block_of,
     compact,
     expand,
+    from_stored,
     saved_sets,
     store_sets,
 )
@@ -34,7 +35,7 @@ from ...infrastructure.tools.knowledge.search import build_knowledge_tools
 from ...utils.token_counter import estimate_tokens
 from ..agent import build_agent_tools
 from ..agent.components import PreparedTools
-from ..agent.system_prompt import render_system_prompt
+from ..agent.system_prompt import describe_environment, render_system_prompt
 from ..memory.prompt import build_memory_instructions
 from ..skills import catalog_section
 from .block_costs import describe_blocks
@@ -49,7 +50,7 @@ _DEFAULT_ON = {spec.key: spec.default for spec in SETTING_SPECS}
 def chosen_blocks(settings: WrightSettings, *, with_knowledge: bool = False) -> tuple[str, ...]:
     """The blocks a new session gets: those of the setting whose own switch is on as well."""
     return tuple(
-        name for name in expand(settings.tools.blocks)
+        name for name in from_stored(settings.tools.blocks)
         if not block(name).switch or settings.value(block(name).switch) or (name == KNOWLEDGE and with_knowledge)
     )
 
@@ -74,11 +75,13 @@ class BlockSettings:
         chosen = chosen_blocks(settings)
         skills = skill_switches(self._root)
         metas = list(skills.list_metas())
+        environment = describe_environment(self._root or Path.home())
 
         def render(prepared: PreparedTools) -> str:
             loads = metas and any(tool.name == SKILL_LOADER_NAME for tool in prepared.tools)
             return render_system_prompt(
-                prepared, _MemoryText() if prepared.memory else None, skill_catalog=catalog_section(metas) if loads else "",
+                prepared, _MemoryText() if prepared.memory else None, environment=environment,
+                skill_catalog=catalog_section(metas) if loads else "",
             )
 
         def weigh(of: WrightSettings) -> dict[str, Any]:
@@ -134,7 +137,7 @@ class BlockSettings:
         ids = expand(wanted)
         # The board does not show what is not set up yet, so its absence there says nothing.
         if len(wanted) != 1 or wanted[0] not in PRESETS:
-            ids += tuple(name for name in expand(settings.tools.blocks) if name in waiting and name not in ids)
+            ids += tuple(name for name in from_stored(settings.tools.blocks) if name in waiting and name not in ids)
         self._service.update(scope, "tools.blocks", list(compact(ids, unusable=waiting)))
         return self.describe()
 

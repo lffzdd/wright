@@ -14,6 +14,7 @@ from typing import Any, TypeVar, cast
 
 from ....core.git import head_branch
 from ....domain.model.agent.control import AgentControlError, AgentControlPlane
+from ....domain.model.blocks import from_stored, stored
 from ....domain.model.llm import UsageRecord
 from ....domain.model.memory import EpisodeRecord, EpisodeStoreError
 from ....domain.model.planning import PlanManager
@@ -106,7 +107,7 @@ def _serialize_frame(session: Session) -> dict[str, Any]:
             "goal": session.goal.to_dict() if session.goal is not None else None,
             "plan": session.plan_manager.snapshot(),
             "disabled_mcp_servers": list(session.disabled_mcp_servers),
-            "blocks": None if session.blocks is None else list(session.blocks),
+            "blocks": None if session.blocks is None else list(stored(session.blocks)),
             "work": _json_safe(session.work),
             "agent_control": session.control_plane.snapshot(),
             "agent_transcripts": {
@@ -403,7 +404,7 @@ def _deserialize_session(payload: Any) -> Session:
         plan_manager=plan_manager,
         goal=Goal.from_dict(data.get("goal")),
         disabled_mcp_servers=list(dict.fromkeys(disabled_mcp_value)),
-        blocks=blocks,
+        blocks=None if blocks is None else list(from_stored(blocks)),
         work=work,
         control_plane=control_plane,
         agent_task_id=agent_task_id,

@@ -12,12 +12,14 @@ from ...domain.model.agent.profile import AgentProfile
 from ...domain.model.blocks import (
     AGENTS,
     BACKGROUND,
+    EDITING,
     KNOWLEDGE,
     MCP,
     MEMORY,
     PLAN,
     block_of,
     expand,
+    working,
 )
 from ...domain.model.mcp import MCP_TOOL_PREFIX
 from ...domain.model.session import Session
@@ -25,6 +27,7 @@ from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import (
     GENERATE_IMAGE,
     KNOWLEDGE_SEARCH,
+    NOTEBOOK_EDIT,
     SHELL,
     SPAWN_AGENT,
 )
@@ -46,7 +49,10 @@ def tools_of(tools: Sequence[Tool], blocks: Collection[str], knowledge: Sequence
 
     ``knowledge``: the only documents that are searched, if any are named.
     """
+    blocks = working(blocks)
     kept = [tool for tool in tools if not (owner := block_of(tool.name)) or owner in blocks]
+    if EDITING not in blocks:
+        kept = [tool for tool in kept if tool.name != NOTEBOOK_EDIT]
     if all(tool.name == GENERATE_IMAGE and not tool.stub_to_model for tool in kept if tool.defer_to_model):
         # Without a model it only says how to choose one, which is not worth the tools for looking it up.
         kept = [tool for tool in kept if tool.name != GENERATE_IMAGE]
@@ -60,6 +66,7 @@ def prepare_blocks(
     session: Any, tools: Sequence[Tool], blocks: Collection[str], work: Work | None = None,
     fitted: Sequence[Work] = (),
 ) -> PreparedTools:
+    blocks = working(blocks)
     profile = AgentProfile(
         "root", allow_interaction=True, allow_background_tasks=BACKGROUND in blocks, allow_delegation=True,
         work_name=work.name if work else "",

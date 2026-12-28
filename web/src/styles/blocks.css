@@ -98,9 +98,7 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .tool-group-name:focus-visible { outline: none; }
 .tool-group-name:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -1px; }
 .tool-group-side { position: relative; z-index: 1; display: flex; flex: none; justify-content: center; min-width: 28px; }
-.tool-group-lock { display: grid; color: var(--text-3); }
 .tool-group .block-tile { width: 28px; height: 28px; border-radius: 7px; }
-.tool-group[data-group="basic"] .block-tile { background: var(--bg-sub); }
 .tool-group.off .block-tile { background: var(--bg-sub); color: var(--text-3); }
 .tool-group-text { display: grid; min-width: 0; font-size: var(--text-xs); line-height: 1.5; }
 .tool-group-text > strong { font-size: 13.5px; font-weight: 500; }

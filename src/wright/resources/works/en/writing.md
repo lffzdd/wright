@@ -3,12 +3,12 @@ name: Writing
 description: Drafts and edits documents
 icon: pen
 color: violet
-blocks: [files, web, knowledge, ask]
+blocks: [read, edit, files, web, knowledge, ask]
 starters:
   - title: "Edit a text"
     prompt: "Edit a text for me. Ask me for it and who will read it."
   - title: "Write a weekly report"
-    prompt: "Write a short report of the week from the commits of this project."
+    prompt: "Write a short report of my week. Ask me what I did and who reads it."
   - title: "Write a README"
     prompt: "Write or improve the README of this project."
   - title: "Turn notes into a text"

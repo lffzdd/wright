@@ -16,7 +16,7 @@ from typing import Any
 from uuid import uuid4
 
 from ...common.errors import coded
-from ...domain.model.blocks import BLOCK_IDS
+from ...domain.model.blocks import BLOCK_IDS, PRESETS, from_stored
 from ...domain.model.session.goal import GoalError, parse_goal_command
 from ...domain.model.work import DEFAULT_WORK
 from ..session_runtime.errors import SessionServiceError
@@ -288,6 +288,8 @@ def _blocks(service: Any, argument: str) -> dict[str, Any]:
                 raise coded(ValueError(f"unknown block: {name}"), "error.block_unknown", name=name)
             chosen = [*(item for item in chosen if item != name), *([name] if word[0] == "+" else [])]
         return service.set_blocks(chosen)
+    if all(word in BLOCK_IDS or word in PRESETS for word in words):
+        words = list(from_stored(words))
     return service.set_blocks(words)
 
 

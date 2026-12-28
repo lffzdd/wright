@@ -3,7 +3,7 @@ name: Review
 description: Reads changes and points out what is wrong
 icon: review
 color: orange
-blocks: [files, git, agents, ask]
+blocks: [read, edit, shell, files, git, agents, ask]
 starters:
   - title: "Review my changes"
     prompt: "Review my uncommitted changes."

@@ -149,7 +149,7 @@ a change counts at once. All of them are user-only: a repository must not choose
 who reviews its commands or what is let through. A damaged `auto_mode.block` or
 `auto_mode.never` is an error instead of an empty list.
 `tools.blocks` chooses what an agent is put together from (see [blocks.md](blocks.md)). A project file may
-set it: it adds and removes tools, but loosens no permission and turns on neither memory nor knowledge.
+set it. Reading, editing and commands come along unless the list has `bare`. The setting adds and removes tools, but loosens no permission and turns on neither memory nor knowledge.
 `tools.disabled` excludes named built-ins from new sessions and their subagents, `tools.shell_timeout`
 caps command lifetime, and `tools.shell_output` sets how many bytes of a command's output one result
 shows the model (8,000 by default). Subagents and scheduled runs keep to both. The setting does not

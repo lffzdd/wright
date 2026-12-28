@@ -8,8 +8,10 @@ from typing import Any
 
 from ...domain.model.blocks import (
     BACKGROUND,
+    BASICS,
     BLOCK_IDS,
     BLOCKS,
+    COMMANDS,
     IMAGES,
     MCP,
     PRESETS,
@@ -18,6 +20,7 @@ from ...domain.model.blocks import (
     preset_of,
 )
 from ...domain.model.tool_definition import Tool
+from ...domain.model.tool_names import SHELL
 from ...utils.token_counter import estimate_tokens, estimate_tools_tokens
 from ..agent.components import PreparedTools
 from ..tool_execution.tool_search import DISCOVERY_TOOL_NAMES
@@ -47,30 +50,40 @@ def describe_blocks(
         return sorted(listed, key=lambda item: -item["tokens"])
 
     rows = []
+    # Reading, editing and commands share much of what is said about working in a project, so each is weighed as
+    # what it adds to those before it.
+    steps = [estimate_tokens(render(prepare(session, tools, BASICS[:count]))) for count in range(len(BASICS) + 1)]
     for block in BLOCKS:
-        without = prepare(session, tools, [name for name in BLOCK_IDS if name != block.id])
-        prompt = max(0, whole - estimate_tokens(render(without)))
+        if block.id in BASICS:
+            place = BASICS.index(block.id)
+            prompt = max(0, steps[place + 1] - steps[place])
+        else:
+            without = prepare(session, tools, [name for name in BLOCK_IDS if name != block.id])
+            prompt = max(0, whole - estimate_tokens(render(without)))
         listed = tools_in(block.id)
         rows.append({
             "id": block.id, "group": block.group, "switch": block.switch, "tools": listed, "prompt_tokens": prompt,
             "tokens": prompt + sum(item["tokens"] for item in listed), "needs": _needs(block.id, tools),
         })
-    bare = prepare(session, tools, ())
-    basic, basic_prompt = tools_in(""), estimate_tokens(render(bare))
+    basic = tools_in("")
     # Without background commands the shell describes itself more briefly; the block that adds them pays for the rest.
-    short_shell = sum(estimate_tools_tokens([schema]) for schema in bare.schemas if bare.names[schema["name"]] not in DISCOVERY_TOOL_NAMES)
-    longer = sum(item["tokens"] for item in basic) - short_shell
+    alone = prepare(session, tools, (COMMANDS,))
+    short_shell = sum(estimate_tools_tokens([schema]) for schema in alone.schemas if alone.names[schema["name"]] == SHELL)
     for row in rows:
-        if row["id"] == BACKGROUND:
-            row["tokens"] += longer
-            row["prompt_tokens"] += longer
+        if row["id"] == COMMANDS and row["tools"]:
+            longer = row["tools"][0]["tokens"] - short_shell
+            row["tools"][0]["tokens"] = short_shell
+            row["tokens"] -= longer
+            background = next(item for item in rows if item["id"] == BACKGROUND)
+            background["tokens"] += longer
+            background["prompt_tokens"] += longer
     unusable = {row["id"] for row in rows if row["needs"]}
     return {
         "blocks": rows,
         "on": [name for name in chosen if name not in unusable],
         "preset": preset_of(chosen, unusable={*unusable, *left_out}),
         "presets": {name: list(ids) for name, ids in PRESETS.items()},
-        "basic": {"tools": basic, "prompt_tokens": basic_prompt, "tokens": short_shell + basic_prompt},
+        "basic": {"tools": basic, "prompt_tokens": steps[0], "tokens": steps[0] + sum(item["tokens"] for item in basic)},
         # tool_search and call_tool come along with the first block that has rarely used tools.
         "lookup": {
             "tokens": sum(cost.get(name, 0) for name in DISCOVERY_TOOL_NAMES),

@@ -15,15 +15,18 @@ from wright.application.composition.settings import settings_service
 from wright.application.session.controls import ControlAction, apply_control
 from wright.application.session.service import SessionService
 from wright.domain.model.blocks import (
+    BASICS,
     BLOCK_IDS,
     BLOCKS,
     PRESETS,
     block_of,
     compact,
     expand,
+    from_stored,
     preset_of,
     saved_sets,
     store_sets,
+    stored,
 )
 from wright.domain.model.tool_names import BUILTIN_TOOL_NAMES
 from wright.infrastructure.persistence.session.codec import (
@@ -33,7 +36,7 @@ from wright.infrastructure.persistence.session.codec import (
 from wright.interfaces.commands import control_text, fixed_tokens
 
 BASIC = {"read", "write", "edit", "shell", "grep"}
-ALWAYS = BASIC | {"tool_search", "call_tool", "submit_result"}
+ALWAYS = {"tool_search", "call_tool", "submit_result"}
 
 
 def test_every_tool_is_in_one_block_or_always_there():
@@ -44,17 +47,24 @@ def test_every_tool_is_in_one_block_or_always_there():
 
 
 def test_a_set_is_stored_by_its_preset_and_keeps_an_order_of_its_own():
-    assert expand(["minimal"]) == () and expand(["all"]) == BLOCK_IDS
+    assert expand(["bare"]) == () and expand(["minimal"]) == BASICS and expand(["all"]) == BLOCK_IDS
     assert expand(["web", "coding", "from-a-later-version"])[0] == "web"
     assert compact(BLOCK_IDS) == ("all",)
-    assert compact(()) == ("minimal",)
+    assert compact(()) == ("bare",) and compact(BASICS) == ("minimal",)
     turned = tuple(reversed(PRESETS["coding"]))
     assert compact(turned) == (*turned, "coding") and expand(compact(turned)) == turned
-    assert compact(("memory", "web")) == ("memory", "web")
+    assert compact((*BASICS, "memory", "web")) == (*BASICS, "memory", "web")
     # What cannot be on now does not make a set another one.
     assert preset_of([name for name in BLOCK_IDS if name != "images"], unusable={"images"}) == "all"
     sets = {"Look things up": ("web", "browser"), "Bare": ()}
     assert saved_sets(store_sets(sets)) == sets
+
+
+def test_a_set_from_before_they_were_blocks_keeps_files_and_commands():
+    assert from_stored(["web", "memory"]) == (*BASICS, "web", "memory") and from_stored([]) == BASICS
+    assert saved_sets(["Look things up: web browser"]) == {"Look things up": (*BASICS, "web", "browser")}
+    for chosen in ((), ("web",), ("web", "read"), (*BASICS, "web"), PRESETS["coding"]):
+        assert from_stored(stored(chosen)) == chosen == from_stored(compact(chosen))
 
 
 @pytest.fixture
@@ -124,13 +134,34 @@ def test_the_smallest_agent_has_five_tools_and_says_nothing_of_the_others(projec
     assert {tool.name for tool in runtime.application_host.base_tools} == BASIC
 
 
+def test_an_agent_without_files_and_commands_says_nothing_of_them(project, opened):
+    _, settings = project
+    settings(tools={"blocks": ["bare"]})
+    runtime = opened()
+    said = _prompt(runtime)
+    assert _names(runtime) == set() and "You cannot open files here" in said
+    for word in ("coding", "path:line", "npm", "Commit", "Installed", "Git branch", "checkout"):
+        assert word not in said, word
+
+    service = SessionService(runtime)
+    # What works only together with another block is not there alone.
+    service.set_blocks(["read", "files", "background"])
+    assert {"read", "grep", "glob", "ls"} <= _names(runtime)
+    assert not {"notebook_edit", "edit", "shell", "shell_output"} & _names(runtime)
+    assert "path:line" in _prompt(runtime) and "You cannot open files" not in _prompt(runtime)
+    # Typed by hand a set has them, as in the settings file.
+    assert apply_control(service, ControlAction("blocks", "plan"))["on"] == [*BASICS, "plan"]
+    assert apply_control(service, ControlAction("blocks", "bare plan"))["on"] == ["plan"]
+    assert _deserialize_session(_serialize_session(runtime.session_state)).blocks == ["plan"]
+
+
 def test_a_block_that_is_not_set_up_costs_nothing(project, opened):
     root, settings = project
     settings(tools={"blocks": ["images", "mcp"]})
     assert _names(opened()) == BASIC
     # The board cannot show it, so a choice there leaves it; a preset is meant as it is.
     board = BlockSettings(root)
-    assert board.choose("project", [])["on"] == []
+    assert board.choose("project", BASICS)["on"] == list(BASICS)
     assert set(settings_of(root)) >= {"images", "mcp"}
     board.choose("project", ["minimal"])
     assert settings_of(root) == ("minimal",)
@@ -160,13 +191,13 @@ def test_one_conversation_changes_its_blocks_and_keeps_them(project, opened):
     service = SessionService(runtime)
     before = _fixed(service)
 
-    view = service.set_blocks(["web", "plan"])
-    assert view["on"] == ["web", "plan"] and view["own"] and view["preset"] == ""
+    view = service.set_blocks([*BASICS, "web", "plan"])
+    assert view["on"] == [*BASICS, "web", "plan"] and view["own"] and view["preset"] == ""
     assert _names(runtime) == BASIC | {"web_fetch", "http_request", "update_plan"} | ({"web_search"} & _names(runtime))
     assert runtime.agent.memory is None and "Long-term memory" not in _prompt(runtime)
     assert _fixed(service) < before / 2
     state = runtime.session_state
-    assert _deserialize_session(_serialize_session(state)).blocks == ["web", "plan"]
+    assert _deserialize_session(_serialize_session(state)).blocks == [*BASICS, "web", "plan"]
 
     view = service.set_blocks(None)
     assert view["preset"] == "all" and not view["own"] and runtime.agent.memory is not None
@@ -287,7 +318,7 @@ def test_a_single_tool_is_switched_off_and_still_listed(project, opened, monkeyp
     assert _row(view, "browser")["needs"] == "tools" and "browser" not in view["on"]
     assert {"name": "notebook_edit", "off": "edit"}.items() <= next(
         tool for tool in _row(view, "files")["tools"] if tool["name"] == "notebook_edit").items()
-    assert next(tool for tool in view["basic"]["tools"] if tool["name"] == "edit")["off"] == "edit"
+    assert next(tool for tool in _row(view, "edit")["tools"] if tool["name"] == "edit")["off"] == "edit"
 
     view = board.switch_tools(["browser_open", "browser_eval", "edit"], True)
     assert _row(view, "browser") == before and settings_service(project[0]).load().tools.disabled == ()

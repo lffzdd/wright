@@ -57,7 +57,7 @@ def session_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/start", t("tui.command.start"), "/start [acceptEdits|auto|bypass]"),
         SlashCommand("/allow", t("tui.command.allow"), "/allow [write|remove] PATH"),
         SlashCommand("/work", t("tui.command.work"), "/work [NAME|default]"),
-        SlashCommand("/blocks", t("tui.command.blocks"), "/blocks [minimal|coding|all|default|+NAME|-NAME]"),
+        SlashCommand("/blocks", t("tui.command.blocks"), "/blocks [bare|minimal|coding|all|default|+NAME|-NAME]"),
         SlashCommand("/mcp", t("tui.command.mcp"), "/mcp [on|off|reconnect|trust|distrust NAME]"),
         SlashCommand("/hooks", t("tui.command.hooks"), "/hooks [trust|distrust]"),
         SlashCommand("/ref", t("tui.command.ref"), "/ref PATH"),

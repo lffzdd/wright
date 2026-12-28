@@ -119,7 +119,7 @@ def test_the_prompt_names_the_environment_and_only_tools_that_exist(tmp_path):
     from wright.application.agent.system_prompt import describe_environment
 
     llm = _Model()
-    create_agent(llm, [_tool("read")], Session.create("env", tmp_path)).run("hi")
+    create_agent(llm, [_tool("read"), _tool("shell")], Session.create("env", tmp_path)).run("hi")
     sent = _sent_system(llm)
     assert "# Environment" in sent
     assert f"- Working directory: {tmp_path}" in sent
