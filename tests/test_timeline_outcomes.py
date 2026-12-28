@@ -359,8 +359,9 @@ def test_a_turn_lists_what_it_left_changed_commands_included(tmp_path, monkeypat
     assert stamped[0]["turn_changes"] == {
         "count": 3, "additions": 2, "deletions": 0,
         "files": [
+            # Edited by the agent itself, so before what its command wrote.
+            {"path": "notes.txt", "kind": "modify", "additions": 1, "deletions": 0},
             {"path": "made.txt", "kind": "add", "additions": 1, "deletions": 0},
             {"path": "notes.db", "kind": "modify", "additions": 0, "deletions": 0, "binary": True},
-            {"path": "notes.txt", "kind": "modify", "additions": 1, "deletions": 0},
         ],
     }

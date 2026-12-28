@@ -218,7 +218,9 @@ def last_turn_patch(session: Any, path: str) -> dict[str, Any]:
 
 def _change_list(changes: list[dict[str, Any]]) -> dict[str, Any]:
     # A renamed file is one file, under its new name.
-    kept = [change for change in changes if not change.get("new_path")]
+    # Files the agent edited itself come before what its commands wrote: a build can write hundreds.
+    kept = sorted((change for change in changes if not change.get("new_path")),
+                  key=lambda change: all(call.get("tool_name") == "shell" for call in change["calls"]))
     return {
         "count": len(kept),
         "additions": sum(change["additions"] for change in kept),
