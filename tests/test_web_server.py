@@ -847,7 +847,7 @@ def test_documents_can_be_searched_from_the_settings_page(tmp_path):
     assert found["mode"] == "keyword" and found["note"] == ""
     assert found["hits"][0]["source"] == "docs/release.md" and found["hits"][0]["line"] == 1
     [row] = client.get("/api/v1/workspaces/ws/settings/knowledge/status").json()["project"]["sources"]
-    assert row["documents"] == 1 and row["skipped"] == [{"path": "docs/logo.bin", "reason": "binary"}]
+    assert row["documents"] == 1 and row["skipped_count"] == 1
     assert client.post("/api/v1/workspaces/ws/settings/knowledge/search", json={"query": ""}).status_code == 422
 
 

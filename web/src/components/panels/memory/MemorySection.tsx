@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Brain, ClockCounterClockwise, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
+import { useState, type ReactNode } from "react";
+import { Brain, ClockCounterClockwise, Plus } from "@phosphor-icons/react";
 import { useT } from "../../../i18n";
-import { isImeComposing } from "../../ui/keyboard";
+import { SearchBox } from "../../ui/SearchBox";
 import { Select } from "../../ui/Select";
+import { useSubPage } from "../../ui/SubPage";
 import { EmptyState, Tabs } from "../capability";
 import { PageNotice } from "../shared";
 import { ChangesDrawer } from "./ChangesDrawer";
@@ -37,7 +38,7 @@ export function MemorySection({ projectId, options, note = "", openSession }: {
   const [space, setSpace] = useState("all");
   const [composing, setComposing] = useState(false);
   const [drawer, setDrawer] = useState<"" | "changes" | "kinds">("");
-  const page = usePage();
+  const page = useSubPage<OpenMemory>();
   const open = page.open && data && isThere(data, page.open) ? page.open : null;
 
   const facts = data?.facts ?? [];
@@ -89,24 +90,6 @@ export function MemorySection({ projectId, options, note = "", openSession }: {
   </div>;
 }
 
-/** Which memory is open. The list stays as it was behind it, and coming back returns to the same place. */
-function usePage() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState<OpenMemory | null>(null);
-  const before = useRef<{ top: number; focus: Element | null }>({ top: 0, focus: null });
-  const scroller = () => ref.current?.closest(".set-body");
-  const go = (next: OpenMemory) => {
-    if (!open) before.current = { top: scroller()?.scrollTop ?? 0, focus: document.activeElement };
-    setOpen(next);
-  };
-  useLayoutEffect(() => {
-    const box = ref.current?.closest(".set-body");
-    if (box) box.scrollTop = open ? 0 : before.current.top;
-    if (!open && before.current.focus instanceof HTMLElement) before.current.focus.focus({ preventScroll: true });
-  }, [open]);
-  return { ref, open, go, back: () => setOpen(null) };
-}
-
 function Detail({ open, projectId, data, run, onBack, onOpen, openSession }: {
   open: OpenMemory; projectId: string; data: MemorySnapshot; run: RunAction;
   onBack: () => void; onOpen: (target: OpenMemory) => void; openSession?: (id: string) => void;
@@ -122,22 +105,6 @@ function Detail({ open, projectId, data, run, onBack, onOpen, openSession }: {
   }
   const fact = data.facts.find((item) => item.id === open.id);
   return fact ? <FactDetail {...shared} fact={fact} openSession={openSession} onOpenFact={(id) => onOpen({ kind: "facts", id })} /> : null;
-}
-
-function SearchBox({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  const tr = useT();
-  return <label className="mem-search">
-    <MagnifyingGlass size={14} aria-hidden="true" />
-    <input type="search" aria-label={label} placeholder={label} value={value} onChange={(event) => onChange(event.target.value)}
-      onKeyDown={(event) => {
-        if (isImeComposing(event) || event.key !== "Escape" || !value) return;
-        event.preventDefault();
-        event.stopPropagation();
-        onChange("");
-      }} />
-    {value && <button type="button" className="mem-search-clear" aria-label={tr("web.memory.search_clear")}
-      onClick={() => onChange("")}><X size={12} /></button>}
-  </label>;
 }
 
 function SpaceFilter({ spaces, value, onChange }: {

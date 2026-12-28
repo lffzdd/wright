@@ -16,7 +16,9 @@ Drop files or folders on the page, or use **Add**:
 
 **This project** holds documents found only in the open project. Its `docs` folder and `README.md` are there by themselves. **All projects** holds documents that every project of yours finds.
 
-PDF, Word (`.docx`), HTML, Markdown, code and other plain text can be read. A scanned PDF needs a text layer. Spreadsheets, slides and old `.doc` files are not supported yet. A source that cannot be used says why, and so does each file that was left out of a folder.
+PDF, Word (`.docx`), HTML, Markdown, code and other plain text can be read. A scanned PDF needs a text layer. Spreadsheets, slides and old `.doc` files are not supported yet. A source that cannot be used says why.
+
+Click a folder to see which documents it brings in. **Left out** lists the other files by reason.
 
 ## Choose how it searches
 

@@ -1,52 +1,25 @@
+import { extensionsApi } from "./api/extensions";
+import { knowledgeApi } from "./api/knowledge";
+import { json, readFailure, settingsPath } from "./api/request";
 import type {
-  ChatGPTLogin,
-  ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView, ChangeActionResult,
-  ChangePatch,
-  ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HookRun, HooksView,
-  KnowledgeSearchView, KnowledgeStatusView, KnowledgeWhere,
-  McpConfigView, McpServerForm, ModelUsageView, PermissionDefaultsView,
-  BackgroundView, PhoneInvitation, RemoteView,
-  Marketplace, PluginOutcome, PluginRow, ProjectHooksView, UserBrowserView, WorktreeSetupView, ProviderForm,
-  ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretPlace,
-  SecretsView,
-  SessionPanels, SessionSummary, SideSummary,
-  SettingScope, SkillFileRow, SkillFileView,
-  SkillSwitchesView, Snapshot, SubagentMerge, SubagentTimeline, UserTerminal, UserTerminalsView,
-  GoalAction, SessionGoal,
+  ChatGPTLogin, ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView,
+  ChangeActionResult, ChangePatch, ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope,
+  GitStatus, Grants, HookRun, HooksView, ModelUsageView, PermissionDefaultsView, BackgroundView, PhoneInvitation,
+  RemoteView, ProjectHooksView, UserBrowserView, WorktreeSetupView, ProviderForm, ProviderStatus, ReasoningEffort,
+  ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretPlace, SecretsView, SessionPanels,
+  SessionSummary, SideSummary, SettingScope, SkillFileRow, SkillFileView, SkillSwitchesView, Snapshot,
+  SubagentMerge, SubagentTimeline, UserTerminal, UserTerminalsView, GoalAction, SessionGoal,
 } from "./types";
-import { present } from "./i18n";
 import type { ThoughtStyle } from "./thoughtStyle";
 import type { TurnSteps } from "./turnSteps";
 import { transport } from "./transport";
+
+export { ApiError, json, readFailure } from "./api/request";
 
 function sessionRead(id: string, resource: string, projectId?: string) {
   const path = `/api/v1/sessions/${id}/${resource}`;
   if (!projectId) return path;
   return `${path}${resource.includes("?") ? "&" : "?"}project_id=${encodeURIComponent(projectId)}`;
-}
-
-export class ApiError extends Error {
-  constructor(message: string, public status: number, public latest?: Grants) { super(message); }
-}
-
-/** The reason in an error answer. A common failure has a code, explained in the interface language. */
-export async function readFailure(response: Response): Promise<{ message: string; latest?: Grants }> {
-  const { detail } = await response.json().catch(() => ({ detail: response.statusText }));
-  const message = String(detail?.message ?? detail ?? response.statusText);
-  return { message: present(detail?.code, detail?.params, message), latest: detail?.latest };
-}
-
-export async function json<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await transport().request(path, {
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    ...init,
-  });
-  if (!response.ok) {
-    const { message, latest } = await readFailure(response);
-    throw new ApiError(message, response.status, latest);
-  }
-  return response.json() as Promise<T>;
 }
 
 /** Signs in with the token of the address; false when the address has none. */
@@ -74,11 +47,10 @@ function setFragment(params: URLSearchParams): void {
   history.replaceState(null, "", `${location.pathname}${location.search}${rest ? `#${rest}` : ""}`);
 }
 
-function settingsPath(projectId: string | null): string {
-  return projectId ? `/api/v1/workspaces/${encodeURIComponent(projectId)}/settings` : "/api/v1/settings";
-}
 
 export const api = {
+  ...knowledgeApi,
+  ...extensionsApi,
   configFile: (projectId: string | null, key: string) =>
     json<ConfigFileView>(`${settingsPath(projectId)}/files/${encodeURIComponent(key)}`),
   openConfigFile: (projectId: string | null, key: string) =>
@@ -94,30 +66,6 @@ export const api = {
     method: "POST", body: JSON.stringify(body),
   }),
   modelUsage: () => json<ModelUsageView>("/api/v1/settings/usage"),
-  knowledgeStatus: (projectId: string | null) => json<KnowledgeStatusView>(`${settingsPath(projectId)}/knowledge/status`),
-  /** Starts indexing in the background. */
-  knowledgeIndex: (projectId: string | null, rebuild = false) => json<KnowledgeStatusView>(
-    `${settingsPath(projectId)}/knowledge/index`, { method: "POST", body: JSON.stringify({ rebuild }) },
-  ),
-  addKnowledge: (
-    projectId: string | null, where: KnowledgeWhere, source: { path: string } | { url: string },
-  ) => json<KnowledgeStatusView>(
-    `${settingsPath(projectId)}/knowledge/sources`, { method: "POST", body: JSON.stringify({ where, ...source }) },
-  ),
-  removeKnowledge: (projectId: string | null, where: KnowledgeWhere, id: string) => json<KnowledgeStatusView>(
-    `${settingsPath(projectId)}/knowledge/sources/remove`, { method: "POST", body: JSON.stringify({ where, id }) },
-  ),
-  uploadKnowledge: async (projectId: string | null, where: KnowledgeWhere, name: string, file: File) => {
-    const body = new FormData();
-    body.append("where", where);
-    body.append("name", name);
-    body.append("file", file);
-    const response = await transport().request(`${settingsPath(projectId)}/knowledge/files`, { method: "POST", credentials: "same-origin", body });
-    if (!response.ok) throw new Error((await readFailure(response)).message);
-  },
-  knowledgeSearch: (projectId: string | null, query: string, topK = 5) => json<KnowledgeSearchView>(
-    `${settingsPath(projectId)}/knowledge/search`, { method: "POST", body: JSON.stringify({ query, top_k: topK }) },
-  ),
   release: () => json<{ current: string; latest: string | null; available: boolean; url?: string }>("/api/v1/settings/release"),
   health: () => json<{ ok: boolean }>("/api/v1/health", { cache: "no-store" }),
   preferences: () => json<{
@@ -191,41 +139,6 @@ export const api = {
   userBrowser: () => json<UserBrowserView>("/api/v1/settings/browser"),
   setUpUserBrowser: () => json<UserBrowserView>("/api/v1/settings/browser", { method: "POST" }),
   removeUserBrowser: () => json<UserBrowserView>("/api/v1/settings/browser", { method: "DELETE" }),
-  plugins: () => json<{ plugins: PluginRow[] }>("/api/v1/settings/plugins"),
-  installPlugin: (body: { source: string; name?: string; agreed?: string[]; seen?: boolean }) =>
-    json<PluginOutcome>("/api/v1/settings/plugins", { method: "POST", body: JSON.stringify(body) }),
-  previewPlugin: (body: { source: string; name: string }) =>
-    json<{ plugin: PluginRow }>("/api/v1/settings/plugins/preview", { method: "POST", body: JSON.stringify(body) }),
-  marketplaces: () => json<{ marketplaces: Marketplace[] }>("/api/v1/settings/marketplaces"),
-  addMarketplace: (source: string) =>
-    json<{ marketplaces: Marketplace[] }>("/api/v1/settings/marketplaces", { method: "POST", body: JSON.stringify({ source }) }),
-  refreshMarketplace: (name: string) =>
-    json<{ marketplaces: Marketplace[] }>(`/api/v1/settings/marketplaces/${encodeURIComponent(name)}/refresh`, { method: "POST" }),
-  removeMarketplace: (name: string) =>
-    json<{ marketplaces: Marketplace[] }>(`/api/v1/settings/marketplaces/${encodeURIComponent(name)}`, { method: "DELETE" }),
-  updatePlugin: (name: string, agreed: string[]) =>
-    json<PluginOutcome>(`/api/v1/settings/plugins/${encodeURIComponent(name)}/update`, { method: "POST", body: JSON.stringify({ agreed }) }),
-  setPluginEnabled: (name: string, enabled: boolean) =>
-    json<{ plugins: PluginRow[] }>(`/api/v1/settings/plugins/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
-  removePlugin: (name: string) =>
-    json<{ plugins: PluginRow[] }>(`/api/v1/settings/plugins/${encodeURIComponent(name)}`, { method: "DELETE" }),
-  mcpConfig: (projectId: string | null) => json<McpConfigView>(`${settingsPath(projectId)}/mcp`),
-  saveMcpServer: (projectId: string | null, name: string, body: McpServerForm) => json<McpConfigView>(`${settingsPath(projectId)}/mcp/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify(body) }),
-  setMcpServerEnabled: (projectId: string | null, scope: SettingScope, name: string, enabled: boolean) =>
-    json<McpConfigView>(
-      `${settingsPath(projectId)}/mcp/${encodeURIComponent(scope)}/${encodeURIComponent(name)}/enabled`,
-      { method: "PUT", body: JSON.stringify({ enabled }) },
-    ),
-  approveMcpServer: (projectId: string | null, name: string, approved: boolean) => json<McpConfigView>(
-    `${settingsPath(projectId)}/mcp/${encodeURIComponent(name)}/trust`,
-    { method: "PUT", body: JSON.stringify({ approved }) },
-  ),
-  checkMcp: (projectId: string | null, scope: SettingScope, name: string, authenticate: boolean) =>
-    json<{ status: string; tool_count: number; log: string[]; error?: string | null }>(
-      `${settingsPath(projectId)}/mcp/${scope}/${encodeURIComponent(name)}/check?authenticate=${authenticate}`,
-      { method: "POST" },
-    ),
-  removeMcpServer: (projectId: string | null, scope: SettingScope, name: string) => json<McpConfigView>(`${settingsPath(projectId)}/mcp/${encodeURIComponent(scope)}/${encodeURIComponent(name)}`, { method: "DELETE" }),
   hooks: () => json<HooksView>("/api/v1/settings/hooks"),
   openHooksFile: () => json<{ opened: "file" }>("/api/v1/settings/hooks/open", { method: "POST" }),
   projectHooks: (projectId: string | null) => json<ProjectHooksView>(`${settingsPath(projectId)}/hooks/project`),

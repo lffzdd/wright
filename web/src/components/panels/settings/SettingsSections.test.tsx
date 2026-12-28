@@ -60,7 +60,7 @@ const knowledge: KnowledgeStatusView = {
   enabled: true, search: "keyword", embedding: { model: "", problem: "" }, rerank: { model: "", problem: "", active: false },
   project: { truncated: false, job: idle, sources: [{
     id: "setting:docs", kind: "path", name: "docs", path: "/repo/docs", folder: true, fetched: null, size: null,
-    state: "ready", reason: "", documents: 3, passages: 12, skipped: [], skipped_count: 0,
+    state: "ready", reason: "", documents: 3, passages: 12, skipped_count: 0,
   }] },
   everywhere: { truncated: false, job: idle, sources: [] },
 };
@@ -131,7 +131,7 @@ it("shows the documents once the knowledge base is on", async () => {
   const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
   openSection("Knowledge");
 
-  expect(await screen.findByText("Folder · 3 documents")).toBeTruthy();
+  expect(await screen.findByText("3 documents")).toBeTruthy();
   expect(screen.getByRole("switch", { name: "Knowledge base" }).getAttribute("aria-checked")).toBe("true");
   expect(container.querySelector('[data-setting="knowledge.paths"]')).toBeNull();
 });

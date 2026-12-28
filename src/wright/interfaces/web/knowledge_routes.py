@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from ...application.composition.knowledge import KnowledgeLibrary
@@ -77,6 +77,13 @@ def add_knowledge_routes(router: APIRouter, settings: str, auth: Any, root_depen
         if body.url:
             return changed(root, lambda library: library.add_page(body.url, everywhere))
         return changed(root, lambda library: library.add_path(body.path, everywhere))
+
+    @router.get(f"{base}/sources/files")
+    def source_files(
+        where: Where, id: Annotated[str, Query(min_length=1, max_length=4_200)],
+        _: None = auth, root: Path | None = root_dependency,
+    ) -> dict[str, Any]:
+        return run(root, lambda library: library.files(id, where == "everywhere"))
 
     @router.post(f"{base}/sources/remove")
     def remove_source(body: KnowledgeRemoveRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:

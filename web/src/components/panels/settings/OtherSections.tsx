@@ -10,6 +10,8 @@ import { BackgroundCard } from "./BackgroundCard";
 import { ImportCard } from "./ImportCard";
 import { PhonesCard } from "./PhonesCard";
 import { choiceLabel, SettingRow, TextSetting } from "./fields";
+import { HelpTip } from "../../ui/Drawer";
+import { MemoryHelp } from "../memory/MemoryHelp";
 import { KnowledgeSection } from "./KnowledgeSection";
 import { memoryByMeaning } from "./MemoryByMeaning";
 import { MemorySection } from "../memory/MemorySection";
@@ -182,6 +184,12 @@ export function appearanceEntries(ctx: SectionContext): Entry[] {
 export function sectionSwitch(ctx: SectionContext, section: "memory" | "knowledge"): ReactNode {
   const item = ctx.runtime.item(`${section}.enabled`);
   return item && <SettingRow key={ctx.projectId ?? ""} item={item} ctx={ctx.field} showHeading={false} />;
+}
+
+/** The "?" beside the title of a section. */
+export function sectionHelp(section: string, tr: SectionContext["tr"]): ReactNode {
+  if (section === "memory") return <MemoryHelp />;
+  return section === "knowledge" && <HelpTip text={tr("web.knowledge.intro")} />;
 }
 
 export function memoryEntries(ctx: SectionContext): Entry[] {

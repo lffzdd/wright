@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useT } from "../../../i18n";
 import type { KnowledgeStatusView } from "../../../types";
-import { Icon } from "../../ui/Icon";
+import { HelpTip } from "../../ui/Drawer";
 import { Select } from "../../ui/Select";
 import { Switch, Tag } from "../capability";
 import type { SectionContext } from "./entries";
@@ -11,24 +11,17 @@ type Kind = "embedding" | "rerank";
 /** Keywords, vectors beside them, and a rerank model after both. */
 export function KnowledgeMethods({ ctx, status }: { ctx: SectionContext; status: KnowledgeStatusView | null }) {
   const tr = useT();
-  const listed = ctx.runtime.view?.models;
-  const none = !listed?.embedding_models?.length && !listed?.rerank_models?.length;
   return <section className="knowledge-methods">
-    <h3>{tr("web.knowledge.methods")}</h3>
-    <p className="hint">{tr("web.knowledge.methods_hint")}</p>
+    <div className="knowledge-head"><h3>{tr("web.knowledge.methods")}</h3><HelpTip text={tr("web.knowledge.methods_hint")} /></div>
     <div className="knowledge-steps">
       <div className="knowledge-step">
-        <div className="knowledge-step-head"><b>{tr("web.knowledge.keyword")}</b><Tag>{tr("web.knowledge.always_on")}</Tag></div>
-        <p>{tr("web.knowledge.keyword_hint")}</p>
-        <span className="knowledge-goes"><Icon name="lock" size={13} />{tr("web.knowledge.stays_here")}</span>
+        <div className="knowledge-step-head"><b>{tr("web.knowledge.keyword")}</b><HelpTip text={tr("web.knowledge.keyword_hint")} />
+          <span className="spacer" /><Tag>{tr("web.knowledge.always_on")}</Tag></div>
+        <span className="knowledge-goes">{tr("web.knowledge.stays_here")}</span>
       </div>
       <ModelStep kind="embedding" ctx={ctx} problem={status?.embedding.problem ?? ""} />
       <ModelStep kind="rerank" ctx={ctx} problem={status?.rerank.problem ?? ""} />
     </div>
-    {listed && none && <div className="knowledge-no-model">
-      <span>{tr("web.knowledge.no_models")}</span>
-      <button type="button" className="button sbtn" onClick={() => ctx.openSection("models")}>{tr("web.knowledge.add_provider")}</button>
-    </div>}
   </section>;
 }
 
@@ -51,18 +44,17 @@ function ModelStep({ kind, ctx, problem }: { kind: Kind; ctx: SectionContext; pr
   };
   const locked = Boolean(item?.env_override);
   const first = last && models.includes(last) ? last : models[0];
-  const goes = () => {
-    if (!models.length) return tr(`web.knowledge.${kind}_none`);
-    return value ? tr(`web.knowledge.${kind}_goes`, { provider: providerOf(value) }) : tr(`web.knowledge.${kind}_would_go`);
-  };
-  return <div className={`knowledge-step ${kind}${models.length ? "" : " unavailable"}`}>
+  const goes = value ? tr(`web.knowledge.${kind}_goes`, { provider: providerOf(value) }) : tr(`web.knowledge.${kind}_would_go`);
+  return <div className="knowledge-step">
     <div className="knowledge-step-head"><b>{tr(`web.knowledge.${kind}`)}</b>
-      <Switch compact label={tr(`web.knowledge.${kind}`)} checked={Boolean(value)} disabled={locked || !models.length}
-        onChange={(on) => choose(on ? first : "")} /></div>
-    <p>{tr(`web.knowledge.${kind}_hint`)}</p>
+      <HelpTip text={tr(`web.knowledge.${kind}_hint`)} /><span className="spacer" />
+      {models.length > 0 && <Switch compact label={tr(`web.knowledge.${kind}`)} checked={Boolean(value)} disabled={locked}
+        onChange={(on) => choose(on ? first : "")} />}</div>
     {value && <Select className="field-select" matchWidth ariaLabel={tr(`web.setting.${key}`)} value={value} disabled={locked} onChange={choose}
       options={models.map((ref) => ({ value: ref, label: `${ref.split("/").at(-1)} · ${providerOf(ref)}` }))} />}
-    <span className={`knowledge-goes${value ? " out" : ""}`}>{models.length > 0 && <Icon name="globe" size={13} />}{goes()}</span>
+    {models.length > 0 ? <span className="knowledge-goes">{goes}</span>
+      : <button type="button" className="text-button" data-tip={tr("web.knowledge.no_models")} onClick={() => ctx.openSection("models")}>
+        {tr(`web.knowledge.${kind}_add`)}</button>}
     {problem && <span className="settings-problem" role="note">{problem}</span>}
   </div>;
 }

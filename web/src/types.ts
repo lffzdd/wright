@@ -870,8 +870,13 @@ export type KnowledgeSourceView = {
   size: number | null;
   state: "ready" | "working" | "waiting" | "problem"; reason: string;
   documents: number; passages: number;
-  /** Files of a folder that cannot be searched; `skipped_count` counts them all. */
-  skipped: Array<{ path: string; reason: string }>; skipped_count: number;
+  /** How many files of a folder cannot be searched. */
+  skipped_count: number;
+};
+/** The files of one source, with paths below it. */
+export type KnowledgeFilesView = {
+  documents: Array<{ path: string; size: number }>;
+  skipped: Array<{ path: string; reason: string }>;
 };
 export type KnowledgeScopeView = {
   sources: KnowledgeSourceView[]; truncated: boolean;

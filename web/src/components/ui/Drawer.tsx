@@ -40,3 +40,10 @@ export function HelpButton({ label, onClick }: { label: string; onClick: () => v
     <Question size={16} aria-hidden="true" />
   </button>;
 }
+
+/** A "?" whose whole explanation fits in its tooltip. */
+export function HelpTip({ text }: { text: string }) {
+  return <button type="button" className="icon-button help-button" aria-label={text} data-tip={text} data-tip-click="">
+    <Question size={16} aria-hidden="true" />
+  </button>;
+}

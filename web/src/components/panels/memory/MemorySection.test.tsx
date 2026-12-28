@@ -70,7 +70,7 @@ describe("facts", () => {
     expect(screen.getByText("On demand", { selector: ".mem-diff-old" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(sent("POST").map((call) => call.url)).toEqual(["/api/v1/workspaces/ws/memory/changes/7/revert"]));
-    fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to Facts" }));
     expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("chinese");
     expect(screen.queryByText("CI uses uv.")).toBeNull();
   });

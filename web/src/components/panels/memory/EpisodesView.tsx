@@ -51,15 +51,15 @@ function PeriodGroup({ period, initiallyOpen, onOpen }: {
   const title = period.kind === "month" ? monthTitle(period.at) : tr(`web.memory.period.${period.kind}`);
   const left = period.items.length - shown;
   return <section className="mem-period" aria-label={title}>
-    <button type="button" className="mem-period-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? <CaretDown size={12} /> : <CaretRight size={12} />}{title}<span className="mem-count">{period.items.length}</span>
+    <button type="button" className="fold-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? <CaretDown size={12} /> : <CaretRight size={12} />}{title}<span className="fold-count">{period.items.length}</span>
     </button>
     {open && <ol className="mem-timeline">
       {period.items.slice(0, shown).map((item) => <EpisodeRow key={item.id} episode={item}
         time={timeIn(period.kind, item.created_at)} onOpen={() => onOpen(item.id)} />)}
     </ol>}
     {open && left > 0 && <button type="button" className="text-button mem-more" onClick={() => setShown(shown + PAGE)}>
-      {tr("web.memory.show_more", { count: Math.min(left, PAGE) })}
+      {tr("web.show_more", { count: Math.min(left, PAGE) })}
     </button>}
   </section>;
 }

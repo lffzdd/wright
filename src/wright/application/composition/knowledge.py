@@ -42,7 +42,6 @@ logger = get_logger(__name__)
 _JOBS = IndexJobs()
 # Sessions and the settings page write the same index one at a time.
 _INDEX_LOCKS: defaultdict[Path, threading.Lock] = defaultdict(threading.Lock)
-_MAX_SKIPPED_SHOWN = 200
 
 
 def openai_style_route(router: ModelRouter | None, ref: str, purpose: str) -> tuple[ModelRoute | None, str]:
@@ -190,9 +189,7 @@ class KnowledgeLibrary:
 
     def remove(self, source_id: str, everywhere: bool) -> None:
         root = self._root(everywhere)
-        source = next((source for source in _sources(self._settings, root) if source.id == source_id), None)
-        if source is None:
-            raise coded(KnowledgeError(f"{source_id} is not in the list"), "error.knowledge_unknown", name=source_id)
+        source = self._source(source_id, root)
         added = AddedSources(knowledge_dir(root))
         if source.id.startswith("setting:"):
             added.exclude(source.entry)
@@ -210,6 +207,29 @@ class KnowledgeLibrary:
         except KnowledgeError:
             return name
 
+    def files(self, source_id: str, everywhere: bool) -> dict[str, Any]:
+        """What the index holds of one source, and the files it left out with why. Reads only."""
+        root = self._root(everywhere)
+        source = self._source(source_id, root)
+        index = _index_path(root)
+        if not SqliteKnowledgeStore.exists(index):
+            return {"documents": [], "skipped": []}
+        store = SqliteKnowledgeStore(index)
+
+        def inside(key: str) -> str:
+            return key[len(source.key):].lstrip("/") or source.key
+
+        return {
+            "documents": [
+                {"path": inside(key), "size": document.size}
+                for key, document in sorted(store.documents().items()) if _belongs(source, key)
+            ],
+            "skipped": [
+                {"path": inside(key), "reason": reason}
+                for key, reason in sorted(skipped_files(store)) if _belongs(source, key)
+            ],
+        }
+
     def search(self, query: str, top_k: int = 5) -> dict[str, Any]:
         """The hits as the tool would rank them, with how each was found."""
         if self._project is None:
@@ -221,6 +241,12 @@ class KnowledgeLibrary:
             "mode": base.last_mode, "reranked": base.last_reranked, "note": base.search_note(),
             "hits": [{**hit.to_dict(), "methods": list(hit.methods)} for hit in hits],
         }
+
+    def _source(self, source_id: str, root: Path | None) -> KnowledgeSource:
+        source = next((source for source in _sources(self._settings, root) if source.id == source_id), None)
+        if source is None:
+            raise coded(KnowledgeError(f"{source_id} is not in the list"), "error.knowledge_unknown", name=source_id)
+        return source
 
     def _root(self, everywhere: bool) -> Path | None:
         if everywhere:
@@ -249,20 +275,21 @@ class KnowledgeLibrary:
         }
 
 
+def _belongs(source: KnowledgeSource, key: str) -> bool:
+    return not source.key or key == source.key or key.startswith(f"{source.key}/")
+
+
 def _source_view(
     source: KnowledgeSource, documents: dict[str, tuple[int, bool]], skipped: list[tuple[str, str]], checked: set[str],
     job: JobView,
 ) -> dict[str, Any]:
-    def own(key: str) -> bool:
-        return not source.key or key == source.key or key.startswith(f"{source.key}/")
-
-    mine = [found for key, found in documents.items() if own(key)]
-    left_out = [(key, reason) for key, reason in skipped if own(key)]
+    mine = [found for key, found in documents.items() if _belongs(source, key)]
+    left_out = [reason for key, reason in skipped if _belongs(source, key)]
     path = Path(source.path)
     folder = source.ok and path.is_dir()
     reason = source.reason
     if source.ok and source.id in checked and not mine:
-        reason = left_out[0][1] if len(left_out) == 1 and not folder else "nothing"
+        reason = left_out[0] if len(left_out) == 1 and not folder else "nothing"
     if reason:
         state = "problem"
     elif source.id in checked and all(ready for _chunks, ready in mine):
@@ -274,7 +301,6 @@ def _source_view(
         **({"url": source.key} if source.kind == "page" else {}), "fetched": source.fetched or None,
         "size": path.stat().st_size if source.ok and not folder else None,
         "state": state, "reason": reason, "documents": len(mine), "passages": sum(chunks for chunks, _ready in mine),
-        "skipped": [{"path": key, "reason": why} for key, why in left_out[:_MAX_SKIPPED_SHOWN]] if folder else [],
         "skipped_count": len(left_out) if folder else 0,
     }
 

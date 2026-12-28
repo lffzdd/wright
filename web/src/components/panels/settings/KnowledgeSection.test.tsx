@@ -9,7 +9,7 @@ import { KnowledgeSection } from "./KnowledgeSection";
 
 const source = (extra: Partial<KnowledgeSourceView> = {}): KnowledgeSourceView => ({
   id: "setting:docs", kind: "path", name: "docs", path: "/p/docs", folder: true, fetched: null, size: null,
-  state: "ready", reason: "", documents: 4, passages: 9, skipped: [], skipped_count: 0, ...extra,
+  state: "ready", reason: "", documents: 4, passages: 9, skipped_count: 0, ...extra,
 });
 const scope = (sources: KnowledgeSourceView[], job: Partial<KnowledgeScopeView["job"]> = {}): KnowledgeScopeView => ({
   sources, truncated: false, job: { running: false, done: 0, total: 0, error: "", ...job },
@@ -37,17 +37,42 @@ beforeEach(() => { vi.spyOn(api, "knowledgeIndex").mockResolvedValue(status()); 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("KnowledgeSection", () => {
-  it("shows each source with its state, and why files were left out", async () => {
+  it("shows each source, with its state only when something is wrong", async () => {
     vi.mocked(api.knowledgeIndex).mockResolvedValue(status({ project: scope([
-      source({ skipped: [{ path: "docs/logo.png", reason: "binary" }], skipped_count: 1 }),
+      source({ skipped_count: 1 }),
       source({ id: "upload:scan.pdf", kind: "file", name: "scan.pdf", path: "scan.pdf", folder: false, size: 2_500_000, state: "problem", reason: "no_text" }),
     ]) }));
     show();
-    expect(await screen.findByText("Folder · 4 documents")).toBeTruthy();
-    expect(screen.getByText("PDF · 2.5 MB · copy")).toBeTruthy();
+    expect(await screen.findByText("4 documents")).toBeTruthy();
+    expect(screen.getByText("2.5 MB")).toBeTruthy();
     expect(screen.getByText("No readable text")).toBeTruthy();
-    expect(screen.getByText("1 files left out")).toBeTruthy();
-    expect(screen.getByText("Not a document")).toBeTruthy();
+    expect(document.querySelectorAll(".knowledge-state")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.knowledgeIndex).toHaveBeenCalledTimes(2));
+  });
+
+  it("goes into a folder: its subfolders, a search, and what was left out by reason", async () => {
+    const files = vi.spyOn(api, "knowledgeFiles").mockResolvedValue({
+      documents: [{ path: "a.md", size: 12_000 }, { path: "zh/b.md", size: 900 }, { path: "zh/deep/c.md", size: 900 }],
+      skipped: [{ path: "img/logo.png", reason: "binary" }, { path: "img/tour.mp4", reason: "binary" }, { path: "log.txt", reason: "too_large" }],
+    });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^docs/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^zh/ }));
+    expect(files).toHaveBeenCalledWith("p", "project", "setting:docs");
+    expect(screen.getByText("b.md")).toBeTruthy();
+    expect(screen.queryByText("a.md")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "docs" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a file in docs" }), { target: { value: "c.md" } });
+    expect(screen.getByText("zh/deep/c.md")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Left out/ }));
+    expect(screen.getByText("logo.png")).toBeTruthy();
+    expect(screen.queryByText("log.txt")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Over the size limit/ }));
+    expect(screen.getByText("log.txt")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Documents" }));
+    expect(screen.getByRole("heading", { name: "Documents" })).toBeTruthy();
+    expect(document.querySelector(".sub-crumb")).toBeNull();
   });
 
   it("follows the indexing until it is done", async () => {
@@ -57,7 +82,8 @@ describe("KnowledgeSection", () => {
     show();
     expect(await screen.findByText("Processing documents, 3 of 8")).toBeTruthy();
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(await screen.findByText("Ready")).toBeTruthy();
+    expect(await screen.findByText("You can also drag files in here.")).toBeTruthy();
+    expect(document.querySelector(".knowledge-state")).toBeNull();
     await vi.advanceTimersByTimeAsync(3_000);
     expect(poll).toHaveBeenCalledOnce();
   });
@@ -90,7 +116,7 @@ describe("KnowledgeSection", () => {
   it("has only the documents of all projects when no project is open", async () => {
     vi.mocked(api.knowledgeIndex).mockResolvedValue(status({ project: null }));
     show({ projectId: null });
-    expect(await screen.findByText(/Found in every project of yours/)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Found in every project of yours/ })).toBeTruthy();
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
@@ -98,7 +124,7 @@ describe("KnowledgeSection", () => {
     const { save } = show();
     fireEvent.click(await screen.findByRole("switch", { name: "Vectors" }));
     expect(save).toHaveBeenCalledWith("knowledge.embedding_model", "sf/BAAI/bge-m3", "user");
-    expect(screen.getByRole("switch", { name: "Rerank" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("switch", { name: "Rerank" })).toBeNull();
     cleanup();
     show({ values: { "knowledge.embedding_model": "sf/BAAI/bge-m3" } });
     expect(await screen.findByText("Documents and questions go to SiliconFlow")).toBeTruthy();
@@ -107,7 +133,7 @@ describe("KnowledgeSection", () => {
 
   it("leads to the providers when none has a model for it", async () => {
     const { openSection } = show({ models: [] });
-    fireEvent.click(await screen.findByRole("button", { name: "Add a provider" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add a rerank model first" }));
     expect(openSection).toHaveBeenCalledWith("models");
   });
 

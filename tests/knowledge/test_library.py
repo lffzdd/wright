@@ -92,7 +92,10 @@ def test_dropped_files_are_copied_searched_and_removed(client):
     status = settled(client)
     rules = status["project"]["sources"][-1]
     assert (rules["name"], rules["kind"], rules["state"], rules["documents"]) == ("rules", "file", "ready", 1)
-    assert rules["skipped"] == [{"path": "upload:rules/logo.bin", "reason": "binary"}]
+    assert rules["skipped_count"] == 1
+    files = client.get(f"{BASE}/sources/files", params={"where": "project", "id": rules["id"]}).json()
+    assert [row["path"] for row in files["documents"]] == ["refund.docx"] and files["documents"][0]["size"] > 0
+    assert files["skipped"] == [{"path": "logo.bin", "reason": "binary"}]
     assert [row["name"] for row in status["everywhere"]["sources"]] == ["shared.txt"]
 
     [hit] = client.post(f"{BASE}/search", json={"query": "退款多久到账"}).json()["hits"]
@@ -101,6 +104,19 @@ def test_dropped_files_are_copied_searched_and_removed(client):
 
     client.post(f"{BASE}/sources/remove", json={"where": "project", "id": rules["id"]})
     assert [row["name"] for row in settled(client)["project"]["sources"]] == ["docs"]
+
+
+def test_the_files_of_a_source_are_only_its_own(client, project):
+    (project / "docs" / "guide").mkdir()
+    (project / "docs" / "guide" / "b.md").write_text("Two.\n", encoding="utf-8")
+    upload(client, "note.txt", b"Mine.")
+    ask = {"where": "project", "id": "setting:docs"}
+    assert client.get(f"{BASE}/sources/files", params=ask).json() == {"documents": [], "skipped": []}
+    client.post(f"{BASE}/index", json={})
+    settled(client)
+    files = client.get(f"{BASE}/sources/files", params=ask).json()
+    assert [row["path"] for row in files["documents"]] == ["a.md", "guide/b.md"] and files["skipped"] == []
+    assert client.get(f"{BASE}/sources/files", params={"where": "project", "id": "path:/etc"}).status_code == 400
 
 
 def test_a_folder_elsewhere_is_read_where_it_is(client, tmp_path):

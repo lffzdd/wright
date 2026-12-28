@@ -10,7 +10,9 @@ import {
 } from "./settings/entries";
 import { SettingRow, useSettingText } from "./settings/fields";
 import { contextEntries, modelsEntries } from "./settings/ModelsSection";
-import { advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries, sectionSwitch } from "./settings/OtherSections";
+import {
+  advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries, sectionHelp, sectionSwitch,
+} from "./settings/OtherSections";
 import { permissionsEntries } from "./settings/PermissionsSection";
 import {
   useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useReloadOnChange, useSecrets, useSkillSwitches,
@@ -19,7 +21,6 @@ import { pluginEntries } from "./settings/PluginsCard";
 import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
 import { useProvidersFirst, useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
 import { usageEntries, aboutEntries } from "./settings/ManagementSections";
-import { MemoryHelp } from "./memory/MemoryHelp";
 import { shortcutEntries } from "./settings/ShortcutSection";
 import { SettingsFrame } from "./settings/SettingsFrame";
 
@@ -157,7 +158,7 @@ export function SettingsPage({
   return <SettingsFrame
     shown={shown} section={section} title={title} notice={status.notice} search={search} searching={Boolean(needle)}
     control={!needle && (section === "memory" || section === "knowledge") ? sectionSwitch(ctx, section) : undefined}
-    help={!needle && section === "memory" ? <MemoryHelp /> : undefined}
+    help={needle ? undefined : sectionHelp(section, tr)}
     onEscape={escape} onClose={onClose}
     navigation={<div className="set-tabs" role="tablist" aria-orientation="vertical" onKeyDown={(event) => {
       const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
