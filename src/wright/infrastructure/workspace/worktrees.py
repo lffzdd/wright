@@ -68,8 +68,9 @@ class WorktreeManager:
             return ProjectContext.local(self.project_root)
         base_commit = self._start(branch) if branch else self.current_head
         branch_name = f"wright/{session_id}"
+        self.path_of(session_id).parent.mkdir(parents=True, exist_ok=True)
+        # Only now: resolved while another session makes the folder, Windows returns a path that Git refuses.
         destination = self.path_of(session_id)
-        destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists():
             raise WorktreeError(f"worktree path already exists: {destination}")
         _git(
