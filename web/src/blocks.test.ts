@@ -1,0 +1,42 @@
+import { expect, it } from "vitest";
+import { dropped } from "./components/panels/settings/blocks/useBrickDrag";
+import { fixedTokens, presetBlocks, presetOf, savedName, studs } from "./blocks";
+import type { BlocksView, BlockView } from "./types";
+
+const block = (id: string, tokens: number, more: Partial<BlockView> = {}): BlockView => ({
+  id, group: "code", tokens, prompt_tokens: 0, tools: [], switch: "", needs: "", ...more,
+});
+const view: BlocksView = {
+  blocks: [block("plan", 600), block("memory", 3000), block("agents", 1000), block("images", 0, { needs: "model" }),
+    block("knowledge", 100, { switch: "knowledge.enabled" })],
+  on: ["memory", "plan", "agents"], preset: "all",
+  presets: { minimal: [], coding: ["plan", "agents"], all: ["plan", "memory", "agents", "images", "knowledge"] },
+  basic: { tokens: 2000, prompt_tokens: 500, tools: [] }, lookup: { tokens: 400, blocks: ["agents"] },
+  project_tokens: 50, saved: [{ name: "Notes", blocks: ["memory", "plan"] }],
+};
+
+it("adds up what every request holds, with the shared part once", () => {
+  expect(fixedTokens(view)).toBe(2000 + 50 + 400 + 4600);
+  expect(fixedTokens(view, [])).toBe(2050);
+});
+
+it("knows a set by its blocks, whatever their order", () => {
+  expect(presetOf(view, [])).toBe("minimal");
+  expect(presetOf(view, ["agents", "plan"])).toBe("coding");
+  expect(presetOf(view, ["memory"])).toBe("");
+  expect(savedName(view, ["plan", "memory"])).toBe("Notes");
+});
+
+it("leaves out of a preset what is not set up or was never asked for", () => {
+  expect(presetBlocks(view, "all")).toEqual(["plan", "memory", "agents"]);
+});
+
+it("puts a brick where it was let go, and takes it off beside the board", () => {
+  expect(dropped(["a", "b", "c"], { id: "c", at: 0 })).toEqual(["c", "a", "b"]);
+  expect(dropped(["a", "b"], { id: "x", at: 1 })).toEqual(["a", "x", "b"]);
+  expect(dropped(["a", "b"], { id: "a", at: null })).toEqual(["b"]);
+});
+
+it("gives every brick at least one stud", () => {
+  expect([studs(0), studs(190), studs(1000)]).toEqual([1, 1, 5]);
+});

@@ -1,4 +1,5 @@
 import { Graph } from "@phosphor-icons/react";
+import { blockMissing, MissingBlock } from "./blocks/MissingBlock";
 import type { ReactNode } from "react";
 import { formatShortcut } from "../../../app/shortcuts";
 import { getLocale } from "../../../i18n";
@@ -199,6 +200,8 @@ export function sectionHelp(section: string, tr: SectionContext["tr"]): ReactNod
 export function memoryEntries(ctx: SectionContext): Entry[] {
   // A server without the memory switches has memory on.
   const memoryOn = ctx.runtime.item("memory.enabled")?.value !== false;
+  const missing = memoryOn && blockMissing(ctx.blocks, "memory");
+  const offNote = memoryOn ? "" : ctx.tr("web.settings.memory_off");
   const options = present([
     ctx.searching && ctx.row("memory.enabled"),
     ...(memoryOn || ctx.searching ? [
@@ -218,7 +221,7 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
   return [{
     id: "memory", terms: "",
     node: <MemorySection projectId={ctx.projectId} openSession={ctx.openSession}
-      note={memoryOn ? "" : ctx.tr("web.settings.memory_off")}
+      note={missing ? <MissingBlock id="memory" blocks={ctx.blocks} /> : offNote}
       options={options.map((entry) => <div key={entry.id} className="settings-entry">{entry.node}</div>)} />,
   }];
 }
@@ -231,7 +234,11 @@ export function knowledgeEntries(ctx: SectionContext): Entry[] {
     ]);
   }
   if (!ctx.runtime.item("knowledge.enabled")?.value) return [note("knowledge-off", ctx.tr("web.settings.knowledge_off"))];
-  return [{ id: "knowledge", terms: "", node: <KnowledgeSection ctx={ctx} /> }];
+  return present([
+    blockMissing(ctx.blocks, "knowledge")
+      && { id: "knowledge-missing", terms: "", node: <MissingBlock id="knowledge" blocks={ctx.blocks} /> },
+    { id: "knowledge", terms: "", node: <KnowledgeSection ctx={ctx} /> },
+  ]);
 }
 
 export function advancedEntries(ctx: SectionContext): Entry[] {

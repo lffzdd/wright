@@ -49,6 +49,7 @@ const ICONS = {
   undo: <><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></>,
   compass: <><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2 5-5 2 2-5z" /></>,
   zap: <><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></>,
+  brick: <><rect x="3" y="9" width="18" height="10" rx="1.5" /><path d="M6 9V6h4v3M14 9V6h4v3" /></>,
   plug: <><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5" /></>,
   keyboard: <><rect x="2" y="6" width="20" height="12" rx="2" />
     <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></>,
