@@ -6,9 +6,12 @@ right now is the caller's business.
 
 from __future__ import annotations
 
+import getpass
 import os
 import plistlib
 import shlex
+import shutil
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -67,6 +70,29 @@ class LoginItem:
         self._wanted.parent.mkdir(parents=True, exist_ok=True)
         self._wanted.unlink(missing_ok=True)
         self._wanted.symlink_to(self.path)
+
+    @property
+    def starts_at_boot(self) -> bool:
+        """Whether systemd runs what this person set up without waiting for them to log in."""
+        return self.enabled and (Path("/var/lib/systemd/linger") / getpass.getuser()).exists()
+
+    def set_boot_start(self, on: bool) -> bool:
+        """Ask systemd to run this person's services from the start of the system. False when it refuses, or there is none."""
+        program = None if self._platform == "darwin" else shutil.which("loginctl")
+        if program is None:
+            return False
+        action = "enable-linger" if on else "disable-linger"
+        return subprocess.run(
+            [program, "--no-ask-password", action], stdin=subprocess.DEVNULL, capture_output=True, check=False).returncode == 0
+
+    def run_now(self) -> bool:
+        """Start it through systemd, which then also starts it again should it fail."""
+        program = None if self._platform == "darwin" else shutil.which("systemctl")
+        if program is None:
+            return False
+        return all(subprocess.run(
+            [program, "--user", *action], stdin=subprocess.DEVNULL, capture_output=True, check=False,
+        ).returncode == 0 for action in (["daemon-reload"], ["restart", _UNIT]))
 
     def disable(self) -> None:
         if self._platform != "darwin":

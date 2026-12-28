@@ -92,7 +92,7 @@ def key_line(text: str) -> Content:
     """``Enter:send  │  …`` with the keys in bold."""
     parts: list[Any] = []
     for number, item in enumerate(text.split(_KEY_GAP)):
-        key, colon, does = item.partition(":")
+        key, colon, does = (item, "", "") if item.startswith("●") else item.partition(":")
         parts += [(_KEY_GAP, DIM)] if number else []
         parts += [(key, f"bold {SOFT}"), (colon + does, GRAY)]
     return Content.assemble(*parts)

@@ -233,3 +233,7 @@
 .folder-empty { padding: 8px; color: var(--text-muted); font-size: var(--text-sm); }
 .folder-target { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font: var(--text-xs) var(--font-mono); }
 .overlay.show .palette { transform: none; }
+
+/* ── .folder-clone ── */
+.folder-clone { display: grid; gap: 4px; }
+.folder-clone label { color: var(--text-secondary); font-size: var(--text-sm); }

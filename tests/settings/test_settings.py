@@ -39,6 +39,7 @@ _LEGACY = {
     "WRIGHT_KEY_STORAGE": ("keys.storage", "file", "file"),
     "WRIGHT_IMAGE_MODEL": ("images.model", "siliconflow/Kwai-Kolors/Kolors", "siliconflow/Kwai-Kolors/Kolors"),
     "WRIGHT_IMAGE_QUALITY": ("images.quality", "high", "high"),
+    "WRIGHT_VOICE_MODEL": ("voice.model", "siliconflow/Qwen/Qwen3-ASR-1.7B", "siliconflow/Qwen/Qwen3-ASR-1.7B"),
     "WRIGHT_KNOWLEDGE_RERANK_MODEL": (
         "knowledge.rerank_model", "siliconflow/BAAI/bge-reranker-v2-m3", "siliconflow/BAAI/bge-reranker-v2-m3",
     ),

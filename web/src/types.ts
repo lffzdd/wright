@@ -776,6 +776,7 @@ export type ModelOverview = {
   /** Knowledge-base models of ready providers, as provider/model. */
   embedding_models?: string[];
   image_models?: string[];
+  transcription_models?: string[];
   /** The image models that offer a choice of quality. */
   image_qualities?: Record<string, string[]>;
   rerank_models?: string[];
@@ -1152,4 +1153,10 @@ export type RewindFiles = {
   /** `during` names the command a file changed under, when it was not an edit of the agent. */
   files: { path: string; action: "restore" | "delete" | "unchanged" | "blocked"; reason: string; during?: string }[];
   revision: string;
+};
+
+export type ChatGPTLogin = {
+  ok: boolean; connected: boolean; sharing: boolean; email: string; usage_url: string;
+  /** Where to sign in. */
+  url: string;
 };

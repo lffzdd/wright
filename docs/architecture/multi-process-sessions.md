@@ -148,3 +148,11 @@ macOS 和 Linux 上，工作不随终端结束。做法是让同一个进程留�
 | 存档和正在输出的回答 | `infrastructure/persistence/session/`、`application/agent/reply_draft.py` |
 | 跨进程排队 | `domain/gateway/directory_turns.py`、`infrastructure/persistence/directory_turns.py` |
 | 定时任务的持有与待命 | `application/composition/host.py` |
+
+## 从另一台电脑连接
+
+`wright connect HOST`（`interfaces/cli/connect.py`）经 SSH 在服务器上运行 `wright background start --json`，得到控制台的端口和登录令牌，再用 `ssh -L` 把端口接到本机，然后打开浏览器。服务器只监听 `127.0.0.1`。连接断开后重新询问端口，本机端口不变；令牌变了（控制台重启过）才重新打开页面。
+
+`wright background boot on` 写同一份 systemd 用户单元，并用 `loginctl enable-linger` 让它不等登录就启动。
+
+ChatGPT 登录由页面打开，不由服务端打开：服务端可能在没有浏览器的机器上，而回调地址用的是页面自己的端口，经过隧道也能回来。

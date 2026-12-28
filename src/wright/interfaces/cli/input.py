@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -39,7 +40,7 @@ from ..typed_input import send_typed
 from .completion import LineCompleter
 from .console_renderer import ConsoleRenderer
 from .first_model import connect_provider
-from .main_prompt import main_prompt
+from .main_prompt import main_prompt, terminal_dictation
 from .prompter import ConsolePrompter, is_terminal
 from .startup import joined_text
 
@@ -83,6 +84,8 @@ class CliInputController:
         self._resume_chooser = resume_chooser
         self._listener_id = listener_id
         self._prompt_session: Any = None
+        self._dictation = terminal_dictation(lambda: self._prompt_session, self._place)
+        self._voice_next: str | None = None  # what /voice asked for, done in the next line
         self._documents: list[str] = []
         self._images = PastedImages()
         self._texts = PastedTexts()
@@ -93,6 +96,11 @@ class CliInputController:
         # What was being typed when a request took over the terminal.
         self._draft = ""
         self._queue_prompt_open = False
+
+    def _place(self) -> tuple[Path | None, Path | None]:
+        state = getattr(getattr(self._service, "runtime", None), "session_state", None)
+        workspace = getattr(state, "workspace_dir", None)
+        return getattr(state, "project_root", None) or workspace, workspace
 
     @property
     def service(self) -> Any:
@@ -266,6 +274,9 @@ class CliInputController:
         renderer = self._renderer
         if renderer is not None and value == "/help":
             renderer.on_system_notice(help_text(terminal_commands()))
+            return True
+        if value in {"/voice", "/voice retry"}:
+            self._voice_next = value.partition(" ")[2]
             return True
         if renderer is not None and value == "/connect":
             if said := connect_provider(str(self._service.summary().get("model") or "")):
@@ -462,6 +473,9 @@ class CliInputController:
                         def pre_run() -> None:
                             begun()
                             _abort_if_interaction_pending()
+                            asked, self._voice_next = self._voice_next, None
+                            if asked is not None:
+                                self._dictation.command(asked)
 
                         val = session.prompt(renderer.screen.above(prompt_text), pre_run=pre_run, default=draft)
                 finally:
@@ -538,7 +552,7 @@ class CliInputController:
         def read() -> None:
             self._prompt_session = main_prompt(
                 self._past_prompts, self._images, self._texts, self._step_mode,
-                LineCompleter(lambda: (self._service, self._directory)),
+                LineCompleter(lambda: (self._service, self._directory)), self._dictation,
             ) if self._read_main is None else None
             hub = self._hub
             if hub is not None:

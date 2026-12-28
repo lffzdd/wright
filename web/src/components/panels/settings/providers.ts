@@ -49,7 +49,7 @@ export type ProviderActions = ReturnType<typeof useProviderActions>;
 const SIGN_IN_WAIT_MS = 180_000;
 
 /**
- * Sign in with ChatGPT: the server opens the browser, then this polls until the
+ * Sign in with ChatGPT: opens the sign-in page, then polls until the
  * profile shows up, the wait runs out, or the person cancels.
  */
 export function useChatGPTSignIn(ctx: Pick<SectionContext, "run" | "runtime" | "projectId">, onSignedIn: () => void) {
@@ -57,12 +57,17 @@ export function useChatGPTSignIn(ctx: Pick<SectionContext, "run" | "runtime" | "
   const [timedOut, setTimedOut] = useState(false);
   // The server's reason when the browser comes back with a failed sign-in.
   const [failure, setFailure] = useState("");
+  // The sign-in page, for when the browser does not let us open it.
+  const [page, setPage] = useState("");
   const cancelled = useRef(false);
   useEffect(() => () => { cancelled.current = true; }, []);
   const start = async () => {
     setTimedOut(false);
     setFailure("");
-    if (await ctx.run(() => api.chatgptLogin()) === undefined) return;
+    const login = await ctx.run(() => api.chatgptLogin());
+    if (login === undefined) return;
+    window.open(login.url, "_blank", "noopener");
+    setPage(login.url);
     cancelled.current = false;
     setWaiting(true);
     const deadline = Date.now() + SIGN_IN_WAIT_MS;
@@ -82,5 +87,5 @@ export function useChatGPTSignIn(ctx: Pick<SectionContext, "run" | "runtime" | "
   const signOut = async () => {
     if (await ctx.run(() => api.chatgptLogout()) !== undefined) ctx.runtime.reload();
   };
-  return { waiting, timedOut, failure, start, cancel: () => { cancelled.current = true; }, signOut };
+  return { waiting, page, timedOut, failure, start, cancel: () => { cancelled.current = true; }, signOut };
 }

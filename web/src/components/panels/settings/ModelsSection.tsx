@@ -5,7 +5,7 @@ import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
 import { RangeControl } from "./AppearanceControls";
 import { contextFormat, EntryTable, priceFormat } from "./EntryTable";
-import { imageEntries } from "./ImageModel";
+import { imageEntries, speechEntries } from "./ImageModel";
 import { present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, TextSetting, type ControlProps } from "./fields";
 import { keyStorageEntries } from "./KeyStorage";
@@ -44,6 +44,7 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
     ...keyStorageEntries(ctx),
     ...secondaryKeys.map((key) => roleEntry(ctx, key, overview, main, "model_roles")),
     ...imageEntries(ctx),
+    ...speechEntries(ctx),
     effort && ctx.row(effort.key, {
       showMenu: false, control: (props) => <ReasoningEffort item={effort} levels={main?.efforts} {...props} />,
     }, "reasoning"),

@@ -67,6 +67,7 @@ from ..cli.startup import (
 )
 from ..command_names import mcp_prompt_commands
 from ..commands import control_text, mode_name, other_sessions, waiting_text
+from ..dictation import Dictation
 from ..first_message import FirstMessage, first_message
 from ..i18n import effort_options, error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
@@ -147,6 +148,7 @@ logger = get_logger(__name__)
 _QUIT_SECONDS = 2.0
 _ESCAPE_SECONDS = 1.5
 _MODE_HINT_SECONDS = 5.0
+_VOICE_SECONDS = 12.0
 _PATH_LENGTH = 48
 _RETRY_NOTICE = "notice.model_retry"
 # Commands that offer a list when no value is given, and where the current one is.
@@ -184,6 +186,8 @@ class WrightTUI(App):
         Binding("ctrl+t", "toggle_plan", "Plan", show=False),
         Binding("ctrl+g", "edit_message", "Edit in your editor", show=False),
         Binding("ctrl+r", "search_history", "Search messages", show=False),
+        # The first is what most terminals send for it.
+        Binding("ctrl+@,ctrl+space", "dictate", "Dictate", show=False),
         Binding("ctrl+p", "palette", "Commands", show=False),
         Binding("ctrl+l", "scroll_end", "Scroll to bottom", show=False),
     ]
@@ -245,6 +249,11 @@ class WrightTUI(App):
         # What Shift+Tab chose, shown for a moment instead of the keys.
         self._mode_hint: Text | None = None
         self._mode_hint_timer: Timer | None = None
+        self._voice_line: str | None = None  # shown instead of the keys while somebody talks
+        self._dictation = Dictation(
+            self._place, show=self._show_voice, insert=self._write_spoken,
+            problem=lambda text: self.notify(text, severity="warning", markup=False, timeout=_VOICE_SECONDS),
+        )
         # Whether the terminal has the focus. None until it reports a change; some never do.
         self._in_view: bool | None = None
 
@@ -289,6 +298,7 @@ class WrightTUI(App):
 
     def on_mount(self) -> None:
         self.renderer.attach(self)
+        self.query_one("#composer", MultilineComposer).takes_enter = self._end_dictation
         hub = getattr(self.rt, "interaction_broker", None)
         if hub is not None and hasattr(hub, "bind_collector"):
             hub.bind_collector(interrupt=self._interrupt_for_interaction)
@@ -319,6 +329,7 @@ class WrightTUI(App):
         composer.post_message(MultilineComposer.Submitted(text))
 
     def on_unmount(self) -> None:
+        self._dictation.cancel()  # or the microphone would stay open
         self.renderer.detach()
         if self.directory is None and self.service is not None:
             self.service.close(wait_timeout=0)
@@ -753,6 +764,9 @@ class WrightTUI(App):
             return
         if value == "/connect":
             self._connect_provider()
+            return
+        if value in {"/voice", "/voice retry"}:
+            self._dictation.command(value.partition(" ")[2])
             return
         action = interpret_control(value)
         if action is not None and action.name in _PICKED and not action.argument and self.service is not None:
@@ -1286,6 +1300,9 @@ class WrightTUI(App):
 
     def action_interrupt(self) -> None:
         """Ctrl+C clears the message, else stops the turn, else offers to quit; twice in a row quits."""
+        if self._dictation.active:
+            self._dictation.cancel()
+            return
         now = time.monotonic()
         if now < self._quit_until:
             self._request_quit()
@@ -1358,6 +1375,9 @@ class WrightTUI(App):
 
     def _escape(self) -> None:
         """Esc stops the turn. When nothing runs, twice clears the message, or goes back to an earlier one."""
+        if self._dictation.active:
+            self._dictation.cancel()
+            return
         if not self.rt.agent_idle.is_set():
             self.action_stop_turn()
             return
@@ -1429,6 +1449,34 @@ class WrightTUI(App):
         elif edited is not None:
             composer.set_text(edited)
         composer.focus()
+
+    def action_dictate(self) -> None:
+        if len(self.screen_stack) == 1:
+            self.query_one("#composer", MultilineComposer).focus()
+            self._dictation.press()
+
+    def _end_dictation(self) -> bool:
+        """Enter ends a recording instead of sending the message its words are missing from."""
+        self._dictation.finish()
+        return self._dictation.active
+
+    def _place(self) -> tuple[Path | None, Path | None]:
+        state = getattr(self.rt, "session_state", None)
+        workspace = getattr(state, "workspace_dir", None)
+        return getattr(state, "project_root", None) or workspace, workspace
+
+    def _show_voice(self, line: str | None) -> None:
+        self._voice_line = line
+        if not self.is_running:
+            return
+        if line is None:
+            self._refresh_status()
+        else:
+            self.query_one("#composer-hint", Static).update(key_line(line))
+
+    def _write_spoken(self, text: str) -> None:
+        composer = self.query_one("#composer", MultilineComposer)
+        composer.move_cursor(composer.replace(text, *composer.selection).end_location)
 
     def action_search_history(self) -> None:
         past = self._prompt_history()
@@ -1535,7 +1583,7 @@ class WrightTUI(App):
             in_transcript = getattr(self.focused, "id", None) == "transcript"
             shown_keys = "tui.hint_scroll" if in_transcript else "tui.hint" if idle else "tui.hint_busy"
             keys = fitting_keys(t(shown_keys), hint.content_size.width or self.size.width)
-            hint.update(self._mode_hint or key_line(keys))
+            hint.update(key_line(self._voice_line) if self._voice_line else self._mode_hint or key_line(keys))
             mark = self.query_one("#prompt-mark", Static)
             own_command = composer.text.startswith("!")
             mark.set_class(own_command, "command")

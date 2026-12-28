@@ -14,7 +14,7 @@ from .skill_text import localized_skills
 
 # How /help orders the commands. Those not named here come last.
 COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("message", ("/ref", "/doc", "/attach", "/attachments", "/detach", "/send")),
+    ("message", ("/ref", "/doc", "/attach", "/attachments", "/detach", "/send", "/voice")),
     ("work", ("/stop", "/stop-all", "/cancel", "/tasks", "/goal", "/loop", "/event")),
     ("result", ("/diff", "/rewind", "/history", "/copy", "/export")),
     ("agent", ("/model", "/effort", "/mode", "/permission", "/start", "/allow", "/mcp", "/hooks")),
@@ -69,7 +69,8 @@ def session_commands() -> tuple[SlashCommand, ...]:
 
 def terminal_commands() -> tuple[SlashCommand, ...]:
     """Those of a session, and what only a terminal can ask for."""
-    return (*session_commands(), SlashCommand("/connect", t("tui.command.connect"), "/connect"),
+    return (*session_commands(), SlashCommand("/voice", t("tui.command.voice"), "/voice [retry]"),
+            SlashCommand("/connect", t("tui.command.connect"), "/connect"),
             SlashCommand("/background", t("tui.command.background"), "/background"))
 
 

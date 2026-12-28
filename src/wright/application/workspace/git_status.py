@@ -48,6 +48,15 @@ def summarize_git(root: Path) -> dict[str, object]:
     return {**unknown, "uncommitted_count": count, "dirty": bool(count)}
 
 
+def changed_files(root: Path, limit: int = 40) -> tuple[str, ...]:
+    """Tracked files with uncommitted changes; none when Git does not say."""
+    try:
+        listed = _git(root.expanduser().resolve(), "diff", "--name-only", "-z", "HEAD")
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    return tuple(name for name in listed.decode("utf-8", "replace").split("\0") if name)[:limit]
+
+
 def current_branch(root: Path) -> str | None:
     """The checked-out branch, even before its first commit; ``HEAD`` when detached; None outside git.
 
@@ -87,4 +96,4 @@ def _git(root: Path, *args: str) -> bytes:
     ).stdout
 
 
-__all__ = ["current_branch", "summarize_git"]
+__all__ = ["changed_files", "current_branch", "summarize_git"]

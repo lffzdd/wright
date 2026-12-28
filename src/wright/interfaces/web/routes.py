@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import (
     APIRouter,
+    Depends,
     File,
     HTTPException,
     Request,
@@ -30,6 +31,7 @@ from .diff import DiffError
 from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 from .settings_routes import add_settings_routes
+from .voice_routes import add_voice_routes
 from .workspace_routes import add_workspace_routes, resolve_project_root
 
 
@@ -708,6 +710,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         _require_auth(request, auth)
 
     add_branch_routes(router, manager, require)
+    add_voice_routes(router, manager, Depends(require))
 
     hooks_option = getattr(getattr(manager, "base_args", None), "hooks_config", None)
     add_settings_routes(

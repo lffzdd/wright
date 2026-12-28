@@ -68,6 +68,8 @@ class MultilineComposer(TextArea):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(show_line_numbers=False, **kwargs)
         self.images = PastedImages()
+        # Asked before Enter sends; true when it was meant for something else.
+        self.takes_enter: Callable[[], bool] = lambda: False
         self._texts = PastedTexts()
         self._images_in_order = asyncio.Lock()
         self._images_awaited = 0
@@ -277,6 +279,8 @@ class MultilineComposer(TextArea):
         self.submit_text()
 
     def submit_text(self) -> None:
+        if self.takes_enter():
+            return
         if self._images_awaited:  # they belong to this message
             self._send_with_images = True
             return

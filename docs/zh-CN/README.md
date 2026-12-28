@@ -15,6 +15,7 @@
 - [Web 控制台与会话](web-console.md)
 - [用浏览器查看和操作页面](browser.md)
 - [生成和修改图片](images.md)
+- [语音输入](voice.md)
 - [工作树与变更](worktrees.md)
 - [管理记忆](memory.md)
 - [记忆如何工作](how-memory-works.md)
@@ -33,6 +34,7 @@
 - [在 GitHub Actions 中运行](github-action.md)
 - [没有终端也继续工作](background.md)
 - [用手机使用 Wright](phone.md)
+- [在服务器上运行 Wright](server.md)
 - [定时任务](schedules.md)
 
 ## 帮助

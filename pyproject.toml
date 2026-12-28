@@ -35,6 +35,8 @@ dependencies = [
     "websockets>=15",
     "segno>=1.6",
     "pypdfium2>=5",
+    "sounddevice>=0.5",
+    "packaging>=23",
     # macOS has a program of its own for its keychain.
     "keyring>=25; sys_platform != 'darwin'",
 ]

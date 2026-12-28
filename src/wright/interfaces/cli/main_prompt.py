@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Callable, Iterable
+from pathlib import Path
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import get_app, run_in_terminal
@@ -18,6 +19,7 @@ from prompt_toolkit.styles import Style
 from ...application.composition.terminal_input import edit_text
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.gateway.runtime_types import EditorUnavailable
+from ..dictation import Dictation
 from ..i18n import error_text, t
 from ..pasted_images import PastedImages, dropped_images
 from ..pasted_text import PastedTexts, marker_length
@@ -30,6 +32,7 @@ _MENU = Style.from_dict({
     "completion-menu.completion.current": "noinherit ansicyan bold",
     "completion-menu.meta.completion": "noinherit ansibrightblack",
     "completion-menu.meta.completion.current": "noinherit ansicyan",
+    "bottom-toolbar": "noreverse ansibrightblack",
     "scrollbar.background": "noinherit", "scrollbar.button": "noinherit bg:ansibrightblack",
 })
 
@@ -55,9 +58,26 @@ def _marker_at_cursor() -> int:
     return 0 if buffer.selection_state else marker_length(buffer.document.current_line_before_cursor)
 
 
+def terminal_dictation(
+    session: Callable[[], PromptSession[str] | None], place: Callable[[], tuple[Path | None, Path | None]],
+) -> Dictation:
+    """Talking into the line that is being typed. What it is doing stands below that line."""
+    def show(line: str | None) -> None:
+        open_line = session()
+        if open_line is not None:
+            open_line.bottom_toolbar = line
+            open_line.app.invalidate()
+
+    def problem(text: str) -> None:
+        run_in_terminal(lambda: print(text))
+
+    return Dictation(place, show=show, insert=lambda text: get_app().current_buffer.insert_text(text), problem=problem)
+
+
 def main_prompt(
     prompts: PromptHistory | None, images: PastedImages | None = None, texts: PastedTexts | None = None,
     step_mode: Callable[[], None] | None = None, completer: Completer | None = None,
+    dictation: Dictation | None = None,
 ) -> PromptSession[str]:
     keys = KeyBindings()
     pasted = images if images is not None else PastedImages()
@@ -125,6 +145,22 @@ def main_prompt(
     @keys.add("backspace", filter=Condition(lambda: bool(_marker_at_cursor())) & ~is_searching)
     def _delete_marker(event: KeyPressEvent) -> None:
         event.current_buffer.delete_before_cursor(_marker_at_cursor())
+
+    if dictation is not None:
+        talking = Condition(lambda: dictation.active)
+
+        @keys.add("c-@", filter=~is_searching)
+        def _dictate(_event: KeyPressEvent) -> None:
+            dictation.press()
+
+        @keys.add("enter", filter=talking, eager=True)
+        def _end_dictation(_event: KeyPressEvent) -> None:
+            dictation.finish()
+
+        @keys.add("escape", filter=talking, eager=True)
+        @keys.add("c-c", filter=talking, eager=True)
+        def _discard_dictation(_event: KeyPressEvent) -> None:
+            dictation.cancel()
 
     if step_mode is not None:
         @keys.add("s-tab", filter=~is_searching)

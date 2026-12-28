@@ -63,7 +63,9 @@ function TextRow({ label, hint, value, placeholder, secret, save }: {
   save: (value: string) => Promise<boolean>;
 }) {
   const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  // Not in an effect: that runs a moment later and would take back what was typed meanwhile.
+  const [known, setKnown] = useState(value);
+  if (known !== value) { setKnown(value); setText(value); }
   const commit = async () => {
     if (text === value) return;
     if (!await save(text) || secret) setText(value);

@@ -6,17 +6,20 @@ import { useChatGPTSignIn, useProviderActions } from "./providers";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-it("stops waiting and keeps the reason when the browser sign-in fails", async () => {
-  vi.spyOn(api, "chatgptLogin").mockResolvedValue({ ok: true, connected: false, sharing: false, email: "", usage_url: "" });
+it("opens the sign-in page here, stops waiting and keeps the reason when the browser sign-in fails", async () => {
+  vi.spyOn(api, "chatgptLogin").mockResolvedValue({ ok: true, url: "https://auth.openai.com/x", connected: false, sharing: false, email: "", usage_url: "" });
   vi.spyOn(api, "runtimeSettings").mockResolvedValue({
     chatgpt: { connected: false, sharing: false, email: "", usage_url: "", login_error: "ChatGPT sign-in was denied" },
   } as unknown as RuntimeSettingsView);
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
   const reload = vi.fn();
   const onSignedIn = vi.fn();
   const ctx = { run: <T,>(task: () => Promise<T>) => task(), runtime: { reload }, projectId: null };
   const { result } = renderHook(() => useChatGPTSignIn(ctx as never, onSignedIn));
 
   await act(async () => { await result.current.start(); });
+  expect(open).toHaveBeenCalledWith("https://auth.openai.com/x", "_blank", "noopener");
+  expect(result.current.page).toBe("https://auth.openai.com/x");
 
   expect(result.current.failure).toBe("ChatGPT sign-in was denied");
   expect(result.current.waiting).toBe(false);

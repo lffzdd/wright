@@ -115,12 +115,31 @@ def _probe(provider: str) -> tuple[bool, str]:
         return False, str(error)
 
 
+_USERNS_RESTRICTED = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+
+
+def _blocked_by_apparmor(provider: str) -> str:
+    """Ubuntu from 23.10 on lets a program make namespaces only with an AppArmor profile of its own. Empty elsewhere."""
+    try:
+        if _USERNS_RESTRICTED.read_text().strip() != "1":
+            return ""
+    except OSError:
+        return ""
+    profile = f"abi <abi/4.0>,\\ninclude <tunables/global>\\nprofile bwrap {provider} flags=(unconfined) {{\\n  userns,\\n}}\\n"
+    return ("This system lets Bubblewrap isolate commands only after you allow it. Run: "
+            f"printf '{profile}' | sudo tee /etc/apparmor.d/bwrap && sudo apparmor_parser -r /etc/apparmor.d/bwrap")
+
+
 def sandbox_status() -> dict:
     if sys.platform == "win32":
         from .windows_sandbox import status
         return status()
     try:
-        available, detail = _probe(_provider())
+        provider = _provider()
+        available, detail = _probe(provider)
+        if not available:
+            _probe.cache_clear()  # it may be allowed at any time, and Wright may run for months
+            detail = "\n".join(filter(None, (detail, _blocked_by_apparmor(provider))))
     except SandboxUnavailable as error:
         available, detail = False, str(error)
     return {"platform": sys.platform, "provider": "Seatbelt" if sys.platform == "darwin" else "Bubblewrap",

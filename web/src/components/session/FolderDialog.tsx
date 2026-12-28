@@ -1,5 +1,5 @@
 import { ArrowUp, Folder, GitBranch, House } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { FolderListing } from "../../types";
@@ -7,12 +7,14 @@ import { isImeComposing, trapTabKey, useRestoreFocus } from "../ui/keyboard";
 import { shortPath } from "./session";
 
 /** Pick a folder on this computer. */
-export function FolderDialog({ title, help, action, close, choose }: {
+export function FolderDialog({ title, help, action, close, choose, extra }: {
   title: string;
   help: string;
   action: string;
   close: () => void;
   choose: (path: string) => Promise<void>;
+  /** Something else to do with the folder that is shown. */
+  extra?: (path: string) => ReactNode;
 }) {
   const tr = useT();
   const [listing, setListing] = useState<FolderListing | null>(null);
@@ -81,6 +83,7 @@ export function FolderDialog({ title, help, action, close, choose }: {
         </li>)}
         {listing?.truncated && <li className="folder-empty">{tr("web.folder.truncated", { count: listing.entries.length })}</li>}
       </ul>
+      {listing && extra?.(listing.path)}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="small-dialog-actions">
         {listing && <span className="folder-target" title={listing.path}>{listing.git && <GitBranch size={12} />}{shortPath(listing.path, 4)}</span>}

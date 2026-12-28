@@ -1,4 +1,5 @@
 import type {
+  ChatGPTLogin,
   ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView, ChangeActionResult,
   ChangePatch,
   ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HookRun, HooksView,
@@ -29,7 +30,7 @@ export class ApiError extends Error {
 }
 
 /** The reason in an error answer. A common failure has a code, explained in the interface language. */
-async function readFailure(response: Response): Promise<{ message: string; latest?: Grants }> {
+export async function readFailure(response: Response): Promise<{ message: string; latest?: Grants }> {
   const { detail } = await response.json().catch(() => ({ detail: response.statusText }));
   const message = String(detail?.message ?? detail ?? response.statusText);
   return { message: present(detail?.code, detail?.params, message), latest: detail?.latest };
@@ -152,10 +153,7 @@ export const api = {
   runtimeSettings: (projectId: string | null) => json<RuntimeSettingsView>(settingsPath(projectId)),
   setRuntimeSetting: (projectId: string | null, body: { scope: SettingScope; key: string; value: unknown }) => json<RuntimeSettingsView>(settingsPath(projectId), { method: "PUT", body: JSON.stringify(body) }),
   secrets: () => json<SecretsView>("/api/v1/settings/secrets"),
-  chatgptLogin: () => json<{ ok: boolean; connected: boolean; sharing: boolean; email: string; usage_url: string }>(
-    "/api/v1/settings/chatgpt/login",
-    { method: "POST", body: JSON.stringify({}) },
-  ),
+  chatgptLogin: () => json<ChatGPTLogin>("/api/v1/settings/chatgpt/login", { method: "POST", body: JSON.stringify({}) }),
   chatgptLogout: () => json<{ connected: boolean; sharing: boolean; email: string; usage_url: string }>(
     "/api/v1/settings/chatgpt",
     { method: "DELETE" },
@@ -291,6 +289,9 @@ export const api = {
   changeAction: (id: string, body: { action: ChangeAction; scope: GitChangeScope; paths: string[]; expected_revision: string; hunk?: number; message?: string; confirm?: boolean }) => json<ChangeActionResult>(`/api/v1/sessions/${id}/changes/actions`, { method: "POST", body: JSON.stringify(body) }),
   workspaces: () => json<{ selected_project_id: string | null; projects: Array<{ project_id: string; name: string; root: string; selected?: boolean; exists?: boolean }> }>("/api/v1/workspaces"),
   folders: (path?: string) => json<FolderListing>(`/api/v1/folders${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+  cloneWorkspace: (url: string, parent: string) => json<Record<string, unknown>>("/api/v1/workspaces/clone", {
+    method: "POST", body: JSON.stringify({ url, parent }),
+  }),
   registerWorkspace: (path: string) => json<Record<string, unknown>>("/api/v1/workspaces", { method: "POST", body: JSON.stringify({ path }) }),
   selectWorkspace: (projectId: string) => json<Record<string, unknown>>("/api/v1/workspaces/select", { method: "POST", body: JSON.stringify({ project_id: projectId }) }),
   unregisterWorkspace: (projectId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}`, { method: "DELETE" }),

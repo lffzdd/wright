@@ -57,6 +57,7 @@ sessions.
 | `keys.storage` | `keychain` \| `file` | `keychain` (the file where the system has none) | `WRIGHT_KEY_STORAGE` | no |
 | `images.model` | `provider/model` | empty (no images) | `WRIGHT_IMAGE_MODEL` | no |
 | `images.quality` | `auto` \| `low` \| `medium` \| `high` | `auto` | `WRIGHT_IMAGE_QUALITY` | no |
+| `voice.model` | `provider/model` | empty (no spoken input) | `WRIGHT_VOICE_MODEL` | no |
 | `knowledge.enabled` | boolean | false | `WRIGHT_KNOWLEDGE_ENABLED` | no |
 | `knowledge.paths` | list of paths in the project | `docs`, `README.md` | `WRIGHT_KNOWLEDGE_PATHS` | yes |
 | `knowledge.embedding_model` | `provider/model` | empty (keyword search only) | `WRIGHT_KNOWLEDGE_EMBEDDING_MODEL` | no |

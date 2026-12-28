@@ -409,7 +409,7 @@ export default function App() {
       onOpenMemory={(kind) => { settings.close(); setMemoryTab(kind); setPage("memory"); setRailOpen(false); }}
       onOpenSkills={() => { settings.close(); setPage("skills"); setRailOpen(false); }} onClose={settings.close} />}
     {addingWorkspace && <AddWorkspaceDialog close={() => setAddingWorkspace(false)}
-      register={async (path) => { await workspaces.registerWorkspace(path); await refreshSessions(); }} />}
+      register={async (path, url) => { await workspaces.registerWorkspace(path, url); await refreshSessions(); }} />}
     <DialogHost /><TooltipHost />
   </CodeWrapContext></div>;
 }
