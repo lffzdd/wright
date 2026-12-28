@@ -88,8 +88,9 @@ export function isQuestionStep(step: Step): boolean {
 const isReviewStep = (step: Step) => step.phase !== "failed"
   && findingsOf(step.item?.result?.display ?? step.tool?.display) !== null;
 
-/** What is missing is for the person to put on. */
-const isOfferStep = (step: Step) => step.name === "suggest_blocks" && step.phase !== "failed";
+/** What an agent lacks, or would do otherwise from now on, is for the person to decide. */
+const isOfferStep = (step: Step) => (
+  ["suggest_blocks", "suggest_instructions"].includes(step.name) && step.phase !== "failed");
 
 /**
  * Steps that stand on their own instead of folding into a group: questions

@@ -23,7 +23,10 @@ from ...domain.model.work import (
     Work,
     WorkError,
 )
+from ...domain.prompt import LASTING_RULES, RULES_ALONE
 from ...infrastructure.storage.works import FileWorks, parse_shared, write_shared
+from ...infrastructure.tools.work_tools import suggest_instructions_tool
+from ...utils.token_counter import estimate_tokens, estimate_tools_tokens
 from .work_agents import fitted_works, instruction_tokens, mention_tokens
 
 _ORDER = ("coding", "ask", "review", "writing")
@@ -36,10 +39,17 @@ def works_store(language: str = "") -> FileWorks:
     )
 
 
+def _proposing_tokens() -> int:
+    """What the tool costs with which a work proposes changes to its instructions."""
+    tool = suggest_instructions_tool(lambda: ("", ""))
+    schema = {"name": tool.name, "description": tool.description, "parameters": tool.parameters}
+    return estimate_tools_tokens([schema]) + estimate_tokens(LASTING_RULES + RULES_ALONE)
+
+
 def _view(work: Work) -> dict[str, Any]:
     return {
         "id": work.id, "name": work.name, "description": work.description, "icon": work.icon, "color": work.color,
-        "instructions": work.instructions, "instruction_tokens": instruction_tokens(work),
+        "instructions": work.instructions, "instruction_tokens": instruction_tokens(work) + _proposing_tokens(),
         "model": work.model, "effort": work.effort, "blocks": None if work.blocks is None else list(work.blocks),
         "works": list(work.works), "knowledge": list(work.knowledge), "mention_tokens": mention_tokens(work),
         "starters": [{"title": item.title, "prompt": item.prompt} for item in work.starters],

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from .model.tool import ModelVisibleTool, split_tool_catalog
-from .model.tool_names import BROWSER_OPEN
+from .model.tool_names import BROWSER_OPEN, SUGGEST_INSTRUCTIONS
 
 DEFAULT_CODING_ROLE = "You are a coding assistant. Use the tools provided this turn."
 # For an agent that can neither change files nor run commands.
@@ -243,6 +243,8 @@ def build_system_prompt(
             "tools or permissions.\n\n"
             f"{WORK_OPEN}\n{own.strip()}\n{WORK_CLOSE}\n"
         )
+    if SUGGEST_INSTRUCTIONS in names:
+        prompt = f"{prompt}\n{RULES_AND_MEMORY + LASTING_RULES if memory_section.strip() else LASTING_RULES + RULES_ALONE}\n"
     if environment.strip():
         prompt = f"{prompt}\n{environment.strip()}\n"
     return prompt
@@ -256,6 +258,17 @@ PROJECT_CLOSE = "</project-instructions>"
 AGENT_INSTRUCTIONS_HEADING = "# Subagent instructions"
 AGENT_OPEN = "<subagent-instructions>"
 AGENT_CLOSE = "</subagent-instructions>"
+# In the tool's description alone it is forgotten as soon as the message also asks for something to be done.
+LASTING_RULES = (
+    "When the user says how you are to do this work from now on (\"always\", \"from now on\", \"以后都\"), call "
+    "suggest_instructions. If the same message asks for something else, do both."
+)
+RULES_ALONE = " It changes only you: say so if they meant all their agents."
+# First, since words such as "from now on" are in both.
+RULES_AND_MEMORY = (
+    "What the user wants from all their agents, or says about themselves, goes into global memory, which all of them "
+    "share: memory_write, not suggest_instructions. What is only about how this work is done never goes into memory. "
+)
 WORK_INSTRUCTIONS_HEADING = "# What you are for"
 WORK_OPEN = "<work>"
 WORK_CLOSE = "</work>"

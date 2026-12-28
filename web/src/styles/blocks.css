@@ -148,4 +148,12 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .block-offer-text > span { color: var(--text-2); font-size: var(--text-xs); }
 .block-offer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .block-offer-foot:empty { display: none; }
+.rule-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.rule-head > b { font-weight: 500; }
+.rule-lines { display: grid; gap: 2px; line-height: 1.6; }
+.rule-lines > p { display: flex; gap: 8px; margin: 0; padding: 2px 8px; border-radius: 4px; overflow-wrap: anywhere; }
+.rule-lines > .add { background: var(--add-bg); }
+.rule-lines > .del { background: var(--del-bg); color: var(--text-2); }
+.rule-lines > p > span:first-child { flex: none; color: var(--text-3); }
+.rule-undo { display: inline-flex; align-items: center; gap: 5px; }
 .block-offer-done { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }

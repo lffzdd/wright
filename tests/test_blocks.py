@@ -38,7 +38,7 @@ from wright.interfaces.commands import control_text, fixed_tokens
 from wright.interfaces.rendering.tool import outcome
 
 BASIC = {"read", "write", "edit", "shell", "grep"}
-ALWAYS = {"tool_search", "call_tool", "submit_result", "suggest_blocks"}
+ALWAYS = {"tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions"}
 
 
 def test_every_tool_is_in_one_block_or_always_there():
@@ -103,8 +103,8 @@ def opened(project):
 
 
 def _names(runtime):
-    """Without the tool that says which block is missing."""
-    return {schema["name"] for schema in runtime.agent.tool_schemas} - {"suggest_blocks"}
+    """Without the tools that only show the user something: a missing block, a change to the instructions."""
+    return {schema["name"] for schema in runtime.agent.tool_schemas} - {"suggest_blocks", "suggest_instructions"}
 
 
 def _suggested(runtime):

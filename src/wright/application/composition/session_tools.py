@@ -38,6 +38,7 @@ from ...infrastructure.tools.block_tools import suggest_blocks_tool
 from ...infrastructure.tools.command import foreground_shell_tool
 from ...infrastructure.tools.knowledge import knowledge_tool_for
 from ...infrastructure.tools.mcp_client import McpManager
+from ...infrastructure.tools.work_tools import suggest_instructions_tool
 from ..agent import prepare_model_tools
 from ..agent.components import PreparedTools
 from ..agent.subagent import with_agents
@@ -199,7 +200,12 @@ class SessionTools:
         tools = self._everything[1]
         if self._suggests and (offer := suggest_blocks_tool(self._missing())):
             tools = [*tools, offer]
+        if self._suggests and self._work is not None:
+            tools = [*tools, suggest_instructions_tool(self._told)]
         return prepare_blocks(self._session, tools, self._active, self._work, self._fitted)
+
+    def _told(self) -> tuple[str, str]:
+        return (self._work.id, self._work.instructions) if self._work is not None else ("", "")
 
     def _unasked(self) -> set[str]:
         """Off until someone asks for it, so going without it is still having everything."""

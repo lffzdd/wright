@@ -181,7 +181,12 @@ class FileWorks:
         if not _valid(work.id):
             raise WorkError(f"not a usable id: {work.id}")
         text = write_work(work)
-        parse_work(work.id, text)
+        made = parse_work(work.id, text)
+        ready = self._builtin / f"{work.id}.md"
+        if ready.exists() and made == _read(ready):
+            # As it came, so it is Wright's again and changes with a new version.
+            self.delete(work.id)
+            return self.get(work.id)
         self._directory.mkdir(parents=True, exist_ok=True)
         path = self._directory / f"{work.id}.md"
         temporary = path.with_suffix(f".{os.getpid()}.tmp")

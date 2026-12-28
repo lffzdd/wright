@@ -19,6 +19,7 @@ from wright.application.session.service import SessionService, SessionServiceErr
 from wright.core.paths import builtin_works_dir
 from wright.domain.model.settings import KnowledgeSettings
 from wright.domain.model.work import WorkError
+from wright.domain.prompt import LASTING_RULES, RULES_ALONE, RULES_AND_MEMORY
 from wright.infrastructure.persistence.session.codec import (
     _deserialize_session,
     _serialize_session,
@@ -64,6 +65,9 @@ def test_a_ready_made_one_can_be_changed_and_come_back():
     works.delete("review")
     again = next(work for work in works.describe()["works"] if work["id"] == "review")
     assert again["builtin"] and not again["changed"] and "Only security" not in again["instructions"]
+    # Changed back by hand is the same as never changed.
+    works.save("review", {"instructions": "Only security."})
+    assert not works.save("review", {"instructions": again["instructions"]})["changed"]
 
 
 def test_a_conversation_runs_as_a_work_and_follows_its_changes(opened):  # noqa: F811
@@ -250,3 +254,38 @@ async def test_the_full_screen_terminal_offers_the_works_to_choose_from(opened):
         await pilot.press("4")
         await pilot.pause(0.3)
         assert service.works()["current"] == "review"
+
+
+def test_a_work_can_propose_a_change_to_its_instructions_and_no_more(opened):  # noqa: F811
+    works = WorkSettings("en")
+    made = works.save(None, {"name": "Letters", "instructions": "You answer letters.\n- Under 120 words.", "blocks": []})
+    runtime = opened()
+    # Wright itself has no instructions of its own, so it costs nothing there.
+    offered = lambda: {schema["name"] for schema in runtime.agent.tool_schemas}  # noqa: E731
+    assert "suggest_instructions" not in offered()
+    service = SessionService(runtime)
+    service.set_work(made["id"])
+    assert "suggest_instructions" in offered()
+    # Subagents and scheduled runs have nobody to say it to.
+    assert "suggest_instructions" not in {tool.name for tool in runtime.assembled_base_tools}
+    tool = next(tool for tool in runtime.session_tools.prepared.tools if tool.name == "suggest_instructions")
+    result = tool.call({"old": "Under 120 words.", "new": "Under 60 words."}, None)
+    assert result.ok and result.data["work"] == made["id"] and "Under 60" in result.data["new"]
+    # Lines copied along with the one that changes are left out.
+    whole = tool.call({"old": made["instructions"], "new": made["instructions"].replace("120", "60")}, None)
+    assert (whole.data["old"], whole.data["new"]) == ("- Under 120 words.", "- Under 60 words.")
+    longer = tool.call({"old": "- Under 120 words.", "new": "- Under 120 words.\n- Sign."}, None)
+    assert longer.data["new"] == "- Under 120 words.\n- Sign."
+    assert not tool.call({"old": "Under 100 words.", "new": "x"}, None).ok and not tool.call({"new": " "}, None).ok
+    assert runtime.session_tools.works.get(made["id"]).instructions == made["instructions"]
+
+
+def test_rules_for_the_work_are_kept_apart_from_memory(opened):  # noqa: F811
+    works = WorkSettings("en")
+    runtime = opened()
+    service = SessionService(runtime)
+    assert LASTING_RULES not in _prompt(runtime)
+    service.set_work(works.save(None, {"name": "Plain", "blocks": []})["id"])
+    assert LASTING_RULES + RULES_ALONE in _prompt(runtime) and RULES_AND_MEMORY not in _prompt(runtime)
+    service.set_work(works.save(None, {"name": "Remembers", "blocks": ["memory"]})["id"])
+    assert RULES_AND_MEMORY + LASTING_RULES in _prompt(runtime) and RULES_ALONE not in _prompt(runtime)

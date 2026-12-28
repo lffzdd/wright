@@ -19,6 +19,12 @@ If you do not know where to begin, say in **Instructions** what it should do and
 
 A work cannot loosen permissions or the sandbox. Those are the same for every work.
 
+## Change it while you use it
+
+When something is not as you want it, say so in the conversation, such as "from now on, never more than 60 words". It does so at once, and shows a card with the lines of its instructions that would change. Only **Always do it this way** changes them, for every conversation with that work from then on. **Take it back** restores what was there. If you click nothing, nothing changes.
+
+Something meant for once, such as "this one in English", gets no card. Who you are and what you want from every agent belongs in memory, which takes the **Memory** block. Wright itself has no instructions, so in its conversations such wishes go into memory too.
+
 ## Look in some documents only
 
 Add the **Knowledge base** block and click it to choose which documents it looks in. With none chosen it looks in all of them, also those added later. If the chosen ones are removed later, it does not turn to others. You can add documents there too. See [Knowledge base](knowledge.md) for more.
