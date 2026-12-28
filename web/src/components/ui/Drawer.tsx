@@ -6,8 +6,11 @@ import { Icon } from "./Icon";
 import { isImeComposing, trapTabKey, useRestoreFocus } from "./keyboard";
 
 /** A panel at the right edge of the settings window, or of the page: explanations, a history, one thing up close. */
-export function Drawer({ title, onClose, children, footer, className = "" }: {
-  title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; className?: string;
+export function Drawer({ title, head, onClose, children, footer, className = "" }: {
+  title: string;
+  /** Stands in the place of the title, which then only names the panel. */
+  head?: ReactNode;
+  onClose: () => void; children: ReactNode; footer?: ReactNode; className?: string;
 }) {
   const tr = useT();
   const box = useRef<HTMLElement>(null);
@@ -25,7 +28,7 @@ export function Drawer({ title, onClose, children, footer, className = "" }: {
         onClose();
       }}>
       <header className="drawer-head">
-        <h2>{title}</h2>
+        {head ?? <h2>{title}</h2>}
         <button type="button" className="icon-button" autoFocus aria-label={tr("web.close")} onClick={onClose}><Icon name="x" size={16} /></button>
       </header>
       <div className="drawer-body">{children}</div>

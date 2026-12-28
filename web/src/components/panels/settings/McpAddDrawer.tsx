@@ -5,6 +5,7 @@ import { Drawer } from "../../ui/Drawer";
 import { Icon } from "../../ui/Icon";
 import { Select } from "../../ui/Select";
 import { Field } from "../shared";
+import { ListingHead } from "./ListingCard";
 import { formFor, isKept, isLocal, nameFor, type McpListing } from "./mcpListing";
 import type { McpConfigState } from "./resources";
 
@@ -35,22 +36,23 @@ export function McpAddDrawer({ listing, mcp, keysGoTo, onClose, onAdded }: {
       else setPending(false);
     });
   };
+  const by = [listing.publisher, tr(isLocal(listing) ? "web.mcp.local" : "web.mcp.remote")].filter(Boolean).join(" · ");
   const keeps = listing.inputs.some((_, index) => isKept(listing, index));
   const footer = <>
+    <div className="drawer-links">
+      {listing.website && <a className="text-button" href={listing.website} target="_blank" rel="noreferrer">
+        <Icon name="external" size={12} />{tr("web.plugins.homepage")}</a>}
+    </div>
     <button type="button" className="button" onClick={onClose}>{tr("web.cancel")}</button>
     <button type="submit" form={FORM} className="button primary" disabled={pending || missing || taken || !trimmed}>
       {tr("web.mcp.add_this")}</button>
   </>;
-  return <Drawer title={tr("web.mcp.add_title", { name: listing.title })} onClose={onClose} className="plugin-drawer" footer={footer}>
+  return <Drawer title={tr("web.mcp.add_title", { name: listing.title })} head={<ListingHead name={listing.title} by={by} />}
+    onClose={onClose} className="plugin-drawer" footer={footer}>
     <p>{listing.description}</p>
-    <div className="mcp-add-by">
-      <span className="hint">{tr("web.mcp.published_by", { name: listing.publisher })}</span>
-      {listing.website && <a className="text-button" href={listing.website} target="_blank" rel="noreferrer">
-        <Icon name="external" size={12} />{tr("web.plugins.homepage")}</a>}
-    </div>
-    <div className="plugin-limits">
-      <b><Icon name="alert" size={13} />{tr(isLocal(listing) ? "web.mcp.will_run" : "web.mcp.will_connect")}</b>
-      <ul><li><code>{shown}</code></li></ul>
+    <div className="plugin-programs">
+      <Icon name="alert" size={15} />
+      <div><b>{tr(isLocal(listing) ? "web.mcp.will_run" : "web.mcp.will_connect")}</b><code>{shown}</code></div>
     </div>
     <form id={FORM} className="mcp-add-form" aria-busy={pending} onSubmit={submit}>
       {listing.inputs.map((item, index) => <InputField key={index} item={item} value={answers[index]} disabled={pending}

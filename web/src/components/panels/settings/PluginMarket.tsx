@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useT } from "../../../i18n";
 import { SearchBox } from "../../ui/SearchBox";
-import { FEATURED } from "./knownMarkets";
+import { aboutPlugin, FEATURED } from "./knownMarkets";
 import { MarketPicker } from "./MarketPicker";
-import { MarketCard } from "./PluginTile";
+import { MarketCard } from "./MarketCard";
 import { counted, PART_KINDS, type PartKind } from "./pluginText";
 import { useMarketplaces, usePluginParts, type Listed } from "./useMarketplaces";
 import type { PluginInstall } from "./usePluginInstall";
@@ -16,16 +16,17 @@ type View = "home" | "all" | PartKind;
 export function PluginMarket({ install, installed }: { install: PluginInstall; installed: string }) {
   const tr = useT();
   const lists = useMarketplaces(installed);
-  const { partsIn, look } = usePluginParts();
+  const { partsIn, waiting, look } = usePluginParts();
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>("home");
   const [limit, setLimit] = useState(PAGE);
   const { all, markets, busy } = lists;
   const found = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return all.filter(({ plugin }) => words.every((word) =>
-      `${plugin.name} ${plugin.title} ${plugin.description} ${plugin.author} ${plugin.category}`.toLowerCase().includes(word)));
-  }, [all, query]);
+    return all.filter(({ plugin, market }) => words.every((word) =>
+      [plugin.name, plugin.title, plugin.description, aboutPlugin(plugin, market.name, tr), plugin.author,
+        plugin.category].join(" ").toLowerCase().includes(word)));
+  }, [all, query, tr]);
   const kind = view === "home" || view === "all" ? null : view;
   const matching = useMemo(() => (
     kind ? found.filter((item) => partsIn(item)?.[kind]) : found), [found, kind, partsIn]);
@@ -40,8 +41,8 @@ export function PluginMarket({ install, installed }: { install: PluginInstall; i
     [home, featured, popular, matching, limit]);
   useEffect(() => look(shown), [look, shown]);
 
-  const cards = (items: Listed[]) => <ul className="plugin-market-list">
-    {items.map((item) => <MarketCard key={`${item.market.name}/${item.plugin.name}`} item={item} parts={partsIn(item)}
+  const cards = (items: Listed[]) => <ul className="listing-grid">
+    {items.map((item) => <MarketCard key={`${item.market.name}/${item.plugin.name}`} item={item} parts={partsIn(item)} waiting={waiting(item)}
       several={(markets?.length ?? 0) > 1} install={install} />)}
   </ul>;
   const show = (next: View) => { setView(next); setLimit(PAGE); };

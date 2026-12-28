@@ -12,6 +12,7 @@ export type PluginWindow = {
   origin: PluginOrigin;
   /** What the list says; shown while the plugin itself is fetched. */
   listing?: MarketPlugin;
+  market?: string;
   plugin?: PluginRow;
   /** The programs to agree to. */
   programs: string[];
@@ -68,8 +69,8 @@ export function usePluginInstall(onChanged: () => void) {
       await api.updatePlugin(plugin.name, []) as Exclude<PluginOutcome, { status: "choose" }>,
       { origin: { source: plugin.source, name: plugin.name }, programs: [], update: true },
     )),
-    look: (origin: PluginOrigin, listing: MarketPlugin) => {
-      setShown({ origin, listing, programs: [], update: false });
+    look: (origin: PluginOrigin, listing: MarketPlugin, market: string) => {
+      setShown({ origin, listing, market, programs: [], update: false });
       void attempt(origin.name, async () => {
         const { plugin } = await api.previewPlugin(origin);
         setShown((now) => (now?.listing === listing ? { ...now, plugin, programs: plugin.programs } : now));

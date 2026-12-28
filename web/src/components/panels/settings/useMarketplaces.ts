@@ -76,7 +76,7 @@ export function usePluginParts() {
     const settle = (parts: Record<string, PluginParts | null>) => {
       running.current = false;
       if (!mounted.current) return;
-      const named = Object.entries(parts).map(([name, value]) => [`${market}/${name}`, value]);
+      const named = batch.map((item) => [keyOf(item), parts[item.plugin.name] ?? null]);
       setFound((now) => ({ ...now, ...Object.fromEntries(named) }));
       setTurn((now) => now + 1);
     };
@@ -84,5 +84,7 @@ export function usePluginParts() {
     api.pluginParts(market, batch.map((item) => item.plugin.name)).then((view) => settle(view.parts), () => settle({}));
   }, [visible, turn]);
   const partsIn = useCallback((item: Listed) => item.plugin.parts ?? found[keyOf(item)] ?? null, [found]);
-  return { partsIn, look: setVisible };
+  const waiting = useCallback((item: Listed) => (
+    !item.plugin.parts && !item.plugin.unavailable && !(keyOf(item) in found)), [found]);
+  return { partsIn, waiting, look: setVisible };
 }

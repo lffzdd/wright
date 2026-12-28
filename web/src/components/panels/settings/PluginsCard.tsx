@@ -9,10 +9,11 @@ import { Select } from "../../ui/Select";
 import { Switch, Tabs } from "../capability";
 import { Field } from "../shared";
 import type { Entry, SectionContext } from "./entries";
+import { aboutInstalled, versionAndSource } from "./knownMarkets";
 import { PluginDrawer } from "./PluginDrawer";
 import { PluginMarket } from "./PluginMarket";
-import { LetterTile } from "./PluginTile";
-import { limitsOf, partsLine, partsOfRow } from "./pluginText";
+import { ListingCard, PartTags } from "./ListingCard";
+import { limitsOf, partsOfRow } from "./pluginText";
 import type { PluginsState } from "./resources";
 import { usePluginInstall, type PluginInstall } from "./usePluginInstall";
 
@@ -59,7 +60,7 @@ export function PluginsCard({ plugins, onChanged }: { plugins: PluginsState; onC
     <div className="mcp-copy-status" role="status">{install.notice}</div>
     {install.error && !install.shown && <p className="settings-problem" role="alert">{install.error}</p>}
     {view === "market" && <PluginMarket install={install} installed={rows.map((plugin) => plugin.name).join(" ")} />}
-    {view === "installed" && rows.length > 0 && <ul className="mcp-settings-list">
+    {view === "installed" && rows.length > 0 && <ul className="listing-grid">
       {rows.map((plugin) => <PluginItem key={plugin.name} plugin={plugin} busy={install.busy === plugin.name}
         onOpen={() => install.open(plugin)}
         onToggle={(enabled) => { void plugins.toggle(plugin.name, enabled).then((ok) => { if (ok) onChanged(); }); }}
@@ -117,26 +118,17 @@ function PluginItem({ plugin, busy, onOpen, onToggle, onUpdate, onRemove }: {
     label: tr("web.plugins.update"), icon: <Icon name="download" size={14} />, disabled: busy, onSelect: onUpdate,
   }, "separator");
   items.push({ label: tr("web.plugins.remove"), icon: <Icon name="trash" size={14} />, danger: true, onSelect: onRemove });
-  const parts = partsLine(partsOfRow(plugin), tr);
   const limits = limitsOf(plugin, tr);
-  return <li className={`mcp-server${plugin.enabled ? "" : " off"}`}>
-    <div className="mcp-server-row">
-      <LetterTile name={plugin.name} />
-      <div className="mcp-server-main">
-        <div className="mcp-server-title">
-          <button type="button" className="plugin-market-name" onClick={onOpen}>{plugin.name}</button>
-          {limits.length > 0 && <span className="tag tag-warning" title={limits.join("\n")}>{tr("web.plugins.partly")}</span>}
-        </div>
-        {plugin.description && <p className="hint plugin-one-line" title={plugin.description}>{plugin.description}</p>}
-        <span className="hint">{busy ? tr("web.plugins.installing") : parts}</span>
-      </div>
-      <div className="mcp-server-actions">
-        <Switch label={tr("web.plugins.toggle", { name: plugin.name })} checked={plugin.enabled} disabled={busy} onChange={onToggle} />
-        <MenuButton className="icon-button mcp-actions" header={plugin.name}
-          label={tr("web.panel.actions_for", { name: plugin.name })} items={items}>
-          <Icon name="dots" size={16} />
-        </MenuButton>
-      </div>
-    </div>
-  </li>;
+  return <ListingCard name={plugin.name} by={busy ? tr("web.plugins.installing") : versionAndSource(plugin, tr)}
+    text={aboutInstalled(plugin, tr)} tags={<PartTags parts={partsOfRow(plugin)} />}
+    off={!plugin.enabled} onOpen={onOpen}
+    badge={limits.length > 0 && <span className="tag tag-warning" data-tip={limits.join("\n")}>
+      {tr("web.plugins.partly")}</span>}
+    side={<>
+      <Switch label={tr("web.plugins.toggle", { name: plugin.name })} checked={plugin.enabled} disabled={busy} onChange={onToggle} />
+      <MenuButton className="icon-button mcp-actions" header={plugin.name}
+        label={tr("web.panel.actions_for", { name: plugin.name })} items={items}>
+        <Icon name="dots" size={16} />
+      </MenuButton>
+    </>} />;
 }

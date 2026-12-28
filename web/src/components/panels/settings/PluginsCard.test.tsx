@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../../i18n";
 import type { MarketPlugin, Marketplace, PluginRow } from "../../../types";
 import { PluginsCard } from "./PluginsCard";
+import { programName } from "./pluginText";
 import { usePlugins } from "./resources";
 import { useSaveStatus } from "./useRuntimeSettings";
 
@@ -10,7 +11,7 @@ afterEach(() => { cleanup(); setLocale("en"); vi.unstubAllGlobals(); });
 
 const row = (patch: Partial<PluginRow> = {}): PluginRow => ({
   name: "release", version: "1.0", description: "Ship it", enabled: true, source: "me/release", commit: "abc", ref: "",
-  skills: ["release:notes"], agents: [], mcp_servers: [], language_servers: [], commands: [], programs: [], unsupported_hooks: [], problems: [], ...patch,
+  about: { "release:notes": "Write release notes" }, skills: ["release:notes"], agents: [], mcp_servers: [], language_servers: [], commands: [], programs: [], unsupported_hooks: [], problems: [], ...patch,
 });
 
 function Page({ changed }: { changed: () => void }) {
@@ -44,7 +45,8 @@ it("asks which plugin and whether its programs may run, then installs exactly th
   expect(screen.getByText<HTMLButtonElement>("Install").disabled).toBe(true);
   fireEvent.click(await screen.findByText("one"));
   fireEvent.click(screen.getByText("Install"));
-  await screen.findByText(programs[0]);
+  await screen.findByText("Runs check before a tool is used");
+  expect(screen.getByText(programs[0])).toBeTruthy();
   expect(changed).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Trust and install"));
   await screen.findByText("release was installed");
@@ -61,7 +63,7 @@ it("shows what a plugin brings, updates it and switches it off", async () => {
   ]);
   expect(await screen.findByText("1 skill")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "release" }));
-  expect(screen.getByText("/release:notes")).toBeTruthy();
+  expect(screen.getByText("Write release notes")).toBeTruthy();
   expect(screen.getByText(/Setup: Wright has no such event/)).toBeTruthy();
   expect(screen.getByText("Not used: skill x: the text is empty")).toBeTruthy();
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
@@ -104,7 +106,7 @@ const listed = (name: string, patch: Partial<MarketPlugin> = {}): MarketPlugin =
 const market = (plugins: MarketPlugin[], patch: Partial<Marketplace> = {}): Marketplace => ({
   name: "official", source: "a/official", official: true, folder: false, updated: Date.now() / 1000, stale: false, problem: "", plugins, ...patch,
 });
-const names = () => [...document.querySelectorAll(".plugin-market-name")].map((item) => item.textContent);
+const names = () => [...document.querySelectorAll(".listing-name")].map((item) => item.textContent);
 
 it("starts with what is popular, finds by words, and narrows to what plugins bring", async () => {
   const { sent } = show([], [{ parts: { figma: { mcp_servers: 1, skills: 7 } } }], [market([
@@ -114,7 +116,7 @@ it("starts with what is popular, finds by words, and narrows to what plugins bri
   expect(names()).toEqual(["figma"]);
   expect(screen.getByText("Ann · 1.2K installs")).toBeTruthy();
   // It is in another repository, which is asked once it is on the screen.
-  expect(await screen.findByText("7 skills · 1 MCP server")).toBeTruthy();
+  expect(await screen.findByText("7 skills")).toBeTruthy();
   expect(sent).toEqual([{ url: "/api/v1/settings/marketplaces/claude-plugins-official/parts", method: "POST", body: { names: ["figma"] } }]);
   fireEvent.click(screen.getByText("Show all 4"));
   expect(names()).toEqual(["figma", "empty", "lint", "odd"]);
@@ -177,7 +179,8 @@ it("installs with one click, and asks first when parts do not work here", async 
 it("shows what a plugin brings before anything is installed", async () => {
   const { sent } = show([], [{ plugin: row({ name: "lint", programs: ["MCP server lint: npx lint"] }) }], [market([listed("lint")])]);
   fireEvent.click(await screen.findByText("lint"));
-  await screen.findByText("/release:notes");
+  await screen.findByText("release:notes");
+  expect(screen.getByText("Starts lint")).toBeTruthy();
   expect(screen.getByText("Trust and install")).toBeTruthy();
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -190,4 +193,12 @@ it("gets an old list again, once", async () => {
   await waitFor(() => expect(sent.map((call) => call.url)).toEqual(["/api/v1/settings/marketplaces/official/refresh"]));
   await screen.findByText("1 plugin");
   expect(sent).toHaveLength(1);
+});
+
+it("names the program a command is about, and nothing when that could mislead", () => {
+  expect(programName('"/home/me/my plugins/run-hook.cmd" session-start')).toBe("run-hook.cmd");
+  expect(programName("python3 -u /p/hooks/check.py --all")).toBe("check.py");
+  expect(programName("npx -y @playwright/mcp@latest")).toBe("@playwright/mcp@latest");
+  expect(programName("KEY=1 node")).toBe("node");
+  for (const command of ["cd /x && rm -rf y", "bash -c 'curl x'", "echo hi | sh", "a $(b)"]) expect(programName(command)).toBe("");
 });
