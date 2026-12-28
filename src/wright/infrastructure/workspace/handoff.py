@@ -23,6 +23,7 @@ from ...core.git import git_command, git_dir, head_branch
 from ...core.logger import get_logger
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.model.workspace.worktree import WorktreeError
+from .branches import MIDWAY
 
 logger = get_logger(__name__)
 
@@ -30,8 +31,6 @@ _IDENTITY = {
     f"GIT_{role}_{field}": value
     for role in ("AUTHOR", "COMMITTER") for field, value in (("NAME", "Wright"), ("EMAIL", "wright@localhost"))
 }
-# While one of these is there, the index and HEAD belong to an operation that is not over.
-_MIDWAY = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG")
 
 # How the next worktrees are made ready, often not committed yet: no session takes that along.
 _OF_THE_PROJECT = (".worktreeinclude", ".wright/worktrees.json")
@@ -231,7 +230,7 @@ def _require_clean(root: Path, *, new_files: bool = True) -> None:
 
 def _require_settled(root: Path) -> None:
     own = git_dir(root)
-    if own is not None and any((own / name).exists() for name in _MIDWAY):
+    if own is not None and any((own / name).exists() for name in MIDWAY):
         raise coded(
             WorktreeError(f"a merge or rebase is not finished in {root}"), "error.move_midway", path=root,
         )

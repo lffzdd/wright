@@ -33,6 +33,10 @@ class MarketplaceRequest(BaseModel):
     source: str = Field(min_length=1, max_length=2_000)
 
 
+class PluginPartsRequest(BaseModel):
+    names: list[str] = Field(min_length=1, max_length=12)
+
+
 class PluginUpdateRequest(BaseModel):
     agreed: list[str] = Field(default_factory=list, max_length=500)
 
@@ -85,6 +89,13 @@ def add_plugin_routes(router: APIRouter, auth: Any) -> None:
         except PluginError as exc:
             raise _refused(exc) from exc
         return {"marketplaces": service.marketplaces()}
+
+    @router.post(f"{MARKETS}/{{name}}/parts")
+    def look_into_plugins(name: str, body: PluginPartsRequest, _: None = auth) -> dict[str, Any]:
+        try:
+            return {"parts": service.look_into(name, body.names)}
+        except PluginError as exc:
+            raise _refused(exc) from exc
 
     @router.delete(f"{MARKETS}/{{name}}")
     def remove_marketplace(name: str, _: None = auth) -> dict[str, Any]:

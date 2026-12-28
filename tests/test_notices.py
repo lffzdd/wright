@@ -22,16 +22,7 @@ def _calls():
 
 
 def test_no_notice_is_sent_in_english_only():
-    # The terminals answer /help and /status themselves; what the session says is for other callers.
-    bare = [place for place, words in _calls() if "code" not in words]
-    source = (PACKAGE_ROOT / "application/session/dispatch.py").read_text(encoding="utf-8").splitlines()
-    unanswered = [place for place in bare if not _is_answered_by_the_terminals(source, int(place.rsplit(":", 1)[1]))]
-    assert unanswered == []
-
-
-def _is_answered_by_the_terminals(source: list[str], line: int) -> bool:
-    function = next(text for text in reversed(source[:line]) if text.startswith("def "))
-    return function.startswith(("def _cmd_help(", "def _cmd_status("))
+    assert [place for place, words in _calls() if "code" not in words] == []
 
 
 def test_every_code_that_is_written_out_has_a_text_in_both_languages():

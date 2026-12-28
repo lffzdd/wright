@@ -1,4 +1,4 @@
-import type { useT } from "../../../i18n";
+import { getLocale, type useT } from "../../../i18n";
 import type { Space } from "./types";
 
 type Tr = ReturnType<typeof useT>;
@@ -28,7 +28,7 @@ export function relativeTime(tr: Tr, iso: string, now = Date.now()): string {
   if (diff < 3_600_000) return tr("web.memory.time.minutes", { count: Math.floor(diff / 60_000) });
   if (diff < DAY) return tr("web.memory.time.hours", { count: Math.floor(diff / 3_600_000) });
   if (diff < 7 * DAY) return tr("web.memory.time.days", { count: Math.floor(diff / DAY) });
-  return new Date(at).toLocaleDateString(undefined, { year: new Date(at).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric", month: "short", day: "numeric" });
+  return new Date(at).toLocaleDateString(getLocale(), { year: new Date(at).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric", month: "short", day: "numeric" });
 }
 
 /** The day heading an episode or change is grouped under. */
@@ -39,7 +39,7 @@ export function dayHeading(tr: Tr, iso: string, now = new Date()): string {
   const days = Math.round((start(now) - start(at)) / DAY);
   if (days === 0) return tr("web.memory.time.today");
   if (days === 1) return tr("web.memory.time.yesterday");
-  return at.toLocaleDateString(undefined, { year: at.getFullYear() === now.getFullYear() ? undefined : "numeric", month: "long", day: "numeric", weekday: "short" });
+  return at.toLocaleDateString(getLocale(), { year: at.getFullYear() === now.getFullYear() ? undefined : "numeric", month: "long", day: "numeric", weekday: "short" });
 }
 
 export type DueState = { tone: "danger" | "warning" | "neutral"; text: string; days: number };
@@ -73,4 +73,27 @@ export function linkLabel(kind: "commits" | "prs", value: string): string {
   if (kind === "commits") return value.slice(0, 7);
   const match = /\/([^/]+)\/pull\/(\d+)/.exec(value);
   return match ? `${match[1]}#${match[2]}` : value;
+}
+
+/** Markdown as one line of plain words, for a list. */
+export function plainText(markdown: string): string {
+  return markdown
+    .replace(/^[ \t]*(?:```|~~~).*$/gm, "")
+    .replace(/^[ \t]*\|?(?:[ \t]*:?-{2,}:?[ \t]*\|)+[ \t]*:?-*:?[ \t]*$/gm, "")
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, cells: string) => cells.split("|").map((cell) => cell.trim()).filter(Boolean).join("，"))
+    .replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+[.)])[ \t]+/gm, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__)(?=\S)(.+?)\1/g, "$2")
+    .replace(/(^|[^\w*])\*(?=\S)([^*\n]+?)\*(?![\w*])/g, "$1$2")
+    .replace(/`+([^`\n]+)`+/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** A full date, with the year when it is not this one. */
+export function shortDate(iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const year = at.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  return at.toLocaleDateString(getLocale(), { year, month: "short", day: "numeric" });
 }

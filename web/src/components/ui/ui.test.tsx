@@ -89,6 +89,13 @@ describe("SegmentedControl", () => {
 });
 
 describe("Select", () => {
+  it("keeps the suffix apart from the name, so only the name is shortened", () => {
+    render(<Select ariaLabel="Model" value="a" valueLabel="A very long model name" valueSuffix="High" onChange={() => undefined} />);
+    const trigger = screen.getByRole("button", { name: "Model" });
+    expect(trigger.querySelector(".select-value")?.textContent).toBe("A very long model name");
+    expect(trigger.querySelector(".select-suffix")?.textContent).toBe("High");
+  });
+
   const options = [{ value: "a", label: "Alpha" }, { value: "b", label: "Beta", hint: "Second choice" }, { value: "c", label: "Gamma" }];
 
   it("shows the current label and picks from an in-app menu", () => {

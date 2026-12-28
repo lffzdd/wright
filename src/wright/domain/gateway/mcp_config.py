@@ -26,6 +26,10 @@ class McpConfigStore(Protocol):
         """The file whose entry of this name counts."""
         ...
 
+    def readable_servers(self, scope: McpScope) -> Mapping[str, object]:
+        """The servers of the files that can be read; the others are left out."""
+        ...
+
     def servers(self, scope: McpScope) -> Mapping[str, Any]:
         """The raw ``mcpServers`` object; raises McpConfigUnreadable when the file cannot be read."""
         ...

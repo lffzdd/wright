@@ -1,0 +1,91 @@
+import type { ModelOverview, ProviderStatus } from "../../../types";
+import { promptDialog } from "../../ui/dialogs";
+import { present, type Entry, type SectionContext } from "./entries";
+import { ModelRolePicker } from "./ModelRolePicker";
+
+/** Models that do not chat, each for one use. None is chosen by default: what they work on goes to their provider. */
+export type ModelKind = "image" | "transcription" | "embedding" | "rerank";
+export type OtherModel = { ref: string; name: string; kind: ModelKind };
+
+/** The settings that take a model of each kind. */
+export const KIND_ROLES: Record<ModelKind, readonly string[]> = {
+  image: ["images.model"],
+  transcription: ["voice.model"],
+  embedding: ["knowledge.embedding_model", "memory.embedding_model"],
+  rerank: ["knowledge.rerank_model"],
+};
+export const MODEL_KINDS = Object.keys(KIND_ROLES) as ModelKind[];
+
+const EXAMPLES: Record<ModelKind, string> = {
+  image: "openai/gpt-image-2.6-flare",
+  transcription: "siliconflow/Qwen/Qwen3-ASR-1.7B",
+  embedding: "siliconflow/BAAI/bge-m3",
+  rerank: "siliconflow/BAAI/bge-reranker-v2-m3",
+};
+
+const kindOf = (key: string) => MODEL_KINDS.find((kind) => KIND_ROLES[kind].includes(key)) as ModelKind;
+
+const listedOf = (overview: ModelOverview | undefined, kind: ModelKind) => overview?.[`${kind}_models`] ?? [];
+
+/** Those one provider has. */
+export function otherModelsOf(overview: ModelOverview | undefined, providerId: string): OtherModel[] {
+  const prefix = `${providerId}/`;
+  return MODEL_KINDS.flatMap((kind) => listedOf(overview, kind)
+    .filter((ref) => ref.startsWith(prefix)).map((ref) => ({ ref, name: ref.slice(prefix.length), kind })));
+}
+
+/** The row that picks the model of such a setting: the same wherever it is shown. */
+export function kindModelEntry(ctx: SectionContext, key: string, group?: string, note?: string): Entry | null {
+  const { tr, runtime } = ctx;
+  const overview = runtime.view?.models;
+  const kind = kindOf(key);
+  const listed = listedOf(overview, kind);
+  const value = String(runtime.item(key)?.value ?? "");
+  const byHand = async (apply: (value: string) => void) => {
+    const typed = await promptDialog({
+      title: tr("web.models.by_hand"), message: tr("web.models.by_hand_hint", { example: EXAMPLES[kind] }), initial: value,
+    });
+    if (typed?.trim()) apply(typed.trim());
+  };
+  return ctx.row(key, {
+    advice: problemOf(ctx, value) ?? (value ? note : undefined), showMenu: false, resetInControl: true,
+    control: ({ label, stored, disabled, apply, actions }) => {
+      const chosen = String(stored ?? value);
+      return <ModelRolePicker label={label} value={chosen} empty={tr("web.models.unused")} off
+        detail={overview && !listed.length ? tr("web.models.none_yet") : undefined} overview={overview}
+        choices={chosen ? [chosen, ...listed] : listed} none={whyNone(ctx, kind)} disabled={disabled} apply={apply}
+        onManage={() => ctx.openSection("models", "providers")}
+        actions={[{ label: tr("web.models.by_hand"), onSelect: () => { void byHand(apply); } }, ...actions]} />;
+    },
+  }, group);
+}
+
+/** The image model, and its quality where the model has a choice. */
+export function imageEntries(ctx: SectionContext, group: string): Entry[] {
+  const overview = ctx.runtime.view?.models;
+  const value = String(ctx.runtime.item("images.model")?.value ?? "");
+  // A model typed in by hand may have the choice.
+  const byHand = !overview?.image_models?.includes(value);
+  const quality = Boolean(value) && (byHand || Boolean(overview?.image_qualities?.[value]?.length));
+  return present([kindModelEntry(ctx, "images.model", group), quality && ctx.row("images.quality", {}, group)]);
+}
+
+/** A sign-in only stands in for chat, so these models need the key itself. */
+const signedInOnly = (provider: ProviderStatus) =>
+  !provider.key_set && Boolean(provider.credential) && !["api_key", "none"].includes(String(provider.credential));
+
+/** What keeps the chosen model from working. */
+function problemOf({ tr, runtime }: SectionContext, value: string): string | undefined {
+  const overview = runtime.view?.models;
+  if (!overview || !value) return undefined;
+  const chosen = overview.providers.find((provider) => provider.id === value.split("/")[0]);
+  if (!chosen) return tr("web.models.no_provider", { provider: value.split("/")[0] });
+  if (signedInOnly(chosen)) return tr("web.models.needs_key", { provider: chosen.name });
+  return chosen.status === "ready" ? undefined : tr("web.models.not_ready", { provider: chosen.name });
+}
+
+/** Why there is nothing to choose, for the menu. */
+function whyNone({ tr, runtime }: SectionContext, kind: ModelKind): string {
+  const signedIn = runtime.view?.models?.providers.find(signedInOnly);
+  return signedIn ? tr("web.models.needs_key", { provider: signedIn.name }) : tr(`web.models.none.${kind}`);
+}

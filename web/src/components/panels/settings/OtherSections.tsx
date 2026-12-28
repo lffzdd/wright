@@ -10,9 +10,11 @@ import { BackgroundCard } from "./BackgroundCard";
 import { ImportCard } from "./ImportCard";
 import { PhonesCard } from "./PhonesCard";
 import { choiceLabel, SettingRow, TextSetting } from "./fields";
+import { HelpTip } from "../../ui/Drawer";
+import { MemoryHelp } from "../memory/MemoryHelp";
 import { KnowledgeSection } from "./KnowledgeSection";
-import { memoryByMeaning } from "./MemoryByMeaning";
-import { MemoryKinds } from "./MemoryKinds";
+import { kindModelEntry } from "./kindModels";
+import { MemorySection } from "../memory/MemorySection";
 import { modelRoleEntry } from "./ModelsSection";
 import { EDITOR_IDS, EditorLogo, editorLabel, isEditorId } from "../../code/editorMeta";
 import { SegmentedControl } from "../../ui/SegmentedControl";
@@ -184,28 +186,43 @@ export function sectionSwitch(ctx: SectionContext, section: "memory" | "knowledg
   return item && <SettingRow key={ctx.projectId ?? ""} item={item} ctx={ctx.field} showHeading={false} />;
 }
 
+/** The "?" beside the title of a section. */
+export function sectionHelp(section: string, tr: SectionContext["tr"]): ReactNode {
+  if (section === "memory") return <MemoryHelp />;
+  if (section === "plugins") return <HelpTip text={tr("web.plugins.intro")} />;
+  if (section === "mcp") return <HelpTip text={tr("web.mcp.intro")} />;
+  return section === "knowledge" && <HelpTip text={tr("web.knowledge.intro")} />;
+}
+
 export function memoryEntries(ctx: SectionContext): Entry[] {
   // A server without the memory switches has memory on.
   const memoryOn = ctx.runtime.item("memory.enabled")?.value !== false;
-  return present([
-    !ctx.searching && {
-      id: "memory-kinds", terms: "",
-      node: <MemoryKinds projectId={ctx.projectId} onOpen={ctx.projectId ? ctx.onOpenMemory : undefined} />,
-    },
+  const options = present([
     ctx.searching && ctx.row("memory.enabled"),
     ...(memoryOn || ctx.searching ? [
       ctx.row("memory.auto_extract", { showHint: false }, "memory"),
       ctx.row("memory.recall", { showHint: false }, "memory"),
-      memoryByMeaning(ctx),
+      kindModelEntry(ctx, "memory.embedding_model", "memory"),
       // A search finds this one in Models.
       !ctx.searching && modelRoleEntry(ctx, "llm.memory_model", "memory"),
-    ] : [note("memory-off", ctx.tr("web.settings.memory_off"))]),
+    ] : []),
   ]);
+  if (ctx.searching) return options;
+  // What is already remembered stays in view, and can be changed, while memory is off.
+  return [{
+    id: "memory", terms: "",
+    node: <MemorySection projectId={ctx.projectId} openSession={ctx.openSession}
+      note={memoryOn ? "" : ctx.tr("web.settings.memory_off")}
+      options={options.map((entry) => <div key={entry.id} className="settings-entry">{entry.node}</div>)} />,
+  }];
 }
 
 export function knowledgeEntries(ctx: SectionContext): Entry[] {
   if (ctx.searching) {
-    return present(["enabled", "paths", "embedding_model", "rerank_model"].map((name) => ctx.row(`knowledge.${name}`)));
+    return present([
+      ctx.row("knowledge.enabled"), ctx.row("knowledge.paths"),
+      kindModelEntry(ctx, "knowledge.embedding_model"), kindModelEntry(ctx, "knowledge.rerank_model"),
+    ]);
   }
   if (!ctx.runtime.item("knowledge.enabled")?.value) return [note("knowledge-off", ctx.tr("web.settings.knowledge_off"))];
   return [{ id: "knowledge", terms: "", node: <KnowledgeSection ctx={ctx} /> }];

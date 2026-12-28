@@ -4,13 +4,16 @@ import { useT } from "../../i18n";
 import type { RuntimeSetting, RuntimeSettingsView } from "../../types";
 import type { ThoughtStyle } from "../../thoughtStyle";
 import type { TurnSteps } from "../../turnSteps";
+import { Tabs } from "./capability";
 import {
   grouped, SECTION_GROUPS, SECTION_ICONS, SECTIONS, settingTerms,
-  type Entry, type PreferencePatch, type SectionContext, type SectionId,
+  MODELS_TABS, type Entry, type ModelsTab, type PreferencePatch, type SectionContext, type SectionId,
 } from "./settings/entries";
 import { SettingRow, useSettingText } from "./settings/fields";
 import { contextEntries, modelsEntries } from "./settings/ModelsSection";
-import { advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries, sectionSwitch } from "./settings/OtherSections";
+import {
+  advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries, sectionHelp, sectionSwitch,
+} from "./settings/OtherSections";
 import { permissionsEntries } from "./settings/PermissionsSection";
 import {
   useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useReloadOnChange, useSecrets, useSkillSwitches,
@@ -19,7 +22,6 @@ import { pluginEntries } from "./settings/PluginsCard";
 import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
 import { useProvidersFirst, useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
 import { usageEntries, aboutEntries } from "./settings/ManagementSections";
-import type { MemoryKind } from "./memory/types";
 import { shortcutEntries } from "./settings/ShortcutSection";
 import { SettingsFrame } from "./settings/SettingsFrame";
 
@@ -53,7 +55,7 @@ function writeShowKeys(value: boolean) {
 
 export function SettingsPage({
   theme, thoughtStyle = "quiet", turnSteps = "fold", inspectorOpen, save, projectId = null,
-  section: requestedSection, onSection, onClose, onOpenMemory, onOpenSkills, onRuntimeSaved, onPermissionDefault,
+  section: requestedSection, onSection, onClose, openSession, onOpenSkills, onRuntimeSaved, onPermissionDefault,
   onConfigurationApplied, liveMcp, shown = true,
 }: {
   theme: "dark" | "light" | "system";
@@ -65,7 +67,7 @@ export function SettingsPage({
   section?: SectionId;
   onSection?: (section: SectionId) => void;
   onClose?: () => void;
-  onOpenMemory?: (kind: MemoryKind) => void;
+  openSession?: (id: string) => void;
   onOpenSkills?: () => void;
   liveMcp?: SectionContext["liveMcp"];
   shown?: boolean;
@@ -93,14 +95,19 @@ export function SettingsPage({
     if (body.current) body.current.scrollTop = 0;
   }, [section]);
   const [query, setQuery] = useState("");
+  const [chosenTab, setModelsTab] = useState<ModelsTab>();
+  const modelsTab = chosenTab ?? (providersFirst ? "providers" : "roles");
   const [showKeys, setShowKeysState] = useState(readShowKeys);
 
   const needle = query.trim().toLowerCase();
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
-    tr, projectId, searching: Boolean(needle), providersFirst, runtime, run: status.run, field,
-    secrets, permissions, skills, mcp, plugins, hooks, showKeys, liveMcp, onOpenMemory, onOpenSkills,
-    openSection: (id) => go(id),
+    tr, projectId, searching: Boolean(needle), modelsTab, runtime, run: status.run, field,
+    secrets, permissions, skills, mcp, plugins, hooks, showKeys, liveMcp, openSession, onOpenSkills,
+    openSection: (id, tab) => {
+      if (tab) setModelsTab(tab);
+      go(id);
+    },
     configurationApplied: () => {
       runtime.reload();
       permissions.reload();
@@ -157,6 +164,7 @@ export function SettingsPage({
   return <SettingsFrame
     shown={shown} section={section} title={title} notice={status.notice} search={search} searching={Boolean(needle)}
     control={!needle && (section === "memory" || section === "knowledge") ? sectionSwitch(ctx, section) : undefined}
+    help={needle ? undefined : sectionHelp(section, tr)}
     onEscape={escape} onClose={onClose}
     navigation={<div className="set-tabs" role="tablist" aria-orientation="vertical" onKeyDown={(event) => {
       const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
@@ -194,6 +202,8 @@ export function SettingsPage({
       {visible.map((group) => <section key={group.id} className="settings-section pane" role="tabpanel"
         id={`settings-section-${group.id}`} aria-labelledby={`settings-tab-${group.id}`}>
         <h2 className="pane-title"><Icon name={SECTION_ICONS[group.id]} size={14} />{tr(`web.settings.section.${group.id}`)}</h2>
+        {group.id === "models" && !needle && <Tabs label={tr("web.settings.section.models")} value={modelsTab} onChange={setModelsTab}
+          tabs={MODELS_TABS.map((value) => ({ value, label: tr(`web.models.tab.${value}`) }))} />}
         {grouped(group.items).map((card) =>
           <SettingsCard key={`${card.group}-${card.items[0].id}`} group={card.group} items={card.items} />)}
       </section>)}

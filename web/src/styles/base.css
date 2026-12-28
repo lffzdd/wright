@@ -380,8 +380,8 @@ kbd, .kbd {
 }
 
 /* ── .switch ── */
-.switch[aria-checked="true"], .switch[aria-checked="true"]:hover { background: var(--accent); }
-.switch[aria-checked="true"] span { background: var(--on-accent); transform: translateX(calc(var(--switch-width) - var(--switch-thumb) - 4px)); }
+.switch[aria-checked="true"], .switch[aria-checked="true"]:hover, .switch[data-on] { background: var(--accent); }
+.switch[aria-checked="true"] span, .switch[data-on] span { background: var(--on-accent); transform: translateX(calc(var(--switch-width) - var(--switch-thumb) - 4px)); }
 .switch[aria-checked="true"]:not(:disabled):active span {
   transform: translateX(calc(var(--switch-width) - var(--switch-thumb) - var(--switch-press) - 4px));
 }

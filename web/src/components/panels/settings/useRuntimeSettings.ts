@@ -48,7 +48,8 @@ export function asView(value: unknown): RuntimeSettingsView | null {
 export function useProvidersFirst(view: RuntimeSettingsView | null, shown: boolean): boolean {
   const [first, setFirst] = useState<boolean>();
   if (!shown && first !== undefined) setFirst(undefined);
-  if (shown && first === undefined && view?.models) setFirst(!view.models.providers.some(({ status }) => status === "ready"));
+  if (shown && first === undefined && view?.models) setFirst(!view.models.providers.some(({ status }) => status === "ready")
+    || view.models.providers.some(({ status }) => status === "key_refused"));
   return first ?? false;
 }
 

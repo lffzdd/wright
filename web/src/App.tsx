@@ -7,7 +7,7 @@ import { composerConnection, useTabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
 import { consoleSettings, useDocumentStyle } from "./app/consoleSettings";
 import {
-  Inspector, MemoryPage, type MemoryTab, SchedulesPage, SearchDialog, SettingsPage, SkillsPage, usePartsAhead,
+  Inspector, SchedulesPage, SearchDialog, SettingsPage, SkillsPage, usePartsAhead,
 } from "./app/parts";
 import { useAppearance } from "./app/useAppearance";
 import { useDefaultModel } from "./app/useDefaultModel";
@@ -61,7 +61,7 @@ import { OpenSubagentContext } from "./components/timeline/subagentIndex";
 
 type Panel = null | "search";
 /** A capability screen that replaces the conversation in the main area. */
-type Page = null | "memory" | "skills" | "schedules";
+type Page = null | "skills" | "schedules";
 /** Runs `close` when `open`; says whether it did, for the Escape chain. */
 const closeIf = (open: boolean, close: () => void) => {
   if (open) close();
@@ -73,7 +73,7 @@ export default function App() {
   const phone = onPhone();
   const [project, setProject] = useState<Record<string, unknown> | null>(null);
   const [fatal, setFatal] = useState("");
-  const fail = (error: unknown) => setFatal(String(error));
+  const fail = (error: unknown) => setFatal(error instanceof Error ? error.message : String(error));
   const layout = useWorkspaceLayout();
   const {
     railOpen, setRailOpen, sidebarWidth, setSidebarWidth, commitSidebarWidth, inspectorOpen, inspectorView,
@@ -83,7 +83,6 @@ export default function App() {
   const appearance = useAppearance();
   const [panel, setPanel] = useState<Panel>(null);
   const [page, setPage] = useState<Page>(null);
-  const [memoryTab, setMemoryTab] = useState<MemoryTab>("facts");
   const [toast, setToast] = useToast();
   const settings = useSettingsDialog(() => setToast(tr("web.phone.only_there")));
   const openSettings = (section?: SectionId, trigger?: HTMLElement) => {
@@ -114,7 +113,8 @@ export default function App() {
   useConsoleNotifications(sessions, ui.notifications, ui.approvalSound);
   const serverLatency = useServerLatency(booted);
   const selectedProjectId = String(workspaceId.current || project?.project_id || "");
-  const { counts: capabilityCounts, refresh: refreshCounts } = useCapabilityCounts(selectedProjectId, page !== null);
+  const { counts: capabilityCounts, refresh: refreshCounts } = useCapabilityCounts(
+    selectedProjectId, page !== null || settings.shown);
   const focus = useFocusRequests(selected);
 
   const { state, setState, epoch, sendCommand, submitTurn, cancelQueued, respondToInteraction } = useSessionStream({
@@ -209,12 +209,15 @@ export default function App() {
     shortcut={resolvedShortcut("sidebar", ui.shortcuts)} onToggle={toggleRail} />;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
-  const branchChip = <SessionBranch session={state?.session} repo={project?.git} git={git} move={actions.move} />;
+  const branchChip = <SessionBranch session={state?.session} projectId={selectedProjectId || null}
+    repo={project?.git} git={git} move={actions.move} onError={fail} />;
   const inspectorToggle = selected
     ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) } : undefined;
-  const navRow = (target: Exclude<Page, null>, NavIcon: typeof Brain) => {
+  const navRow = (target: "memory" | Exclude<Page, null>, NavIcon: typeof Brain) => {
     const count = capabilityCounts[target];
-    return <button type="button" className={`nav-row${page === target ? " selected" : ""}`} aria-current={page === target ? "page" : undefined} onClick={() => { setPage(target); setRailOpen(false); }}><NavIcon size={14} />{tr(`web.${target}`)}{count !== null && count > 0 && <span className="nav-count">{count}</span>}</button>;
+    // Memory is a part of the settings; the others take the place of the conversation.
+    const open = () => { if (target === "memory") openSettings(target); else { setPage(target); setRailOpen(false); } };
+    return <button type="button" className={`nav-row${page === target ? " selected" : ""}`} aria-current={page === target ? "page" : undefined} onClick={open}><NavIcon size={14} />{tr(`web.${target}`)}{count !== null && count > 0 && <span className="nav-count">{count}</span>}</button>;
   };
   /** Puts text into the composer and focuses it; on narrow screens the inspector would cover it. */
   const toComposer = (patch: Parameters<typeof updateDraft>[1]) => {
@@ -297,8 +300,6 @@ export default function App() {
       {page ? <main className="conversation capability-main">
         <CapabilityTopbar railToggle={railToggle} sessionTitle={state ? headerTitle : undefined}
           onBack={() => setPage(null)} />
-        {page === "memory" && <MemoryPage projectId={selectedProjectId || null} onChanged={refreshCounts}
-          tab={memoryTab} onTab={setMemoryTab} />}
         {page === "skills" && <SkillsPage projectId={selectedProjectId || null} onChanged={refreshCounts} />}
         {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} openSession={openSession} onChanged={refreshCounts} />}
       </main> : <main className="conversation">
@@ -406,7 +407,7 @@ export default function App() {
       }}
       thoughtStyle={appearance.thoughtStyle} turnSteps={appearance.turnSteps} inspectorOpen={inspectorOpen}
       onSection={settings.setSection} projectId={selectedProjectId || null} section={settings.section}
-      onOpenMemory={(kind) => { settings.close(); setMemoryTab(kind); setPage("memory"); setRailOpen(false); }}
+      openSession={(id) => { settings.close(); void openSession(id); }}
       onOpenSkills={() => { settings.close(); setPage("skills"); setRailOpen(false); }} onClose={settings.close} />}
     {addingWorkspace && <AddWorkspaceDialog close={() => setAddingWorkspace(false)}
       register={async (path, url) => { await workspaces.registerWorkspace(path, url); await refreshSessions(); }} />}

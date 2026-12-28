@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useT } from "../../../i18n";
 import type { KnowledgeHitView } from "../../../types";
+import { HelpTip } from "../../ui/Drawer";
 import { Icon } from "../../ui/Icon";
 import { isImeComposing } from "../../ui/keyboard";
 import { Tag } from "../capability";
@@ -17,8 +18,7 @@ export function KnowledgeTrySearch({ projectId }: { projectId: string | null }) 
     void search(query.trim());
   };
   return <section className="knowledge-try">
-    <h3>{tr("web.knowledge.try")}</h3>
-    <p className="hint">{tr("web.knowledge.try_hint")}</p>
+    <div className="knowledge-head"><h3>{tr("web.knowledge.try")}</h3><HelpTip text={tr("web.knowledge.try_hint")} /></div>
     <form onSubmit={submit}>
       <input value={query} placeholder={tr("web.knowledge.try_placeholder")} aria-label={tr("web.knowledge.try")}
         onChange={(event) => setQuery(event.target.value)}

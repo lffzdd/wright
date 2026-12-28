@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shlex
 import shutil
-from collections.abc import Collection
+from collections.abc import Collection, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ...common.errors import coded
+from ...common.errors import coded, error_display
 from ...core.variables import expand
 from ...domain.model.lifecycle import LifecycleConfigError
 from ...domain.model.mcp import mask_mcp_args
@@ -31,11 +34,13 @@ from ...infrastructure.storage.marketplaces import (
     Marketplace,
 )
 from ...infrastructure.storage.plugin_download import same_repository
-from ...infrastructure.storage.plugin_files import plugin_variables
+from ...infrastructure.storage.plugin_files import plugin_variables, read_manifest
 from ...infrastructure.storage.plugins import (
     Candidate,
     PluginLibrary,
     PluginStore,
+    code_address,
+    folders_in,
     plugin_data_dir,
     unknown_origin,
 )
@@ -96,8 +101,8 @@ class PluginService:
             raise
 
     def preview(self, source: str, name: str = "") -> dict[str, Any]:
-        """What a plugin would bring. It is downloaded and read, then thrown away."""
-        candidate = self._store.fetch(*self._listed(source, name))
+        """What a plugin would bring. The files that say so are downloaded and read, then thrown away."""
+        candidate = self._store.fetch(*self._listed(source, name), look=True)
         try:
             return _view(candidate.plugin, candidate.contents, programs(candidate.plugin, candidate.contents))
         finally:
@@ -169,8 +174,62 @@ class PluginService:
         except PluginError as exc:
             return {**view, "problem": str(exc)}
         counts = self._store.marketplaces.install_counts(market)
-        view["plugins"] = [_listing_view(entry, counts, installed) for entry in entries]
+        folders = folders_in(market, entries)
+        parts = self._parts_of(market, entries, folders)
+        view["plugins"] = [
+            {**_listing_view(_with_manifest(entry, folders.get(entry["name"])), counts, installed), "parts": parts.get(entry["name"]),
+             "code": code_address(market, entry, folders.get(entry["name"]))}
+            for entry in entries
+        ]
+        for row in view["plugins"]:
+            # One that is kept in a repository of its own belongs to whoever has that repository.
+            if not row["author"] and row["code"] and row["name"] not in folders:
+                row["author"] = row["code"].split("/")[3]
         return view
+
+    def _parts_of(self, market: Marketplace, entries: Sequence[Mapping[str, Any]], folders: Mapping[str, Path]) -> dict[str, dict[str, int]]:
+        """How much of each kind the plugins have, as far as that is known without the network."""
+        known = self._store.marketplaces.known_parts(market)
+        parts, new = {}, {}
+        for entry in entries:
+            name, stamp = entry["name"], _stamp(market, entry)
+            row = known.get(name)
+            if isinstance(row, dict) and row.get("stamp") == stamp and stamp:
+                parts[name] = row["parts"]
+            elif name in folders:
+                try:
+                    candidate = self._store.fetch(market.source, name, look=True, list_age=float("inf"))
+                    parts[name] = _count(candidate)
+                except PluginError:
+                    parts[name] = {}
+                if stamp:
+                    new[name] = {"stamp": stamp, "parts": parts[name]}
+        if new:
+            self._store.marketplaces.keep_parts(market, new)
+        return parts
+
+    def look_into(self, market_name: str, names: Collection[str]) -> dict[str, dict[str, int] | None]:
+        """What is in some plugins of a list. Those in other repositories are looked at there; nothing for one that cannot be reached."""
+        market = self._store.marketplaces.get(market_name)
+        entries = {entry["name"]: entry for entry in self._store.marketplaces.entries(market) if entry["name"] in names}
+
+        def look(entry: Mapping[str, Any]) -> dict[str, int] | None:
+            try:
+                candidate = self._store.fetch(market.source, entry["name"], look=True, list_age=float("inf"))
+            except PluginError as exc:
+                # Read, and there is nothing in it for Wright.
+                return {} if error_display(exc)[0] == "error.plugin_empty" else None
+            try:
+                return _count(candidate)
+            finally:
+                self._store.discard(candidate)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            found = dict(zip(entries, pool.map(look, entries.values()), strict=True))
+        self._store.marketplaces.keep_parts(market, {
+            name: {"stamp": _stamp(market, entries[name]), "parts": parts} for name, parts in found.items() if parts is not None
+        })
+        return found
 
     def _listed(self, source: str, name: str) -> tuple[str, str]:
         """``NAME`` or ``NAME@MARKETPLACE`` as the source of that marketplace and the name in it."""
@@ -249,17 +308,58 @@ def _installed_root(plugin: InstalledPlugin) -> Path:
     return plugins_dir() / "content" / plugin.name if plugin.commit else plugin.root
 
 
+def _stamp(market: Marketplace, entry: Mapping[str, Any]) -> str:
+    """Changes when a plugin may have; empty for a list whose files can change at any time."""
+    if market.is_folder:
+        return ""
+    source = entry.get("source")
+    # One that names no commit is looked at again when the list is.
+    pinned = isinstance(source, dict) and source.get("sha")
+    return hashlib.sha256(json.dumps([entry, "" if pinned else market.commit], sort_keys=True).encode()).hexdigest()[:20]
+
+
+def _count(candidate: Candidate) -> dict[str, int]:
+    """How many of each kind a plugin has, leaving out what it has none of."""
+    contents = candidate.contents
+    commands = len(_commands(contents))
+    parts = {
+        "skills": len(contents.skills) - commands, "commands": commands, "agents": len(contents.agents), "mcp_servers": len(contents.mcp_servers),
+        "language_servers": len(contents.language_servers), "hooks": len(contents.claude_hooks) or int(contents.hooks_file is not None),
+    }
+    return {kind: count for kind, count in parts.items() if count}
+
+
+def _commands(contents: PluginContents) -> list[str]:
+    return [skill.id for skill in contents.skills if skill.meta.path is None or skill.meta.path.name != "SKILL.md"]
+
+
+def _with_manifest(entry: dict[str, Any], folder: Path | None) -> dict[str, Any]:
+    """The lists of Codex only name their plugins; what they are is in the plugins' own files."""
+    if folder is None or entry.get("description"):
+        return entry
+    try:
+        manifest = read_manifest(folder, {})
+    except PluginError:
+        return entry
+    shown = manifest.get("interface")
+    shown = shown if isinstance(shown, dict) else {}
+    # Its name in the list is the one to install it by.
+    return {"displayName": shown.get("displayName"), "category": shown.get("category"), **manifest, **entry}
+
+
 def _listing_view(entry: dict[str, Any], counts: dict[str, int], installed: set[str]) -> dict[str, Any]:
     """What a list says about a plugin. It was written by others, so only the expected kinds of values pass."""
 
     def text(value: object, limit: int = 200) -> str:
         return " ".join(value.split())[:limit] if isinstance(value, str) else ""
 
-    author = entry.get("author")
+    author, shown = entry.get("author"), entry.get("interface")
+    author = text(author.get("name") if isinstance(author, dict) else author)
+    title = text(entry.get("displayName")) or text(shown.get("displayName") if isinstance(shown, dict) else "")
     homepage = text(entry.get("homepage"), 500)
     return {
-        "name": entry["name"], "title": text(entry.get("displayName")) or entry["name"], "description": text(entry.get("description"), 1000),
-        "category": text(entry.get("category"), 60).lower(), "author": text(author.get("name") if isinstance(author, dict) else author),
+        "name": entry["name"], "title": title or entry["name"], "description": text(entry.get("description"), 1000),
+        "category": text(entry.get("category"), 60).lower(), "author": author,
         "homepage": homepage if homepage.startswith("https://") else "", "installs": counts.get(entry["name"], 0),
         "installed": entry["name"] in installed, "unavailable": unknown_origin(entry.get("source")),
     }
@@ -269,7 +369,7 @@ def _view(plugin: InstalledPlugin, contents: PluginContents, runs: tuple[str, ..
     return {
         "name": plugin.name, "version": contents.version, "description": contents.description, "enabled": plugin.enabled,
         "source": plugin.source, "commit": plugin.commit, "ref": plugin.ref,
-        "skills": [skill.id for skill in contents.skills],
+        "skills": [skill.id for skill in contents.skills], "commands": _commands(contents),
         "agents": [entry.name for entry in contents.agents if entry.definition is not None],
         "mcp_servers": list(contents.mcp_servers), "language_servers": [server.name for server in contents.language_servers],
         "programs": list(runs), "unsupported_hooks": list(contents.unsupported_hooks),

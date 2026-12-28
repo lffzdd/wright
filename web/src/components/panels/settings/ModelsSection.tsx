@@ -5,10 +5,10 @@ import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
 import { RangeControl } from "./AppearanceControls";
 import { contextFormat, EntryTable, priceFormat } from "./EntryTable";
-import { imageEntries, speechEntries } from "./ImageModel";
-import { present, settingTerms, type Entry, type SectionContext } from "./entries";
+import { MODELS_TABS, present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, TextSetting, type ControlProps } from "./fields";
 import { keyStorageEntries } from "./KeyStorage";
+import { imageEntries, kindModelEntry } from "./kindModels";
 import { ModelRolePicker } from "./ModelRolePicker";
 import { MODEL_ROLES, resolveCatalogModel } from "./modelCatalog";
 import { ModelChoices } from "./ModelChoices";
@@ -16,35 +16,57 @@ import { ProvidersCard } from "./ProvidersCard";
 import { display } from "./useRuntimeSettings";
 
 export function modelsEntries(ctx: SectionContext): Entry[] {
+  const parts = { roles: assignmentEntries, providers: providerEntries, options: optionEntries };
+  if (ctx.searching) return MODELS_TABS.flatMap((tab) => parts[tab](ctx));
+  return parts[ctx.modelsTab](ctx);
+}
+
+/** Every use of a model, with the same picker. */
+function assignmentEntries(ctx: SectionContext): Entry[] {
   const { tr, runtime } = ctx;
   const overview = runtime.view?.models;
   const main = resolveCatalogModel(overview, display(runtime.item("llm.model")?.value));
   const modelsItem = runtime.item("llm.models");
-  const effort = runtime.item("llm.reasoning_effort");
-  const output = runtime.item("llm.output_limit");
-  const idle = runtime.item("llm.idle_timeout");
-  const providerTerms = [
-    tr("web.settings.group.connection"), tr("web.providers.add"),
-    ...(overview?.providers ?? []).flatMap((provider) => [provider.name, provider.key_env, provider.base_url ?? ""]),
-    ...(overview?.templates ?? []).map((item) => item.name),
-    tr("web.models.chatgpt"), tr("web.models.chatgpt_continue"), "providers.json",
-  ].join(" ");
-  const connection: Entry = {
-    id: "connection", group: "connection", terms: providerTerms, node: <ProvidersCard ctx={ctx} />,
-  };
   const [primaryKey, ...secondaryKeys] = MODEL_ROLES;
+  const off = (section: "knowledge" | "memory") =>
+    runtime.item(`${section}.enabled`)?.value === false ? tr(`web.models.${section}_off`) : undefined;
   return present([
-    ctx.providersFirst && connection,
     roleEntry(ctx, primaryKey, overview, main, "models"),
     modelsItem && {
       id: modelsItem.key, group: "models", terms: settingTerms(tr, modelsItem),
       node: <ModelChoices key={ctx.projectId ?? ""} item={modelsItem} ctx={ctx} />,
     },
-    !ctx.providersFirst && connection,
-    ...keyStorageEntries(ctx),
     ...secondaryKeys.map((key) => roleEntry(ctx, key, overview, main, "model_roles")),
-    ...imageEntries(ctx),
-    ...speechEntries(ctx),
+    ...imageEntries(ctx, "media"),
+    kindModelEntry(ctx, "voice.model", "media"),
+    // A search finds these in the sections they belong to.
+    ...(ctx.searching ? [] : [
+      kindModelEntry(ctx, "knowledge.embedding_model", "retrieval", off("knowledge")),
+      kindModelEntry(ctx, "knowledge.rerank_model", "retrieval", off("knowledge")),
+      kindModelEntry(ctx, "memory.embedding_model", "retrieval", off("memory")),
+    ]),
+  ]);
+}
+
+function providerEntries(ctx: SectionContext): Entry[] {
+  const { tr } = ctx;
+  const overview = ctx.runtime.view?.models;
+  const terms = [
+    tr("web.settings.group.connection"), tr("web.providers.add"),
+    ...(overview?.providers ?? []).flatMap((provider) => [provider.name, provider.key_env, provider.base_url ?? ""]),
+    ...(overview?.templates ?? []).map((item) => item.name),
+    tr("web.models.chatgpt"), tr("web.models.chatgpt_continue"), "providers.json",
+  ].join(" ");
+  return [{ id: "connection", group: "connection", terms, node: <ProvidersCard ctx={ctx} /> }, ...keyStorageEntries(ctx)];
+}
+
+function optionEntries(ctx: SectionContext): Entry[] {
+  const { tr, runtime } = ctx;
+  const main = resolveCatalogModel(runtime.view?.models, display(runtime.item("llm.model")?.value));
+  const effort = runtime.item("llm.reasoning_effort");
+  const output = runtime.item("llm.output_limit");
+  const idle = runtime.item("llm.idle_timeout");
+  return present([
     effort && ctx.row(effort.key, {
       showMenu: false, control: (props) => <ReasoningEffort item={effort} levels={main?.efforts} {...props} />,
     }, "reasoning"),
@@ -120,8 +142,9 @@ function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | u
     advice, problem: overview?.problems?.[key], showHint, showMenu: false, resetInControl: Boolean(empty),
     control: ({ label, stored, disabled, apply, actions }: ControlProps) => <ModelRolePicker
       label={label} value={display(stored ?? item.value)}
-      empty={empty} detail={followsMain ? fastDefault || main?.name : undefined}
-      overview={overview} disabled={disabled} apply={apply} actions={actions} />,
+      empty={empty} off={key === "llm.fallback_model"} detail={followsMain ? fastDefault || main?.name : undefined}
+      overview={overview} disabled={disabled} apply={apply} actions={actions}
+      onManage={() => ctx.openSection("models", "providers")} />,
   }, group);
 }
 

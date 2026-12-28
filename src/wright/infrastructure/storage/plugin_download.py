@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 
 from ...common.errors import coded
@@ -38,8 +39,12 @@ def same_repository(source: str, other: str) -> bool:
     return plain(source) == plain(other)
 
 
-def download(url: str, ref: str, target: Path) -> str:
-    """One commit of a repository, without its history. Returns the commit."""
+def download(url: str, ref: str, target: Path, only: Sequence[str] = ()) -> str:
+    """One commit of a repository, without its history. Returns the commit.
+
+    With ``only``, patterns as in ``.gitignore``, the other files are left out. A
+    server that supports it is not even asked for them.
+    """
     git = shutil.which("git")
     if git is None:
         raise coded(PluginError("git is not installed"), "error.plugin_git")
@@ -59,7 +64,12 @@ def download(url: str, ref: str, target: Path) -> str:
         return done.out.strip()
 
     call("init", "--quiet")
-    call("fetch", "--quiet", "--depth", "1", url, ref or "HEAD")
+    if only:
+        call("remote", "add", "origin", url)
+        call("fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", ref or "HEAD")
+        call("sparse-checkout", "set", "--no-cone", *only)
+    else:
+        call("fetch", "--quiet", "--depth", "1", url, ref or "HEAD")
     call("checkout", "--quiet", "FETCH_HEAD")
     return call("rev-parse", "HEAD")
 

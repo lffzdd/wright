@@ -1,29 +1,28 @@
 import { useState } from "react";
 import { confirmDialog } from "../components/ui/dialogs";
-import type { MenuEntry } from "../components/ui/Menu";
+import type { MenuAction } from "../components/ui/Menu";
 import { useT } from "../i18n";
 import type { SessionSummary } from "../types";
 
 /** Moves a session and shows it, or says why it could not. */
 export type MoveSession = (sessionId: string, to: "local" | "worktree", carry: boolean) => Promise<void>;
 
-/**
- * The menu of the branch chip: lets a session go on in the project checkout or in a worktree of its own.
- * Undefined where there is nothing to choose.
- */
-export function useMoveSession({ session, git, uncommitted, move }: {
+/** The way for a session to go on in the project checkout or in a worktree of its own; empty where there is none. */
+export function useMoveSession({ session, git, uncommitted, busy: working, move }: {
   session: SessionSummary | undefined;
   git: boolean;
   /** Uncommitted files where the session works; null while unknown. */
   uncommitted: number | null;
+  /** Whether the session works right now. */
+  busy: boolean;
   move: MoveSession;
-}): MenuEntry[] | undefined {
+}): MenuAction[] {
   const tr = useT();
   const [moving, setMoving] = useState(false);
-  if (!session || !git) return undefined;
+  if (!session || !git) return [];
   const isolated = session.environment === "worktree";
   const target = isolated ? "local" : "worktree";
-  const busy = moving || !["idle", "completed", "failed", "cancelled", "closed"].includes(session.execution ?? "idle");
+  const busy = moving || working;
   const ask = async () => {
     let carry = true;
     const ok = await confirmDialog({

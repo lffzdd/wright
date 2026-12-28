@@ -9,7 +9,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...domain.model.memory import GLOBAL_SPACE_ID, ChangeRecord, repo_space_id
+from ...domain.model.memory import (
+    GLOBAL_SPACE_ID,
+    ChangeRecord,
+    Fact,
+    is_locator,
+    parse_locator,
+    repo_space_id,
+)
 from ..memory.dto import WriteRequest
 from ..memory.service import MemoryService, MemoryServiceError
 
@@ -75,23 +82,34 @@ def change_view(change: ChangeRecord) -> dict[str, Any]:
     }
 
 
+def _session_of(fact: Fact, episode_sessions: dict[str, str]) -> str:
+    """The session a fact was learned in, or "" when its sources do not name one of this project's."""
+    for source in fact.sources:
+        session = parse_locator(source).session_id if is_locator(source) else episode_sessions.get(source.split("#", 1)[0], "")
+        if session:
+            return session
+    return ""
+
+
 def project_memory(service: MemoryService | None, *, bound_project_id: str) -> dict[str, Any]:
     service = _require(service)
     spaces = visible_spaces(service, bound_project_id)
     facts = service.list_facts(space_ids=spaces, statuses=["active", "quarantined", "superseded"])
-    episodes = service.list_episodes(project_ids=[bound_project_id], limit=50) if bound_project_id else []
+    episodes = service.list_episodes(project_ids=[bound_project_id]) if bound_project_id else []
+    sessions = {item.id: item.session_id for item in episodes}
     commitments = service.list_commitments(space_ids=spaces)
     return {
         "project_id": bound_project_id,
         "current_space": repo_space_id(bound_project_id) if bound_project_id else GLOBAL_SPACE_ID,
         "spaces": [item.to_dict() for item in service.list_spaces() if item.id in spaces],
-        "facts": [item.to_dict() for item in facts],
+        "facts": [{**item.to_dict(), "session_id": _session_of(item, sessions)} for item in facts],
         "episodes": [
             {
                 "id": item.id,
+                "session_id": item.session_id,
                 "goal": item.goal,
                 "status": item.status,
-                "outcome": item.outcome[:600],
+                "outcome": item.outcome,
                 "created_at": item.created_at,
                 "links": {key: list(value) for key, value in item.links.items()},
                 "compacted": item.compacted,
@@ -102,6 +120,14 @@ def project_memory(service: MemoryService | None, *, bound_project_id: str) -> d
         "commitments": [item.to_dict() for item in commitments],
         "changes": [change_view(item) for item in service.changes(limit=CHANGE_LIMIT, scopes=spaces)],
     }
+
+
+def item_changes(service: MemoryService | None, item_id: str, *, bound_project_id: str) -> list[dict[str, Any]]:
+    """Every recorded change to one memory, newest first."""
+    service = _require(service)
+    _require_visible(service, item_id, bound_project_id)
+    scopes = visible_spaces(service, bound_project_id)
+    return [change_view(item) for item in service.changes(limit=CHANGE_LIMIT, target_id=item_id, scopes=scopes)]
 
 
 def create_fact(
@@ -238,6 +264,7 @@ __all__ = [
     "create_commitment",
     "create_fact",
     "forget",
+    "item_changes",
     "project_memory",
     "revert_change",
     "update_commitment",

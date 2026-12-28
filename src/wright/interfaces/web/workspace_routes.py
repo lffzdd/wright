@@ -38,6 +38,7 @@ from ...application.workspace.memory_view import (
     create_commitment,
     create_fact,
     forget,
+    item_changes,
     project_memory,
     revert_change,
     update_commitment,
@@ -74,6 +75,11 @@ from ..skill_text import localized_skills
 from .auth import BootstrapAuth
 from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
+
+
+class SwitchBranchRequest(BaseModel):
+    branch: str = Field(min_length=1, max_length=250)
+    create: bool = False
 
 
 class WorkspaceCreate(BaseModel):
@@ -347,6 +353,23 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         # The launch project counts even when it was never added to the project list.
         launched = registered_id == project_id(manager.project_root)
         return summarize_git(manager.project_root if launched else resolve_project_root(manager, registered_id))
+
+    @router.get("/workspaces/{registered_id}/branches")
+    def workspace_branches(registered_id: str, request: Request) -> dict[str, Any]:
+        require(request)
+        try:
+            return {"branches": manager.branches(registered_id)}
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
+
+    @router.post("/workspaces/{registered_id}/branch")
+    def switch_branch(registered_id: str, body: SwitchBranchRequest, request: Request) -> dict[str, Any]:
+        """Give the project checkout another branch, or a new one, with what is not committed there."""
+        require(request)
+        try:
+            return {"branch": manager.switch_branch(registered_id, body.branch, create=body.create)}
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/git")
     def session_git(session_id: str, request: Request, project_id: str | None = None) -> dict[str, Any]:
@@ -674,6 +697,15 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             return forget(service, item_id, bound_project_id=bound, confirm=body.confirm)
         except MemoryViewError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/workspaces/{registered_id}/memory/items/{item_id}/changes")
+    def memory_item_changes(registered_id: str, item_id: str, request: Request) -> list[dict[str, Any]]:
+        require(request)
+        service, bound = memory_scope(registered_id)
+        try:
+            return item_changes(service, item_id, bound_project_id=bound)
+        except MemoryViewError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.post("/workspaces/{registered_id}/memory/commitments")
     def post_commitment(registered_id: str, body: CommitmentBody, request: Request) -> dict[str, Any]:

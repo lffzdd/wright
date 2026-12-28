@@ -53,6 +53,7 @@ export function useKnowledge(projectId: string | null, models: string) {
     add: (where: KnowledgeWhere, source: { path: string } | { url: string }) =>
       change("path" in source ? source.path : source.url, () => api.addKnowledge(projectId, where, source)),
     remove: (where: KnowledgeWhere, id: string) => change("", () => api.removeKnowledge(projectId, where, id)),
+    reload: () => change("", () => api.knowledgeIndex(projectId)),
     rebuild: () => change("", () => api.knowledgeIndex(projectId, true)),
     upload: async (where: KnowledgeWhere, files: NamedFile[]) => {
       if (!files.length) return;

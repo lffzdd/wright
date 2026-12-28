@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from wright.infrastructure.config.plugin_list import plugins_dir
 from wright.infrastructure.storage import marketplaces
 from wright.infrastructure.storage.marketplaces import MarketplaceStore
+from wright.infrastructure.storage.plugins import code_address
 from wright.interfaces.cli.plugins import run_plugin_command
 from wright.interfaces.web.plugin_routes import add_plugin_routes
 
@@ -180,3 +181,82 @@ def test_a_name_that_is_new_in_the_list_is_found_once_the_copy_is_old(client, ma
     monkeypatch.setattr(time, "time", (now + 190_000).__float__)
     (tmp_path / "market").rename(tmp_path / "gone")
     assert client.post(f"{URL}/preview", json={"source": "later@team"}).json()["plugin"]["name"] == "later"
+
+
+def _look(client, *names, market="team"):
+    return client.post(f"{MARKETS}/{market}/parts", json={"names": names}).json()["parts"]
+
+
+def test_a_list_says_what_is_in_its_plugins(client, market, make, commit, tmp_path):
+    client.post(MARKETS, json={"source": market()})
+    inside, outside, _ = _named(client)["plugins"]
+    assert inside["parts"] == {"skills": 1} and outside["parts"] is None
+    make("outside", **{
+        "commands/go.md": "Go.", "agents/a.md": "---\ndescription: A\n---\nCount.", ".mcp.json": {"docs": {"url": "https://example.test"}},
+        "hooks/hooks.json": {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "./x"}]}]}},
+    })
+    commit(tmp_path / "sources" / "outside")
+    found = {"skills": 1, "commands": 1, "agents": 1, "mcp_servers": 1, "hooks": 1}
+    assert _look(client, "outside", "package", "unknown") == {"outside": found, "package": None}
+    # From now on the list knows, until it changes.
+    assert _named(client)["plugins"][1]["parts"] == found
+    market(description="again")
+    client.post(f"{MARKETS}/team/refresh")
+    assert _named(client)["plugins"][1]["parts"] is None
+
+
+def test_a_plugin_without_an_author_shows_whose_repository_it_is(client, market):
+    client.post(MARKETS, json={"source": market(plugins=[
+        {"name": "away", "source": {"source": "github", "repo": "ann/away"}}, {"name": "inside", "source": "./plugins/inside"}])})
+    assert [row["author"] for row in _named(client)["plugins"]] == ["ann", ""]
+
+
+def test_a_plugin_without_anything_for_wright_is_known_as_such(client, market, make, commit, tmp_path):
+    client.post(MARKETS, json={"source": market()})
+    root = make("outside", **{"themes/dark.json": {}})
+    (root / "skills" / "notes" / "SKILL.md").unlink()
+    commit(root)
+    assert _look(client, "outside") == {"outside": {}}
+
+
+def test_a_repository_that_lists_itself_is_the_plugin(client, market, make, commit, tmp_path):
+    root = make("outside")
+    listing = {"name": "own", "plugins": [{"name": name, "source": {"source": "url", "url": root.as_uri()}} for name in ("outside", "other")]}
+    make("outside", **{".claude-plugin/marketplace.json": listing})
+    commit(root)
+    client.post(MARKETS, json={"source": market()})
+    assert client.post(URL, json={"source": "outside@team"}).json()["status"] == "installed"
+
+
+def test_the_lists_of_codex(client, make, commit, tmp_path):
+    root = tmp_path / "codex"
+    make("mail", root=root / "plugins" / "mail", **{".codex-plugin/plugin.json": {
+        "name": "mail", "description": "Read mail", "author": {"name": "Ann"}, "apps": "./.app.json", "interface": {"displayName": "Mail"},
+    }})
+    (root / "plugins" / "mail" / ".claude-plugin" / "plugin.json").unlink()
+    (root / ".agents" / "plugins").mkdir(parents=True)
+    (root / ".agents" / "plugins" / "marketplace.json").write_text(json.dumps(
+        {"name": "codex", "plugins": [{"name": "mail", "source": {"source": "local", "path": "./plugins/mail"}, "category": "Productivity"}]}))
+    client.post(MARKETS, json={"source": commit(root)})
+    [row] = _named(client, "codex")["plugins"]
+    assert [row[key] for key in ("title", "description", "author", "category", "unavailable")] == ["Mail", "Read mail", "Ann", "productivity", ""]
+    assert row["parts"] == {"skills": 1}
+    done = client.post(URL, json={"source": "mail@codex", "seen": True}).json()
+    assert done["status"] == "installed" and "ChatGPT connectors" in done["plugin"]["problems"][0]
+
+
+def test_nobody_else_may_use_a_well_known_name(client, make, commit, tmp_path):
+    root = make("one", **{".claude-plugin/marketplace.json": {"name": "openai-curated", "plugins": []}})
+    answer = client.post(MARKETS, json={"source": commit(root)})
+    assert answer.status_code == 400 and "only openai/plugins" in str(answer.json()["detail"])
+
+
+@pytest.mark.parametrize(("source", "address"), [
+    ({"source": "url", "url": "https://github.com/a/b.git", "sha": "abc"}, "https://github.com/a/b/tree/abc"),
+    ({"source": "git-subdir", "url": "https://github.com/a/b", "path": "./.x/y", "ref": "main"}, "https://github.com/a/b/tree/main/.x/y"),
+    ({"source": "github", "repo": "a/b"}, "https://github.com/a/b"),
+    ({"source": "url", "url": "https://example.test/a/b"}, ""),
+    ({"source": "url", "url": "javascript:alert(1)"}, ""),
+])
+def test_where_the_code_of_a_plugin_is(home, source, address):
+    assert code_address(MarketplaceStore().get("claude-plugins-official"), {"name": "x", "source": source}, None) == address

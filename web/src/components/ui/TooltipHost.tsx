@@ -93,6 +93,11 @@ export function TooltipHost() {
       if (!target || !target.matches(":focus-visible")) return;
       show(target, true);
     };
+    // A "?" has nothing else to do, and a finger cannot hover.
+    const onClick = (event: MouseEvent) => {
+      const target = findTipTarget(event.target);
+      if (target?.hasAttribute("data-tip-click")) show(target, true);
+    };
     const onFocusOut = (event: FocusEvent) => {
       if (activeTarget.current && event.target === activeTarget.current) hide();
     };
@@ -102,6 +107,7 @@ export function TooltipHost() {
     document.addEventListener("pointerover", onPointerOver, true);
     document.addEventListener("pointerout", onPointerOut, true);
     document.addEventListener("pointerdown", hide, true);
+    document.addEventListener("click", onClick, true);
     document.addEventListener("focusin", onFocusIn, true);
     document.addEventListener("focusout", onFocusOut, true);
     document.addEventListener("keydown", onKeyDown, true);
@@ -113,6 +119,7 @@ export function TooltipHost() {
       document.removeEventListener("pointerover", onPointerOver, true);
       document.removeEventListener("pointerout", onPointerOut, true);
       document.removeEventListener("pointerdown", hide, true);
+      document.removeEventListener("click", onClick, true);
       document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("focusout", onFocusOut, true);
       document.removeEventListener("keydown", onKeyDown, true);

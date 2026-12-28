@@ -61,6 +61,19 @@
 .system-notice > svg { flex: none; align-self: flex-start; margin-top: 3px; }
 .system-notice .notice-count { font-variant-numeric: tabular-nums; }
 
+/* The answer to a command such as /status. */
+.command-card { margin: 8px 0; padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); }
+.command-card h3 { margin: 0 0 8px; font-size: var(--text-sm); font-weight: 600; }
+.command-card dl { margin: 0; font-size: var(--text-sm); }
+.command-card dl > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 3px 0; }
+.command-card dt { color: var(--text-muted); }
+.command-card dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.command-card dt code { color: var(--text-primary); }
+.command-card code { padding: 0; background: none; font-size: var(--text-xs); }
+.command-card-id { display: inline-flex; align-items: center; gap: 4px; }
+.command-card-id .icon-button { margin: -4px 0; }
+.command-card > .hint { margin: 8px 0 0; }
+
 /* ── .tl-indent ── */
 .tl-indent { min-width: 0; }
 .timeline .tl-indent,
@@ -70,6 +83,7 @@
 .timeline .wake-divider,
 .timeline .turn,
 .timeline .system-notice,
+.timeline .command-card,
 .timeline .queue-item,
 .timeline .hint.queue-reason,
 .timeline .empty-small,

@@ -858,6 +858,15 @@ export type PermissionDefaultsView = {
   read_only_commands?: boolean;
 };
 
+/** A branch of the project, as its checkout can switch to it. */
+export type BranchView = {
+  name: string; remote: boolean; current: boolean;
+  /** Seconds since 1970 of its last commit. */
+  used_at: number | null;
+  /** Another directory that has it checked out, so that this one cannot; empty without one. */
+  elsewhere: string;
+};
+
 /** Documents of the open project, or of all of them. */
 export type KnowledgeWhere = "project" | "everywhere";
 export type KnowledgeSourceView = {
@@ -870,8 +879,13 @@ export type KnowledgeSourceView = {
   size: number | null;
   state: "ready" | "working" | "waiting" | "problem"; reason: string;
   documents: number; passages: number;
-  /** Files of a folder that cannot be searched; `skipped_count` counts them all. */
-  skipped: Array<{ path: string; reason: string }>; skipped_count: number;
+  /** How many files of a folder cannot be searched. */
+  skipped_count: number;
+};
+/** The files of one source, with paths below it. */
+export type KnowledgeFilesView = {
+  documents: Array<{ path: string; size: number }>;
+  skipped: Array<{ path: string; reason: string }>;
 };
 export type KnowledgeScopeView = {
   sources: KnowledgeSourceView[]; truncated: boolean;
@@ -891,13 +905,6 @@ export type KnowledgeHitView = {
 };
 export type KnowledgeSearchView = { mode: "keyword" | "hybrid"; reranked: boolean; note: string; hits: KnowledgeHitView[] };
 
-export type MemorySummaryView = {
-  facts: number;
-  episodes: number;
-  commitments: number;
-  storage_dir: string;
-  scope: "project" | "global";
-};
 
 export type SkillScope = "project" | "shared" | "user" | "plugin" | "builtin";
 export type SkillFileRow = {
@@ -969,14 +976,22 @@ export type PluginRow = {
   name: string; version: string; description: string; enabled: boolean;
   source: string; commit: string; ref: string;
   skills: string[]; agents: string[]; mcp_servers: string[]; language_servers: string[];
+  /** Those of the skills that are commands. */
+  commands: string[];
   programs: string[]; unsupported_hooks: string[]; problems: string[];
 };
+/** How many of each kind a plugin has; kinds it has none of are left out. */
+export type PluginParts = Partial<Record<"skills" | "commands" | "agents" | "mcp_servers" | "language_servers" | "hooks", number>>;
 /** A plugin as a marketplace describes it. */
 export type MarketPlugin = {
   name: string; title: string; description: string; category: string; author: string; homepage: string;
   installs: number; installed: boolean;
   /** The kind of place it is in, when Wright cannot get it from there. */
   unavailable: string;
+  /** Null while it is not known. */
+  parts: PluginParts | null;
+  /** Where its code can be read; empty when that is not on GitHub. */
+  code: string;
 };
 export type Marketplace = {
   name: string; source: string; official: boolean;
@@ -1007,6 +1022,20 @@ export type McpServerForm = {
   env?: Record<string, string | null>;
   headers?: Record<string, string | null>;
   previous?: string;
+  /** Names among env and headers whose values go to where API keys are kept. */
+  secret?: string[];
+};
+/** Something a person fills in before a server can be used. */
+export type McpInput = {
+  name: string; description: string; required: boolean; secret: boolean; default: string; choices: string[];
+};
+/** A server that can be added. "{{0}}" in a value stands for the first input. */
+export type McpListing = {
+  id: string; title: string; publisher: string; description: string; website: string;
+  transport: McpTransport; url: string; command: string;
+  /** In groups that are used together or not at all, such as an option and its value. */
+  args: string[][];
+  env: Record<string, string>; headers: Record<string, string>; inputs: McpInput[];
 };
 
 export type HookRun = {
@@ -1037,7 +1066,7 @@ export type WorktreeSetupView = {
   /** The first of the files that would be copied now. */
   files: string[];
   files_total: number;
-  branches: { name: string; remote: boolean; current: boolean }[];
+  branches: BranchView[];
 };
 
 export type HooksView = {

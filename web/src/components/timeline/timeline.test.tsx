@@ -1051,3 +1051,15 @@ it("leads from a refused key to the model settings, and not from other failures"
   rerender(<Timeline state={failed("error.model_server")} messageActions={offered} />);
   expect(screen.queryByRole("button", { name: "Model settings" })).toBeNull();
 });
+
+it("answers /status with one card, the latest", () => {
+  const status = (total: string) => ({ code: "notice.status", text: "Session: s1",
+    params: { session: "s1", directory: "/work/shop", sent: "900", received: "100", total } });
+  let state = emit(fresh(), "system.notice", status("1000"));
+  state = emit(state, "system.notice", status("2000"));
+  const { container } = render(transcript(state));
+  expect(screen.getAllByRole("region", { name: "Session status" })).toHaveLength(1);
+  expect(screen.getByText("/work/shop")).toBeTruthy();
+  expect(container.textContent).toContain("2K tokens");
+  expect(container.querySelector(".system-notice")).toBeNull();
+});

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ...application.composition.lifecycle_loader import (
     describe_hooks,
@@ -56,6 +56,7 @@ from .browser_routes import add_browser_routes
 from .errors import error_detail
 from .import_routes import add_import_routes
 from .knowledge_routes import add_knowledge_routes
+from .mcp_registry_routes import add_mcp_registry_routes
 from .plugin_routes import add_plugin_routes
 from .remote_routes import add_remote_routes
 
@@ -130,6 +131,8 @@ class McpServerRequest(BaseModel):
     enabled: bool | None = None
     # The server's name before a rename.
     previous: str | None = None
+    # Names among env and headers whose values go to where API keys are kept.
+    secret: list[str] = Field(default_factory=list, max_length=50)
 
 
 class McpEnabledRequest(BaseModel):
@@ -206,6 +209,7 @@ def add_settings_routes(
     _add_user_routes(router, Depends(require))
     _add_hook_routes(router, Depends(require), hooks_option, session_hooks)
     add_plugin_routes(router, Depends(require))
+    add_mcp_registry_routes(router, Depends(require))
     add_browser_routes(router, Depends(require))
     add_background_routes(router, Depends(require))
     add_remote_routes(router, Depends(require))
@@ -382,9 +386,9 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
 
     @router.put(f"{base}/mcp/{{name}}")
     def write_mcp(name: str, body: McpServerRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
-        form = body.model_dump(exclude={"scope", "previous"})
+        form = body.model_dump(exclude={"scope", "previous", "secret"})
         try:
-            return _mcp(root).save(body.scope, name, form, previous=body.previous)
+            return _mcp(root).save(body.scope, name, form, previous=body.previous, secret=body.secret)
         except McpConfigError as exc:
             raise _refused(exc) from exc
 

@@ -4,7 +4,6 @@ import { setLocale } from "../../../i18n";
 import type {
   KnowledgeStatusView,
   McpConfigView,
-  MemorySummaryView,
   PermissionDefaultsView,
   RuntimeSetting,
   RuntimeSettingsView,
@@ -61,7 +60,7 @@ const knowledge: KnowledgeStatusView = {
   enabled: true, search: "keyword", embedding: { model: "", problem: "" }, rerank: { model: "", problem: "", active: false },
   project: { truncated: false, job: idle, sources: [{
     id: "setting:docs", kind: "path", name: "docs", path: "/repo/docs", folder: true, fetched: null, size: null,
-    state: "ready", reason: "", documents: 3, passages: 12, skipped: [], skipped_count: 0,
+    state: "ready", reason: "", documents: 3, passages: 12, skipped_count: 0,
   }] },
   everywhere: { truncated: false, job: idle, sources: [] },
 };
@@ -70,14 +69,10 @@ type Call = { url: string; method: string; body?: unknown };
 
 function stubApi({
   settings = baseView(),
-  memorySummary = {
-    facts: 4, episodes: 2, commitments: 1, storage_dir: "/home/.wright/memory", scope: "project",
-  },
   permissions = {},
 }: {
   permissions?: Partial<PermissionDefaultsView>;
   settings?: RuntimeSettingsView;
-  memorySummary?: MemorySummaryView;
 } = {}) {
   const calls: Call[] = [];
   const secretsPayload: SecretsView = {
@@ -112,7 +107,7 @@ function stubApi({
     }
     else if (url.includes("/settings/knowledge/")) {
       response = knowledge;
-    } else if (url.includes("/settings/memory/summary")) response = memorySummary;
+    }
     else if (url.includes("/settings/providers")) response = { id: "siliconflow", name: "SiliconFlow", status: "ready" };
     else if (url.includes("/settings/configuration")) {
       const op = (body as { operation?: string } | undefined)?.operation;
@@ -136,24 +131,25 @@ it("shows the documents once the knowledge base is on", async () => {
   const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
   openSection("Knowledge");
 
-  expect(await screen.findByText("Folder · 3 documents")).toBeTruthy();
+  expect(await screen.findByText("3 documents")).toBeTruthy();
   expect(screen.getByRole("switch", { name: "Knowledge base" }).getAttribute("aria-checked")).toBe("true");
   expect(container.querySelector('[data-setting="knowledge.paths"]')).toBeNull();
 });
 
-it("lists the kinds of memory with their counts and opens the page on one", async () => {
-  stubApi();
-  const openMemory = vi.fn();
-  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" onOpenMemory={openMemory} />);
+it("shows what is remembered in the memory section, and keeps it there while memory is off", async () => {
+  stubApi({ settings: baseView({ "memory.enabled": { value: false, user_value: false, source: "user" } }) });
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
   openSection("Memory");
 
-  expect(await screen.findByRole("button", { name: /^Facts.*4$/ })).toBeTruthy();
-  expect(screen.getByRole("button", { name: /^Commitments.*1$/ })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /^Episodes.*2$/ }));
-  expect(openMemory).toHaveBeenCalledWith("episodes");
+  expect(await screen.findByRole("tab", { name: /^Facts/ })).toBeTruthy();
+  expect(screen.getByRole("switch", { name: "Memory" }).getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "How memory works" }));
+  expect(screen.getByRole("dialog", { name: "How memory works" }).textContent).toContain("From a week before it is due");
+  expect(screen.getByText(/Memory is off/)).toBeTruthy();
+  expect(screen.queryByRole("tab", { name: "Options" })).toBeNull();
 });
 
-it("offers recall by meaning off, and says who gets the memories before a model is chosen", async () => {
+it("offers no model for finding memories by meaning at first, and says who gets the memories before a model is chosen", async () => {
   const view = baseView();
   const models = {
     config: {}, models: [], templates: [],
@@ -162,12 +158,13 @@ it("offers recall by meaning off, and says who gets the memories before a model 
   const calls = stubApi({ settings: { ...view, models } });
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
   openSection("Memory");
+  fireEvent.click(await screen.findByRole("tab", { name: "Options" }));
 
-  const picker = await screen.findByRole("button", { name: "Recall by meaning too" });
-  expect(picker.textContent).toBe("Off");
+  const picker = await screen.findByRole("button", { name: "Memory embedding model" });
+  expect(picker.textContent).toBe("Not used");
   expect(screen.getByText(/sensitive facts never are/)).toBeTruthy();
   fireEvent.click(picker);
-  fireEvent.click(await screen.findByRole("menuitemradio", { name: /bge-m3 · SiliconFlow/ }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /BAAI\/bge-m3/ }));
   await waitFor(() => expect(calls.some((call) => (
     JSON.stringify(call.body ?? {}).includes('"sf/BAAI/bge-m3"')
   ))).toBe(true));

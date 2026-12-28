@@ -1,7 +1,7 @@
 import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { BranchChip } from "../components/session/ConversationHeader";
+import { SessionBranch } from "../components/session/SessionBranch";
 import { setLocale } from "../i18n";
 import { applyEvent } from "../reducer";
 import type { GitStatus, ViewState } from "../types";
@@ -126,10 +126,12 @@ it("marks only events that may change files", () => {
 });
 
 it("shows no number for an unknown count or a clean directory", () => {
-  const { rerender } = render(<BranchChip branch="main" uncommitted={null} />);
+  const chip = (uncommitted: number | null) => <SessionBranch session={undefined} projectId="p" repo={false}
+    git={{ branch: "main", uncommitted, refreshNow: vi.fn() }} move={vi.fn()} onError={vi.fn()} />;
+  const { rerender } = render(chip(null));
   expect(screen.queryByText(/uncommitted/)).toBeNull();
-  rerender(<BranchChip branch="main" uncommitted={0} />);
+  rerender(chip(0));
   expect(screen.queryByText(/uncommitted/)).toBeNull();
-  rerender(<BranchChip branch="main" uncommitted={3} />);
+  rerender(chip(3));
   expect(screen.getByText("3 uncommitted").title).toContain("whoever made them");
 });

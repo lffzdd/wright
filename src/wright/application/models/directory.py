@@ -494,7 +494,7 @@ class ModelDirectory:
             for item in self.catalog.models():
                 if item.provider == provider.id:
                     seen.setdefault(item.name.lower(), item.name)
-            for name in provider.manual_models:
+            for name in _manual(provider, "chat"):
                 seen.setdefault(name.lower(), name)
             names = list(seen.values())
 
@@ -610,11 +610,13 @@ class ModelDirectory:
         # Models that do not chat, always as provider/model: chat routing does not list them.
         others: dict[str, list[str]] = {kind: [] for kind in MODEL_KINDS if kind != "chat"}
         for provider in registry.providers:
-            listed = cached_by_provider[provider.id]
-            if listed is None or provider.id in refused_ids or router.state(provider).status != "ready":
+            if provider.id in refused_ids or router.state(provider).status != "ready":
                 continue
+            listed = cached_by_provider[provider.id]
             for kind, refs in others.items():
-                refs.extend(f"{provider.id}/{name}" for name in getattr(listed, kind))
+                found = getattr(listed, kind) if listed is not None else ()
+                names = {name.lower(): name for name in (*found, *_manual(provider, kind))}
+                refs.extend(f"{provider.id}/{name}" for name in names.values())
         return {
             "config": {"path": str(self.providers.store.path()), "error": config_error},
             "problems": problems,
@@ -663,13 +665,22 @@ class ModelDirectory:
         listed = {}
         for provider in registry.providers:
             found = self.cache.load(provider.id)
-            names = (*provider.manual_models, *(found.models if found is not None else ()))
+            names = (*_manual(provider, "chat"), *(found.models if found is not None else ()))
             if names:
                 unique: dict[str, str] = {}
                 for name in names:
                     unique.setdefault(name.lower(), name)
                 listed[provider.id] = tuple(unique.values())
         return listed
+
+
+def _manual(provider: ProviderSpec, kind: str) -> list[str]:
+    """The model names the person added that are of this kind. One Wright cannot place counts as a chat model."""
+    placed = {"embedding", "rerank", "image", "transcription"}
+    return [
+        name for name in provider.manual_models
+        if (found if (found := model_kind(name)) in placed else "chat") == kind
+    ]
 
 
 __all__ = ["ModelDirectory", "context_overrides", "price_book"]

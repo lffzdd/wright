@@ -1,15 +1,17 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../api";
-import type { KnowledgeScopeView, KnowledgeSourceView, KnowledgeStatusView } from "../../../types";
+import { t } from "../../../i18n";
+import type { KnowledgeScopeView, KnowledgeSourceView, KnowledgeStatusView, RuntimeSetting } from "../../../types";
 import { DialogHost } from "../../ui/dialogs";
 import type { SectionContext } from "./entries";
+import { SettingRow } from "./fields";
 import { splitMatches } from "./knowledgeMatches";
 import { KnowledgeSection } from "./KnowledgeSection";
 
 const source = (extra: Partial<KnowledgeSourceView> = {}): KnowledgeSourceView => ({
   id: "setting:docs", kind: "path", name: "docs", path: "/p/docs", folder: true, fetched: null, size: null,
-  state: "ready", reason: "", documents: 4, passages: 9, skipped: [], skipped_count: 0, ...extra,
+  state: "ready", reason: "", documents: 4, passages: 9, skipped_count: 0, ...extra,
 });
 const scope = (sources: KnowledgeSourceView[], job: Partial<KnowledgeScopeView["job"]> = {}): KnowledgeScopeView => ({
   sources, truncated: false, job: { running: false, done: 0, total: 0, error: "", ...job },
@@ -22,11 +24,17 @@ const status = (extra: Partial<KnowledgeStatusView> = {}): KnowledgeStatusView =
 function show({ models = ["sf/BAAI/bge-m3"], values = {} as Record<string, string>, projectId = "p" as string | null } = {}) {
   const save = vi.fn(async () => true);
   const openSection = vi.fn();
+  const field = { save } as never;
+  const item = (key: string) => ({
+    key, value: values[key] ?? "", env_override: false, scopes: ["user"], env: [], project_value: null, user_value: values[key] ?? null,
+    default: "", source: "user", kind: "str", choices: [], description: "",
+  }) as unknown as RuntimeSetting;
   const ctx = {
-    projectId, openSection, field: { save },
+    tr: t, projectId, openSection, field,
+    row: (key: string, extra = {}) => ({ id: key, terms: "", node: <SettingRow item={item(key)} ctx={field} {...extra} /> }),
     runtime: {
-      item: (key: string) => ({ key, value: values[key] ?? "", env_override: false }),
-      view: { models: { providers: [{ id: "sf", name: "SiliconFlow" }], embedding_models: models, rerank_models: [] } },
+      item,
+      view: { models: { providers: [{ id: "sf", name: "SiliconFlow", status: "ready", key_set: true }], models: [], embedding_models: models, rerank_models: [] } },
     },
   } as unknown as SectionContext;
   render(<><KnowledgeSection ctx={ctx} /><DialogHost /></>);
@@ -37,17 +45,42 @@ beforeEach(() => { vi.spyOn(api, "knowledgeIndex").mockResolvedValue(status()); 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("KnowledgeSection", () => {
-  it("shows each source with its state, and why files were left out", async () => {
+  it("shows each source, with its state only when something is wrong", async () => {
     vi.mocked(api.knowledgeIndex).mockResolvedValue(status({ project: scope([
-      source({ skipped: [{ path: "docs/logo.png", reason: "binary" }], skipped_count: 1 }),
+      source({ skipped_count: 1 }),
       source({ id: "upload:scan.pdf", kind: "file", name: "scan.pdf", path: "scan.pdf", folder: false, size: 2_500_000, state: "problem", reason: "no_text" }),
     ]) }));
     show();
-    expect(await screen.findByText("Folder · 4 documents")).toBeTruthy();
-    expect(screen.getByText("PDF · 2.5 MB · copy")).toBeTruthy();
+    expect(await screen.findByText("4 documents")).toBeTruthy();
+    expect(screen.getByText("2.5 MB")).toBeTruthy();
     expect(screen.getByText("No readable text")).toBeTruthy();
-    expect(screen.getByText("1 files left out")).toBeTruthy();
-    expect(screen.getByText("Not a document")).toBeTruthy();
+    expect(document.querySelectorAll(".knowledge-state")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.knowledgeIndex).toHaveBeenCalledTimes(2));
+  });
+
+  it("goes into a folder: its subfolders, a search, and what was left out by reason", async () => {
+    const files = vi.spyOn(api, "knowledgeFiles").mockResolvedValue({
+      documents: [{ path: "a.md", size: 12_000 }, { path: "zh/b.md", size: 900 }, { path: "zh/deep/c.md", size: 900 }],
+      skipped: [{ path: "img/logo.png", reason: "binary" }, { path: "img/tour.mp4", reason: "binary" }, { path: "log.txt", reason: "too_large" }],
+    });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^docs/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^zh/ }));
+    expect(files).toHaveBeenCalledWith("p", "project", "setting:docs");
+    expect(screen.getByText("b.md")).toBeTruthy();
+    expect(screen.queryByText("a.md")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "docs" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a file in docs" }), { target: { value: "c.md" } });
+    expect(screen.getByText("zh/deep/c.md")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Left out/ }));
+    expect(screen.getByText("logo.png")).toBeTruthy();
+    expect(screen.queryByText("log.txt")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Over the size limit/ }));
+    expect(screen.getByText("log.txt")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Documents" }));
+    expect(screen.getByRole("heading", { name: "Documents" })).toBeTruthy();
+    expect(document.querySelector(".sub-crumb")).toBeNull();
   });
 
   it("follows the indexing until it is done", async () => {
@@ -57,7 +90,8 @@ describe("KnowledgeSection", () => {
     show();
     expect(await screen.findByText("Processing documents, 3 of 8")).toBeTruthy();
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(await screen.findByText("Ready")).toBeTruthy();
+    expect(await screen.findByText("You can also drag files in here.")).toBeTruthy();
+    expect(document.querySelector(".knowledge-state")).toBeNull();
     await vi.advanceTimersByTimeAsync(3_000);
     expect(poll).toHaveBeenCalledOnce();
   });
@@ -90,25 +124,30 @@ describe("KnowledgeSection", () => {
   it("has only the documents of all projects when no project is open", async () => {
     vi.mocked(api.knowledgeIndex).mockResolvedValue(status({ project: null }));
     show({ projectId: null });
-    expect(await screen.findByText(/Found in every project of yours/)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Found in every project of yours/ })).toBeTruthy();
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
-  it("turns vectors on with the first model and says where the text goes", async () => {
+  it("adds vectors by choosing a model, as on the Models page, and takes them away again", async () => {
     const { save } = show();
-    fireEvent.click(await screen.findByRole("switch", { name: "Vectors" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Knowledge embedding model" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /BAAI\/bge-m3/ }));
     expect(save).toHaveBeenCalledWith("knowledge.embedding_model", "sf/BAAI/bge-m3", "user");
-    expect(screen.getByRole("switch", { name: "Rerank" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(/Documents and questions are sent to its provider/)).toBeTruthy();
     cleanup();
-    show({ values: { "knowledge.embedding_model": "sf/BAAI/bge-m3" } });
-    expect(await screen.findByText("Documents and questions go to SiliconFlow")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Embedding model/ }).textContent).toContain("bge-m3 · SiliconFlow");
+    const chosen = show({ values: { "knowledge.embedding_model": "sf/BAAI/bge-m3" } });
+    const picker = await screen.findByRole("button", { name: "Knowledge embedding model" });
+    expect(picker.textContent).toContain("BAAI/bge-m3SiliconFlow");
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Not used" }));
+    expect(chosen.save).toHaveBeenCalledWith("knowledge.embedding_model", null, "user");
   });
 
   it("leads to the providers when none has a model for it", async () => {
     const { openSection } = show({ models: [] });
-    fireEvent.click(await screen.findByRole("button", { name: "Add a provider" }));
-    expect(openSection).toHaveBeenCalledWith("models");
+    fireEvent.click(await screen.findByRole("button", { name: "Knowledge rerank model" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Manage providers and models" }));
+    expect(openSection).toHaveBeenCalledWith("models", "providers");
   });
 
   it("tries a search and shows how each passage was found", async () => {

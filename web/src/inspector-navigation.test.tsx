@@ -211,17 +211,16 @@ it("folds the desktop session list from the top bar and with the shortcut, and r
   expect(document.querySelector(".sidebar-backdrop")).toBeNull();
 });
 
-it("opens memory for a history task's workspace and returns to the task from the sidebar", async () => {
+it("opens memory in the settings for a history task's workspace, over the task", async () => {
   const calls = boot(false);
   await screen.findByRole("heading", { name: "Review task" });
   fireEvent.click(screen.getByRole("button", { name: "Memory" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "Memory" })).toBeTruthy();
+  expect(await screen.findByRole("tab", { name: "Memory", selected: true })).toBeTruthy();
   await waitFor(() => expect(calls.some((call) => call.path === "/api/v1/workspaces/p/memory")).toBe(true));
   expect(calls.some((call) => /\/sessions\/[^/]+\/memory/.test(call.path))).toBe(false);
-  expect(screen.queryByRole("button", { name: /Open inspector|Close inspector/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Review task/ }));
-  expect(await screen.findByRole("heading", { name: "Review task" })).toBeTruthy();
-  expect(screen.queryByRole("heading", { level: 1, name: "Memory" })).toBeNull();
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "Settings" }), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("tab", { name: "Memory" })).toBeNull());
+  expect(screen.getByRole("heading", { name: "Review task" })).toBeTruthy();
 });
 
 it("puts a suggestion into the message box with the cursor there, ready to send", async () => {

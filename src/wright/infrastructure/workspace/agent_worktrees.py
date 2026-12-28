@@ -51,10 +51,12 @@ class GitAgentWorktrees:
 
     def create(self, root: Path, name: str) -> ProjectContext:
         top = self._top(root)
-        destination = (wright_home() / "worktrees" / project_id(self._project) / name).resolve()
+        parent = wright_home() / "worktrees" / project_id(self._project)
+        parent.mkdir(parents=True, exist_ok=True)
+        # Only now: resolved while another subagent makes the folder, Windows returns a path that Git refuses.
+        destination = parent.resolve() / name
         if destination.exists():
             raise WorktreeError(f"worktree path already exists: {destination}")
-        destination.parent.mkdir(parents=True, exist_ok=True)
         branch = f"wright/{name}"
         base = _commit_of_everything(top, "What the main conversation had when this subagent started")
         with _CREATING:

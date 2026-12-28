@@ -613,6 +613,16 @@ class RuntimeManager:
             raise RuntimeManagerError(str(exc), status_code=404 if exc.kind == "not_found" else 409) from exc
         return self._open_on(directory, environment=None, model=None, prompt=None, resume=session_id)
 
+    def branches(self, registered_id: str) -> list[dict[str, object]]:
+        return self._directory_for(registered_id).branches()
+
+    def switch_branch(self, registered_id: str, branch: str, *, create: bool = False) -> str:
+        """Give a project checkout another branch; refuses while somebody works there."""
+        try:
+            return self._directory_for(registered_id).switch_branch(branch, create=create)
+        except SessionDirectoryError as exc:
+            raise RuntimeManagerError(str(exc), status_code=409) from exc
+
     def _owning_directory(self, session_id: str) -> SessionDirectory:
         with self._lock:
             handle = self._handles.get(session_id)

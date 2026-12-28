@@ -4,6 +4,7 @@ import { present, useT } from "../../i18n";
 import type { TimelineItem, ViewState } from "../../types";
 import { AssistantMessage, UserMessage } from "../cards/Messages";
 import { splitSentText } from "../session/sentText";
+import { CARD_NOTICES, CommandNotice } from "./CommandNotice";
 import { CompactionDivider } from "./CompactionDivider";
 import { HistoryTurns } from "./HistoryTurns";
 import { LatestPlanContext } from "./latestPlan";
@@ -27,23 +28,29 @@ function stillPassing(state: ViewState): boolean {
   return state.timeline?.at(-1)?.kind !== "status";
 }
 
-/** Keeps a compaction notice only if no later one replaced it, and the last five notices. */
+/** Of these only the last one says something. */
+const REPLACED = new Set(["notice.context_compact", ...CARD_NOTICES]);
+
+/** Leaves out what a later notice of the same kind replaced, and keeps the last five. */
 const visibleNotices = (notices: ViewState["notices"], passing: boolean) => notices
   .filter((notice, index, all) => !PASSING.has(notice.code ?? "") || (passing && index === all.length - 1))
-  .filter((notice, index, all) => notice.code !== "notice.context_compact"
+  .filter((notice, index, all) => !REPLACED.has(notice.code ?? "")
     || !all.slice(index + 1).some((item) => item.code === notice.code))
   .slice(-5);
 
 /** Notices that say the same one after another, as one line with how often it was said. */
 function NoticeList({ state }: { state: ViewState }) {
-  const lines: { id: string; text: string; count: number }[] = [];
+  const lines: { id: string; text: string; count: number; card?: ViewState["notices"][number] }[] = [];
   for (const notice of visibleNotices(state.notices, stillPassing(state))) {
     const text = present(notice.code, notice.params, notice.text);
     const last = lines.at(-1);
-    if (last?.text === text) last.count += 1;
+    if (CARD_NOTICES.has(notice.code ?? "")) lines.push({ id: notice.id, text, count: 1, card: notice });
+    else if (last?.text === text) last.count += 1;
     else lines.push({ id: notice.id, text, count: 1 });
   }
-  return lines.map((line) => <div className="system-notice" role="status" key={line.id}>
+  return lines.map((line) => line.card
+    ? <CommandNotice key={line.id} code={line.card.code ?? ""} params={line.card.params ?? {}} session={state.session} />
+    : <div className="system-notice" role="status" key={line.id}>
     <Info size={13} aria-hidden="true" /><span>{line.text}</span>
     {line.count > 1 && <span className="notice-count">×{line.count}</span>}
   </div>);

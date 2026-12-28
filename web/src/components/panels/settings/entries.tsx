@@ -2,7 +2,6 @@ import type { IconName } from "../../ui/Icon";
 import type { ReactNode } from "react";
 import type { useT } from "../../../i18n";
 import type { McpServerView, RuntimeSetting } from "../../../types";
-import type { MemoryKind } from "../memory/types";
 import type { ThoughtStyle } from "../../../thoughtStyle";
 import type { TurnSteps } from "../../../turnSteps";
 import { SettingRow, type FieldContext } from "./fields";
@@ -29,6 +28,10 @@ export const SECTIONS: SectionId[] = SECTION_GROUPS.flatMap((group) => [...group
  */
 export type Entry = { id: string; terms: string; node: ReactNode; group?: string };
 
+/** The parts of the Models section. */
+export const MODELS_TABS = ["roles", "providers", "options"] as const;
+export type ModelsTab = typeof MODELS_TABS[number];
+
 export type PreferencePatch = {
   theme?: "dark" | "light" | "system"; inspector_open?: boolean; interface_language?: string; thought_style?: ThoughtStyle;
   turn_steps?: TurnSteps;
@@ -38,12 +41,11 @@ export type SectionContext = {
   tr: ReturnType<typeof useT>;
   projectId: string | null;
   configurationApplied: () => void;
-  onOpenMemory?: (kind: MemoryKind) => void;
+  openSession?: (id: string) => void;
   onOpenSkills?: () => void;
-  openSection: (section: SectionId) => void;
+  openSection: (section: SectionId, tab?: ModelsTab) => void;
+  modelsTab: ModelsTab;
   searching: boolean;
-  /** Nothing was connected when Settings opened: providers come before the roles their models take. */
-  providersFirst: boolean;
   runtime: RuntimeSettingsState;
   /** Runs one write and reports it in the page header. */
   run: Run;

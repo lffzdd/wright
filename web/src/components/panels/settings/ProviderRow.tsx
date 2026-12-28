@@ -5,7 +5,8 @@ import type { CatalogModelInfo, ProviderStatus } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
 import { Switch, Tag } from "../capability";
 import type { SectionContext } from "./entries";
-import { MODEL_ROLES, resolveCatalogModel } from "./modelCatalog";
+import { KIND_ROLES } from "./kindModels";
+import { CHAT_ROLES, resolveCatalogModel } from "./modelCatalog";
 import { ProviderDetails } from "./ProviderDetails";
 import { isModelOn, type Availability } from "./ProviderModels";
 import { providerBrand } from "./providerBrand";
@@ -94,8 +95,9 @@ export function ProviderRow({ provider, models, ctx, actions, availability, init
 
 function assignedRoles(ctx: SectionContext, providerId: string): string[] {
   const view = ctx.runtime.view;
+  const roles = new Set([...CHAT_ROLES, ...Object.values(KIND_ROLES).flat()]);
   return (view?.settings ?? []).flatMap((setting) => {
-    if (!MODEL_ROLES.includes(setting.key)) return [];
+    if (!roles.has(setting.key)) return [];
     const value = display(setting.value);
     const model = resolveCatalogModel(view?.models, value);
     if (model ? model.provider === providerId : value.startsWith(`${providerId}/`)) {

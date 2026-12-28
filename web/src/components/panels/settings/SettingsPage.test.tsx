@@ -387,6 +387,12 @@ describe("SettingsPage models", () => {
     return row;
   };
 
+  /** The Models section at its list of providers. */
+  const openProviders = async () => {
+    openSection("Models");
+    fireEvent.click(await screen.findByRole("tab", { name: "Providers" }));
+  };
+
   it("shows a refused key with where it comes from, and lists every provider in one list", async () => {
     const refused = provider({
       id: "openai", name: "OpenAI", base_url: "https://api.openai.com/v1", sign_in: "chatgpt", status: "key_refused",
@@ -406,20 +412,57 @@ describe("SettingsPage models", () => {
     expect(screen.getByText("Alibaba Qwen")).toBeTruthy();
   });
 
-  it.each([["needs_key", true], ["ready", false]] as const)("lists providers %s before the roles: %s", async (status, first) => {
-    const models = { ...overview, providers: overview.providers.map((item) => ({ ...item, status })) };
+  it.each([["needs_key", "Providers"], ["ready", "Assignment"]] as const)("opens with providers %s at %s", async (state, tab) => {
+    const models = { ...overview, providers: overview.providers.map((item) => ({ ...item, status: state })) };
     stubServer({ settings: [view({}, models)] });
     page();
     openSection("Models");
-    const providers = await screen.findByRole("button", { name: /Add provider/ });
-    const role = screen.getByText("Main model");
-    expect(Boolean(providers.compareDocumentPosition(role) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(first);
+    expect((await screen.findByRole("tab", { name: tab })).getAttribute("aria-selected")).toBe("true");
+    expect(Boolean(screen.queryByRole("button", { name: /Add provider/ }))).toBe(tab === "Providers");
+    expect(Boolean(screen.queryByText("Main model"))).toBe(tab === "Assignment");
+  });
+
+  it("puts every use of a model on one tab, and leads from each to the providers", async () => {
+    const extra = ["images.model", "voice.model", "knowledge.embedding_model", "knowledge.rerank_model", "memory.embedding_model"];
+    const shown = view({}, overview);
+    stubServer({ settings: [{ ...shown, settings: [...shown.settings, ...extra.map((key) => setting(key))] }] });
+    page();
+    openSection("Models");
+    await screen.findByRole("button", { name: "Main model" });
+    for (const name of ["Image model", "Speech model", "Knowledge rerank model", "Memory embedding model"]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Knowledge embedding model" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Manage providers and models" }));
+    expect(await screen.findByRole("button", { name: /Add provider/ })).toBeTruthy();
+  });
+
+  it("lists a provider's models of every kind, and sets what each is used for", async () => {
+    const models: ModelOverview = { ...overview, embedding_models: ["anthropic/embed-1", "openai/other"], image_models: ["anthropic/draw-1"] };
+    const shown = view({}, models);
+    const roles = [setting("knowledge.embedding_model", { value: "anthropic/embed-1" }), setting("memory.embedding_model"), setting("images.model")];
+    const calls = stubServer({ settings: [{ ...shown, settings: [...shown.settings, ...roles] }] });
+    page();
+    await openProviders();
+    await screen.findByText("Anthropic");
+    const card = within(openRow("Anthropic"));
+    expect(card.getAllByRole("radio").map((chip) => chip.textContent)).toEqual(["All", "Chat", "Image", "Embedding"]);
+    fireEvent.click(card.getByRole("radio", { name: "Embedding" }));
+    expect(card.queryByText("draw-1")).toBeNull();
+    expect(card.queryByRole("button", { name: "Disable all" })).toBeNull();
+    expect(card.getByText("Knowledge embedding model")).toBeTruthy();
+    fireEvent.click(card.getByRole("button", { name: "Use embed-1 for…" }));
+    expect(screen.getByRole("menuitemradio", { name: "Knowledge embedding model" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Memory embedding model" }));
+    await vi.waitFor(() => expect(settingWrites(calls)).toEqual([
+      { scope: "user", key: "memory.embedding_model", value: "anthropic/embed-1" },
+    ]));
   });
 
   it("shows provider readiness and saves a key, then fetches that provider's models", async () => {
     const calls = stubServer({ secrets: [secrets(), secrets({ OPENAI_API_KEY: "file" })] });
     page();
-    openSection("Models");
+    await openProviders();
     expect(await screen.findByText("Ready")).toBeTruthy();
     expect(within(openRow("Anthropic")).getByText(/12 models listed/)).toBeTruthy();
     const openai = openRow("OpenAI");
@@ -440,7 +483,7 @@ describe("SettingsPage models", () => {
   it("signs in with ChatGPT from the OpenAI provider and fetches its models", async () => {
     const calls = stubServer();
     page();
-    openSection("Models");
+    await openProviders();
     await screen.findByText("OpenAI");
     openRow("OpenAI");
     fireEvent.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
@@ -452,7 +495,7 @@ describe("SettingsPage models", () => {
   it("adds a provider from a template", async () => {
     const calls = stubServer();
     page();
-    openSection("Models");
+    await openProviders();
     fireEvent.click(await screen.findByRole("button", { name: "Add provider" }));
     fireEvent.click(screen.getByRole("button", { name: "Provider" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /OpenRouter/ }));
@@ -467,7 +510,7 @@ describe("SettingsPage models", () => {
   it("adds a custom endpoint and sets the endpoint Qwen needs", async () => {
     const calls = stubServer();
     page();
-    openSection("Models");
+    await openProviders();
     await screen.findByText("Alibaba Qwen");
     const endpoint = within(openRow("Alibaba Qwen")).getByLabelText("Endpoint of Alibaba Qwen");
     fireEvent.change(endpoint, { target: { value: "https://ws.aliyuncs.com/compatible-mode/v1" } });
@@ -516,7 +559,7 @@ describe("SettingsPage models", () => {
     ] };
     const calls = stubServer({ settings: [view({}, models)] });
     page();
-    openSection("Models");
+    await openProviders();
     await screen.findByText("Anthropic");
     const card = within(openRow("Anthropic"));
     expect(card.queryByRole("switch", { name: /gpt-4o/ })).toBeNull();
@@ -535,7 +578,7 @@ describe("SettingsPage models", () => {
   it("reports a refresh error returned with HTTP 200", async () => {
     stubServer({ refreshError: "401 from provider" });
     page();
-    openSection("Models");
+    await openProviders();
     await screen.findByText("Anthropic");
     fireEvent.click(within(openRow("Anthropic")).getByRole("button", { name: "Check again" }));
     expect(await screen.findByText("401 from provider")).toBeTruthy();
@@ -719,7 +762,7 @@ describe("SettingsPage tools", () => {
     openSection("Tools");
     fireEvent.click(await screen.findByRole("switch", { name: "Turn lint on or off" }));
     openSection("MCP servers");
-    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add manually" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "docs" } });
     fireEvent.change(screen.getByLabelText("Command and arguments, one per line"), { target: { value: "npx\ndocs" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -850,6 +893,7 @@ describe("SettingsPage memory", () => {
     const calls = stubServer({ settings: [view(), view({ "memory.enabled": { value: false, user_value: false, source: "user" } })] });
     page();
     openSection("Memory");
+    fireEvent.click(await screen.findByRole("tab", { name: "Options" }));
     fireEvent.click(await screen.findByRole("switch", { name: "Recall related things on its own" }));
     await vi.waitFor(() => expect(settingWrites(calls)).toEqual([{ scope: "user", key: "memory.recall", value: false }]));
     expect(await screen.findByText(/Memory is off/)).toBeTruthy();
@@ -941,6 +985,7 @@ it("toggles an MCP server persistently without a live session and renders model 
   const { container } = page();
 
   openSection("Models");
+  fireEvent.click(await screen.findByRole("tab", { name: "Providers" }));
   fireEvent.click(await screen.findByRole("button", { name: /Anthropic/ }));
   expect(screen.getByLabelText("Vision")).toBeTruthy();
   expect(screen.getByLabelText("Tool use")).toBeTruthy();
@@ -1015,6 +1060,7 @@ it("reverts a provider endpoint edit on Escape without saving or closing Setting
   const onClose = vi.fn();
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId={null} onClose={onClose} />);
   openSection("Models");
+  fireEvent.click(await screen.findByRole("tab", { name: "Providers" }));
   fireEvent.click(await screen.findByRole("button", { name: /Anthropic/ }));
   const input = await screen.findByLabelText("Endpoint of Anthropic") as HTMLInputElement;
   fireEvent.change(input, { target: { value: "https://partial.invalid" } });

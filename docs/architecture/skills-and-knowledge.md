@@ -195,7 +195,8 @@ rerank 模型给的相关度；它没打分的候选排在后面。失败时和�
 那部分文档里排名。
 
 **设置页和命令行。** 都经 `KnowledgeLibrary` 添加、移除、重建和试搜。每个来源显示状态和
-原因，文件夹另列没有加入的文件。命令是 `wright knowledge`。
+原因，文件夹里有哪些文档、哪些文件没有加入，由 `GET …/knowledge/sources/files` 单独读取，
+因为列表很长，而状态在建索引时每秒读一次。命令是 `wright knowledge`。
 
 **权限。** 一律声明 `internal_read`，不需要审批。选择嵌入或重排模型时，页面写明内容会
 发给哪家厂商，这个选择就是同意；每次检索再问一遍没有新信息。因为它们不是
@@ -239,7 +240,9 @@ project_safe，克隆来的仓库做不了这个选择。
 
 - `infrastructure/config/plugin_list.py` 管 `~/.wright/plugins/installed.json`；`storage/plugins.py` 负责下载、安装和 `PluginLibrary`；`storage/plugin_files.py` 读文件夹。
 - 插件市场由 `storage/marketplaces.py` 管：名单在 `plugins/marketplaces.json`（没有这个文件时只有官方市场），每个市场的仓库整份存在 `plugins/marketplaces/<名称>`，因为列表常常自带插件。读列表不联网；超过一天由页面或命令触发更新，更新失败就继续用旧的。官方市场另外下载安装次数，只用来排序。
-- 从市场安装时用本地这份列表；更新插件时，列表超过 60 秒就先更新。列表里的文字和链接由别人写，只取需要的几种值，网站链接只收 `https://`。官方市场的名称只能由官方仓库使用。
+- 从市场安装时用本地这份列表；更新插件时，列表超过 60 秒就先更新。列表里的文字和链接由别人写，只取需要的几种值，网站链接只收 `https://`。知名市场的名称（`_WELL_KNOWN`）只能由对应的仓库使用。清单指向某个仓库时，那个仓库就是插件本身，不再读它自己的清单，否则列出自己的仓库会没完没了。
+- 也读 Codex 的清单（`.agents/plugins/marketplace.json`，插件文件夹写成 `{"source": "local"}`）和 `.codex-plugin/plugin.json`。Codex 的清单只有名称，介绍从插件自己的文件里取。
+- 清单不说明插件带了什么。自带的插件读列表时直接看；放在别的仓库的，由页面在它们显示出来时请求（`POST …/marketplaces/{name}/parts`），只下载 `*.md` 和 `*.json`（稀疏检出），结果按清单条目和提交记在 `<名称>.parts.json`。查不到就不显示，不猜。预览用同样的办法，安装时才下载全部文件。
 - 安装前先下载读一遍（`POST /settings/plugins/preview`，不安装），页面据此列出内容、要运行的程序和不能用的部分。直接点“安装”时，有要运行的程序或有不能用的部分就先问。
 - 技能和子 Agent 以 `插件:名称` 出现，MCP 服务器以 `插件-名称` 出现，所以不会替换用户自己写的。
 - 只有插件文件用宽松的读法（缺名称、描述里有冒号、Claude Code 的工具名）。放宽的只是写法：工具范围看不懂（如 `disallowedTools`）或一个工具都不剩时，子 Agent 不能启动，不会得到更多工具。

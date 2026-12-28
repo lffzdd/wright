@@ -16,7 +16,9 @@ Drop files or folders on the page, or use **Add**:
 
 **This project** holds documents found only in the open project. Its `docs` folder and `README.md` are there by themselves. **All projects** holds documents that every project of yours finds.
 
-PDF, Word (`.docx`), HTML, Markdown, code and other plain text can be read. A scanned PDF needs a text layer. Spreadsheets, slides and old `.doc` files are not supported yet. A source that cannot be used says why, and so does each file that was left out of a folder.
+PDF, Word (`.docx`), HTML, Markdown, code and other plain text can be read. A scanned PDF needs a text layer. Spreadsheets, slides and old `.doc` files are not supported yet. A source that cannot be used says why.
+
+Click a folder to see which documents it brings in. **Left out** lists the other files by reason.
 
 ## Choose how it searches
 
@@ -24,7 +26,7 @@ PDF, Word (`.docx`), HTML, Markdown, code and other plain text can be read. A sc
 - **Vectors** also find passages that say the same in other words. Your documents and questions are sent to the provider of the model.
 - **Rerank** puts the most relevant results first. Your questions and the passages found are sent to its provider.
 
-Vectors and rerank are off until you turn them on, and after that Wright does not ask before each search. They need a provider that has such models, such as SiliconFlow; add one in **Settings › Models**.
+Vectors and rerank are off until you choose a model for them, here or in **Settings › Models › Assignment**, and after that Wright does not ask before each search. They need a provider that has such models, such as SiliconFlow; add one in **Settings › Models › Providers**.
 
 **Try a search** at the bottom of the page shows what the agent would find, and how each passage was found.
 
