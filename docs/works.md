@@ -25,6 +25,12 @@ When something is not as you want it, say so in the conversation, such as "from 
 
 Something meant for once, such as "this one in English", gets no card. Who you are and what you want from every agent belongs in memory, which takes the **Memory** block. Wright itself has no instructions, so in its conversations such wishes go into memory too.
 
+## Use several at once
+
+A work that cannot touch your files starts at any time. It does not wait for other conversations in the same directory, and they do not wait for it. That is every work without the blocks **Change files**, **Run commands**, **Push and review** and **Subagents**, such as the ready-made one that answers questions. With **MCP** it depends on the servers: remote ones make no difference, while one that runs on this computer may change files, so the work still waits.
+
+Works that can change files take turns in a directory, so that they do not spoil each other's work. When the first one needs an answer from you, the waiting conversation has a **Go there** button. To have them change files at the same time, give each conversation a [worktree](worktrees.md) of its own.
+
 ## Look in some documents only
 
 Add the **Knowledge base** block and click it to choose which documents it looks in. With none chosen it looks in all of them, also those added later. If the chosen ones are removed later, it does not turn to others. You can add documents there too. See [Knowledge base](knowledge.md) for more.

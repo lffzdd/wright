@@ -56,7 +56,7 @@ import { ContextRing } from "./components/session/ContextRing";
 import { ArchivedSessions } from "./components/session/ArchivedSessions";
 import { SessionRail } from "./components/session/SessionRail";
 import { GoneNotice } from "./components/composer/GoneNotice";
-import { sessionTitle, titleOf } from "./components/session/session";
+import { holderOf, sessionTitle } from "./components/session/session";
 import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
 import { DialogHost } from "./components/ui/dialogs";
 import { Toasts } from "./components/ui/Toasts";
@@ -309,7 +309,7 @@ export default function App() {
           <Timeline
             key={state.session.session_id}
             state={state}
-            quoteScope="main" restoreScroll={ui.restoreSession} queuedBehind={titleOf(sessions, state.session.queue_name, tr)}
+            quoteScope="main" restoreScroll={ui.restoreSession} queuedBehind={holderOf(sessions, state.session, openSession, tr)}
             followSeq={submitSeq}
             revealCall={focus.callFocus?.sessionId === state.session.session_id ? focus.callFocus : null}
             messageActions={actions.messageActions && { ...actions.messageActions, modelSettings: () => openSettings("models") }}

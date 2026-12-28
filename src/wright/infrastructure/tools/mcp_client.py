@@ -39,6 +39,7 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from ...core.lazy_import import lazy_module
 from ...core.logger import get_logger
@@ -104,6 +105,9 @@ def _http_client(headers: dict[str, str] | None = None, timeout: Any = None, aut
         headers=headers, auth=auth, timeout=timeout or httpx.Timeout(30.0, read=300.0), follow_redirects=True,
         limits=httpx.Limits(max_keepalive_connections=0),
     )
+
+
+_THIS_MACHINE = frozenset({None, "", "localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"})
 
 
 @dataclass
@@ -607,6 +611,12 @@ class McpManager:
                 raise McpServerError("closed", "the session is closing")
 
     # ---- 状态与控制 ---------------------------------------------------------
+
+    def may_change_files(self) -> bool:
+        """有没有 server 可能改项目里的文件:在本机运行的说不准,连远端的碰不到。还没同意的也算,随时可能同意。"""
+        return any(
+            not cfg.url or urlsplit(cfg.url).hostname in _THIS_MACHINE for cfg in self.configs if not cfg.problem
+        )
 
     def servers(self) -> list[dict[str, Any]]:
         """每个已配置 server 的状态、工具名、失败原因(文字和代码)。

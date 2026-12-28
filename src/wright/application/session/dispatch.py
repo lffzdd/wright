@@ -21,7 +21,7 @@ from ...domain.model.session.goal import GoalError, parse_goal_command
 from ...domain.model.session.quotes import with_quotes
 from ...domain.model.session.side import is_side_session
 from ...domain.model.session.user_command import typed_command
-from ..composition.job_runner import launch_job_run
+from ..composition.job_runner import launch_job_run, run_leaves_files_alone
 from ..composition.runtime import WrightRuntime
 from ..composition.settings import settings_service
 from ..execution.directory import (
@@ -450,6 +450,19 @@ def _publish_turn_terminal(
         rt.publisher.publish("turn.failed", payload, turn_id=identity)
 
 
+def _goes_beside(rt: WrightRuntime) -> bool:
+    """Whether the agent cannot change files with what it is put together from now."""
+    tools = getattr(rt, "session_tools", None)
+    if tools is None:
+        return False
+    try:
+        rt.agent.refresh_tools()
+        return tools.go_beside()
+    except Exception:  # the turn meets it again and reports it
+        logger.warning("could not tell whether a turn needs its directory", exc_info=True)
+        return False
+
+
 def _run_turn(
     rt: WrightRuntime,
     work: Callable[[], object],
@@ -459,7 +472,7 @@ def _run_turn(
 ) -> None:
     """Run one turn of the root agent, whether a person or an event started it.
 
-    It holds the directory meanwhile, can be stopped, and tells every interface
+    It holds the directory meanwhile unless it cannot change files, can be stopped, and tells every interface
     when it starts and how it ends. ``opening`` says what started it.
     """
     session_state = rt.session_state
@@ -472,8 +485,8 @@ def _run_turn(
             unprepared = exc
     first_message = len(session_state.message_records)
     turn_id = f"{session_state.session_id}:{first_message}"
-    # A side conversation works beside whatever has the directory.
-    beside = is_side_session(session_state.session_id)
+    # Such work runs at the same time as whatever has the directory.
+    beside = is_side_session(session_state.session_id) or _goes_beside(rt)
     coordinator = None if beside else getattr(rt, "directory_coordinator", None)
     lease = None
     token = None
@@ -523,6 +536,8 @@ def _run_turn(
             reset_directory_work(token)
         if lease is not None:
             lease.release()
+        if (tools := getattr(rt, "session_tools", None)) is not None:
+            tools.turn_ended()
         # Before the event: a client that reads the session on seeing "idle"
         # would otherwise be told "running", and no later event corrects it.
         rt.agent_idle.set()
@@ -714,7 +729,11 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
             return False
         coordinator = getattr(rt, "directory_coordinator", None)
         lease = None
-        if coordinator is not None:
+        tools = getattr(rt, "session_tools", None)
+        beside = tools is not None and run_leaves_files_alone(
+            services.durable_store, str(payload), tools.every_base_tool, tools.manager,
+        )
+        if coordinator is not None and not beside:
             try:
                 lease = coordinator.acquire(
                     rt.project_context.execution_root,

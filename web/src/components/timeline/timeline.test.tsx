@@ -987,13 +987,19 @@ it("says whom a queued turn waits for, by code when there is one", () => {
   const queued = (payload: Record<string, unknown>) => emit(fresh(), "session.status_changed", {
     session_id: "session", execution: "queued", queue_reason: "raw reason", ...payload,
   });
+  const open = vi.fn();
+  const behind = (needsYou: boolean) => ({ title: "Tidy the page", needsYou, open });
   const { container, rerender } = render(transcript(queued({
     queue_code: "queue.session_elsewhere", queue_name: "other", queue_pid: "12",
   })));
   const line = () => container.querySelector(".queue-reason")?.textContent;
   expect(line()).toContain("“other” in another Wright (process 12) is working in this directory");
-  rerender(<Timeline state={queued({ queue_code: "queue.session", queue_name: "2f8de6" })} queuedBehind="Tidy the page" />);
+  rerender(<Timeline state={queued({ queue_code: "queue.session", queue_name: "2f8de6" })} queuedBehind={behind(false)} />);
   expect(line()).toContain("“Tidy the page” is working in this directory");
+  rerender(<Timeline state={queued({ queue_code: "queue.session", queue_name: "2f8de6" })} queuedBehind={behind(true)} />);
+  expect(line()).toContain("“Tidy the page” has this directory and needs an answer from you");
+  fireEvent.click(screen.getByRole("button", { name: "Go there" }));
+  expect(open).toHaveBeenCalledOnce();
   expect(container.textContent).not.toContain("No execution yet");
   rerender(transcript(queued({})));
   expect(line()).toContain("raw reason");

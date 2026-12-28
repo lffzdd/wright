@@ -11,6 +11,7 @@ import { RevealCallContext, type RevealCall } from "./StepGroup";
 import { SubagentContext, useSubagentView } from "./subagentIndex";
 import { useEntrance, useStickyScroll } from "./timelineHooks";
 import { useRevealCall } from "./useRevealCall";
+import type { QueueHolder } from "./QueueReason";
 import { Transcript } from "./Transcript";
 import { dropMessageEdit } from "../cards/messageEdit";
 import { OfferContext, openOffer } from "./offer";
@@ -61,7 +62,7 @@ export function Timeline({
 }: {
   state: ViewState;
   /** The title of the session that this one waits for. */
-  queuedBehind?: string;
+  queuedBehind?: QueueHolder;
   restoreScroll?: boolean;
   /** Which conversation it is; text selected in it can be quoted. */
   quoteScope?: QuoteSource;

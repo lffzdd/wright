@@ -29,6 +29,7 @@ from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
 from ...domain.model.work import WorkError
 from ...infrastructure.storage.project_instructions import ProjectInstructions
+from ...infrastructure.tools.mcp_client import McpManager
 from ..agent import (
     Agent,
     AgentBackgroundRuntime,
@@ -54,7 +55,7 @@ from ..session_runtime.publisher import open_session_events
 from ..tool_execution.capabilities import assemble_tool_capabilities
 from .auto_review import auto_reviewer
 from .memory_assembly import unattended_egress_guard
-from .session_tools import tools_of
+from .session_tools import leaves_files_alone, tools_of
 from .settings import command_limits, load_settings
 from .stores import run_conversations
 from .work_agents import WorkAgents, fitted_works, instructions_with
@@ -255,6 +256,17 @@ def _keep_conversation(session: Session, name: str, error: str) -> None:
         store.keep_newest(RUN_CONVERSATIONS_KEPT)
     except Exception:
         logger.warning("could not keep the conversation of run %s", session.session_id, exc_info=True)
+
+
+def run_leaves_files_alone(execution: RunExecution, run_id: str, tools: Sequence[Tool], manager: McpManager) -> bool:
+    """Whether a run is done by a work that cannot change files, and so need not wait for the directory."""
+    try:
+        work = works_store().get(str(execution.get_run(run_id).run_config.get("work") or ""))
+    except Exception:  # also without a work; the launch reports what is wrong with one
+        return False
+    if work.blocks is None or work.works:
+        return False
+    return leaves_files_alone(tools_of(tools, work.blocks, work.knowledge), work.blocks, manager)
 
 
 def launch_job_run(

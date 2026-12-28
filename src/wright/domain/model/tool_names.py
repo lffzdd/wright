@@ -65,6 +65,19 @@ AGENT_WORK_TOOLS = frozenset({SPAWN_AGENT, MESSAGE_AGENT, MERGE_AGENT})
 # The tools that change one file, which their ``file`` argument names.
 FILE_CHANGE_TOOLS = frozenset({EDIT, WRITE, NOTEBOOK_EDIT})
 
+# The tools that leave the files of the project alone, whatever they are asked. A new tool belongs here only
+# when that is certain: an agent with none but these works beside others in the same directory.
+FILE_SAFE_TOOLS = frozenset({
+    "ask_user", "browser_act", "browser_eval", BROWSER_OPEN, "browser_read", "browser_screenshot", CALL_TOOL,
+    CODE_LOOKUP, "commitment_create", "commitment_update", GENERATE_IMAGE, "glob", "grep", "http_request",
+    KNOWLEDGE_SEARCH, "load_skill", LIST, "memory_forget", "memory_read", "memory_search", "memory_space",
+    "memory_update", "memory_write", READ, REPORT_FINDINGS, SUGGEST_BLOCKS, SUGGEST_INSTRUCTIONS, TOOL_SEARCH,
+    "update_plan", WEB_FETCH, "web_search",
+    # They only plan work. What is planned waits for the directory itself, as far as it needs it.
+    "cancel_schedule", "cancel_schedule_run", "create_schedule", "get_schedule", "get_schedule_run",
+    "list_schedule_runs", "list_schedules", "manage_loop", "pause_schedule", "resume_schedule", "wait_schedule_run",
+})
+
 
 def names_tool(chosen: str, tool_name: str) -> bool:
     """Whether a rule or switch for ``chosen`` holds for this tool: what is said of edit holds for notebooks too."""
@@ -96,6 +109,7 @@ __all__ = [
     "CREATE_PULL_REQUEST",
     "EDIT",
     "FILE_CHANGE_TOOLS",
+    "FILE_SAFE_TOOLS",
     "GENERATE_IMAGE",
     "GIT_PUSH",
     "KNOWLEDGE_SEARCH",

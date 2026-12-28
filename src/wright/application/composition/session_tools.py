@@ -27,6 +27,7 @@ from ...domain.model.mcp import MCP_TOOL_PREFIX
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import (
+    FILE_SAFE_TOOLS,
     GENERATE_IMAGE,
     KNOWLEDGE_SEARCH,
     NOTEBOOK_EDIT,
@@ -63,6 +64,19 @@ def tools_of(tools: Sequence[Tool], blocks: Collection[str], knowledge: Sequence
     if BACKGROUND in blocks:
         return kept
     return [foreground_shell_tool(tool) if tool.name == SHELL else tool for tool in kept]
+
+
+def leaves_files_alone(tools: Sequence[Tool], blocks: Collection[str], manager: McpManager) -> bool:
+    """Whether an agent with these cannot change the files it works among, so it need not wait for its directory.
+
+    Its MCP servers count by what they are and not by their tools, which may still be on their way.
+    Subagents have tools of their own, so whoever starts some waits.
+    """
+    own = [tool for tool in tools if block_of(tool.name) != MCP]
+    return (
+        AGENTS not in blocks and all(tool.name in FILE_SAFE_TOOLS for tool in own)
+        and not (MCP in blocks and manager.may_change_files())
+    )
 
 
 def prepare_blocks(
@@ -116,6 +130,8 @@ class SessionTools:
         self._fit_works()
         self._render: RenderPrompt = lambda prepared: ""
         self._active: frozenset[str] = frozenset()
+        # In a turn that runs beside others in the directory.
+        self._beside = False
         self.prepared = self._assemble()
 
     @staticmethod
@@ -152,8 +168,21 @@ class SessionTools:
                 pass
         return from_snapshot(kept)
 
+    def go_beside(self) -> bool:
+        """Whether the next turn can run beside others in the directory. It then keeps to that until ``turn_ended``."""
+        self._beside = leaves_files_alone(self.prepared.tools, self._active, self.manager)
+        return self._beside
+
+    def turn_ended(self) -> None:
+        self._beside = False
+
     def changed(self, *, new_turn: bool = False) -> PreparedTools | None:
         """``new_turn``: other blocks are taken up too. They stay the same within a turn."""
+        if self._beside:
+            # It did not wait for the directory, so nothing may come in that has to.
+            new_turn = False
+            if MCP in self._active and self.manager.may_change_files():
+                return None
         fresh = self.manager.changed_tools()
         if fresh is not None:
             current = [tool for tool in self.deferred(fresh) if tool.name not in self._disabled]
@@ -237,4 +266,4 @@ class SessionTools:
         ]
 
 
-__all__ = ["SessionTools", "prepare_blocks", "seen_mcp_tools", "tools_of"]
+__all__ = ["SessionTools", "leaves_files_alone", "prepare_blocks", "seen_mcp_tools", "tools_of"]

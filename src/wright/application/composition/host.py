@@ -42,7 +42,7 @@ from ..execution.directory import (
 from ..execution.services import RuntimeServices
 from ..permission.service import PermissionService
 from ..scheduling.scheduler import JobScheduler
-from .job_runner import launch_job_run
+from .job_runner import launch_job_run, run_leaves_files_alone
 
 logger = get_logger(__name__)
 
@@ -322,6 +322,9 @@ class ApplicationHost:
         scheduler: JobScheduler,
         coordinator: DirectoryExecutionCoordinator,
     ) -> None:
+        if run_leaves_files_alone(self._stores[scheduler.session_id], run_id, self.every_tool, self.mcp_manager):
+            self._launch(run_id, scheduler)
+            return
         try:
             lease = coordinator.acquire(
                 self.workspace_dir,
