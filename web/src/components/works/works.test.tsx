@@ -4,6 +4,7 @@ import { api } from "../../api";
 import type { DraftPolicy } from "../../app/useDrafts";
 import { useWorks } from "../../app/useWorks";
 import type { KnowledgeStatusView, Work } from "../../types";
+import { DialogHost } from "../ui/dialogs";
 import { SharedWorkView } from "./SharedWorkView";
 import { InstructionsBrick, StartersEditor } from "./WorkCard";
 import { fromBoard, WorkBricksContext } from "./workBricks";
@@ -101,7 +102,7 @@ it("lists when a work starts by itself, and adds a time for it", async () => {
     { id: "b", name: "Other", status: "active", trigger: every, run_config: {} },
   ]);
   const create = vi.spyOn(api, "createSchedule").mockResolvedValue({});
-  render(<WorkSchedules work={review} projectId="p" onError={vi.fn()} />);
+  render(<WorkSchedules work={review} projectId="p" openSession={vi.fn()} onError={vi.fn()} />);
   expect(await screen.findByText("Friday")).toBeTruthy();
   expect(screen.queryByText("Other")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Add a time" }));
@@ -144,7 +145,7 @@ it("lists the works used last when there are many, in their usual order", () => 
 it("keeps a work to the documents picked for it", async () => {
   const source = { id: "setting:docs", name: "docs", path: "/p/docs" };
   const scope = { sources: [source], truncated: false, job: {} };
-  vi.spyOn(api, "knowledgeStatus").mockResolvedValue(
+  vi.spyOn(api, "knowledgeIndex").mockResolvedValue(
     { project: scope, everywhere: { ...scope, sources: [] } } as unknown as KnowledgeStatusView);
   const choose = vi.fn();
   const shown = (chosen: string[]) => <WorkBricksContext value={{ works: [], open: vi.fn(), sources: { chosen, choose, projectId: "p" } }}>
@@ -158,4 +159,40 @@ it("keeps a work to the documents picked for it", async () => {
   expect(screen.getByText("1 more from other projects")).toBeTruthy();
   fireEvent.click(all);
   expect(choose).toHaveBeenLastCalledWith([]);
+});
+
+it("takes up documents that are added where some are picked", async () => {
+  const scope = (...ids: string[]) => ({
+    sources: ids.map((id) => ({ id, name: id, path: id })), truncated: false, job: {},
+  });
+  const status = (...ids: string[]) => (
+    { project: scope(...ids), everywhere: scope() }) as unknown as KnowledgeStatusView;
+  vi.spyOn(api, "knowledgeIndex").mockResolvedValue(status("docs", "notes"));
+  vi.spyOn(api, "addKnowledge").mockResolvedValue(status("docs", "notes", "prices"));
+  const choose = vi.fn();
+  render(<WorkBricksContext value={{ works: [], open: vi.fn(), sources: { chosen: ["project:docs"], choose, projectId: "p" } }}>
+    <WorkSources /><DialogHost /></WorkBricksContext>);
+  fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Add a web page…" }));
+  fireEvent.change(await screen.findByPlaceholderText("https://"), { target: { value: "https://example.com" } });
+  fireEvent.submit(screen.getByPlaceholderText("https://"));
+  await waitFor(() => expect(choose).toHaveBeenCalledWith(["project:docs", "project:prices"]));
+});
+
+it("runs a schedule of the work at once and shows how it went", async () => {
+  const trigger = { type: "interval", every_seconds: 3600 };
+  vi.spyOn(api, "projectSchedules").mockResolvedValue([
+    { id: "a", name: "Friday", status: "active", trigger, run_config: { work: "review" } },
+  ]);
+  const act = vi.spyOn(api, "scheduleAction").mockResolvedValue({});
+  vi.spyOn(api, "scheduleRuns").mockResolvedValue([{ id: "r", status: "completed", result: "**All** good", openable: true }]);
+  vi.spyOn(api, "openRun").mockResolvedValue({ session_id: "s" } as Awaited<ReturnType<typeof api.openRun>>);
+  const open = vi.fn(async () => undefined);
+  render(<WorkSchedules work={review} projectId="p" openSession={open} onError={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "More for Friday" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Run now" }));
+  expect((await screen.findByText("All")).tagName).toBe("STRONG");
+  expect(act).toHaveBeenCalledWith("p", "a", "run", undefined);
+  fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith("s"));
 });

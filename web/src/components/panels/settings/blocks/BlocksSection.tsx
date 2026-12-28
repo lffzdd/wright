@@ -94,8 +94,10 @@ export function BlocksSection({ blocks, openSection, head, looseOnly = false }: 
     lit={lit} disabled={disabled} onToggle={toggle} onOpen={setOpened} onGrab={begin} openSection={openSection} />;
   return <div className="blocks">
     <div className="blocks-top">
-      <BlocksTotal view={view} next={next} />
-      <UsageBar view={view} next={next} lit={lit} onPick={pick} onPoint={setPointed} />
+      <div className="blocks-weight">
+        <BlocksTotal view={view} next={next} />
+        <UsageBar view={view} next={next} lit={lit} onPick={pick} onPoint={setPointed} />
+      </div>
       <BlockBoard ref={board} view={view} on={on} drag={drag} lit={lit} fresh={fresh} disabled={disabled} head={head}
         onGrab={begin}
         onOpen={setOpened} onPick={pick} onRemove={(id) => toggle(id, false)} onPoint={setPointed} />

@@ -13,13 +13,13 @@ Click the plus beside **Works** in the sidebar and choose **Put together a new o
 - **Blocks**: drag one onto the board to add it, and off the board to remove it. The number above is what every request holds.
 - **Other works it can call on**: add other works, and it hands them the parts that are their kind of work.
 - **Ways to begin**: texts on its front page that one click puts into the message box.
-- **Starts by itself**: it begins at a set time, while Wright is open.
+- **Starts by itself**: it begins at a set time, while Wright is open. The menu of each one runs it at once and shows how each run went.
 
 A work cannot loosen permissions or the sandbox. Those are the same for every work.
 
 ## Look in some documents only
 
-Add the **Knowledge base** block and click it to choose which documents it looks in. With none chosen it looks in all of them, also those added later. If the chosen ones are removed later, it does not turn to others. See [Knowledge base](knowledge.md) for adding documents.
+Add the **Knowledge base** block and click it to choose which documents it looks in. With none chosen it looks in all of them, also those added later. If the chosen ones are removed later, it does not turn to others. You can add documents there too. See [Knowledge base](knowledge.md) for more.
 
 ## In the terminal
 

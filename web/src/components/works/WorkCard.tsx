@@ -75,7 +75,8 @@ function StarterRow({ row, onChange, onRemove }: {
   const title = useDraftText(row.title, (text) => onChange({ title: text }));
   const prompt = useDraftText(row.prompt, (text) => onChange({ prompt: text }));
   return <div className="work-starter">
-    <input {...title} aria-label={tr("web.work.starter_title")} placeholder={tr("web.work.starter_title")} maxLength={80} />
+    <input {...title} aria-label={tr("web.work.starter_title")} placeholder={tr("web.work.starter_title")}
+      maxLength={80} autoFocus={!row.title && !row.prompt} />
     <input {...prompt} aria-label={tr("web.work.starter_prompt")} placeholder={tr("web.work.starter_prompt")} maxLength={4_000} />
     <button type="button" className="icon-button" aria-label={tr("web.work.starter_remove")}
       data-tip={tr("web.work.starter_remove")} onClick={onRemove}><X size={13} /></button>

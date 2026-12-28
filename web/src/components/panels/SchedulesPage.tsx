@@ -4,6 +4,7 @@ import { confirmDialog } from "../ui/dialogs";
 import { shortTime } from "../inspector/Inspector";
 import { CapabilityPage, EmptyState, Row, Switch, Tag } from "./capability";
 import { describeTrigger, type Trigger } from "./trigger";
+import { RunList } from "./RunList";
 import { ScheduleForm, workOfSchedule } from "./ScheduleForm";
 import { WorkIcon } from "../works/WorkIcon";
 import { DEFAULT_WORK } from "../../app/useWorks";
@@ -11,14 +12,6 @@ import type { Work } from "../../types";
 import { PageNotice, noteOf, preview, stamp, type Notice } from "./shared";
 import { api } from "../../api";
 import { useT } from "../../i18n";
-
-
-function runTone(status: string): "ok" | "danger" | "accent" | "neutral" {
-  if (status === "completed") return "ok";
-  if (status === "failed") return "danger";
-  if (status === "running" || status === "dispatched" || status === "queued" || status === "waiting_retry") return "accent";
-  return "neutral";
-}
 
 const REFRESH_MS = 5_000;
 
@@ -139,20 +132,8 @@ export function SchedulesPage({ projectId, works, openSession, onChanged }: {
             "separator",
             { label: tr("web.panel.delete"), danger: true, disabled: busy, onSelect: () => { act(id, "delete", title).catch(() => undefined); } },
           ]}>
-          {history?.id === id && <ul className="run-list" aria-label={tr("web.panel.history")}>
-            {history.runs.length ? history.runs.map((run) => {
-              const runStatus = String(run.status ?? "");
-              const at = stamp(run.started_at) ?? stamp(run.created_at);
-              const outcome = String(run.result || run.error || "");
-              return <li key={String(run.id ?? run.run_id)}>
-                <Tag tone={runTone(runStatus)}>{tr(`web.panel.run_status.${runStatus}`)}</Tag>
-                {at && <span className="cap-row-time">{shortTime(at)}</span>}
-                {Boolean(run.openable) && <button type="button" className="button run-open"
-                  onClick={() => { openRun(String(run.id)).catch(() => undefined); }}>{tr("web.panel.open_run")}</button>}
-                {outcome && <p className="run-outcome">{outcome}</p>}
-              </li>;
-            }) : <li className="empty-small">{tr("web.panel.no_runs")}</li>}
-          </ul>}
+          {history?.id === id && <RunList runs={history.runs}
+            onOpen={(run) => { openRun(run).catch(() => undefined); }} />}
         </Row>;
       })}</ul> : form === undefined && notice.tone !== "busy" && <EmptyState icon={<Clock size={22} />} title={tr("web.panel.no_schedules")}>{tr("web.panel.schedules_hint")}</EmptyState>}
     </div>}

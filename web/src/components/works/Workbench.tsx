@@ -29,12 +29,13 @@ export type WorkbenchHost = {
   railToggle: ReactNode;
   openSection: (section: SectionId) => void;
   onStart: (id: string) => void;
+  openSession: (sessionId: string) => Promise<void>;
   onError: (error: unknown) => void;
 };
 
 /** Where a work is put together: what it is made of on the left, a conversation with it on the right. */
 export function Workbench({
-  works, drafts, settings, defaultModel, railToggle, openSection, onStart, onError,
+  works, drafts, settings, defaultModel, railToggle, openSection, onStart, openSession, onError,
 }: WorkbenchHost) {
   const tr = useT();
   const work = works.find(works.editing) ?? works.works[0];
@@ -77,9 +78,10 @@ export function Workbench({
           <BlocksSection blocks={blocks} openSection={openSection} head={head} looseOnly />
         </WorkBricksContext>
         {own && <StartersEditor work={work} save={save} />}
-        {own && <WorkSchedules work={work} projectId={settings.projectId} onError={onError} />}
+        {own && <WorkSchedules work={work} projectId={settings.projectId}
+          openSession={openSession} onError={onError} />}
       </div>
-      <TryPane work={work} works={works} drafts={drafts} settings={settings} model={work.model || defaultModel} />
+      <TryPane work={work} drafts={drafts} settings={settings} model={work.model || defaultModel} />
     </div>
   </main>;
 }

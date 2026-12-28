@@ -9,10 +9,10 @@ export type Page = "skills" | "schedules" | "workbench";
 export function MainPage({ page, railToggle, sessionTitle, projectId, onBack, onChanged, openSession, bench }: {
   page: Page; railToggle: ReactNode; sessionTitle?: string; projectId: string | null;
   onBack: () => void; onChanged: () => void; openSession: (id: string) => Promise<void>;
-  bench: Omit<WorkbenchHost, "railToggle">;
+  bench: Omit<WorkbenchHost, "railToggle" | "openSession">;
 }) {
   if (page === "workbench") {
-    return <Workbench key={bench.works.editing} railToggle={railToggle} {...bench} />;
+    return <Workbench key={bench.works.editing} railToggle={railToggle} openSession={openSession} {...bench} />;
   }
   return <main className="conversation capability-main">
     <CapabilityTopbar railToggle={railToggle} sessionTitle={sessionTitle} onBack={onBack} />
