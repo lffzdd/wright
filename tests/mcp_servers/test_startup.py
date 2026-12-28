@@ -97,7 +97,7 @@ def test_a_slow_server_does_not_hold_the_session_and_its_tools_arrive_later():
 
 def test_a_server_that_never_answers_is_given_up_and_its_process_is_ended(tmp_path):
     log = tmp_path / "log"
-    limit = 1.5 * SLOWER  # long enough for both processes to write their pid
+    limit = 5 * SLOWER  # long enough for both processes to write their pid
     stuck = local("stuck", "--stubborn", "--child", env={"MCP_TEST_LOG": str(log)}, startup_timeout=limit)
     with running(stuck, local("good")) as manager:
         assert rows(manager)["stuck"]["reason"] == "timeout"

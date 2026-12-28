@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -115,7 +116,8 @@ class Project(Setup):
         while True:
             for path in (self.root / "home").rglob(f"{session_id}.json"):
                 if path.parent.name == "live":
-                    return json.loads(path.read_text())
+                    with suppress(FileNotFoundError):  # it is gone for a moment while the owner changes
+                        return json.loads(path.read_text())
             assert time.monotonic() < deadline, "nobody owns the session"
             time.sleep(0.05)
 
