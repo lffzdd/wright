@@ -30,3 +30,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/*.whl --verify-tag --title "Wright ${GITHUB_REF_NAME#v}" --notes-file notes.md
+
+  desktop:
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop.yml
+    with:
+      release: ${{ github.ref_name }}
+    secrets: inherit

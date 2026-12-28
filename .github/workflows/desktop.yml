@@ -1,0 +1,88 @@
+name: Desktop
+
+# Packages the desktop app for each system and tries the packaged app. A release also gets its installers.
+on:
+  pull_request:
+    paths: ["desktop/**", ".github/workflows/desktop.yml", "pyproject.toml", "uv.lock"]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        description: The tag of the release that the installers are added to
+        type: string
+        default: ""
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: macos-15, arches: arm64, app: "release/mac-arm64/Wright.app/Contents/MacOS/Wright" }
+          - { system: windows-latest, arches: x64, app: "release/win-unpacked/Wright.exe" }
+          - { system: ubuntu-24.04, arches: x64, app: "release/linux-unpacked/wright-desktop", display: "xvfb-run -a" }
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: npm ci && node node_modules/electron/install.js && uv sync --frozen
+      - name: Types and unit tests
+        run: npx tsc && npm test
+      - name: Package
+        env:
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE || secrets.WINDOWS_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE_PASSWORD || secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: npm run dist -- ${{ matrix.arches }}
+      - name: Try the packaged app
+        env:
+          WRIGHT_DESKTOP_APP: ${{ github.workspace }}/desktop/${{ matrix.app }}
+          WRIGHT_DESKTOP_SHOTS: ${{ github.workspace }}/desktop/shots
+        run: mkdir -p shots && ${{ matrix.display }} npx vitest run --config vitest.e2e.config.ts
+      - name: Install it as a person would, and start it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process -Wait (Get-ChildItem release/*.exe).FullName -ArgumentList "/S"
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Wright.exe | Select-Object -First 1
+          $python = Get-ChildItem $app.Directory -Recurse -Filter python.exe | Select-Object -First 1
+          & $python.FullName -I -m wright.main --version
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Wright-${{ runner.os }}
+          path: |
+            desktop/release/Wright-*
+            desktop/shots/*.png
+          retention-days: 5
+          compression-level: 0
+      - name: Add to the release
+        if: inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: gh release upload "$TAG" release/Wright-* release/latest*.yml --clobber --repo "$GITHUB_REPOSITORY"
