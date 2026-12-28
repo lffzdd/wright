@@ -8,6 +8,7 @@ from ...common.errors import coded
 from ...domain.gateway.credentials import CredentialError
 from ...domain.model.voice import respell, vocabulary
 from ...infrastructure.llm.speech_api import SpeechError, SpeechModel, write_down
+from ...infrastructure.runtime.microphone import open_microphone
 from ..models.directory import ModelDirectory
 from ..workspace.git_status import changed_files, current_branch
 from .settings import model_directory, settings_service
@@ -41,4 +42,4 @@ def spoken_text(project_root: Path | None, audio: bytes, *, workspace: Path | No
     return respell(write_down(model, audio, words), words)
 
 
-__all__ = ["chosen_speech_model", "spoken_text"]
+__all__ = ["chosen_speech_model", "open_microphone", "spoken_text"]

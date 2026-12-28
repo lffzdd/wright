@@ -156,6 +156,22 @@ nearest one its error names, if the shape is close; a picture is never stretched
 
 A sign-in does not do: OpenAI refuses image requests made with a ChatGPT plan.
 
+## Voice
+
+`voice.model` names the model that writes down recordings, for the page (`POST /api/v1/voice`)
+and for the terminals (`interfaces/dictation.py`). `speech_api.py` sends them as 16 kHz mono WAV
+of up to five minutes, in the request format of the endpoint's host.
+
+`domain/model/voice.py` collects the names a project is likely to need. Models that take hints
+get them; SiliconFlow ignores hints, so `respell` also joins what came back as separate words
+("use reducer") when the letters are exactly those of a known name. It never guesses.
+
+A terminal does not say when a key is let go. `TalkKey` takes fast repeats for a held key and a
+single later press for the end.
+
+Recordings are not stored. The requests are not in the usage ledger: providers do not report
+what they cost, and a request of unknown cost would hold up a monthly budget.
+
 ## Reasoning effort
 
 The levels are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`; each model

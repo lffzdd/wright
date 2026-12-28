@@ -15,6 +15,7 @@
 - [Web 控制台与会话](web-console.md)
 - [用浏览器查看和操作页面](browser.md)
 - [生成和修改图片](images.md)
+- [语音输入](voice.md)
 - [工作树与变更](worktrees.md)
 - [管理记忆](memory.md)
 - [记忆如何工作](how-memory-works.md)
