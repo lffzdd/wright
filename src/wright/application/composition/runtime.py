@@ -135,7 +135,7 @@ from .settings import (
     write_disabled_skills,
 )
 from .stores import agent_worktrees
-from .toolset import main_agent_tools, shared_tools
+from .toolset import has_browser, main_agent_tools, shared_tools
 
 logger = get_logger(__name__)
 # RAGChain's embedder and reranker call SiliconFlow, so its key comes from that provider.
@@ -762,7 +762,7 @@ def assemble_runtime(
                 ),
                 UserBrowser(UserBrowserEngine, partial(permissions.site_rule, session_state)),
             )
-            if config.mode != "general" and sys.platform != "win32" else None
+            if has_browser(config.mode) else None
         ),
     )
     opened.runtime_resources = runtime_resources

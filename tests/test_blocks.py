@@ -231,6 +231,14 @@ def test_the_settings_page_weighs_the_same_blocks_without_a_session(project, ope
     assert ours["preset"] == "all" and "knowledge" not in ours["on"]
 
 
+def test_a_system_without_the_browser_shows_no_cost_for_it(project, monkeypatch):
+    monkeypatch.setattr("wright.application.composition.blocks.has_browser", lambda mode: False)
+    view = BlockSettings(project[0]).describe()
+    browser = next(row for row in view["blocks"] if row["id"] == "browser")
+    assert browser["needs"] == "system" and browser["tokens"] == 0
+    assert "browser" not in view["on"] and view["preset"] == "all"
+
+
 def test_a_choice_is_saved_and_turns_on_the_blocks_own_switch(project):
     root, settings = project
     settings(memory={"enabled": False})

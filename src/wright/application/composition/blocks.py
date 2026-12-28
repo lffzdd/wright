@@ -38,7 +38,7 @@ from .block_costs import describe_blocks
 from .images import image_tool
 from .session_tools import SessionTools, prepare_blocks, seen_mcp_tools
 from .settings import mcp_config_service, settings_service, skill_switches
-from .toolset import main_agent_tools, shared_tools
+from .toolset import has_browser, main_agent_tools, shared_tools
 
 _DEFAULT_ON = {spec.key: spec.default for spec in SETTING_SPECS}
 
@@ -82,6 +82,8 @@ class BlockSettings:
         servers = self._has_servers()
         for row in view["blocks"]:
             row["locked"] = self._locked(row["switch"])
+            if row["id"] == "browser" and not has_browser("coding"):
+                row["needs"] = "system"
             if row["id"] == MCP and servers and row["needs"]:
                 # What they cost shows once a session has connected them.
                 row.update(needs="", unmeasured=True)
@@ -147,7 +149,7 @@ class BlockSettings:
         ]
         return main_agent_tools(
             build_agent_tools(None, shared, depth=0, max_depth=1, enable_scheduling=True),
-            mode="coding", disabled=settings.tools.disabled, browser=object(), memory=None, skills=skills,
+            mode="coding", disabled=settings.tools.disabled, browser=object() if has_browser("coding") else None, memory=None, skills=skills,
         )
 
     def _has_servers(self) -> bool:

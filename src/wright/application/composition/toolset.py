@@ -5,6 +5,7 @@ A session is assembled from this list, and the settings page weighs the same one
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Collection, Iterable
 from pathlib import Path
 
@@ -30,6 +31,11 @@ from .capabilities import optional_code_lookup
 from .memory_assembly import memory_tools
 
 GENERAL = "general"
+
+
+def has_browser(mode: str) -> bool:
+    """Whether a session of this kind gets a browser on this system."""
+    return mode != GENERAL and sys.platform != "win32"
 
 
 def shared_tools(mode: str, settings: WrightSettings, workspace_dir: Path, image_tool: Tool) -> list[Tool]:
@@ -63,4 +69,4 @@ def main_agent_tools(
     return [tool for tool in tools if tool.name not in disabled]
 
 
-__all__ = ["main_agent_tools", "shared_tools"]
+__all__ = ["has_browser", "main_agent_tools", "shared_tools"]
