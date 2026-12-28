@@ -119,7 +119,7 @@ def test_a_document_gets_the_script_before_its_own_and_only_the_console_may_fram
     assert ask(base, "/__wright/picker.js")[1] == b"picker()"
 
 
-@pytest.mark.parametrize("page", [b"<p>no head</p>", b"", b"<!-- a --><!DOCTYPE html>\n<html><p>x", b"x" * 100_000])
+@pytest.mark.parametrize("page", [b"<p>no head</p>", b"", b"<!-- a --><!DOCTYPE html>\n<html><p>x", b"x" * 100_000], ids=["no head", "empty", "comment first", "long"])
 def test_a_document_without_a_head_is_whole_too(servers, proxies, page):
     site = servers(index=(200, {**HTML, "Content-Encoding": "gzip"}, gzip.compress(page)))
     response, body = ask(proxies.base(site.origin, "127.0.0.1"), "/", **FRAME)
