@@ -175,7 +175,8 @@ def _cmd_help(_text: str, rt: WrightRuntime) -> None:
     lines = ["Commands:"]
     for command in SLASH_COMMANDS.values():
         lines.append(f"  {command.usage:<24} {command.description}")
-    _notice(rt, "\n".join(lines))
+    commands = "\n".join(lines[1:])
+    _notice(rt, "\n".join(lines), code="notice.help", commands=commands)
 
 
 def _cmd_status(_text: str, rt: WrightRuntime) -> None:
@@ -191,6 +192,8 @@ def _cmd_status(_text: str, rt: WrightRuntime) -> None:
                 f"{usage.completion_tokens:,} out  ·  {usage.total_tokens:,} total"
             ),
         )),
+        code="notice.status", session=session.session_id, directory=session.workspace_dir,
+        sent=usage.prompt_tokens, received=usage.completion_tokens, total=usage.total_tokens,
     )
 
 

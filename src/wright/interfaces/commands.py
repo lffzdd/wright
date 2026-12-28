@@ -416,7 +416,9 @@ def _status_text(summary: dict[str, Any], subagents: list[Any]) -> str:
         ("control.status.mode", mode_name(str(summary.get("interaction_mode") or ""))),
         ("control.status.subagents", len(subagents) or None),
     ]
-    return "\n".join(t("control.status.row", name=t(name), value=value) for name, value in rows if value)
+    shown = [(t(name), str(value)) for name, value in rows if value]
+    width = max(cell_len(name) for name, _ in shown) + 2
+    return "\n".join(f"{set_cell_size(name, width)}{value}" for name, value in shown)
 
 
 def mode_name(mode: str) -> str:
