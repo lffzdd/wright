@@ -1,4 +1,4 @@
-import type { useT } from "../../../i18n";
+import { getLocale, type useT } from "../../../i18n";
 import type { Space } from "./types";
 
 type Tr = ReturnType<typeof useT>;
@@ -28,7 +28,7 @@ export function relativeTime(tr: Tr, iso: string, now = Date.now()): string {
   if (diff < 3_600_000) return tr("web.memory.time.minutes", { count: Math.floor(diff / 60_000) });
   if (diff < DAY) return tr("web.memory.time.hours", { count: Math.floor(diff / 3_600_000) });
   if (diff < 7 * DAY) return tr("web.memory.time.days", { count: Math.floor(diff / DAY) });
-  return new Date(at).toLocaleDateString(undefined, { year: new Date(at).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric", month: "short", day: "numeric" });
+  return new Date(at).toLocaleDateString(getLocale(), { year: new Date(at).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric", month: "short", day: "numeric" });
 }
 
 /** The day heading an episode or change is grouped under. */
@@ -39,7 +39,7 @@ export function dayHeading(tr: Tr, iso: string, now = new Date()): string {
   const days = Math.round((start(now) - start(at)) / DAY);
   if (days === 0) return tr("web.memory.time.today");
   if (days === 1) return tr("web.memory.time.yesterday");
-  return at.toLocaleDateString(undefined, { year: at.getFullYear() === now.getFullYear() ? undefined : "numeric", month: "long", day: "numeric", weekday: "short" });
+  return at.toLocaleDateString(getLocale(), { year: at.getFullYear() === now.getFullYear() ? undefined : "numeric", month: "long", day: "numeric", weekday: "short" });
 }
 
 export type DueState = { tone: "danger" | "warning" | "neutral"; text: string; days: number };

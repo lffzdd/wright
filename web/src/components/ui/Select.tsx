@@ -20,7 +20,7 @@ export type SelectOption = { value: string; label: string; hint?: string; icon?:
 export function Select({
   value, options = [], onChange, ariaLabel, labelledBy, title, disabled = false,
   className = "", wide = false, placeholder, actions = [], menuHeader, menuHeaderAction, menuFooter,
-  align = "start", placement = "auto", matchWidth = false, menuItems, valueLabel, leading,
+  align = "start", placement = "auto", matchWidth = false, menuItems, valueLabel, valueSuffix, leading,
 }: {
   value: string;
   options?: SelectOption[];
@@ -42,6 +42,8 @@ export function Select({
   /** Full menu rows (e.g. grouped models). When set, `options` is only used for the trigger fallback. */
   menuItems?: MenuEntry[];
   valueLabel?: string;
+  /** Shown in full after the value, which gives way when there is little room. */
+  valueSuffix?: string;
   leading?: ReactNode;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -76,6 +78,7 @@ export function Select({
     >
       {leading ?? (current?.icon ? <span className="select-icon ic" aria-hidden="true">{current.icon}</span> : null)}
       <span className="select-value">{shown}</span>
+      {valueSuffix && <span className="select-suffix">{valueSuffix}</span>}
       <Icon name="chevDown" className="select-caret" size={14} />
     </button>
     {anchor && <MenuPopover

@@ -244,7 +244,6 @@ export function Composer({
   const modelRow = resolveCatalogModel(modelOverview, currentModel);
   const modelTitle = modelRow ? `${modelRow.providerName} · ${modelRow.ref}` : currentModel;
   const level = effort && effort.current !== "default" ? tr(`web.setting.choice.llm.reasoning_effort.${effort.current}`) : "";
-  const modelLabel = [modelRow?.name ?? currentModel, level].filter(Boolean).join(" · ");
   let placeholderKey = "web.message_placeholder";
   if (waitingQuestion) placeholderKey = "web.queue_while_question_placeholder";
   else if (running) placeholderKey = "web.queue_placeholder";
@@ -349,7 +348,8 @@ export function Composer({
         actions={onPermissionPanel && ["separator", { label: tr("web.permissions.open_panel"), onSelect: onPermissionPanel }]} />}
       {executionMode === "host" && <span className="composer-host pill" title={tr("web.execution.host_help")}><ShieldWarning size={13} weight="fill" aria-hidden="true" /><span className="composer-host-label">{tr("web.execution_short.host")}</span></span>}
       {onModel && <Select className="select composer-pill pill select-model" ariaLabel={tr("web.model")} value={currentModel}
-        valueLabel={modelLabel || tr("web.model_choose")} title={modelTitle}
+        valueLabel={modelRow?.name || currentModel || tr("web.model_choose")} valueSuffix={level}
+        title={[modelTitle, level].filter(Boolean).join(" · ")}
         leading={modelTriggerLeading(modelOverview, currentModel)}
         placement="above" wide menuHeader={tr("web.model_menu_h")} menuItems={modelMenuItems} onChange={onModel}
         menuHeaderAction={onManageModels && { label: tr("web.settings.manage_models"), icon: <GearSix size={14} />, onSelect: onManageModels }}

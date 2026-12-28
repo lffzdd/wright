@@ -109,6 +109,7 @@
 .select-trigger { display: inline-flex; align-items: center; gap: 6px; min-width: 0; border-radius: 7px; text-align: left; cursor: pointer; }
 .select-trigger .select-icon { flex: none; display: grid; place-items: center; color: inherit; }
 .select-trigger .select-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-trigger .select-suffix { flex: none; color: var(--text-muted); white-space: nowrap; }
 .composer-pill.select-trigger[aria-expanded="true"] .select-caret { transform: none; }
 .select-trigger[aria-expanded="true"] .select-caret { transform: rotate(180deg); }
 .select-trigger:disabled { opacity: 0.55; cursor: not-allowed; }
