@@ -75,7 +75,7 @@ def launch(args: argparse.Namespace) -> None:
         try:
             from .interfaces.web.server import run_web
         except ImportError as exc:
-            raise SystemExit(t("cli.web_missing")) from exc
+            raise SystemExit(t("cli.web_missing", reason=exc)) from exc
         run_web(args)
         return
     if args.ui == "headless":
