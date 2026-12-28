@@ -333,6 +333,13 @@ def _commands(contents: PluginContents) -> list[str]:
     return [skill.id for skill in contents.skills if skill.meta.path is None or skill.meta.path.name != "SKILL.md"]
 
 
+def _about(contents: PluginContents) -> dict[str, str]:
+    """What the skills, commands and subagents of a plugin are for, in its own words."""
+    told = {skill.id: skill.meta.description for skill in contents.skills}
+    told.update({entry.name: entry.definition.description for entry in contents.agents if entry.definition is not None})
+    return {name: " ".join(text.split())[:300] for name, text in told.items() if text.strip()}
+
+
 def _with_manifest(entry: dict[str, Any], folder: Path | None) -> dict[str, Any]:
     """The lists of Codex only name their plugins; what they are is in the plugins' own files."""
     if folder is None or entry.get("description"):
@@ -371,6 +378,7 @@ def _view(plugin: InstalledPlugin, contents: PluginContents, runs: tuple[str, ..
         "source": plugin.source, "commit": plugin.commit, "ref": plugin.ref,
         "skills": [skill.id for skill in contents.skills], "commands": _commands(contents),
         "agents": [entry.name for entry in contents.agents if entry.definition is not None],
+        "about": _about(contents),
         "mcp_servers": list(contents.mcp_servers), "language_servers": [server.name for server in contents.language_servers],
         "programs": list(runs), "unsupported_hooks": list(contents.unsupported_hooks),
         "problems": [*contents.problems, *_idle_servers(contents)],

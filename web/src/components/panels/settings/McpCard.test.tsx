@@ -58,7 +58,8 @@ describe("the MCP page", () => {
     card([], [plugin({ name: "context7", mcp_servers: ["context7"], programs: ["MCP server context7: https://mcp.context7.com/mcp"] })]);
     screen.getByText("From the plugin context7");
     fireEvent.click(screen.getByRole("tab", { name: /Browse/ }));
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "From a plugin" }).disabled).toBe(true);
+    expect(screen.getByText("From a plugin")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add Context7" })).toBeNull();
   });
 
   it("lists the registry apart from the well-known ones", async () => {

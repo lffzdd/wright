@@ -76,6 +76,7 @@ def test_a_plugin_is_looked_at_then_installed(client, market, name):
     source = market()
     client.post(MARKETS, json={"source": source})
     seen = client.post(f"{URL}/preview", json={"source": source, "name": name}).json()["plugin"]
+    assert seen["about"] == {f"{name}:notes": "Write release notes"}
     assert seen["skills"] == [f"{name}:notes"] and client.get(URL).json() == {"plugins": []}
     assert client.post(URL, json={"source": source, "name": name}).json()["status"] == "installed"
     assert {row["name"]: row["installed"] for row in _named(client)["plugins"]}[name] is True

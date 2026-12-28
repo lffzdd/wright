@@ -978,6 +978,8 @@ export type PluginRow = {
   skills: string[]; agents: string[]; mcp_servers: string[]; language_servers: string[];
   /** Those of the skills that are commands. */
   commands: string[];
+  /** What each skill, command and subagent is for, by its name. */
+  about: Record<string, string>;
   programs: string[]; unsupported_hooks: string[]; problems: string[];
 };
 /** How many of each kind a plugin has; kinds it has none of are left out. */
