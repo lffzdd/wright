@@ -269,8 +269,8 @@
 .knowledge h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .knowledge .settings-problem { white-space: pre-line; overflow-wrap: anywhere; }
 .knowledge-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
-.knowledge-head .help-button, .knowledge-step .help-button { margin-left: -6px; }
-.knowledge-head .spacer, .knowledge-step .spacer { flex: 1; }
+.knowledge-head .help-button { margin-left: -6px; }
+.knowledge-head .spacer { flex: 1; }
 .knowledge-list { margin-top: 11px; overflow: hidden; border: 1px solid var(--border); border-radius: 11px; }
 .knowledge-sources.drag .knowledge-list { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .knowledge-list ul { margin: 0; padding: 0; list-style: none; }
@@ -298,15 +298,7 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .knowledge-foot { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; }
 .knowledge-foot > .hint { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .knowledge-foot > button { flex: none; font-size: 12.5px; }
-.knowledge-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 11px; }
-.knowledge-step {
-  position: relative; display: flex; flex-direction: column; gap: 8px; padding: 13px; border: 1px solid var(--border); border-radius: 11px;
-}
-.knowledge-step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
-.knowledge-step-head b { font-size: 13.5px; font-weight: 600; }
-.settings .knowledge-step .select-trigger.field-select { width: 100%; }
-.knowledge-step > .text-button { align-self: flex-start; padding: 0; color: var(--accent); font-size: 12px; }
-.knowledge-goes { display: flex; align-items: flex-start; gap: 5px; color: var(--text-3); font-size: 12px; line-height: 1.45; }
+.knowledge-methods > .settings-panel { margin-top: 11px; }
 .knowledge-try form { display: flex; gap: 8px; margin-top: 11px; }
 .settings .knowledge-try input { flex: 1; min-width: 0; }
 .knowledge-files > .search-box { margin-bottom: 12px; }
@@ -333,12 +325,10 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
   color: var(--text-2); font-size: 12.5px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere;
 }
 .knowledge-hits mark { padding: 0 1px; border-radius: 3px; background: var(--accent-soft); color: inherit; }
-@media (max-width: 720px) {
-  .knowledge-steps { grid-template-columns: 1fr; }
-}
 
 .skill-files-open { margin-top: 8px; }
 /* ── Model providers: Loom's provider list. A summary row opens to labelled rows and a model list ── */
+.settings-section > .cap-tabs { margin: 0 0 6px; }
 .prov-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px 0; font-size: 12.5px; color: var(--text-3); }
 .provider-list { list-style: none; margin: 0; padding: 0 0 6px; display: flex; flex-direction: column; gap: 8px; }
 .prov-row { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elev); transition: border-color .15s, box-shadow .2s; }
@@ -435,8 +425,11 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .prov-models-actions .text-button { font-size: 12px; padding: 2px 6px; }
 .prov-models-actions .text-button:disabled { opacity: 0.45; cursor: default; }
 .prov-models { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev); }
-.prov-model { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 48px 92px 22px; align-items: center; gap: 12px; padding: 9px 10px 9px 12px; transition: background .12s; }
-.prov-model.no-remove { grid-template-columns: auto minmax(0, 1fr) auto 48px 92px; padding-right: 12px; }
+.prov-model { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 48px 92px 28px 22px; align-items: center; gap: 12px; padding: 9px 10px 9px 12px; transition: background .12s; }
+.prov-model.no-remove { grid-template-columns: auto minmax(0, 1fr) auto 48px 92px 28px; padding-right: 8px; }
+.prov-model.other { grid-template-columns: minmax(0, 1fr) auto 28px 22px; min-height: 52px; }
+.prov-model.other.no-remove { grid-template-columns: minmax(0, 1fr) auto 28px; }
+.prov-models-section > .filter-chips { margin: 0 0 8px; }
 .prov-model:first-child { border-radius: 9px 9px 0 0; }
 .prov-model:last-child { border-radius: 0 0 9px 9px; }
 .prov-model:only-child { border-radius: 9px; }
@@ -927,8 +920,8 @@ html.dark .swatch { --c: var(--cd); }
   .prov-chips, .mr-caps, .prov-model-ctx { display: none; }
   .prov-kv, .provider-form-grid, .rule-form-grid { grid-template-columns: minmax(0, 1fr); }
   .prov-kv-hint { grid-column: 1; margin-top: 0; }
-  .prov-model { grid-template-columns: auto minmax(0, 1fr) auto 22px; }
-  .prov-model.no-remove { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .prov-model:not(.other) { grid-template-columns: auto minmax(0, 1fr) auto 28px 22px; }
+  .prov-model.no-remove:not(.other) { grid-template-columns: auto minmax(0, 1fr) auto 28px; }
   .ustats { grid-template-columns: minmax(0, 1fr); }
   .settings .prov-models-search input { width: 120px; }
 }

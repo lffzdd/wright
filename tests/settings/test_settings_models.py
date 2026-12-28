@@ -138,6 +138,21 @@ def test_embedding_and_rerank_models_are_kept_apart_from_chat_models(tmp_path):
     assert directory.router(LlmSettings()).route("gw/bge-m3-embedding").model == "bge-m3-embedding"
 
 
+def test_manual_models_are_listed_by_what_they_are_for(tmp_path):
+    directory = _directory(tmp_path, {"GW_API_KEY": "sk-gw"}, _Lister(["chat-1", "bge-m3"]))
+    directory.providers.add({"id": "gw", "name": "GW", "base_url": "https://gw.example/v1"})
+    names = ["my-chat", "Text-Embedding-9", "BGE-M3", "gpt-image-9"]
+    directory.update_provider("gw", {"manual_models": names})
+    # Before the first list is fetched, too.
+    assert directory.overview(LlmSettings(), {})["image_models"] == ["gw/gpt-image-9"]
+    directory.refresh("gw")
+    view = directory.overview(LlmSettings(), {})
+    assert {item["name"] for item in view["models"] if item["provider"] == "gw"} == {"chat-1", "my-chat"}
+    assert view["image_models"] == ["gw/gpt-image-9"]
+    assert sorted(ref.lower() for ref in view["embedding_models"]) == ["gw/bge-m3", "gw/text-embedding-9"]
+    assert "gw/gpt-image-9" not in directory.choices(LlmSettings())
+
+
 def test_manual_models_survive_refresh_without_overriding_picker_settings(tmp_path):
     directory = _directory(tmp_path, {"ANTHROPIC_API_KEY": "test"}, _Lister(["claude-fetched"]))
     ref = "anthropic/custom-claude"

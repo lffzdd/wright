@@ -13,7 +13,7 @@ import { choiceLabel, SettingRow, TextSetting } from "./fields";
 import { HelpTip } from "../../ui/Drawer";
 import { MemoryHelp } from "../memory/MemoryHelp";
 import { KnowledgeSection } from "./KnowledgeSection";
-import { memoryByMeaning } from "./MemoryByMeaning";
+import { kindModelEntry } from "./kindModels";
 import { MemorySection } from "../memory/MemorySection";
 import { modelRoleEntry } from "./ModelsSection";
 import { EDITOR_IDS, EditorLogo, editorLabel, isEditorId } from "../../code/editorMeta";
@@ -202,7 +202,7 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
     ...(memoryOn || ctx.searching ? [
       ctx.row("memory.auto_extract", { showHint: false }, "memory"),
       ctx.row("memory.recall", { showHint: false }, "memory"),
-      memoryByMeaning(ctx),
+      kindModelEntry(ctx, "memory.embedding_model", "memory"),
       // A search finds this one in Models.
       !ctx.searching && modelRoleEntry(ctx, "llm.memory_model", "memory"),
     ] : []),
@@ -219,7 +219,10 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
 
 export function knowledgeEntries(ctx: SectionContext): Entry[] {
   if (ctx.searching) {
-    return present(["enabled", "paths", "embedding_model", "rerank_model"].map((name) => ctx.row(`knowledge.${name}`)));
+    return present([
+      ctx.row("knowledge.enabled"), ctx.row("knowledge.paths"),
+      kindModelEntry(ctx, "knowledge.embedding_model"), kindModelEntry(ctx, "knowledge.rerank_model"),
+    ]);
   }
   if (!ctx.runtime.item("knowledge.enabled")?.value) return [note("knowledge-off", ctx.tr("web.settings.knowledge_off"))];
   return [{ id: "knowledge", terms: "", node: <KnowledgeSection ctx={ctx} /> }];

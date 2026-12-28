@@ -133,6 +133,13 @@ A failed fetch keeps the previous list and shows the error on the provider.
 `model_kind` sorts what a provider lists into chat, embedding, rerank, image,
 transcription and speech; each picker shows its own kind, and moderation models
 are left out. SiliconFlow is asked for each kind, since its names do not tell.
+`manual_models` are sorted by name too; one that cannot be placed counts as chat.
+
+In the web console every setting that takes a model uses `ModelRolePicker`, whatever
+the kind; `kindModels.tsx` holds which settings take which kind. The Assignment tab
+of the Models section lists all of them, and the Knowledge and Memory sections show
+their own again with the same row. A provider's list offers the same choice from the
+model's side (`UseFor.tsx`).
 
 Once a provider has a fetched model list, Settings and pickers show only the
 models that provider actually returned (plus any `manual_models`), sorted newest

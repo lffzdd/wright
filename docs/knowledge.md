@@ -26,7 +26,7 @@ Click a folder to see which documents it brings in. **Left out** lists the other
 - **Vectors** also find passages that say the same in other words. Your documents and questions are sent to the provider of the model.
 - **Rerank** puts the most relevant results first. Your questions and the passages found are sent to its provider.
 
-Vectors and rerank are off until you turn them on, and after that Wright does not ask before each search. They need a provider that has such models, such as SiliconFlow; add one in **Settings › Models**.
+Vectors and rerank are off until you choose a model for them, here or in **Settings › Models › Assignment**, and after that Wright does not ask before each search. They need a provider that has such models, such as SiliconFlow; add one in **Settings › Models › Providers**.
 
 **Try a search** at the bottom of the page shows what the agent would find, and how each passage was found.
 

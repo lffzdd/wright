@@ -2,6 +2,9 @@ import type { CatalogModelInfo, ModelOverview } from "../../../types";
 
 export const MODEL_ROLES = ["llm.model", "llm.fast_model", "llm.plan_model", "llm.fallback_model", "llm.memory_model", "llm.review_model"];
 
+/** Every setting that takes a chat model. */
+export const CHAT_ROLES = [...MODEL_ROLES, "llm.compact_model"];
+
 export type CatalogOption = CatalogModelInfo & {
   reachable: boolean;
   providerName: string;
@@ -51,4 +54,12 @@ export function resolveCatalogModel(overview: ModelOverview | undefined, value: 
     providerName: provider?.name ?? hit.provider,
     providerState: provider?.status ?? "needs_key",
   };
+}
+
+/** Whether two refs, however they are written, name one model. */
+export function sameModel(overview: ModelOverview | undefined, first: string, second: string): boolean {
+  if (!first || !second) return false;
+  if (first.toLowerCase() === second.toLowerCase()) return true;
+  const model = resolveCatalogModel(overview, first);
+  return Boolean(model) && model?.ref === resolveCatalogModel(overview, second)?.ref;
 }

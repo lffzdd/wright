@@ -4,9 +4,10 @@ import { useT } from "../../i18n";
 import type { RuntimeSetting, RuntimeSettingsView } from "../../types";
 import type { ThoughtStyle } from "../../thoughtStyle";
 import type { TurnSteps } from "../../turnSteps";
+import { Tabs } from "./capability";
 import {
   grouped, SECTION_GROUPS, SECTION_ICONS, SECTIONS, settingTerms,
-  type Entry, type PreferencePatch, type SectionContext, type SectionId,
+  MODELS_TABS, type Entry, type ModelsTab, type PreferencePatch, type SectionContext, type SectionId,
 } from "./settings/entries";
 import { SettingRow, useSettingText } from "./settings/fields";
 import { contextEntries, modelsEntries } from "./settings/ModelsSection";
@@ -94,14 +95,19 @@ export function SettingsPage({
     if (body.current) body.current.scrollTop = 0;
   }, [section]);
   const [query, setQuery] = useState("");
+  const [chosenTab, setModelsTab] = useState<ModelsTab>();
+  const modelsTab = chosenTab ?? (providersFirst ? "providers" : "roles");
   const [showKeys, setShowKeysState] = useState(readShowKeys);
 
   const needle = query.trim().toLowerCase();
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
-    tr, projectId, searching: Boolean(needle), providersFirst, runtime, run: status.run, field,
+    tr, projectId, searching: Boolean(needle), modelsTab, runtime, run: status.run, field,
     secrets, permissions, skills, mcp, plugins, hooks, showKeys, liveMcp, openSession, onOpenSkills,
-    openSection: (id) => go(id),
+    openSection: (id, tab) => {
+      if (tab) setModelsTab(tab);
+      go(id);
+    },
     configurationApplied: () => {
       runtime.reload();
       permissions.reload();
@@ -196,6 +202,8 @@ export function SettingsPage({
       {visible.map((group) => <section key={group.id} className="settings-section pane" role="tabpanel"
         id={`settings-section-${group.id}`} aria-labelledby={`settings-tab-${group.id}`}>
         <h2 className="pane-title"><Icon name={SECTION_ICONS[group.id]} size={14} />{tr(`web.settings.section.${group.id}`)}</h2>
+        {group.id === "models" && !needle && <Tabs label={tr("web.settings.section.models")} value={modelsTab} onChange={setModelsTab}
+          tabs={MODELS_TABS.map((value) => ({ value, label: tr(`web.models.tab.${value}`) }))} />}
         {grouped(group.items).map((card) =>
           <SettingsCard key={`${card.group}-${card.items[0].id}`} group={card.group} items={card.items} />)}
       </section>)}

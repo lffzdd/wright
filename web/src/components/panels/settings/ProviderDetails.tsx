@@ -52,7 +52,7 @@ export function ProviderDetails({ provider, models, ctx, actions, availability, 
       </button>}
     </KvRow>}
     <ProviderModels provider={provider} models={models} availability={availability} checking={checking}
-      overview={ctx.runtime.view?.models} roles={ctx.runtime.view?.settings ?? []}
+      ctx={ctx}
       onManualModels={(manual_models) => actions.update(provider.id, { manual_models })} />
     {!provider.builtin && <RemoveProvider provider={provider} actions={actions} />}
   </div>;

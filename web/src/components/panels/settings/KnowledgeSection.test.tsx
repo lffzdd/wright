@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../api";
-import type { KnowledgeScopeView, KnowledgeSourceView, KnowledgeStatusView } from "../../../types";
+import { t } from "../../../i18n";
+import type { KnowledgeScopeView, KnowledgeSourceView, KnowledgeStatusView, RuntimeSetting } from "../../../types";
 import { DialogHost } from "../../ui/dialogs";
 import type { SectionContext } from "./entries";
+import { SettingRow } from "./fields";
 import { splitMatches } from "./knowledgeMatches";
 import { KnowledgeSection } from "./KnowledgeSection";
 
@@ -22,11 +24,17 @@ const status = (extra: Partial<KnowledgeStatusView> = {}): KnowledgeStatusView =
 function show({ models = ["sf/BAAI/bge-m3"], values = {} as Record<string, string>, projectId = "p" as string | null } = {}) {
   const save = vi.fn(async () => true);
   const openSection = vi.fn();
+  const field = { save } as never;
+  const item = (key: string) => ({
+    key, value: values[key] ?? "", env_override: false, scopes: ["user"], env: [], project_value: null, user_value: values[key] ?? null,
+    default: "", source: "user", kind: "str", choices: [], description: "",
+  }) as unknown as RuntimeSetting;
   const ctx = {
-    projectId, openSection, field: { save },
+    tr: t, projectId, openSection, field,
+    row: (key: string, extra = {}) => ({ id: key, terms: "", node: <SettingRow item={item(key)} ctx={field} {...extra} /> }),
     runtime: {
-      item: (key: string) => ({ key, value: values[key] ?? "", env_override: false }),
-      view: { models: { providers: [{ id: "sf", name: "SiliconFlow" }], embedding_models: models, rerank_models: [] } },
+      item,
+      view: { models: { providers: [{ id: "sf", name: "SiliconFlow", status: "ready", key_set: true }], models: [], embedding_models: models, rerank_models: [] } },
     },
   } as unknown as SectionContext;
   render(<><KnowledgeSection ctx={ctx} /><DialogHost /></>);
@@ -120,21 +128,26 @@ describe("KnowledgeSection", () => {
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
-  it("turns vectors on with the first model and says where the text goes", async () => {
+  it("adds vectors by choosing a model, as on the Models page, and takes them away again", async () => {
     const { save } = show();
-    fireEvent.click(await screen.findByRole("switch", { name: "Vectors" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Knowledge embedding model" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /BAAI\/bge-m3/ }));
     expect(save).toHaveBeenCalledWith("knowledge.embedding_model", "sf/BAAI/bge-m3", "user");
-    expect(screen.queryByRole("switch", { name: "Rerank" })).toBeNull();
+    expect(screen.getByText(/Documents and questions are sent to its provider/)).toBeTruthy();
     cleanup();
-    show({ values: { "knowledge.embedding_model": "sf/BAAI/bge-m3" } });
-    expect(await screen.findByText("Documents and questions go to SiliconFlow")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Embedding model/ }).textContent).toContain("bge-m3 · SiliconFlow");
+    const chosen = show({ values: { "knowledge.embedding_model": "sf/BAAI/bge-m3" } });
+    const picker = await screen.findByRole("button", { name: "Knowledge embedding model" });
+    expect(picker.textContent).toContain("BAAI/bge-m3SiliconFlow");
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Not used" }));
+    expect(chosen.save).toHaveBeenCalledWith("knowledge.embedding_model", null, "user");
   });
 
   it("leads to the providers when none has a model for it", async () => {
     const { openSection } = show({ models: [] });
-    fireEvent.click(await screen.findByRole("button", { name: "Add a rerank model first" }));
-    expect(openSection).toHaveBeenCalledWith("models");
+    fireEvent.click(await screen.findByRole("button", { name: "Knowledge rerank model" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Manage providers and models" }));
+    expect(openSection).toHaveBeenCalledWith("models", "providers");
   });
 
   it("tries a search and shows how each passage was found", async () => {

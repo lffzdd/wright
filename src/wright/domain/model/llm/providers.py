@@ -316,7 +316,7 @@ __all__ = [
 ]
 
 
-_EMBEDDING = re.compile(r"embed", re.IGNORECASE)
+_EMBEDDING = re.compile(r"(embed|all-minilm|(?<![a-z])(bge|gte|m3e|e5|voyage)-)", re.IGNORECASE)
 _RERANK = re.compile(r"rerank", re.IGNORECASE)
 _TRANSCRIPTION = re.compile(r"(whisper|transcribe|sensevoice|paraformer|(?<![a-z])[a-z]*asr(?![a-z]))", re.IGNORECASE)
 _SPEECH = re.compile(r"((?<![a-z])ttsd?(?![a-z])|cosyvoice|fish-speech|indextts)", re.IGNORECASE)

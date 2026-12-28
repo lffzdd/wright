@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { setLocale, t } from "../../../i18n";
 import type { ModelOverview, RuntimeSetting, SecretsView } from "../../../types";
 import type { SectionContext } from "./entries";
-import { imageEntries } from "./ImageModel";
+import { imageEntries, kindModelEntry } from "./kindModels";
 import { keyStorageEntries } from "./KeyStorage";
 import { SettingRow } from "./fields";
 
@@ -27,34 +27,54 @@ function context(values: Record<string, string>, models: Partial<ModelOverview> 
     user_value: values[key] ?? null, project_value: null, env: [], env_override: false, env_set: null, scopes: ["user"],
   });
   const field = { save, scope: "user", projectId: null } as never;
+  const openSection = vi.fn();
   const ctx = {
-    tr: t, field, runtime: { item, view: { models: { providers: providers(), ...models } } },
+    openSection,
+    tr: t, field, runtime: { item, view: { models: { providers: providers(), models: [], ...models } } },
     secrets: { data: secrets, move },
     row: (key: string, extra = {}, group?: string) => ({
       id: key, group, terms: "", node: <SettingRow item={item(key)} ctx={field} {...extra} />,
     }),
   } as unknown as SectionContext;
-  return { ctx, save, move };
+  return { ctx, save, move, openSection };
 }
 
 const show = (entries: ReturnType<typeof imageEntries>) =>
   render(<>{entries.map((entry) => <div key={entry.id}>{entry.node}</div>)}</>);
 
-it("offers the image models of the providers and says a sign-in does not cover images", () => {
-  const { ctx } = context({}, { image_models: ["sf/Kwai-Kolors/Kolors"] });
-  show(imageEntries(ctx));
-  expect(screen.getByText(/signed in to OpenAI does not cover images/)).toBeTruthy();
+it("offers the image models of the providers, and says when a sign-in does not cover them", () => {
+  show(imageEntries(context({}).ctx, "media"));
+  expect(screen.getByRole("button", { name: "Image model" }).textContent).toContain("No such model yet");
   fireEvent.click(screen.getByRole("button", { name: "Image model" }));
-  expect(screen.getByRole("menuitemradio", { name: /Kolors · SiliconFlow/ })).toBeTruthy();
+  expect(screen.getByText(/signed in to OpenAI covers chat models only/)).toBeTruthy();
+  cleanup();
+  const { ctx, save, openSection } = context({}, { image_models: ["sf/Kwai-Kolors/Kolors"] });
+  show(imageEntries(ctx, "media"));
+  expect(screen.queryByText(/signed in to OpenAI/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Image model" }));
+  expect(screen.getByText("SiliconFlow")).toBeTruthy();
+  expect(screen.getByRole("menuitemradio", { name: /Not used/ }).getAttribute("aria-checked")).toBe("true");
   expect(screen.getByRole("menuitem", { name: "Enter a model name…" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /Kwai-Kolors\/Kolors/ }));
+  expect(save).toHaveBeenCalledWith("images.model", "sf/Kwai-Kolors/Kolors", "user");
+  fireEvent.click(screen.getByRole("button", { name: "Image model" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Manage providers and models" }));
+  expect(openSection).toHaveBeenCalledWith("models", "providers");
+});
+
+it("names the model in use even when no provider lists it, and says what is wrong with its provider", () => {
+  const { ctx } = context({ "knowledge.rerank_model": "gone/bge-reranker" });
+  show([kindModelEntry(ctx, "knowledge.rerank_model")!]);
+  expect(screen.getByRole("button", { name: "Knowledge rerank model" }).textContent).toContain("bge-reranker");
+  expect(screen.getByText("There is no provider named gone.")).toBeTruthy();
 });
 
 it("shows the quality only for a model that has the choice", () => {
   const listed = { image_models: ["sf/a", "sf/b"], image_qualities: { "sf/b": ["auto", "high"] } };
-  expect(imageEntries(context({ "images.model": "sf/a" }, listed).ctx).map((entry) => entry.id)).toEqual(["images.model"]);
-  expect(imageEntries(context({ "images.model": "sf/b" }, listed).ctx)).toHaveLength(2);
+  expect(imageEntries(context({ "images.model": "sf/a" }, listed).ctx, "media").map((entry) => entry.id)).toEqual(["images.model"]);
+  expect(imageEntries(context({ "images.model": "sf/b" }, listed).ctx, "media")).toHaveLength(2);
   // One typed in by hand may have it.
-  expect(imageEntries(context({ "images.model": "openai/gpt-image-9" }, listed).ctx)).toHaveLength(2);
+  expect(imageEntries(context({ "images.model": "openai/gpt-image-9" }, listed).ctx, "media")).toHaveLength(2);
 });
 
 const kept = (source: "file" | "keychain", rest: Partial<SecretsView> = {}): SecretsView => ({
