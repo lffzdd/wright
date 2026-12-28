@@ -1,9 +1,23 @@
-import { useRef } from "react";
-import { FileArrowDown, Plus, SlidersHorizontal } from "@phosphor-icons/react";
+import { useRef, useState } from "react";
+import { recentWorks } from "../../app/useWorks";
+import { CaretRight, FileArrowDown, Plus, SlidersHorizontal } from "@phosphor-icons/react";
 import { useT } from "../../i18n";
 import type { Work } from "../../types";
 import { MenuButton } from "../ui/Menu";
 import { WorkIcon } from "./WorkIcon";
+
+/** So many are listed; the rest wait behind a line, so that they do not push the conversations away. */
+const SHOWN = 6;
+
+/** The ones used last and the one on screen, in the order that they always have. */
+export function shortList(works: Work[], current: string, recent: string[]): Work[] {
+  if (works.length <= SHOWN) return works;
+  const rank = (id: string) => (recent.includes(id) ? recent.indexOf(id) : recent.length);
+  const shown = (id: string) => (id === current ? -1 : rank(id));
+  const first = [...works].sort((a, b) => shown(a.id) - shown(b.id));
+  const kept = new Set(first.slice(0, SHOWN).map(({ id }) => id));
+  return works.filter(({ id }) => kept.has(id));
+}
 
 /** The works at the top of the sidebar: one click starts a conversation, the button beside it opens the workbench. */
 export function WorksNav({ works, current, onStart, onEdit, onNew, onImport }: {
@@ -17,6 +31,8 @@ export function WorksNav({ works, current, onStart, onEdit, onNew, onImport }: {
   onImport?: (file: File) => Promise<void>;
 }) {
   const tr = useT();
+  const [all, setAll] = useState(false);
+  const listed = all ? works : shortList(works, current, recentWorks());
   const picker = useRef<HTMLInputElement>(null);
   return <section className="sb-section works-nav" aria-label={tr("web.works")}>
     <div className="sb-group works-head"><span>{tr("web.works")}</span>
@@ -30,7 +46,7 @@ export function WorksNav({ works, current, onStart, onEdit, onNew, onImport }: {
         if (file) void onImport(file);
       }} />}
     </div>
-    {works.map((work) => <div key={work.id} className={`work-row${work.id === current ? " selected" : ""}`}>
+    {listed.map((work) => <div key={work.id} className={`work-row${work.id === current ? " selected" : ""}`}>
       <button type="button" className="work-start" aria-current={work.id === current ? "page" : undefined}
         title={work.description || undefined} onClick={() => onStart(work.id)}>
         <WorkIcon work={work} /><span>{work.name}</span>
@@ -39,5 +55,9 @@ export function WorksNav({ works, current, onStart, onEdit, onNew, onImport }: {
         aria-label={tr("web.work.edit_named", { name: work.name })} data-tip={tr("web.work.edit")}>
         <SlidersHorizontal size={13} /></button>}
     </div>)}
+    {works.length > SHOWN && <button type="button" className="work-more" aria-expanded={all} onClick={() => setAll(!all)}>
+      <CaretRight size={12} aria-hidden="true" />
+      {all ? tr("web.work.fewer") : tr("web.work.more_works", { count: works.length - listed.length })}
+    </button>}
   </section>;
 }

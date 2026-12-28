@@ -9,7 +9,7 @@ import { InstructionsBrick, StartersEditor } from "./WorkCard";
 import { fromBoard } from "./workBricks";
 import { WorkPicker } from "./WorkPicker";
 import { WorkSchedules } from "./WorkSchedules";
-import { WorksNav } from "./WorksNav";
+import { shortList, WorksNav } from "./WorksNav";
 
 const review: Work = {
   id: "review", name: "Review", description: "Reads changes", icon: "review", color: "orange", instructions: "Be strict.",
@@ -127,4 +127,15 @@ it("asks which work to begin with until one was chosen", async () => {
   fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
   await waitFor(() => expect(result.current.current.id).toBe("review"));
   expect(result.current.first).toBe(false);
+});
+
+it("lists the works used last when there are many, in their usual order", () => {
+  const works = Array.from({ length: 9 }, (_, at) => ({ ...review, id: `w${at}`, name: `Work ${at}` }));
+  const ids = (current: string, recent: string[]) => shortList(works, current, recent).map(({ id }) => id);
+  expect(ids("w8", ["w7", "w2"])).toEqual(["w0", "w1", "w2", "w3", "w7", "w8"]);
+  expect(shortList(works.slice(0, 6), "", [])).toHaveLength(6);
+  render(<WorksNav works={works} current="" onStart={vi.fn()} />);
+  expect(screen.queryByText("Work 8")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "3 more" }));
+  expect(screen.getByText("Work 8")).toBeTruthy();
 });

@@ -7,10 +7,19 @@ import type { DraftPolicy } from "./useDrafts";
 /** Wright as the settings make it: the work that is there without any other. */
 export const DEFAULT_WORK = "wright";
 const LAST_WORK = "wright.work";
+const RECENT_WORKS = "wright.works.recent";
 const STARTERS = ["explain", "fix_test", "review", "tests"];
 
 function lastWork(): string {
   try { return localStorage.getItem(LAST_WORK) || DEFAULT_WORK; } catch { return DEFAULT_WORK; }
+}
+
+/** Ids of the works, the one used last first. */
+export function recentWorks(): string[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(RECENT_WORKS) ?? "[]");
+    return Array.isArray(kept) ? kept.map(String) : [];
+  } catch { return []; }
 }
 
 function neverChose(): boolean {
@@ -48,7 +57,11 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
   const choose = (id: string) => {
     setChosen(id);
     setFirst(false);
-    try { localStorage.setItem(LAST_WORK, id); } catch { /* storage unavailable */ }
+    try {
+      localStorage.setItem(LAST_WORK, id);
+      const recent = [id, ...recentWorks().filter((item) => item !== id)].slice(0, 20);
+      localStorage.setItem(RECENT_WORKS, JSON.stringify(recent));
+    } catch { /* storage unavailable */ }
   };
   const put = (work: Work) => setSaved((now) => (
     now.some(({ id }) => id === work.id) ? now.map((item) => item.id === work.id ? work : item) : [...now, work]
