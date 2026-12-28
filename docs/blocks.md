@@ -6,16 +6,18 @@ Everything Wright can do takes room in every request: the descriptions of its to
 
 ## The board
 
-Open **Settings → Blocks**. The board at the top holds what is on. Each brick is as wide as it costs, with one stud for about 200 tokens. The total stands above it.
+Open **Settings → Blocks**. The board at the top holds what is on. The longer the coloured edge of a brick, the more it costs. Above the board are the total and a bar of what it is made of, kind by kind.
 
 - Drag a card onto the board to add a block, and drag a brick off to remove it. The switch on the card does the same.
-- With the keyboard, Enter on a brick opens its details and Delete takes it off.
-- Click a card or a brick to see its tools and what each one costs.
+- Click a part of the bar or a brick to light up its card, and again to stop.
+- Click a card to see its tools and what each one costs. You can switch it on and off there too.
+- With the keyboard, Enter on a brick finds its card and Delete takes it off.
+- On a touch screen, use the switches.
 - The order of the bricks is yours. It changes nothing else.
 
-The grey brick is always there: reading, writing and editing files, commands and searching text. Your project's instructions (`AGENTS.md`) have a grey brick too, since they are in every request. Permissions, the sandbox and the check that keeps secrets from leaving are not blocks and cannot be taken off.
+The brick with a lock is always there: reading, writing and editing files, commands and searching text. Your project's instructions (`AGENTS.md`) have one with a lock too, since they are in every request. Permissions, the sandbox and the check that keeps secrets from leaving are not blocks and cannot be taken off.
 
-**Minimal** has only the grey bricks. **Coding** leaves out memory, the browser, schedules, the knowledge base and images. **Everything** is the default. In the **…** menu you can save the set you have under a name, or use it only for this project.
+**Minimal** has only the bricks with a lock. **Coding** leaves out memory, the browser, schedules, the knowledge base and images. **Everything** is the default. In the **…** menu you can save the set you have under a name, or use it only for this project.
 
 A block that needs something first, such as an image model or an MCP server, shows **Set up**. All MCP servers are one block; single servers are switched on their own page.
 

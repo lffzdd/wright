@@ -1,28 +1,29 @@
 import type { CSSProperties, HTMLAttributes, Ref } from "react";
 import { LockSimple } from "@phosphor-icons/react";
-import { studs } from "../../../../blocks";
+import { shortTokens } from "../../../../blocks";
 import { useT } from "../../../../i18n";
 import { BlockIcon } from "./BlockIcon";
 
-/** How wide a brick is follows from what it costs. */
-export function brickSize(tokens: number): CSSProperties {
-  return { "--studs": studs(tokens) } as CSSProperties;
-}
-
 type BrickProps = {
-  id: string; group: string; tokens: number; locked?: boolean; className?: string;
+  id: string; group: string; tokens: number; locked?: boolean; lit?: boolean; className?: string;
+  /** What the longest edge stands for. */
+  most: number;
   ref?: Ref<HTMLButtonElement>;
 } & Omit<HTMLAttributes<HTMLButtonElement>, "id">;
 
-export function Brick({ id, group, tokens, locked = false, className = "", ref, ...rest }: BrickProps) {
+/** All bricks are of one size; the edge along the bottom is as long as what the brick costs. */
+export function Brick({ id, group, tokens, most, locked = false, lit = false, className = "", ref, ...rest }: BrickProps) {
   const tr = useT();
   const name = tr(`web.block.${id}`);
-  return <button ref={ref} type="button" className={`brick${locked ? " locked" : ""} ${className}`.trim()} data-group={group}
-    data-brick={id} style={brickSize(tokens)} data-tip={`${name} · ${tr("web.blocks.tokens", { count: tokens.toLocaleString() })}`}
+  const share = { "--share": tokens / Math.max(most, 1) } as CSSProperties;
+  return <button ref={ref} type="button" className={`brick${locked ? " locked" : ""}${lit ? " lit" : ""} ${className}`.trim()}
+    data-group={group} data-brick={id} style={share}
+    data-tip={`${name} · ${tr("web.blocks.tokens", { count: tokens.toLocaleString() })}`}
     aria-label={tr(locked ? "web.blocks.brick_locked" : "web.blocks.brick", { name })} {...rest}>
-    <span className="brick-studs" aria-hidden="true">{Array.from({ length: studs(tokens) }, (_, index) => <i key={index} />)}</span>
     <BlockIcon id={id} />
     <span className="brick-name">{name}</span>
     {locked && <LockSimple size={12} aria-hidden="true" />}
+    {tokens > 0 && <span className="brick-cost">{shortTokens(tokens)}</span>}
+    {tokens > 0 && <span className="brick-edge" aria-hidden="true" />}
   </button>;
 }

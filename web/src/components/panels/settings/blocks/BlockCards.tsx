@@ -29,7 +29,7 @@ function BlockCard({ block, on, lit, disabled, onToggle, onOpen, onGrab, openSec
   const name = tr(`web.block.${block.id}`);
   const setup = block.needs && block.needs !== "system" ? SETUP_SECTION[block.id] : undefined;
   const loose = !on && !disabled && !block.needs;
-  return <li className={`block-card${on ? " on" : ""}${loose ? " loose" : ""}${lit ? " lit" : ""}`} data-group={block.group}
+  return <li id={`block-card-${block.id}`} className={`block-card${on ? " on" : ""}${loose ? " loose" : ""}${lit ? " lit" : ""}`} data-group={block.group}
     onPointerDown={(event) => { if (loose && event.pointerType === "mouse") onGrab(block.id, event); }}>
     <span className="block-tile"><BlockIcon id={block.id} size={17} /></span>
     <div className="block-text">

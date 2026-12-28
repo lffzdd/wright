@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { dropped } from "./components/panels/settings/blocks/useBrickDrag";
-import { fixedTokens, presetBlocks, presetOf, savedName, studs } from "./blocks";
+import { fixedTokens, presetBlocks, presetOf, savedName, shares } from "./blocks";
 import type { BlocksView, BlockView } from "./types";
 
 const block = (id: string, tokens: number, more: Partial<BlockView> = {}): BlockView => ({
@@ -37,6 +37,7 @@ it("puts a brick where it was let go, and takes it off beside the board", () => 
   expect(dropped(["a", "b"], { id: "a", at: null })).toEqual(["b"]);
 });
 
-it("gives every brick at least one stud", () => {
-  expect([studs(0), studs(190), studs(1000)]).toEqual([1, 1, 5]);
+it("splits the total by kind, the largest first, with the shared part on its own", () => {
+  expect(shares(view).map(({ id }) => id)).toEqual(["basic", "lookup", "project", "memory", "agents", "plan"]);
+  expect(shares(view, ["plan"]).map(({ id }) => id)).toEqual(["basic", "project", "plan"]);
 });

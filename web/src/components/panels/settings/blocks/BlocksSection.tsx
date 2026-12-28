@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fixedTokens, PRESETS, presetBlocks, presetOf, sameSet, savedName } from "../../../../blocks";
+import { fixedTokens, LOOKUP, PRESETS, presetBlocks, presetOf, sameSet, savedName, shares } from "../../../../blocks";
 import { useT } from "../../../../i18n";
 import type { BlocksView } from "../../../../types";
 import { promptDialog } from "../../../ui/dialogs";
@@ -10,6 +10,7 @@ import type { Entry, SectionContext, SectionId } from "../entries";
 import { BlockBoard } from "./BlockBoard";
 import { BlockCards } from "./BlockCards";
 import { BlockDrawer } from "./BlockDrawer";
+import { UsageBar } from "./UsageBar";
 import type { BlocksState } from "./useBlocks";
 import { dropped, useBrickDrag } from "./useBrickDrag";
 
@@ -31,7 +32,9 @@ function BlocksSection({ blocks, openSection }: {
 }) {
   const tr = useT();
   const board = useRef<HTMLDivElement>(null);
-  const [lit, setLit] = useState("");
+  /** Under the pointer, and chosen with a click: both light up in the bar, on the board and among the cards. */
+  const [pointed, setPointed] = useState("");
+  const [picked, setPicked] = useState("");
   const [fresh, setFresh] = useState("");
   const [opened, setOpened] = useState("");
   useEffect(() => {
@@ -46,6 +49,7 @@ function BlocksSection({ blocks, openSection }: {
     if (next.join() !== on.join()) void blocks.choose(next);
   });
   const { view } = blocks;
+  useEffect(() => { if (picked) showCard(board.current, picked); }, [picked]);
   if (!view) {
     return <p className="hint settings-gated" role={blocks.error ? "alert" : "status"}>
       {blocks.error || tr("web.panel.loading")}</p>;
@@ -56,18 +60,36 @@ function BlocksSection({ blocks, openSection }: {
     if (add) setFresh(id);
     void blocks.choose(add ? [...on, id] : on.filter((item) => item !== id));
   };
+  const next = drag ? dropped(on, drag) : on;
+  const lit = pointed || picked;
+  const pick = (id: string) => setPicked((before) => (before === id ? "" : id));
   return <div className="blocks">
     <div className="blocks-top">
-      <BlocksTotal view={view} next={drag ? dropped(on, drag) : on} />
-      <BlockBoard ref={board} view={view} on={on} drag={drag} fresh={fresh} disabled={disabled} onGrab={begin}
-        onOpen={setOpened} onRemove={(id) => toggle(id, false)} onPoint={setLit} />
+      <BlocksTotal view={view} next={next} />
+      <UsageBar view={view} next={next} lit={lit} onPick={pick} onPoint={setPointed} />
+      <BlockBoard ref={board} view={view} on={on} drag={drag} lit={lit} fresh={fresh} disabled={disabled} onGrab={begin}
+        onOpen={setOpened} onPick={pick} onRemove={(id) => toggle(id, false)} onPoint={setPointed} />
     </div>
-    <p className="blocks-legend hint"><span>{disabled ? tr("web.blocks.locked", { name: view.locked ?? "" }) : tr("web.blocks.how")}</span>
-      <span>{tr("web.blocks.stud")}</span></p>
+    {disabled
+      ? <p className="blocks-legend hint">{tr("web.blocks.locked", { name: view.locked ?? "" })}</p>
+      : <p className="blocks-legend hint"><span className="for-mouse">{tr("web.blocks.how")}</span>
+        <span className="for-mouse">{tr("web.blocks.order")}</span>
+        <span className="for-touch">{tr("web.blocks.how_touch")}</span></p>}
     <BlockCards view={view} on={on} lit={lit} disabled={disabled} onToggle={toggle} onOpen={setOpened} onGrab={begin}
       openSection={openSection} />
-    {opened && <BlockDrawer id={opened} view={view} onClose={() => setOpened("")} openSection={openSection} />}
+    {opened && <BlockDrawer id={opened} view={view} on={on.includes(opened)} disabled={disabled} onToggle={toggle}
+      onClose={() => setOpened("")} openSection={openSection} />}
   </div>;
+}
+
+/** Brings the card of a block into view, unless it is; what is pinned at the top covers some of the page. */
+function showCard(board: HTMLElement | null, id: string) {
+  const card = document.getElementById(`block-card-${id}`);
+  const page = card?.closest(".set-body");
+  if (!card || !page || !board) return;
+  const { top, bottom } = card.getBoundingClientRect();
+  const free = Math.max(page.getBoundingClientRect().top, board.getBoundingClientRect().bottom);
+  if (top < free || bottom > page.getBoundingClientRect().bottom) card.scrollIntoView({ block: "end", behavior: "smooth" });
 }
 
 /** What every request holds with the set as it would be if the brick were let go now. */
@@ -75,11 +97,13 @@ function BlocksTotal({ view, next }: { view: BlocksView; next: string[] }) {
   const tr = useT();
   const total = fixedTokens(view, next);
   const difference = total - fixedTokens(view);
+  const lookup = (on: string[]) => shares(view, on).some(({ id }) => id === LOOKUP);
   return <div className="blocks-total" aria-live="polite" aria-atomic="true">
     <strong>{tr("web.blocks.total", { count: total.toLocaleString() })}</strong>
     <span>{tr("web.blocks.every_request")}</span>
     {difference !== 0 && <span className="blocks-difference">
-      {difference > 0 ? "+" : "−"}{Math.abs(difference).toLocaleString()}</span>}
+      {difference > 0 ? "+" : "−"}{Math.abs(difference).toLocaleString()}
+      {lookup(next) !== lookup(view.on) && ` · ${tr("web.blocks.with_lookup", { count: view.lookup.tokens.toLocaleString() })}`}</span>}
   </div>;
 }
 
