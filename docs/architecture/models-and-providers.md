@@ -9,7 +9,7 @@ API they speak, and which models a picker offers.
 |---|---|---|
 | Provider | `domain/model/llm/providers.py` | id, name, endpoint, key variable, protocol, on/off, optional sign-in |
 | Provider file | `~/.wright/providers.json` | the user's changes to built-in providers and their own providers |
-| Keys | `~/.wright/.env` or the environment | one variable per provider; never in the provider file |
+| Keys | the system keychain, `~/.wright/.env` or the environment ([settings](settings.md#api-keys)) | one variable per provider; never in the provider file |
 | ChatGPT sign-in | `~/.wright/chatgpt/` | tokens of Sign in with ChatGPT (mode 0600) |
 | Model table | `domain/model/llm/catalog.py` | offline fallback context windows, capabilities and picker presets |
 | Model lists | `~/.wright/cache/models/<id>.json` | what each provider's `/models` returned when last fetched |
@@ -130,7 +130,9 @@ A list is fetched:
 
 Building a view never waits on the network.
 A failed fetch keeps the previous list and shows the error on the provider.
-Embedding, speech, image and moderation models are left out.
+`model_kind` sorts what a provider lists into chat, embedding, rerank, image,
+transcription and speech; each picker shows its own kind, and moderation models
+are left out. SiliconFlow is asked for each kind, since its names do not tell.
 
 Once a provider has a fetched model list, Settings and pickers show only the
 models that provider actually returned (plus any `manual_models`), sorted newest
@@ -142,6 +144,17 @@ Active refreshes and stale background refreshes also revalidate the public
 `304 Not Modified`), caching compact pricing, context windows, capabilities and
 release dates in `~/.wright/cache/models-metadata.json`. Failures are logged
 and keep the previous cache or built-in fallback.
+
+## Images
+
+`images.model` names the model behind the `generate_image` tool; without one the
+model does not see the tool. `image_dialect` picks the request format from the
+endpoint's host: Google, Alibaba and SiliconFlow have their own, everything else
+is asked in OpenAI's. Settings show the quality only where `image_qualities`
+says it changes something. A size the provider refuses is replaced once by the
+nearest one its error names, if the shape is close; a picture is never stretched.
+
+A sign-in does not do: OpenAI refuses image requests made with a ChatGPT plan.
 
 ## Reasoning effort
 

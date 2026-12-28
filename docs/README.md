@@ -14,6 +14,7 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 
 - [Web console and sessions](web-console.md)
 - [Use pages in a browser](browser.md)
+- [Make and change images](images.md)
 - [Worktrees and changes](worktrees.md)
 - [Manage memory](memory.md)
 - [How Wright memory works](how-memory-works.md)

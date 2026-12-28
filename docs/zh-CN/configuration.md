@@ -9,7 +9,7 @@
 | `~/.wright/settings.json` | 新会话使用的个人默认值 |
 | 项目下的 `.wright/settings.json` | 允许由项目指定的选项，例如文档检索路径 |
 | `~/.wright/AGENTS.md` | 对所有项目生效的[个人说明](#写下长期有效的说明) |
-| `~/.wright/.env` | 厂商凭据 |
+| 系统钥匙串，或 `~/.wright/.env` | [厂商的 Key](models.md#key-存在哪里) |
 | `~/.wright/providers.json` | [厂商地址](models.md)和模型 ID |
 | `~/.wright/mcp.json` | [MCP 服务器](mcp.md) |
 | `~/.wright/skills/` | 各项目共用的[技能](skills.md) |

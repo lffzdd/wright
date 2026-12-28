@@ -244,6 +244,18 @@
 
 ## 模型厂商
 
+### OpenAI、Google 和阿里的图片接口没有用真实 Key 测过
+- 现状：请求格式按各家文档写，用模拟的回复测过。硅基流动的生成和改图用真实请求测过
+- 为什么没做：没有 OpenAI 和阿里的 Key；Google 的免费额度每天是 0 张
+- 什么时候做：有对应的 Key 时，各生成一张、改一张
+- 相关：`src/wright/infrastructure/llm/image_api.py`
+
+### Windows 和 Linux 的系统钥匙串没有在真机上用过
+- 现状：macOS 用真实钥匙串测过。Windows 和 Linux 通过 `keyring` 库，只用替身测过；失败时退回文件，Key 不会丢
+- 为什么没做：手头没有这两种桌面系统
+- 什么时候做：有 Windows 或 Linux 桌面时，存一个 Key、重启、再搬回文件
+- 相关：`src/wright/infrastructure/config/keychain.py`
+
 ### 知识库不能读表格和幻灯片，也不能收录整个文档站
 - 现状：能读 PDF、Word（.docx）、HTML 和纯文本。Excel、PPT、旧 .doc 会提示“不是文档”；添加网址只保存那一页
 - 为什么没做：这一批先做最常用的格式。整站收录要处理范围、频率和更新，是另一件事

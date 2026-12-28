@@ -54,6 +54,9 @@ sessions.
 | `memory.embedding_model` | `provider/model` | empty (recall by words only) | `WRIGHT_MEMORY_EMBEDDING_MODEL` | no |
 | `logging.level` (what reaches the terminal; the full-screen TUI writes only to `~/.wright/logs/wright.log`, and the CLI shows log lines only when a level is set) | `DEBUG` … `CRITICAL` | `WARNING` | `WRIGHT_LOG_LEVEL` | no |
 | `logging.request_days` | integer ≥ 0 | 14 (0: record no requests) | `WRIGHT_REQUEST_LOG_DAYS` | no |
+| `keys.storage` | `keychain` \| `file` | `keychain` (the file where the system has none) | `WRIGHT_KEY_STORAGE` | no |
+| `images.model` | `provider/model` | empty (no images) | `WRIGHT_IMAGE_MODEL` | no |
+| `images.quality` | `auto` \| `low` \| `medium` \| `high` | `auto` | `WRIGHT_IMAGE_QUALITY` | no |
 | `knowledge.enabled` | boolean | false | `WRIGHT_KNOWLEDGE_ENABLED` | no |
 | `knowledge.paths` | list of paths in the project | `docs`, `README.md` | `WRIGHT_KNOWLEDGE_PATHS` | yes |
 | `knowledge.embedding_model` | `provider/model` | empty (keyword search only) | `WRIGHT_KNOWLEDGE_EMBEDDING_MODEL` | no |
@@ -233,7 +236,7 @@ These stay environment-only:
   web console shows their values under Advanced.
 - Interface preferences (language, theme, how thinking is shown, whether finished turns fold their work) in `~/.wright/preferences.json`.
 
-API keys are not settings either. They live in `~/.wright/.env` or the
+API keys are not settings either. They live in the system keychain, `~/.wright/.env` or the
 environment and are never written to a settings file. The web console can
 set and remove the keys it knows (see below).
 
@@ -244,12 +247,26 @@ catalog (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`,
 `ZAI_API_KEY`, `DASHSCOPE_API_KEY`), `TAVILY_API_KEY`, `BRAVE_API_KEY` and
 `SILICONFLOW_API_KEY`. For each the console reports only where it comes from:
 
+- `keychain`: in the system keychain; `unreadable` when it did not open;
 - `file`: set in `~/.wright/.env`;
-- `env`: set outside that file (the shell or a project `.env`), which wins at
+- `env`: set outside both (the shell or a project `.env`), which wins at
   startup, so the console leaves it alone;
 - `missing`.
 
-Writing a key replaces its line in `~/.wright/.env`, keeps every other line,
+`UserSecretStore` writes to the keychain and falls back to the file when there
+is none, it refuses, or the value reads back differently. macOS is reached
+through `/usr/bin/security`, with the value on its input: an entry belongs to
+the program that made it, so one made by Python would ask the person again after
+every update of Python. Windows and Linux use the `keyring` library, and only its
+backends of the system. `~/.wright/keychain.json` lists the names of the keys in
+the keychain. Without that list the keychain is never opened, so nobody is asked
+to unlock it for nothing, and its version tells other processes to read again.
+Entries are named after the Wright home, so two homes do not share keys. A key
+in both places counts as the file has it. `POST /api/v1/settings/secrets/move`
+(`{"to": "keychain" | "file"}`) copies each key, reads it back and only then
+removes the old copy; `failed` names the ones that stayed.
+
+Writing a key to the file replaces its line in `~/.wright/.env`, keeps every other line,
 writes the file atomically with mode 0600, and updates the running process,
 so the next session uses it without a restart. Values are one line of
 printable text without quotes or backslashes. No response ever contains a
@@ -368,7 +385,7 @@ callback is `GET /auth/callback` on this process), and `DELETE
 | application | `settings/models.py` | provider key status and catalog models for the editor |
 | application | `composition/settings.py` | binds the stores; `load_settings(project_root)`, `sandbox_egress()` |
 | domain | `gateway/secrets.py`, `gateway/mcp_config.py` | `SecretStore`, `McpConfigStore` protocols |
-| infrastructure | `config/secret_store.py`, `config/mcp_config_store.py` | `~/.wright/.env` and `mcp.json` edits |
+| infrastructure | `config/secret_store.py`, `config/keychain.py`, `config/mcp_config_store.py` | the keychain, `~/.wright/.env` and `mcp.json` edits |
 | application | `settings/secrets.py` | which keys may be written, and where each one comes from |
 | application | `permission/defaults.py` | default mode and stored rules, without a session |
 | application | `workspace/mcp_config.py` | MCP servers as configured, values hidden |

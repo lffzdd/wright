@@ -6,7 +6,15 @@
 
 In **Settings → Models**, enable the provider, supply its key and select a default model. For Qwen, enter the endpoint for your own workspace. If a model is missing, add its exact ID under the provider. Start a new session and send a short question to check the connection. The provider may charge for this request.
 
-For terminal use, put the provider's key in `~/.wright/.env` under its own variable, such as `DEEPSEEK_API_KEY`. Pick a model with `--model PROVIDER/MODEL`, or with `/model` in a session, and make it the default with `/settings set llm.model PROVIDER/MODEL`. Keep keys out of chat, Git and `settings.json`.
+### Where keys are kept
+
+Wright saves a key in the system keychain: Keychain on macOS, Credential Manager on Windows, or the Secret Service of your Linux desktop. Without one, for example on a server, it uses `~/.wright/.env`, which only your account can read. The provider's row says which of the two holds its key.
+
+To take along keys saved before, choose **Move to the keychain** in **Settings → Models → Keys**. A key leaves the file only after it was read back from the keychain. If a move fails, the key stays where it was and keeps working. To use the file only, set **Where keys are kept** to **File** or `WRIGHT_KEY_STORAGE=file`.
+
+Environment variables keep working and win over both.
+
+For terminal use, you can also put the provider's key in `~/.wright/.env` under its own variable, such as `DEEPSEEK_API_KEY`. Pick a model with `--model PROVIDER/MODEL`, or with `/model` in a session, and make it the default with `/settings set llm.model PROVIDER/MODEL`. Keep keys out of chat, Git and `settings.json`.
 
 ## Use a ChatGPT plan
 
