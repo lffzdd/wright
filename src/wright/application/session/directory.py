@@ -61,6 +61,7 @@ from ..composition.runtime import (
     model_choices,
     shutdown_runtime,
 )
+from ..composition.saved_session import SavedRuntime, saved_runtime
 from ..composition.settings import load_settings, permission_defaults
 from ..composition.stores import (
     agent_worktrees,
@@ -835,8 +836,13 @@ class SessionDirectory:
     def preview(self, session_id: str) -> dict[str, Any]:
         """Read a checkpoint without starting a runtime or a worktree."""
 
+        main_id = main_session_id(session_id)
         try:
-            saved, saved_at = self.checkpoints.load_with_saved_at(session_id)
+            if main_id and not self.checkpoints.exists(session_id):
+                # A side conversation in which nothing was asked yet is not saved.
+                saved, saved_at = new_side_session(self.checkpoints.load(main_id), session_id), time.time()
+            else:
+                saved, saved_at = self.checkpoints.load_with_saved_at(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         saved_project = (saved.project_root or self.project_root).resolve()
@@ -896,25 +902,35 @@ class SessionDirectory:
         }
 
     def read_root(self, session_id: str) -> Path:
-        """Return a saved session's execution directory for read-only file access.
-
-        This does not start a runtime. The directory must still be the one Wright
-        would resume into: the project root for a local session, or a worktree
-        Wright created for this project. Anything else is refused, never replaced
-        with the current checkout.
-        """
-
+        """A session's execution directory for read-only file access; see ``_verified_context``."""
         with self._lock:
             opened = self._sessions.get(session_id)
         if opened is not None:
             return Path(opened.runtime.session_state.workspace_dir).resolve()
+        return self._verified_context(self._read_saved(session_id)).execution_root
+
+    def saved_session(self, session_id: str, *, files: bool = True) -> SavedRuntime:
+        """What can be read of a session that does not run. ``files`` is for what needs its directory."""
+        saved = self._read_saved(session_id)
+        return saved_runtime(saved, self.project_root, self._verified_context(saved) if files else None)
+
+    def _read_saved(self, session_id: str) -> Session:
         try:
             saved = self.checkpoints.load(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
-        saved_project = (saved.project_root or self.project_root).resolve()
-        if saved_project != self.project_root:
+        if (saved.project_root or self.project_root).resolve() != self.project_root:
             raise SessionDirectoryError("checkpoint belongs to a different project")
+        return saved
+
+    def _verified_context(self, saved: Session) -> ProjectContext:
+        """Where a saved session works.
+
+        The directory must still be the one Wright would resume into: the
+        project root for a local session, or a worktree Wright created for this
+        project. Anything else is refused, never replaced with the current checkout.
+        """
+        saved_project = (saved.project_root or self.project_root).resolve()
         try:
             context = ProjectContext(
                 project_root=saved_project,
@@ -937,7 +953,7 @@ class SessionDirectory:
                 SessionDirectoryError("execution directory is no longer available", kind="history_only"),
                 "error.session_directory_missing", path=context.execution_root,
             )
-        return context.execution_root
+        return context
 
     def fork(self, session_id: str, message_id: str | None = None) -> str:
         """Save a new session holding ``session_id``'s history up to the turn
@@ -1175,8 +1191,7 @@ class SessionDirectory:
             if live is not None:
                 # The live summary has no clock of its own; the checkpoint's
                 # time lets lists order open sessions among closed ones.
-                if saved.get("saved_at"):
-                    live.setdefault("saved_at", saved["saved_at"])
+                live.setdefault("talked_at", saved["talked_at"])
                 if live.get("user_goal") is None:  # its owner did not answer
                     live.update({key: saved[key] for key in ("user_goal", "environment") if key in saved})
                 continue

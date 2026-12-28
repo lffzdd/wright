@@ -319,10 +319,10 @@ describe("skills", () => {
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
   });
 
-  it("is absent for a saved session", () => {
-    const loadSkills = vi.fn();
+  it("is there for a saved session too", async () => {
+    const loadSkills = vi.fn().mockResolvedValue([]);
     render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly loadSkills={loadSkills} />);
-    expect(loadSkills).not.toHaveBeenCalled();
+    await waitFor(() => expect(loadSkills).toHaveBeenCalled());
   });
 });
 

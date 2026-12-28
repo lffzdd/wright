@@ -26,6 +26,11 @@ class SavedBlocksRequest(BaseModel):
     blocks: list[str] | None = Field(default=None, max_length=100)
 
 
+class ToolSwitchRequest(BaseModel):
+    names: list[str] = Field(min_length=1, max_length=200)
+    on: bool
+
+
 def add_block_routes(router: APIRouter, settings: str, auth: Any, root_dependency: Any) -> None:
     base = f"{settings}/blocks"
 
@@ -46,6 +51,14 @@ def add_block_routes(router: APIRouter, settings: str, auth: Any, root_dependenc
     @router.put(f"{base}/saved")
     def save_blocks(body: SavedBlocksRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
         return run(root, lambda blocks: blocks.save_set(body.name, body.blocks))
+
+    @router.put(f"{settings}/tools")
+    def switch_tools(body: ToolSwitchRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        return run(root, lambda blocks: blocks.switch_tools(body.names, body.on))
+
+    @router.get(f"{settings}/tools/{{name}}")
+    def read_tool(name: str, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        return run(root, lambda blocks: blocks.tool(name))
 
 
 __all__ = ["add_block_routes"]

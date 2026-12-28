@@ -74,6 +74,7 @@ def _serialize_frame(session: Session) -> dict[str, Any]:
         "session": {
             "session_id": session.session_id,
             "lifecycle": session.lifecycle,
+            "talked_at": session.talked_at,
             "session_label": session.session_label,
             "workspace_dir": str(session.workspace_dir),
             "cwd": str(session.get_cwd()),
@@ -445,6 +446,22 @@ def _restore_runs(session: Session, value: Any, active_run_id: Any) -> None:
     if active_run_id is not None and active_run_id not in session.runs:
         raise CheckpointError("Active run does not exist")
     session.active_run_id = active_run_id
+
+
+def last_talk(session_info: dict[str, Any], saved_at: float | None) -> float | None:
+    """When something was last said in a stored session.
+
+    Older checkpoints did not record it. Their runs tell, or else when they were saved, which is never earlier.
+    """
+    known = session_info.get("talked_at")
+    if isinstance(known, (int, float)):
+        return float(known)
+    runs = session_info.get("runs")
+    times = [
+        run[key] for run in (runs.values() if isinstance(runs, dict) else ()) if isinstance(run, dict)
+        for key in ("started_at", "ended_at") if isinstance(run.get(key), (int, float))
+    ]
+    return max(times) if times else saved_at
 
 
 def _checkpoint_run_status(session_info: dict[str, Any]) -> str:

@@ -351,7 +351,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         if (category is None) == (turn is None):
             raise HTTPException(status_code=400, detail="pass exactly one of category or turn")
         try:
-            return manager.get(session_id).context_detail(category=category, turn=turn)
+            return manager.reader(session_id, files=False).context_detail(category=category, turn=turn)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except KeyError as exc:
@@ -362,7 +362,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         """Every item of the next request in order; ``raw`` adds the wire JSON."""
         _require_auth(request, auth)
         try:
-            return manager.get(session_id).context_request(raw=raw)
+            return manager.reader(session_id, files=False).context_request(raw=raw)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
@@ -371,7 +371,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         """Ids of the model requests logged for the ``ordinal``-th user turn."""
         _require_auth(request, auth)
         try:
-            return manager.get(session_id).turn_requests(ordinal)
+            return manager.reader(session_id, files=False).turn_requests(ordinal)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
@@ -380,7 +380,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         """One logged model request whole, as sent, and its reply."""
         _require_auth(request, auth)
         try:
-            return manager.get(session_id).recorded_request(request_id)
+            return manager.reader(session_id, files=False).recorded_request(request_id)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
@@ -698,7 +698,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def changes(session_id: str, request: Request, scope: ChangeScope = "working", patches: bool = False) -> dict[str, Any]:
         _require_auth(request, auth)
         try:
-            return run_on_session(manager.get(session_id), "changes", scope, patches)
+            return run_on_session(manager.reader(session_id), "changes", scope, patches)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except DiffError as exc:
@@ -720,7 +720,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def change(session_id: str, path: str, request: Request, scope: ChangeScope = "working") -> dict[str, Any]:
         _require_auth(request, auth)
         try:
-            return run_on_session(manager.get(session_id), "change_patch", path, scope)
+            return run_on_session(manager.reader(session_id), "change_patch", path, scope)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except ChangeConflict as exc:

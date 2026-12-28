@@ -20,7 +20,7 @@ def choose_resume_session(recent: list[dict]) -> str:
         if len(goal) > 40:
             goal = goal[:37] + "..."
         print(
-            f"  [{index}] {item['saved_at']} ({item['session_id']}) "
+            f"  [{index}] {item['talked_at']} ({item['session_id']}) "
             f'| "{goal}"'
         )
     print()

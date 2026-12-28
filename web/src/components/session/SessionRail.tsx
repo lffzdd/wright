@@ -28,7 +28,7 @@ function isWorking(session: SessionSummary): boolean {
 /** Newest first; a session that has never been saved is newer than any saved one. */
 function byRecency(sessions: SessionSummary[]): SessionSummary[] {
   const time = (session: SessionSummary) => (
-    session.saved_at ? Date.parse(session.saved_at) || 0 : Number.POSITIVE_INFINITY
+    session.talked_at ? Date.parse(session.talked_at) || 0 : Number.POSITIVE_INFINITY
   );
   return [...sessions].sort((a, b) => time(b) - time(a));
 }
@@ -109,7 +109,7 @@ function SessionRow({ session, selected, renaming, actions, onSelect, onRenameSu
   const status = sessStatus(state, pending);
   const statusLabel = status === "idle" ? "" : tr(`web.sess.${status}`);
   const branch = session.branch_name?.trim() || session.git_branch?.trim() || "";
-  const time = rowTime(session.saved_at);
+  const time = rowTime(session.talked_at);
   const elsewhere = session.running_in;
   const hint = elsewhere ? `${title}\n${tr("web.sess.elsewhere_detail", { interface: elsewhere.interface, pid: elsewhere.pid })}` : title;
   return <div className={`session-entry${selected ? " selected" : ""}`} onContextMenu={renaming ? undefined : context.onContextMenu}>
@@ -278,7 +278,7 @@ export function SessionRail({
   }
   const groups = new Map<DateGroup, SessionSummary[]>();
   for (const session of byRecency(visible)) {
-    const group = dateGroup(session.saved_at);
+    const group = dateGroup(session.talked_at);
     groups.set(group, [...(groups.get(group) ?? []), session]);
   }
   const row = (session: SessionSummary) => <SessionRow

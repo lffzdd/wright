@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { dropped } from "./components/panels/settings/blocks/useBrickDrag";
-import { fixedTokens, presetBlocks, presetOf, savedName, shares } from "./blocks";
+import { fixedTokens, presetBlocks, presetOf, savedName, shares, withTools } from "./blocks";
 import type { BlocksView, BlockView } from "./types";
 
 const block = (id: string, tokens: number, more: Partial<BlockView> = {}): BlockView => ({
@@ -18,6 +18,15 @@ const view: BlocksView = {
 it("adds up what every request holds, with the shared part once", () => {
   expect(fixedTokens(view)).toBe(2000 + 50 + 400 + 4600);
   expect(fixedTokens(view, [])).toBe(2050);
+});
+
+it("takes a tool off its block at once, and puts it back", () => {
+  const tools = [{ name: "shell_output", tokens: 100 }, { name: "shell_kill", tokens: 40 }];
+  const whole = { ...view, blocks: [block("plan", 600, { tools })] };
+  const off = withTools(whole, ["shell_kill"], false);
+  expect(off.blocks[0]).toMatchObject({ tokens: 560, tools: [{ name: "shell_output" }, { off: "shell_kill" }] });
+  expect(withTools(off, ["shell_kill"], false).blocks[0].tokens).toBe(560);
+  expect(withTools(off, ["shell_kill"], true).blocks[0]).toEqual(whole.blocks[0]);
 });
 
 it("knows a set by its blocks, whatever their order", () => {

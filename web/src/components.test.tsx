@@ -450,10 +450,10 @@ describe("SessionRail", () => {
   it("orders open and closed sessions together by recency and marks only live or failed ones", () => {
     const { container } = render(<SessionRail
       sessions={[
-        { session_id: "old-open", user_goal: "Old open", status: "idle", active: true, execution: "idle", agent_status: "completed", saved_at: ago(90) },
-        { session_id: "new-closed", user_goal: "New closed", active: false, status: "closed", agent_status: "completed", saved_at: ago(5) },
-        { session_id: "running", user_goal: "Running now", status: "running", active: true, execution: "running", saved_at: ago(30) },
-        { session_id: "broken", user_goal: "Broken", active: false, status: "closed", agent_status: "failed", saved_at: ago(60) },
+        { session_id: "old-open", user_goal: "Old open", status: "idle", active: true, execution: "idle", agent_status: "completed", talked_at: ago(90) },
+        { session_id: "new-closed", user_goal: "New closed", active: false, status: "closed", agent_status: "completed", talked_at: ago(5) },
+        { session_id: "running", user_goal: "Running now", status: "running", active: true, execution: "running", talked_at: ago(30) },
+        { session_id: "broken", user_goal: "Broken", active: false, status: "closed", agent_status: "failed", talked_at: ago(60) },
       ]}
       selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open
     />);
@@ -472,10 +472,10 @@ describe("SessionRail", () => {
       return date.toISOString();
     };
     const sessions = [
-      { session_id: "t", user_goal: "Today task", status: "closed", active: false, saved_at: ago(1) },
-      { session_id: "y", user_goal: "Yesterday task", status: "closed", active: false, saved_at: days(1) },
-      { session_id: "o", user_goal: "Old task", status: "closed", active: false, saved_at: days(90) },
-      ...Array.from({ length: 8 }, (_, index) => ({ session_id: `s${index}`, user_goal: `Task ${index}`, status: "closed", active: false, saved_at: ago(index + 2) })),
+      { session_id: "t", user_goal: "Today task", status: "closed", active: false, talked_at: ago(1) },
+      { session_id: "y", user_goal: "Yesterday task", status: "closed", active: false, talked_at: days(1) },
+      { session_id: "o", user_goal: "Old task", status: "closed", active: false, talked_at: days(90) },
+      ...Array.from({ length: 8 }, (_, index) => ({ session_id: `s${index}`, user_goal: `Task ${index}`, status: "closed", active: false, talked_at: ago(index + 2) })),
     ];
     const { container } = render(
       <SessionRail sessions={sessions} selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open />,
@@ -490,8 +490,8 @@ describe("SessionRail", () => {
 
   it("shows the session's branch before its time; a worktree branch wins over the checkout's", () => {
     render(<SessionRail selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open sessions={[
-      { session_id: "l", user_goal: "Local task", status: "closed", active: false, saved_at: ago(5), git_branch: "fix/token" },
-      { session_id: "w", user_goal: "Worktree task", status: "closed", active: false, saved_at: ago(6),
+      { session_id: "l", user_goal: "Local task", status: "closed", active: false, talked_at: ago(5), git_branch: "fix/token" },
+      { session_id: "w", user_goal: "Worktree task", status: "closed", active: false, talked_at: ago(6),
         branch_name: "wright/w", git_branch: "main" },
     ]} />);
     expect(screen.getByRole("button", { name: /Local task/ }).textContent).toContain("fix/token · 5 min ago");
@@ -500,9 +500,9 @@ describe("SessionRail", () => {
 
   it("says which sessions run in another Wright", () => {
     render(<SessionRail selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open sessions={[
-      { session_id: "t", user_goal: "Terminal task", status: "idle", active: true, execution: "idle", saved_at: ago(5),
+      { session_id: "t", user_goal: "Terminal task", status: "idle", active: true, execution: "idle", talked_at: ago(5),
         running_in: { interface: "tui", pid: 12 } },
-      { session_id: "o", user_goal: "Own task", status: "idle", active: true, execution: "idle", saved_at: ago(5) },
+      { session_id: "o", user_goal: "Own task", status: "idle", active: true, execution: "idle", talked_at: ago(5) },
     ]} />);
     const row = screen.getByRole("button", { name: /Terminal task/ });
     expect(row.textContent).toContain("Open elsewhere · 5 min ago");
@@ -515,8 +515,8 @@ describe("SessionRail", () => {
     const onRegisterWorkspace = vi.fn();
     const { container } = render(<SessionRail
       sessions={[
-        { session_id: "a", user_goal: "One task", project_id: "one", status: "closed", active: false, saved_at: ago(1) },
-        { session_id: "b", user_goal: "Two task", project_id: "two", status: "running", active: true, execution: "running", saved_at: ago(2) },
+        { session_id: "a", user_goal: "One task", project_id: "one", status: "closed", active: false, talked_at: ago(1) },
+        { session_id: "b", user_goal: "Two task", project_id: "two", status: "running", active: true, execution: "running", talked_at: ago(2) },
       ]}
       selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open
       workspaces={[{ project_id: "one", name: "One", root: "/code/one", selected: true }, { project_id: "two", name: "Two", root: "/code/two" }]}

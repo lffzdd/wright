@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useT } from "../../../i18n";
-import { toolLabel } from "../../cards/toolKinds";
-import { Icon, type IconName } from "../../ui/Icon";
+import { Icon } from "../../ui/Icon";
 import { Switch } from "../capability";
+import { toolGroupEntries } from "./blocks/ToolGroups";
 import { present, type Entry, type SectionContext } from "./entries";
 import { TextSetting } from "./fields";
 import { HooksCard } from "./HooksCard";
@@ -11,38 +11,13 @@ import type { SkillSwitchesState } from "./resources";
 import { SecretRow } from "./SecretField";
 import { UserBrowserCard } from "./UserBrowserCard";
 
-const TOOL_ICONS = {
-  read: "eye",
-  grep: "search",
-  glob: "folder",
-  edit: "edit",
-  write: "filePlus",
-  shell: "terminal",
-  web_fetch: "globe",
-  browser_open: "globe",
-  spawn_agent: "sparkle",
-} as const satisfies Record<string, IconName>;
-
 export function toolsEntries(ctx: SectionContext): Entry[] {
   const { tr } = ctx;
   const searchKeys = ["TAVILY_API_KEY", "BRAVE_API_KEY"];
   const skillTerms = [tr("web.skills.title"), "skills.disabled", ...(ctx.skills.data?.skills ?? []).map((skill) => `${skill.id} ${skill.name}`)].join(" ");
-  const disabled = ctx.runtime.item("tools.disabled");
-  const off = Array.isArray(disabled?.value) ? disabled.value.map(String) : [];
-  const tools = disabled ? Object.entries(TOOL_ICONS).map(([name, icon]): Entry => {
-    const label = toolLabel(name);
-    const hint = tr(`web.tools.builtin.${name}`);
-    return {
-      id: name, group: "builtins", terms: [name, label, hint].join(" "),
-      node: <BuiltinToolRow name={name} icon={icon} label={label} hint={hint}
-        checked={!off.includes(name)} disabled={disabled.env_override}
-        onToggle={(enabled) => ctx.runtime.save("tools.disabled",
-          enabled ? off.filter((item) => item !== name) : [...off, name], "user")} />,
-    };
-  }) : [];
   const timeoutItem = ctx.runtime.item("tools.shell_timeout");
   return present([
-    ...tools,
+    ...toolGroupEntries(ctx),
     { id: "user-browser", group: "browser", terms: `${tr("web.browser.title")} ${tr("web.settings.group.browser")} browser extension`,
       node: <UserBrowserCard run={ctx.run} permissions={ctx.permissions} /> },
     timeoutItem && ctx.row("tools.shell_timeout", {
@@ -70,30 +45,6 @@ export function mcpEntries(ctx: SectionContext): Entry[] {
       live={ctx.liveMcp} plugins={ctx.plugins.data?.plugins ?? []} keysGoTo={ctx.secrets.data?.storage}
       openPlugins={() => ctx.openSection("plugins")} />,
   }];
-}
-
-function BuiltinToolRow({ name, icon, label, hint, checked, disabled, onToggle }: {
-  name: string; icon: IconName; label: string; hint: string; checked: boolean; disabled: boolean;
-  onToggle: (enabled: boolean) => Promise<boolean>;
-}) {
-  const tr = useT();
-  const [pending, setPending] = useState(false);
-  const handleToggle = (enabled: boolean) => {
-    if (pending) return;
-    setPending(true);
-    void onToggle(enabled).finally(() => setPending(false));
-  };
-  return <div className="settings-row srow" data-tool={name}>
-    <div className="runtime-meta row-txt">
-      <div className="row-t settings-tool-title">
-        <span className="settings-tool-icon" aria-hidden="true"><Icon name={icon} size={13} /></span>
-        <code>{label}</code>
-      </div>
-      <p className="hint">{hint}</p>
-    </div>
-    <Switch label={tr("web.tools.toggle", { name: label })} checked={checked}
-      disabled={disabled || pending} onChange={handleToggle} />
-  </div>;
 }
 
 function SkillsCard({ skills, onOpenSkills }: { skills: SkillSwitchesState; onOpenSkills?: () => void }) {

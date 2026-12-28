@@ -284,7 +284,7 @@ class ResumeModal(ModalScreen[str | None]):
             with VerticalScroll(classes="dialog-options", can_focus=False):
                 for index, session in enumerate(self.sessions):
                     goal = str(session.get("user_goal") or t("cli.no_goal")).replace("\n", " ")
-                    label = f"{str(session.get('saved_at') or '')[:16].replace('T', ' ')}  {goal}".strip()
+                    label = f"{str(session.get('talked_at') or '')[:16].replace('T', ' ')}  {goal}".strip()
                     yield ChoiceButton(Content(label), id=f"session-{index}", compact=True)
             yield Static(key_line(t("tui.ask.hint")), classes="dialog-hint")
 

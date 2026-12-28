@@ -89,9 +89,9 @@ export function ContextPanel({
   onShowCall?: (callId: string) => void;
   /** Scrolls the conversation to a reply or reasoning, else to the turn's prompt. */
   onShowMessage?: (target: MessageTarget) => void;
-  /** Fetches every item of a category or turn with its content; absent for saved sessions. */
+  /** Fetches every item of a category or turn with its content. */
   loadDetail?: (query: ContextDetailQuery) => Promise<ContextDetail>;
-  /** Fetches the next request whole and in order; absent for saved sessions. */
+  /** Fetches the next request whole and in order. */
   loadRequest?: (raw?: boolean) => Promise<ContextRequest>;
   /** Keys what the full-request dialog remembers between openings. */
   sessionId?: string;
@@ -250,7 +250,7 @@ export function ContextPanel({
     {servers.length > 0 && <McpSection servers={servers} onToggle={historyOnly ? undefined : onToggleMcp}
       onReconnect={historyOnly ? undefined : onReconnectMcp} onTrust={historyOnly ? undefined : onTrustMcp}
       onShow={openRequest && categories.some((item) => item.id === "mcp_schemas") ? (name) => setRequest({ focus: `mcp:${name}` }) : undefined} />}
-    {loadSkills && !historyOnly ? <SkillsSection load={loadSkills} onToggle={onToggleSkill}
+    {loadSkills ? <SkillsSection load={loadSkills} onToggle={onToggleSkill}
       loaded={new Set((categories.find((item) => item.id === "loaded_skills")?.items ?? []).map((item) => item.label))} /> : null}
     {breakdown?.note && total > 0 && <details className="perm-fold ctx-note"><summary>{tr("web.context.how")}</summary><p className="hint">{breakdown.note}</p></details>}
     {dialog}

@@ -402,7 +402,6 @@ describe("Inspector historical sessions", () => {
     ] });
     const tree = vi.spyOn(api, "tree").mockResolvedValue({ path: "", entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 10 }] });
     const file = vi.spyOn(api, "file").mockResolvedValue({ path: "a.txt", content: "current workspace bytes", binary: false });
-    const grants = vi.spyOn(api, "grants");
     const checkout = [vi.spyOn(api, "workspaceTree"), vi.spyOn(api, "workspaceFile")];
     const saved = view("saved", false); saved.session.project_id = "project";
     render(inspector(saved));
@@ -411,29 +410,46 @@ describe("Inspector historical sessions", () => {
     expect(await screen.findByText("current workspace bytes")).toBeTruthy();
     expect(tree).toHaveBeenCalledWith("saved", "", "project");
     expect(file).toHaveBeenCalledWith("saved", "a.txt", "project");
-    openPanel("changes");
-    expect(screen.getByText(/Resume this session to inspect its working tree/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Accept ready" })).toBeNull();
-    openPanel("permissions");
-    expect(screen.getByText("Permissions are available after this session is resumed.")).toBeTruthy();
-    expect(screen.queryByRole("radio")).toBeNull();
-    for (const call of [api.changes, api.review, ...checkout, grants]) {
-      expect(call).not.toHaveBeenCalled();
-    }
+    for (const call of checkout) expect(call).not.toHaveBeenCalled();
   });
 
-  it("marks changed files from the project's git status without resuming the session", async () => {
+  it("shows changes and permissions without starting it, and starts it before the first change", async () => {
+    const order: string[] = [];
+    const resume = vi.fn(async () => { order.push("resume"); });
+    const grants = vi.spyOn(api, "grants").mockResolvedValue({
+      version: "1", grants: [], effective_policy: [], permission_mode: "default", execution_mode: "sandbox",
+      sandbox: { available: true, state: "ready", platform: "darwin", provider: "Seatbelt" },
+    });
+    const policy = vi.spyOn(api, "policy").mockImplementation(async () => {
+      order.push("policy");
+      return {} as Awaited<ReturnType<typeof api.policy>>;
+    });
+    render(<Inspector state={view("saved", false)} sessionId="saved" open close={vi.fn()} onResume={resume} />);
+    openPanel("changes");
+    expect((await screen.findAllByText("a.txt")).length).toBeGreaterThan(0);
+    openPanel("permissions");
+    await waitFor(() => expect(grants).toHaveBeenCalledWith("saved"));
+    const modes = await screen.findAllByRole("radio");
+    const other = modes.find((item) => item.getAttribute("aria-checked") !== "true" && !item.hasAttribute("disabled"));
+    expect(resume).not.toHaveBeenCalled();
+
+    fireEvent.click(other!);
+    const confirm = screen.queryByRole("dialog")?.querySelector<HTMLElement>("button:last-of-type");
+    if (confirm) fireEvent.click(confirm);
+    await waitFor(() => expect(policy).toHaveBeenCalled());
+    expect(order).toEqual(["resume", "policy"]);
+  });
+
+  it("marks changed files without resuming the session", async () => {
     vi.spyOn(api, "workspaces").mockResolvedValue({ selected_project_id: "project", projects: [{ project_id: "project", name: "project", root: "/project", exists: true }] });
     vi.spyOn(api, "tree").mockResolvedValue({ path: "", entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 10 }, { path: "b.txt", name: "b.txt", kind: "file", size: 10 }] });
-    const status = vi.spyOn(api, "workspaceChanges").mockResolvedValue({ changes: [{ path: "a.txt", status: "M" }], baseline: "HEAD", local_warning: false });
     render(inspector(view("saved", false)));
     openPanel("files");
     const row = await screen.findByRole("treeitem", { name: /a.txt/ });
     await waitFor(() => expect(row.classList.contains("mod")).toBe(true));
     expect(row.querySelector(".st")?.textContent).toBe("M");
     expect(screen.getByRole("treeitem", { name: /b.txt/ }).querySelector(".st")).toBeNull();
-    expect(status).toHaveBeenCalledWith("project");
-    expect(api.changes).not.toHaveBeenCalled();
+    expect(api.changes).toHaveBeenCalledWith("saved");
   });
 
   it("opens a saved worktree through its owner without resuming or reading the checkout", async () => {
@@ -458,10 +474,11 @@ describe("Inspector historical sessions", () => {
     state.session.recoverable = false;
     render(inspector(state));
     openPanel("files");
-    await waitFor(() => expect(api.workspaces).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: "Filter files in this project" }).hasAttribute("disabled")).toBe(true);
     expect(screen.queryByRole("tree")).toBeNull();
     expect(screen.getByText(/Resume this session to browse/)).toBeTruthy(); expect(file).not.toHaveBeenCalled();
+    openPanel("changes");
+    expect(api.changes).not.toHaveBeenCalled();
     openPanel("context");
     expect(screen.getByText("This saved session has no context usage statistics.")).toBeTruthy();
     expect(screen.queryByText(/unknown \/ unknown/)).toBeNull();

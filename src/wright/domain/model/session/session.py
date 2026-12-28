@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -21,6 +22,7 @@ from ..tool import ArtifactRef, ToolCall, ToolResult
 from ..workspace.project import ProjectContext
 from .authorization import SessionAuthorization
 from .conversation import (
+    COMPACT_SUMMARY_SOURCE,
     USER_AUTHORED_SOURCES,
     USER_INPUT_SOURCE,
     ConversationMessage,
@@ -32,6 +34,8 @@ from .conversation import (
 )
 from .environment import ExecutionEnvironment
 from .goal import Goal
+from .imported import SESSION_IMPORTED_SOURCE
+from .moved import SESSION_MOVED_SOURCE
 from .quotes import clean_quotes, for_model, said_on_pages
 from .records import (
     CallId,
@@ -42,6 +46,7 @@ from .records import (
     VerificationRecord,
 )
 from .run import TERMINAL_RUN_STATUSES, RunRecord, RunStatus, new_run_id
+from .side import MAIN_CONVERSATION_SOURCE
 from .transcript import DelegatedTranscript
 from .user_text import request_title, user_words
 
@@ -55,6 +60,12 @@ CUT_OFF_REPLY = "interrupted"
 
 class HistoryRewriteError(ValueError):
     """The history cannot be cut at the requested message."""
+
+
+# Messages Wright writes about the session itself.
+_NOT_TALK = frozenset({
+    "system_instruction", COMPACT_SUMMARY_SOURCE, MAIN_CONVERSATION_SOURCE, SESSION_IMPORTED_SOURCE, SESSION_MOVED_SOURCE,
+})
 
 
 @dataclass
@@ -84,6 +95,8 @@ class Session:
     base_commit: str | None = None
     base_branch: str | None = None
     branch_name: str | None = None
+    # When something was last said or done here. Opening, closing, renaming or moving it is not that.
+    talked_at: float | None = None
     # Authoritative per-execution state.  Legacy fields below are projections
     # retained while Agent/Tool APIs are migrated.
     runs: dict[str, RunRecord] = field(default_factory=dict)
@@ -400,6 +413,8 @@ class Session:
             id=message_id, message=durable_message, source=message_source,
         ))
         self.context_tokens += estimate_message_tokens(for_model(durable_message))
+        if message_source not in _NOT_TALK:
+            self.talked_at = time.time()
         return message_id
 
     def append_user_message(
@@ -820,6 +835,7 @@ class Session:
                 new_prefix + self.agent_root_turn_id.removeprefix(old_prefix)
                 if self.agent_root_turn_id.startswith(old_prefix) else self.agent_root_turn_id
             ),
+            talked_at=time.time(),
             _cwd_lock=threading.RLock(),
             _commands_lock=threading.RLock(),
         )

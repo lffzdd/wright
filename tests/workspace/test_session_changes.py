@@ -315,7 +315,8 @@ def test_review_http_contract_patch_stale_and_required_revision(workspace):
     root, session, journal = workspace
     edit(journal, root)
     command = service(session)
-    manager = SimpleNamespace(get=lambda _: SimpleNamespace(runtime=command.runtime, service=command))
+    handle = SimpleNamespace(runtime=command.runtime, service=command)
+    manager = SimpleNamespace(get=lambda _: handle, reader=lambda _: handle)
     auth = BootstrapAuth("test-bootstrap")
     router = APIRouter(prefix="/api/v1")
     add_workspace_routes(router, manager, auth)

@@ -217,8 +217,6 @@ export const api = {
     `/api/v1/workspaces/${projectId}/branch`, { method: "POST", body: JSON.stringify({ branch, create }) },
   ),
   workspaceGit: (projectId: string) => json<GitStatus>(`/api/v1/workspaces/${projectId}/git`),
-  /** Read-only git status of a registered project, for sessions whose runtime is not running. */
-  workspaceChanges: (projectId: string) => json<ChangesSummary>(`/api/v1/workspaces/${projectId}/changes`),
   workspaceTree: (projectId: string, path = "") => json<{ path: string; entries: Array<{ name: string; path: string; kind: string; size: number | null; ignored?: boolean }> }>(`/api/v1/workspaces/${projectId}/tree?path=${encodeURIComponent(path)}`),
   workspaceFile: (projectId: string, path: string) => json<{ path: string; content: string; binary: boolean; line_count?: number }>(`/api/v1/workspaces/${projectId}/file?path=${encodeURIComponent(path)}`),
   workspaceSessions: (projectId: string) => json<SessionSummary[]>(`/api/v1/workspaces/${projectId}/sessions`),

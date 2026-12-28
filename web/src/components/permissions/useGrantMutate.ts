@@ -2,9 +2,11 @@ import { useRef, useState } from "react";
 import { ApiError, api } from "../../api";
 import { useT } from "../../i18n";
 import type { Grants } from "../../types";
+import { useWake } from "../inspector/wake";
 
 export function useGrantMutate(sessionId: string, update: (value: Grants) => void) {
   const tr = useT();
+  const wake = useWake();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -15,6 +17,7 @@ export function useGrantMutate(sessionId: string, update: (value: Grants) => voi
     changing.current = true; revision.current++;
     setBusy(true); setError(""); setNotice("");
     try {
+      await wake();
       update(await operation());
       setNotice(tr(success));
       return true;

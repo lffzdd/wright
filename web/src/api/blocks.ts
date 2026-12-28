@@ -1,4 +1,4 @@
-import type { BlocksView, SettingScope } from "../types";
+import type { BlocksView, SettingScope, ToolText } from "../types";
 import { json, settingsPath } from "./request";
 
 /** The blocks an agent is put together from, as part of `api`. */
@@ -11,6 +11,12 @@ export const blocksApi = {
   /** null forgets the set of that name. */
   saveBlocks: (projectId: string | null, name: string, blocks: string[] | null) => json<BlocksView>(
     `${settingsPath(projectId)}/blocks/saved`, { method: "PUT", body: JSON.stringify({ name, blocks }) },
+  ),
+  switchTools: (projectId: string | null, names: string[], on: boolean) => json<BlocksView>(
+    `${settingsPath(projectId)}/tools`, { method: "PUT", body: JSON.stringify({ names, on }) },
+  ),
+  toolText: (projectId: string | null, name: string) => json<ToolText>(
+    `${settingsPath(projectId)}/tools/${encodeURIComponent(name)}`,
   ),
   sessionBlocks: (id: string) => json<BlocksView>(`/api/v1/sessions/${id}/blocks`),
   /** From the next message on; null follows the settings again. */

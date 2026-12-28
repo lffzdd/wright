@@ -15,21 +15,41 @@ import type { BlocksState } from "./useBlocks";
 import { dropped, useBrickDrag } from "./useBrickDrag";
 
 export function blocksEntries(ctx: SectionContext): Entry[] {
-  const { tr, blocks } = ctx;
-  const names = blocks.view?.blocks.map(({ id }) => `${tr(`web.block.${id}`)} ${tr(`web.block.${id}.hint`)}`) ?? [];
-  if (ctx.searching && !blocks.view) return [];
-  return [{
-    id: "tools.blocks", terms: [tr("web.settings.section.blocks"), "token", ...names].join(" "),
-    node: <BlocksSection blocks={blocks} openSection={ctx.openSection} />,
-  }];
+  const { tr, blocks, openSection } = ctx;
+  const board = { id: "tools.blocks", terms: `${tr("web.settings.section.blocks")} token`,
+    node: <BlocksSection blocks={blocks} openSection={openSection} /> };
+  if (!ctx.searching) return [board];
+  if (!blocks.view) return [];
+  return [board, ...blocks.view.blocks.map(({ id }): Entry => ({
+    id: `block-${id}`, terms: `${tr(`web.block.${id}`)} ${tr(`web.block.${id}.hint`)}`,
+    node: <FoundBlock id={id} blocks={blocks} openSection={openSection} />,
+  }))];
+}
+
+type SectionProps = { blocks: BlocksState; openSection: (section: SectionId) => void };
+
+/** The card of one block among what a search found. */
+function FoundBlock({ id, blocks, openSection }: SectionProps & { id: string }) {
+  const [open, setOpen] = useState(false);
+  const { view } = blocks;
+  if (!view) return null;
+  const shared = {
+    blocks, openSection, disabled: Boolean(view.locked),
+    onToggle: (_: string, add: boolean) => {
+      void blocks.choose(add ? [...view.on, id] : view.on.filter((item) => item !== id));
+    },
+  };
+  const only = { ...view, blocks: view.blocks.filter((block) => block.id === id) };
+  return <>
+    <BlockCards view={only} on={view.on} lit="" onOpen={() => setOpen(true)} onGrab={() => undefined} {...shared} />
+    {open && <BlockDrawer id={id} on={view.on.includes(id)} onClose={() => setOpen(false)} {...shared} />}
+  </>;
 }
 
 /** How long the drop of a brick shows. */
 const LANDING_MS = 260;
 
-function BlocksSection({ blocks, openSection }: {
-  blocks: BlocksState; openSection: (section: SectionId) => void;
-}) {
+function BlocksSection({ blocks, openSection }: SectionProps) {
   const tr = useT();
   const board = useRef<HTMLDivElement>(null);
   /** Under the pointer, and chosen with a click: both light up in the bar, on the board and among the cards. */
@@ -75,9 +95,9 @@ function BlocksSection({ blocks, openSection }: {
       : <p className="blocks-legend hint"><span className="for-mouse">{tr("web.blocks.how")}</span>
         <span className="for-mouse">{tr("web.blocks.order")}</span>
         <span className="for-touch">{tr("web.blocks.how_touch")}</span></p>}
-    <BlockCards view={view} on={on} lit={lit} disabled={disabled} onToggle={toggle} onOpen={setOpened} onGrab={begin}
-      openSection={openSection} />
-    {opened && <BlockDrawer id={opened} view={view} on={on.includes(opened)} disabled={disabled} onToggle={toggle}
+    <BlockCards blocks={blocks} view={view} on={on} lit={lit} disabled={disabled} onToggle={toggle}
+      onOpen={setOpened} onGrab={begin} openSection={openSection} />
+    {opened && <BlockDrawer id={opened} blocks={blocks} on={on.includes(opened)} disabled={disabled} onToggle={toggle}
       onClose={() => setOpened("")} openSection={openSection} />}
   </div>;
 }

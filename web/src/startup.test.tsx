@@ -67,8 +67,8 @@ describe("web startup", () => {
       }
       if (path.includes("/sessions?")) {
         return jsonResponse([
-          { session_id: "started", active: true, saved_at: "2026-01-01" },
-          { session_id: "newest", active: true, saved_at: "2026-02-01" },
+          { session_id: "started", active: true, talked_at: "2026-01-01" },
+          { session_id: "newest", active: true, talked_at: "2026-02-01" },
         ]);
       }
       return jsonResponse({});
@@ -204,7 +204,7 @@ describe("web startup", () => {
         });
       }
       if (path.includes("/sessions")) return jsonResponse([
-        { session_id: "abc123", user_goal: "Fix Redis leak", active: false, status: "closed", saved_at: "2026-09-29 12:00:00" },
+        { session_id: "abc123", user_goal: "Fix Redis leak", active: false, status: "closed", talked_at: "2026-09-29 12:00:00" },
       ]);
       return jsonResponse({});
     }));
@@ -237,7 +237,7 @@ describe("web startup", () => {
       if (path.includes("/project")) return jsonResponse({ project_id: "p", name: "demo", project_root: "/tmp/demo" });
       if (path.includes("/sessions?")) {
         await listed;
-        return jsonResponse([{ session_id: "abc123", user_goal: "Fix Redis leak", active: false, saved_at: "2026-09-29" }]);
+        return jsonResponse([{ session_id: "abc123", user_goal: "Fix Redis leak", active: false, talked_at: "2026-09-29" }]);
       }
       return jsonResponse({});
     }));
@@ -252,7 +252,7 @@ describe("web startup", () => {
 
   it("archives a session out of the list, restores it, and deletes it after confirming", async () => {
     let rows = [
-      { session_id: "abc123", user_goal: "Fix Redis leak", active: false, status: "closed", saved_at: "2026-09-29 12:00:00" },
+      { session_id: "abc123", user_goal: "Fix Redis leak", active: false, status: "closed", talked_at: "2026-09-29 12:00:00" },
     ];
     let archived: typeof rows = [];
     const calls: string[] = [];

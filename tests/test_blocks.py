@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -261,6 +262,56 @@ def test_a_choice_is_saved_and_turns_on_the_blocks_own_switch(project):
     assert board.choose("project", rest)["preset"] == ""
     assert board.choose("project", [*rest, "web"])["preset"] == "all"
     assert board.choose("project", None)["source"] == "default"
+
+
+def _row(view, block_id):
+    return next(row for row in view["blocks"] if row["id"] == block_id)
+
+
+def test_a_single_tool_is_switched_off_and_still_listed(project, opened, monkeypatch):
+    # Windows has no browser, and without Playwright it has one tool, which says how to install it.
+    monkeypatch.setattr("wright.application.composition.toolset.why_unavailable", lambda: "")
+    for module in ("blocks", "runtime"):
+        monkeypatch.setattr(f"wright.application.composition.{module}.has_browser", lambda mode: True)
+    board = BlockSettings(project[0])
+    before = _row(board.describe(), "browser")
+    view = board.switch_tools(["browser_eval"], False)
+    row = _row(view, "browser")
+    assert [tool["name"] for tool in row["tools"]] == [tool["name"] for tool in before["tools"]]
+    assert {tool["name"]: tool["off"] for tool in row["tools"] if "off" in tool} == {"browser_eval": "browser_eval"}
+    assert row["tokens"] < before["tokens"] and "browser" in view["on"]
+    assert "browser_eval" not in _names(opened()) and "browser_open" in _names(opened())
+    # Some cannot do without another one.
+    view = board.switch_tools(["browser_open", "edit"], False)
+    assert {tool["off"] for tool in _row(view, "browser")["tools"]} == {"browser_open"}
+    assert _row(view, "browser")["needs"] == "tools" and "browser" not in view["on"]
+    assert {"name": "notebook_edit", "off": "edit"}.items() <= next(
+        tool for tool in _row(view, "files")["tools"] if tool["name"] == "notebook_edit").items()
+    assert next(tool for tool in view["basic"]["tools"] if tool["name"] == "edit")["off"] == "edit"
+
+    view = board.switch_tools(["browser_open", "browser_eval", "edit"], True)
+    assert _row(view, "browser") == before and settings_service(project[0]).load().tools.disabled == ()
+
+
+def test_a_tool_shows_what_the_model_is_told(project, opened):
+    board = BlockSettings(project[0])
+    board.switch_tools(["read"], False)
+    told = board.tool("read")
+    sent = next(tool for tool in opened().session_tools.prepared.tools if tool.name == "grep")
+    assert told["parameters"]["type"] == "object" and not told["on_demand"]
+    assert board.tool("grep")["description"] == sent.description
+    assert board.tool("create_schedule")["on_demand"]
+    with pytest.raises(ValueError, match="unknown tool"):
+        board.tool("wings")
+
+
+def test_every_tool_has_a_name_and_a_line_on_the_page():
+    copy = json.loads((Path(__file__).parents[1] / "web/src/tool-copy.json").read_text(encoding="utf-8"))
+    names = (BUILTIN_TOOL_NAMES - ALWAYS) | BASIC
+    for language in ("en", "zh-CN"):
+        texts = copy[language]
+        assert {key.removesuffix(".hint") for key in texts} == {f"web.tools.each.{name}" for name in names}
+        assert all(texts[f"web.tools.each.{name}{part}"] for name in names for part in ("", ".hint"))
 
 
 def test_own_sets_have_names(project):

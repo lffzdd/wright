@@ -10,7 +10,8 @@ Open **Settings → Blocks**. The board at the top holds what is on. The longer 
 
 - Drag a card onto the board to add a block, and drag a brick off to remove it. The switch on the card does the same.
 - Click a part of the bar or a brick to light up its card, and again to stop.
-- Click a card to see its tools and what each one costs. You can switch it on and off there too.
+- Click a card to see its tools and what each one costs. You can switch the block on and off there, or a single tool.
+- **Settings > Tools** lists every tool under its block, with the same switches. Click a tool to read what the model is told about it.
 - With the keyboard, Enter on a brick finds its card and Delete takes it off.
 - On a touch screen, use the switches.
 - The order of the bricks is yours. It changes nothing else.

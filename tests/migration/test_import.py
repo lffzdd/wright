@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -98,7 +99,8 @@ def test_a_claude_code_conversation_goes_on_as_it_was_last_shown(project: Path) 
     assert not items[3]["result"]["ok"]
     changed = (root / "projects" / "shop" / "one.jsonl").stat().st_mtime
     row = next(row for row in project_checkpoints(project).list_recent_sessions(50) if row["session_id"] == session.session_id)
-    assert (row["user_goal"] == "Fix the cart total" and row["saved_at"] == pytest.approx(changed, abs=1)) or row["saved_at"]
+    assert row["user_goal"] == "Fix the cart total"
+    assert datetime.strptime(row["talked_at"], "%Y-%m-%d %H:%M:%S").timestamp() == pytest.approx(changed, abs=1)
     assert str(project) in {item["root"] for item in WorkspaceCatalog().list_projects()["projects"]}
 
 
@@ -117,8 +119,14 @@ def test_one_that_went_on_is_brought_up_to_date_unless_it_was_used_here(project:
     [session] = sessions(project)
     assert "And the tax?" in [item.get("text") for item in project_timeline(session)]
 
+    project_checkpoints(project).save(session)  # only opened and closed here
+    goes_on("u5", "u4", "And shipping?", 60)
+    assert [item["kind"] for item in migration(project).take("claude")["imported"]] == ["sessions"]
+
+    [session] = sessions(project)
+    session.append_user_message("Thanks.")
     project_checkpoints(project).save(session)  # used here
-    goes_on("u5", "u4", "One more.", 60)
+    goes_on("u6", "u5", "One more.", 60)
     assert migration(project).take("claude") == {"imported": [], "failed": []}
 
 

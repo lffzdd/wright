@@ -33,7 +33,8 @@ function SideComposer({ chat, state, settings }: { chat: SideChat; state: ViewSt
       onStop={hasDraftContent(chat.draft) ? () => { stop().catch(chat.fail); } : undefined} />
     <QueuedCommands items={state.queued_commands} onCancel={chat.cancelQueued} />
     <Composer key={session.session_id} sessionId={session.session_id} projectId={settings.projectId}
-      sendWithModifier={settings.sendWithModifier} connection={composerConnection(state, false)}
+      sendWithModifier={settings.sendWithModifier} deferUploads={chat.preview}
+      connection={composerConnection(state, chat.preview)}
       draft={chat.draft} updateDraft={chat.updateDraft} submit={chat.submit} cancel={stop} running={running}
       mcpServers={state.mcp_servers} executionMode={session.execution_mode ?? "sandbox"}
       models={settings.models} currentModel={session.model ?? ""} modelOverview={settings.modelOverview}

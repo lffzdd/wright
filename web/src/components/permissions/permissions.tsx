@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ApiError, api } from "../../api";
 import { useT } from "../../i18n";
+import { useWake } from "../inspector/wake";
 import type { ExecutionMode, Grants } from "../../types";
 import { Switch } from "../panels/capability";
 import { Icon } from "../ui/Icon";
@@ -68,6 +69,7 @@ export function PermissionsPanel({
   onPermissionSettings?: () => void;
 }) {
   const tr = useT();
+  const wake = useWake();
   const [saving, setSaving] = useState("");
   const [error, setError] = useState("");
   const readOnly = interactionMode !== "agent";
@@ -77,6 +79,7 @@ export function PermissionsPanel({
     if (next === mode || saving) return;
     setSaving(next); setError("");
     try {
+      await wake();
       await api.policy(sessionId, { permission_mode: next });
       update(await api.grants(sessionId));
     } catch (caught) {
@@ -87,6 +90,7 @@ export function PermissionsPanel({
     if (next === execution || saving) return;
     setSaving("execution"); setError("");
     try {
+      await wake();
       await api.policy(sessionId, { execution_mode: next });
       update(await api.grants(sessionId));
     } catch (caught) {
@@ -117,6 +121,7 @@ export function PermissionsPanel({
     if (!grants || !networkToggle || saving) return;
     setSaving("network"); setError("");
     try {
+      await wake();
       if (sessionNetwork) {
         update(await api.revokeGrant(sessionId, sessionNetwork.id, sessionNetwork.source, grants.version));
       } else {

@@ -1,6 +1,7 @@
 import { Sparkle } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useWake } from "../wake";
 import { useT } from "../../../i18n";
 import { isImeComposing, trapTabKey, useRestoreFocus } from "../../ui/keyboard";
 import { branchApi, type BranchState } from "./branchApi";
@@ -15,6 +16,7 @@ export function PublishDialog({ sessionId, state, done, close }: {
   close: () => void;
 }) {
   const tr = useT();
+  const wake = useWake();
   const box = useRef<HTMLFormElement>(null);
   useRestoreFocus();
   const subjects = state.subjects ?? [];
@@ -29,6 +31,7 @@ export function PublishDialog({ sessionId, state, done, close }: {
   const write = async () => {
     setBusy("text"); setError("");
     try {
+      await wake();
       const text = await branchApi.text(sessionId);
       setTitle(text.title); setBody(text.body);
     } catch (reason) { setError(reasonOf(reason)); }
@@ -38,6 +41,7 @@ export function PublishDialog({ sessionId, state, done, close }: {
     if (busy || nothing || !title.trim()) return;
     setBusy("open"); setError("");
     try {
+      await wake();
       const { number, url } = await branchApi.open(sessionId, {
         title: title.trim(), body, draft, include_uncommitted: include && uncommitted > 0,
       });
