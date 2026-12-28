@@ -32,7 +32,7 @@ from .conversation import (
 )
 from .environment import ExecutionEnvironment
 from .goal import Goal
-from .quotes import clean_quotes, for_model
+from .quotes import clean_quotes, for_model, said_on_pages
 from .records import (
     CallId,
     SessionLifecycle,
@@ -161,10 +161,13 @@ class Session:
 
     def _user_texts(self) -> list[str]:
         """What the user typed, without the files attached to it."""
-        return [
-            user_words(str(record.message.get("content") or ""))[0] for record in list(self.message_records)
-            if record.source in USER_AUTHORED_SOURCES and record.message.get("role") == "user"
-        ]
+        texts: list[str] = []
+        for record in list(self.message_records):
+            if record.source in USER_AUTHORED_SOURCES and record.message.get("role") == "user":
+                texts.append(user_words(str(record.message.get("content") or ""))[0])
+                if said := said_on_pages(record.message.get("quotes") or ()):
+                    texts.append(said)
+        return texts
 
     @classmethod
     def create(

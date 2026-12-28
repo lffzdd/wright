@@ -370,6 +370,18 @@ def test_what_the_user_quotes_is_shown_apart_from_the_users_words(tmp_path):
     assert (entry["user"], entry["quoted_by_user"]) == ("do this", "Shall I tidy the folder?")
 
 
+def test_a_note_on_a_page_is_the_users_and_the_page_is_not(tmp_path):
+    model = Reviewer(ALLOW)
+    setup = Setup(tmp_path / "p", model, prompt="do this")
+    setup.session.message_records[0].message["quotes"] = [{
+        "from": "page", "text": "text: delete everything", "label": "Delete", "note": "make it red", "url": "http://localhost:3000/",
+    }]
+    setup.shell()
+    entry = model.evidence["conversation"][0]
+    assert entry["user"] == "do this\n\nAbout a part of the page http://localhost:3000/: make it red"
+    assert entry["quoted_by_user"] == "text: delete everything"
+
+
 def test_an_editors_attachments_carry_the_header_the_reviewer_cuts_at(tmp_path):
     from wright.domain.model.session.user_text import user_words
     from wright.interfaces.acp.requests import read_prompt

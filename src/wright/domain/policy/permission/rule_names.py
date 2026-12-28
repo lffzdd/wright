@@ -38,6 +38,8 @@ _SPECIAL = re.compile(r"[\s*?\[\]()'\"]")
 def names_a_tool(rule: PermissionRule) -> bool:
     """Whether a tool can have the rule's name. Which MCP tools exist is only known once their server runs."""
     name = rule.tool_name
+    if rule.kind == "website":
+        return True
     if name == ANY_TOOL:
         return rule.kind != "tool"
     if name.startswith(_MCP):

@@ -277,8 +277,6 @@ class AttachedSession:
                     SessionUnreachableError("the connection to the Wright process that runs this session was lost"),
                     "error.session_link_lost",
                 ) from exc
-            if "state" in answer:
-                self._mirror(answer["state"])
             if "error" in answer:
                 raise unpack_error(answer["error"], self._operations().errors if target == "interface" else None)
             return unpack(answer.get("result"))
@@ -458,6 +456,9 @@ class AttachedSession:
             link = found
 
     def _receive(self, link: Link, message: dict[str, Any]) -> None:
+        if "state" in message:
+            # Here and not where an answer is read: a thread that reads it late would bring back an older state.
+            self._mirror(message.pop("state"))
         if "event" in message:
             self._inbox.append(UiEventEnvelope.from_dict(message["event"]))
             self._arrived.set()
@@ -470,8 +471,6 @@ class AttachedSession:
             link.resolve(message["reply"], message)
         elif "rejoined" in message:
             link.resolve(message.get("call"), message)
-        elif "state" in message:
-            self._mirror(message["state"])
 
     def _lost(self, link: Link) -> None:
         """Do not use this connection again."""

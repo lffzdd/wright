@@ -4,7 +4,9 @@ import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { Attachment } from "../../types";
 import { RevealQuoteContext } from "../quote/quoteContext";
+import { shownMark, type Quote } from "../quote/quotes";
 import type { Draft } from "./draft";
+import { MarkChip } from "./MarkChip";
 
 type UpdateDraft = (sessionId: string, patch: (current: Draft) => Draft) => void;
 
@@ -50,8 +52,32 @@ export function AttachmentChips({ sessionId, draft, updateDraft }: {
     } catch (error) { change(() => ({ reason: String(error) })); }
   };
   if (!hasAttachments(draft)) return null;
+  const marks = draft.quotes?.filter((quote) => quote.from === "page") ?? [];
+  const ofMark = (name: string) => marks.some((mark) => mark.image === name);
+  const uploadedOf = (mark: Quote) => draft.attachments.find((item) => item.id === mark.image);
+  const pictureOf = (mark: Quote) => {
+    const uploaded = uploadedOf(mark);
+    if (uploaded) return <img src={api.attachmentThumbnailUrl(sessionId, uploaded.id)} alt="" />;
+    const local = draft.localFiles?.find((item) => item.name === mark.image);
+    return local && <LocalPicture file={local.file} />;
+  };
+  const removeMark = (mark: Quote) => {
+    change((current) => ({
+      quotes: current.quotes?.filter((item) => item !== mark),
+      localFiles: current.localFiles?.filter((item) => item.name !== mark.image),
+    }));
+    const uploaded = uploadedOf(mark);
+    if (uploaded) void removeUploaded(uploaded);
+  };
   return <div className="attachments chips">
-    {draft.quotes?.map((quote) => <Chip key={`${quote.from}:${quote.at}:${quote.nth}:${quote.text}`} className="quote-chip"
+    {marks.map((mark, index) => {
+      const picture = pictureOf(mark);
+      return <Chip key={mark.mark ?? mark.text} className={`mark-chip${picture ? " att picture" : ""}`}
+        name={mark.label ?? ""} title={shownMark(mark)} onRemove={() => removeMark(mark)}>
+        <MarkChip mark={mark} number={index + 1} picture={picture} />
+      </Chip>;
+    })}
+    {draft.quotes?.filter((quote) => quote.from !== "page").map((quote) => <Chip key={`${quote.from}:${quote.at}:${quote.nth}:${quote.text}`} className="quote-chip"
       name={tr("web.quote.one")} title={quote.text}
       onRemove={() => change((current) => ({ quotes: current.quotes?.filter((item) => item !== quote) }))}>
       <button type="button" className="quote-open" disabled={!reveal} data-tip={tr(`web.quote.show_${quote.from}`)}
@@ -59,7 +85,7 @@ export function AttachmentChips({ sessionId, draft, updateDraft }: {
         <Quotes size={12} weight="fill" aria-hidden="true" /><span>{quote.text}</span>
       </button>
     </Chip>)}
-    {draft.attachments.map((image) => <Chip key={image.id} className="att picture" name={image.filename}
+    {draft.attachments.filter(({ id }) => !ofMark(id)).map((image) => <Chip key={image.id} className="att picture" name={image.filename}
       title={image.filename} onRemove={() => { removeUploaded(image); }}>
       <img src={api.attachmentThumbnailUrl(sessionId, image.id)} alt="" />
       <span>{image.filename}</span>
@@ -73,7 +99,7 @@ export function AttachmentChips({ sessionId, draft, updateDraft }: {
       onRemove={() => change((current) => ({ references: current.references?.filter((item) => item.path !== path) }))}>
       <span className="chip-marker">@</span>{path}
     </Chip>)}
-    {draft.localFiles?.map((local, index) => <Chip key={`${local.name}-${index}`} className={local.image ? "att picture" : ""}
+    {draft.localFiles?.map((local, index) => !ofMark(local.name) && <Chip key={`${local.name}-${index}`} className={local.image ? "att picture" : ""}
       name={local.name} title={local.image ? local.name : undefined}
       onRemove={() => change((current) => ({ localFiles: current.localFiles?.filter((_, item) => item !== index) }))}>
       {local.image && <LocalPicture file={local.file} />}

@@ -81,7 +81,8 @@ def test_files_and_shells_get_tabs_that_survive_a_reload(stack, console):
 
 class _Site(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200)
+        self.send_response(302 if self.path == "/away" else 200)
+        self.send_header("Location", "https://example.com/")
         self.send_header("Content-Type", "text/html")
         if self.path == "/closed":
             self.send_header("X-Frame-Options", "DENY")
@@ -113,8 +114,12 @@ def test_a_local_page_opens_beside_the_conversation(stack, console):
         field = page.get_by_role("textbox", name="Address on this machine")
         field.fill(f"{address}/closed")
         field.press("Enter")
-        page.get_by_text("does not let itself be shown").wait_for()
+        # It lets no other page show it, but the person asked to see it here.
+        button.wait_for()
         assert _names(page) == ["Overview", f"{address}/closed"]
+        field.fill(f"{address}/away")
+        field.press("Enter")
+        page.get_by_text("leads to a page that is not on this machine").wait_for()
     finally:
         site.shutdown()
         site.server_close()

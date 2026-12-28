@@ -135,6 +135,13 @@
 - 什么时候做：先在 Windows CI 上跑通打开网站，本机页面等沙箱支持端口
 - 相关：`src/wright/application/browser/session.py`、`docs/architecture/permissions.md`（“浏览器”）
 
+### 浏览器扩展没有上架应用商店
+
+- 现状：用户要开启“开发者模式”，再手动加载 `~/.wright/browser/extension`。Wright 更新后会让扩展自己重新加载
+- 为什么没做：上架要开发者账号和审核，发布由维护者决定
+- 什么时候做：正式对外发布时。上架后扩展 ID 会变，要一起改 `extension_setup.py` 的 `EXTENSION_ID`
+- 相关：`src/wright/infrastructure/browser/extension/`、`docs/architecture/permissions.md`（“用户自己的浏览器”）
+
 ## MCP
 
 ### 取消 MCP 调用依赖 SDK 的私有字段
@@ -566,12 +573,6 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 相关：`src/wright/application/memory/`（回合召回、自动提炼）、`docs/architecture/memory.md`（空间、召回、Episode 三节）
 
 ## 文档与界面用词
-
-### 记忆层级在界面里有两套叫法
-- 现状：记忆页面用 Always on / Indexed / On demand（中文 常驻 / 索引 / 按需），会话侧栏的记忆面板用 pinned / indexed / archived（中文 置顶 / 索引 / 归档）。用户文档和 `docs/assets/memory/` 的示意图已按记忆页面的叫法统一
-- 为什么没做：整理文档时发现，改界面文案不在那次范围内
-- 什么时候做：下次改记忆面板时，把 `web.panel.tier_*` 和 `web.panel.facts_hint` 改成和 `web.memory.tier.*` 一致
-- 相关：`web/src/i18n.ts`
 
 ## 故障与恢复
 

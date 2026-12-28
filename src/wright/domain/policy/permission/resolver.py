@@ -49,6 +49,7 @@ from .types import (
     PermissionSubject,
 )
 from .user_links import is_named_link
+from .user_sites import site_of
 
 _Outcome = tuple[PermissionDecision, str, str, str, dict[str, str]]
 _NETWORK = frozenset({"network_read", "network_write"})
@@ -179,6 +180,26 @@ def _publication(call: _Call) -> _Outcome | None:
     if call.mode == "bypass" and call.context is not None and call.context.own_destination:
         return "allow", "Pushes and pull requests to the project's own repository are enabled", "mode", "permission.bypass_publish", {}
     return "ask", "This push or pull request needs your approval", "policy", "permission.publish", {}
+
+
+def _user_browser(call: _Call) -> _Outcome | None:
+    """A website in the person's own browser, where it takes the agent for them.
+
+    Only their approval, or a rule about that website there, opens it: no mode, no
+    other rule and no link they wrote does. A script of the agent's own is asked
+    about as in any website, except where the mode asks about none.
+    """
+    if "user_browser" not in call.access.operations:
+        return None
+    if "network_write" in call.access.operations and APPROVED_SITE not in call.access.risk_flags:
+        return ("allow", "You allowed this website", "mode", "permission.approved_site", {}) if call.mode == "bypass" else None
+    rules = (*call.session_rules, *(call.settings.allow if call.settings is not None else ()))
+    if APPROVED_SITE in call.access.risk_flags or _matches(
+            [rule for rule in rules if rule.kind == "website"], call.tool_name, call.subject, effect="allow", context=call.context):
+        return "allow", "You allowed this website", "rule_config", "permission.approved_site", {}
+    site = call.context.site if call.context is not None else call.subject
+    return ("ask", f"The agent wants to use {site} in your own browser, signed in as you", "policy",
+            "permission.user_site", {"site": site, "url": call.subject})
 
 
 def _git_control(call: _Call) -> _Outcome | None:
@@ -425,7 +446,7 @@ def _default(call: _Call) -> _Outcome:
 
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
-_STAGES = (_ceiling, _restrictions, _hook_asks, _beside_task, _publication, _git_control, _sandbox_network, _unknown_effects,
+_STAGES = (_ceiling, _restrictions, _hook_asks, _beside_task, _publication, _user_browser, _git_control, _sandbox_network, _unknown_effects,
            _allow_rules, _hook_allows, _named_link, _documentation, _local_service, _package_registry, _read_only_command,
            _open_read, _session_temp, _mode_fallback, _bypass_network)
 
@@ -648,6 +669,8 @@ class PermissionResolver:
         publication = getattr(subject, "publication", None) if "publish" in access.operations else None
         if publication is not None:
             context = replace(context, destination=publication.destination, own_destination=publication.own)
+        if "user_browser" in access.operations:
+            context = replace(context, site=site_of(context.url))
         ports = _listen_ports(access)
         context = replace(context, ports=tuple(map(str, ports)), hook_answer=getattr(subject, "hook_answer", ("", "")))
         if subject.name in {WEB_FETCH, BROWSER_OPEN}:
@@ -959,6 +982,9 @@ def _rememberable_rule(
 ) -> PermissionRule | None:
     """Return a bounded rule. The pattern is built from the canonical path."""
 
+    if "user_browser" in access.operations:
+        site = site_of(access.subject)
+        return PermissionRule.website_grant(site) if site and "network_write" not in access.operations else None
     if tool_name == "web_search" and access.operations == frozenset({"network_read"}):
         return PermissionRule(tool_name, kind="tool", operations=("network_read",))
     if mcp_server_of(tool_name) and access.operations == frozenset({"external_unknown"}):

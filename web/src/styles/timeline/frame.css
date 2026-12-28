@@ -160,7 +160,7 @@
 .timeline .question-record { margin: 6px 0; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); overflow: hidden; }
 
 
-.timeline .tag-new { font-family: var(--font-sans); font-size: 10.5px; font-weight: 500; padding: 0 6px; border-radius: 4px; background: var(--green-soft); color: var(--ok); line-height: 17px; }
+.timeline .tag-new { font-family: var(--font-sans); font-size: 10.5px; font-weight: 500; padding: 0 6px; border-radius: 4px; background: var(--green-soft); color: var(--ok); line-height: 17px; white-space: nowrap; flex: none; }
 
 .timeline .fu { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 5px 12px 5px 10px; border-radius: 99px; border: 1px solid var(--border-subtle); color: var(--text-secondary); background: var(--bg-card); transition: .15s; }
 

@@ -32,7 +32,7 @@ from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_promp
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
 from ...domain.model.session.goal import GoalError
-from ...domain.model.session.quotes import clean_quotes
+from ...domain.model.session.quotes import clean_quotes, shown_quote
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.session.side import is_side_session
 from ...domain.model.session.user_command import USER_COMMAND_PREFIX
@@ -763,7 +763,7 @@ class SessionService:
                 text, _files = split_captures(str(record.message.get("content") or ""))
                 quotes = record.message.get("quotes") or []
                 points.append({
-                    "number": len(points) + 1, "message_id": record.id, "prompt": text or (quotes[0]["text"] if quotes else ""),
+                    "number": len(points) + 1, "message_id": record.id, "prompt": text or (shown_quote(quotes[0]) if quotes else ""),
                     "images": len(record.message.get("attachments") or []),
                 })
         return points
@@ -1478,7 +1478,7 @@ class SessionService:
             waiting = self._starting or next(iter(self._queued.values()), None)
         if not waiting:
             return title
-        quoted = waiting["quotes"][0]["text"] if waiting.get("quotes") else ""
+        quoted = shown_quote(waiting["quotes"][0]) if waiting.get("quotes") else ""
         return request_title(str(waiting.get("prompt") or quoted)) or title
 
     def touch(self) -> None:

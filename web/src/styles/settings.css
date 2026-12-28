@@ -924,3 +924,12 @@ html.dark .swatch { --c: var(--cd); }
   .ustats { grid-template-columns: minmax(0, 1fr); }
   .settings .prov-models-search input { width: 120px; }
 }
+
+/* The browser the user works in: its connection, how to add the extension, the websites it is open for. */
+.user-browser-state { display: flex; align-items: center; gap: 12px; color: var(--text-muted); font-size: 12px; }
+.user-browser-state .is-connected { color: var(--ok); }
+.user-browser-steps { margin: 0; padding: 0 16px 14px 34px; font-size: 12.5px; line-height: 1.7; }
+.user-browser-folder { display: flex; align-items: center; gap: 4px; }
+.user-browser-folder code { overflow-wrap: anywhere; user-select: all; }
+.user-browser-site { min-height: 0; padding-block: 7px; }
+.user-browser-site .row-txt { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }

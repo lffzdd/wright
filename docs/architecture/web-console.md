@@ -71,8 +71,24 @@
 
 - 控制台的 CSP 用 `frame-src` 只放行 `localhost` 和 `127.0.0.1`（任意端口）。外部网站不放行：多数网站本来就禁止嵌入。
 - `iframe` 带 `sandbox`，不给 `allow-top-navigation`，里面的页面不能把控制台换掉。它和控制台不同源，读不到控制台的内容；写接口另有 `Origin` 检查，控制台自己也不允许被嵌入。
-- 浏览器不告诉外层页面 `iframe` 为什么是空的，所以先问 `GET /api/v1/local-page?url=`（`interfaces/web/local_page.py`）：`unreachable` 时页面每 1.5 秒重问，服务启动后自动出现；`refused` 是页面用 `X-Frame-Options` 或 `frame-ancestors` 禁止嵌入，或跳转到了外部网站。这个接口只连本机，最多跟随 5 次跳转。
-- 已知限制：控制台在 `127.0.0.1`、页面在 `localhost` 时，浏览器当作跨站，页面里靠 `SameSite` Cookie 的登录可能无效。这时在浏览器里打开，或把地址写成 `127.0.0.1:端口`。
+- 浏览器不告诉外层页面 `iframe` 为什么是空的，所以先问 `GET /api/v1/local-page?url=`（`interfaces/web/local_page.py`）：`unreachable` 时页面每 1.5 秒重问，服务启动后自动出现；`refused` 是跳转到了外部网站。这个接口只连本机，最多跟随 5 次跳转。`ok` 时的 `frame` 是 `iframe` 实际打开的地址。
+
+#### 页面代理
+
+控制台读不到不同源的页面，要在页面上点选，只能往页面里加脚本。所以每个本机服务器有一个转发它的小服务器（`interfaces/web/page_proxy.py`，只监听 `127.0.0.1`，端口由原地址算出，每次相同，页面存在浏览器里的数据不会丢），给每个 HTML 文档在最前面加一段 `picker.js`。
+
+- 主机名和控制台相同，所以页面里靠 `SameSite` Cookie 的登录有效。转发时去掉控制台自己的登录 Cookie，`Origin` 和 `Referer` 换成页面原来的地址；`Host` 不是本机名字的请求不答。
+- 页面自己的 CSP 保留，只放行这段脚本。`X-Frame-Options` 和 `frame-ancestors` 换成“只有控制台和页面自己可以嵌入”。
+- 页面请求本机的另一个服务（例如开发服务器加单独的 API）时，来源地址变了，对方会拒绝。脚本把 `fetch`、`XMLHttpRequest`、`WebSocket` 和 `EventSource` 的这类请求改发到 `/__wright/with|without/<协议>/<主机:端口>/…`（带或不带 Cookie），代理按浏览器的 CORS 规则（`cross_origin.py`）先问对方是否允许页面**原来的**来源，允许才给结果。这个入口只接受页面自己发出的请求。
+- 连着的服务器没有端口可用时，直接打开原地址，只是不能点选。
+
+#### 在页面上点选
+
+- 页面里的脚本在 `web/src/picker/`，单独构建成 `static/page/picker.js`（`vite.picker.config.ts`）。它画高亮和编号，收集元素信息，把页面画成 SVG；说明框、生成图片和发送都在控制台（`components/inspector/page/`）。两边用 `postMessage` 通信，格式在 `picker/protocol.ts`。
+- 页面不可信：控制台只听这个 `iframe` 的消息，逐项检查格式和长度，页面的消息不能触发发送。SVG 只当图片画，不会运行脚本，也不会联网。
+- 选中的内容作为 `from: "page"` 的引用和消息放在一起（`domain/model/session/quotes.py`）：`text` 是页面给的描述，`note` 是用户的话，`image` 指向消息里的截图。自动审查和“用户给出的链接”只认 `note` 和页面地址，描述算作引用的内容。
+- 截图是用页面元素重画的，不是屏幕截图：跨域图片、视频、`canvas` 里受保护的内容和页面里的 `iframe` 可能是空白。页面策略禁止内联样式时不带网页字体。画不出来就只发文字。
+- 组件名和文件来自框架的开发版信息（React 的 fiber、Vue 的 `__file`、Svelte 的 `__svelte_meta`），正式构建里没有。
 
 ## 加锁顺序
 

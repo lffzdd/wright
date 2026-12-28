@@ -413,7 +413,7 @@ glob_tool = Tool(
 grep_tool = Tool(
     name="grep",
     roles=ALL_ROLES,
-    description="Search file contents with ripgrep and return the matching lines under the path of their file, each as line: text. files_only lists the files with their number of matching lines, which is much shorter: use it first when a name may be in many places. context also shows the lines around each match, as line- text, which often saves reading the file. Files that Git ignores and hidden files are left out unless path names one, binary files always. Long lines are cut around the match. A note says when the result is not complete.",
+    description="Search file contents with ripgrep and return the matching lines under the path of their file, each as line:text. files_only lists the files with their number of matching lines, which is much shorter: use it first when a name may be in many places. context also shows the lines around each match, as line-text, which often saves reading the file. Files that Git ignores and hidden files are left out unless path names one, binary files always. Long lines are cut around the match. A note says when the result is not complete.",
     parameters={
         "type": "object",
         "properties": {

@@ -63,10 +63,10 @@ it("shows the page once its server answers", async () => {
   expect(container.querySelector("iframe")).not.toBe(frame);
 });
 
-it("says when a page forbids being shown, and offers the browser", async () => {
+it("says when a page leads off this machine, and offers the browser", async () => {
   vi.spyOn(api, "localPage").mockResolvedValue({ state: "refused" });
   render(pane("http://localhost:5173/"));
-  expect(await screen.findByText(/does not let itself be shown/)).toBeTruthy();
+  expect(await screen.findByText(/leads to a page that is not on this machine/)).toBeTruthy();
   expect(screen.getAllByRole("link", { name: "Open in the browser" })).toHaveLength(2);
 });
 

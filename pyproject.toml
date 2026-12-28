@@ -42,8 +42,8 @@ Homepage = "https://github.com/lffzdd/wright"
 Repository = "https://github.com/lffzdd/wright"
 
 [project.optional-dependencies]
-# Lets the agent open and check pages of the project it works on.
-browser = ["playwright>=1.64"]
+# Lets the agent open and check pages of the project it works on, and use the browser the user works in.
+browser = ["playwright>=1.64", "websockets>=14"]
 
 [dependency-groups]
 dev = [

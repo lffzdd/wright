@@ -12,6 +12,7 @@
 /* A long first message is in the conversation; here it only has to be recognised. */
 .goal-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
 .inspector-body .goal-card .goal-state { margin-top: 6px; font-size: var(--text-xs); font-weight: 400; color: var(--text-muted); }
+.inspector-body .goal-card .plan-objective { font-size: var(--text-sm); font-weight: 400; color: var(--text-secondary); }
 .goal-state b { font-weight: 500; color: var(--text-secondary); }
 .goal-card.inspector-plan .step-list:empty { display: none; }
 /* Task sections stand on their labels and spacing, as in Permissions. */

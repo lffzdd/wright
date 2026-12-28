@@ -304,6 +304,21 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 
 已知限制：浏览器进程本身不在 OS 沙箱里，页面隔离依赖浏览器自己的沙箱。
 
+### 用户自己的浏览器
+
+`browser_open` 的 `browser: user` 使用用户平时用的浏览器和登录。它和上面的浏览器分开管理（`application/browser/browsers.py` 决定用哪个，`user_browser.py` 管用户的这个），出口代理管不到它，所以限制放在两处：打开前逐个网站批准，之后每条调试消息都检查。
+
+连接方式：工作进程里的 Playwright → Wright 进程里的 `Relay`（`infrastructure/browser/user_browser.py`，只监听回环地址，路径带随机密钥）→ Unix socket → 浏览器启动的本机程序（`native_host.py`）→ 扩展（`infrastructure/browser/extension`），由扩展通过 `chrome.debugger` 操作标签页。扩展只转发消息，不判断权限；判断都在 `Relay` 里。
+
+* 打开网站标为操作 `user_browser`，由 `PermissionPolicy` 的 `_user_browser` 阶段处理，排在 `_publication` 之后、所有放行阶段之前：所有模式都询问（`permission.user_site`），包括 `bypass`；`auto` 的审查模型不能代答；没有人回答时拒绝。只有针对这个网站的许可能放行（规则类型 `website`，写作 `user_browser(github.com)`，只含它自己和 `www`；子域名写 `*.github.com`），针对工具或主机的一般 allow 规则不算数。主机 deny 规则照常有效。空的网站名是错误，不会当成所有网站，要写 `*`。
+* 只允许一次时，许可在打开另一个网站之前有效。规则在每条消息时重新读取，所以撤销后从下一步起就不能用。
+* `Relay` 对没有获准的页面只放行 `_ALWAYS` 里的消息，它们只能得到地址，不能得到内容；页面事件不转发。内嵌的其他网站的框架按它自己的网站判断。读取 Cookie 和存储的消息一律拒绝。
+* 扩展只操作自己打开的标签页，以及从这些标签页打开的新标签页。用户的其他标签页没有对应的会话，发给它们的消息会被拒绝。
+* 用户在扩展里点“停止”后，状态存在扩展里，直到用户重新打开；Wright 不能替用户打开。
+* 本机程序只接受固定 ID 的扩展：ID 由 `manifest.json` 里的 `key` 决定，浏览器只允许清单里列出的 ID 启动它。socket 和状态文件在 `~/.wright` 下，沙箱里的命令访问不到。
+
+已知限制：同一个网站的框架和页面共用一个会话，不单独判断。批准网站等于允许以用户身份在上面操作，页面里的恶意指令仍可能让模型在这个网站上做错事。扩展没有上架应用商店，用户要自己加载一次。
+
 ## 推送和拉取请求
 
 `git_push` 和 `create_pull_request` 由 Wright 在沙箱外执行固定操作（`infrastructure/publishing`），只提供给主 Agent。

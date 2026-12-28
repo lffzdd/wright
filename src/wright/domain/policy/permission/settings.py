@@ -29,6 +29,8 @@ PermissionMode = Literal["default", "acceptEdits", "auto", "bypass", "plan"]
 _VALID_MODES = ("default", "acceptEdits", "auto", "bypass", "plan")
 # How a written rule names shell commands that run outside the sandbox.
 OUTSIDE_SANDBOX = "outside_sandbox"
+# How a rule names a website in the user's own browser.
+USER_BROWSER = "user_browser"
 _NETWORK_TOOLS = frozenset({"http_request", "web_fetch", BROWSER_OPEN})
 # Host rules bind every channel that names a host: HTTP tools and Shell egress.
 HOST_RULE_TOOLS = frozenset({*_NETWORK_TOOLS, SHELL})
@@ -71,6 +73,8 @@ class MatchContext:
     network_host: str = ""
     network_port: int = 0
     network_private: bool = False
+    # A website in the user's own browser, without ``www``.
+    site: str = ""
     # A push or pull request: where it goes, and whether that is the project's own origin.
     destination: str = ""
     own_destination: bool = False
@@ -1332,7 +1336,7 @@ class PermissionRule:
 
     tool_name: str
     subject_glob: str | None = None
-    kind: Literal["tool", "file", "directory", "network", "shell", "command", "sandbox_network", "publication"] = "tool"
+    kind: Literal["tool", "file", "directory", "network", "shell", "command", "sandbox_network", "publication", "website"] = "tool"
     root: str = ""
     pattern: str = ""
     operations: tuple[str, ...] = ()
@@ -1391,7 +1395,7 @@ class PermissionRule:
         if (
             self.unresolved
             or not self.tool_name
-            or self.kind not in {"tool", "file", "directory", "network", "shell", "command", "sandbox_network", "publication"}
+            or self.kind not in {"tool", "file", "directory", "network", "shell", "command", "sandbox_network", "publication", "website"}
         ):
             raise ValueError("Session rules require a known, resolved resource")
         if self.execution_mode not in {"sandbox", "host"}:
@@ -1424,6 +1428,10 @@ class PermissionRule:
             self.tool_name not in PUBLISH_TOOLS or not self.pattern or not self.pattern.isprintable() or self.operations != ("publish",)
         ):
             raise ValueError("Publication grants name a push or pull request tool and one destination")
+        if self.kind == "website":
+            named = normalize_host(self.host) == self.host and not self.host.startswith("www.") if self.host_match != "any" else not self.host
+            if self.tool_name != USER_BROWSER or not named or self.host_match not in {"exact", "subdomains", "any"}:
+                raise ValueError("Write a website as example.com, *.example.com, or * for every website")
         if self.kind in {"file", "directory"}:
             if not self.operations or not set(self.operations) <= {
                 "file_read",
@@ -1457,6 +1465,8 @@ class PermissionRule:
             glob = rest[:-1].strip() or None
             if tool_name == "network":
                 return cls.host_grant_from_text(glob or "")
+            if tool_name == USER_BROWSER:
+                return cls.website_grant(glob or "")
             if tool_name == SHELL:
                 return cls(tool_name, glob, kind="shell", pattern=glob or "")
             if tool_name == OUTSIDE_SANDBOX and glob:
@@ -1482,7 +1492,7 @@ class PermissionRule:
                 unresolved=effect == "allow",
                 legacy_text=raw,
             )
-        return cls(raw, None, kind="tool")
+        return cls.website_grant("*") if raw == USER_BROWSER else cls(raw, None, kind="tool")
 
     @classmethod
     def from_persistent(cls, item: str | dict) -> PermissionRule:
@@ -1501,7 +1511,7 @@ class PermissionRule:
         for key in ("recursive", "exact", "unresolved"):
             if key in data and not isinstance(data[key], bool):
                 raise ValueError(f"{key} must be a boolean")
-        if kind not in {"tool", "file", "directory", "network", "shell", "command", "sandbox_network", "publication"} or not tool_name:
+        if kind not in {"tool", "file", "directory", "network", "shell", "command", "sandbox_network", "publication", "website"} or not tool_name:
             raise ValueError("a permission rule requires a known kind and a tool_name")
         lifetime = data.get("lifetime", "session")
         root_kind = data.get("root_kind", "absolute")
@@ -1594,6 +1604,10 @@ class PermissionRule:
             return rule
         if kind == "publication":
             rule = cls(tool_name, kind="publication", pattern=data.get("pattern", ""), operations=tuple(operations), **common)
+            rule.validate_grant()
+            return rule
+        if kind == "website":
+            rule = cls(tool_name, kind="website", host=data.get("host", ""), host_match=data.get("host_match", "exact"), **common)
             rule.validate_grant()
             return rule
         if kind == "shell":
@@ -1698,6 +1712,16 @@ class PermissionRule:
         rule.validate_grant()
         return rule
 
+    @classmethod
+    def website_grant(cls, text: str) -> PermissionRule:
+        """``example.com``, ``*.example.com`` or ``*``, in the user's own browser."""
+        name = text.strip()
+        under = name.startswith("*.")
+        host = "" if name == "*" else normalize_host(name.removeprefix("*.").removeprefix("www.")) or name
+        rule = cls(USER_BROWSER, kind="website", host=host, host_match="any" if name == "*" else "subdomains" if under else "exact")
+        rule.validate_grant()
+        return rule
+
     def to_persistent(self) -> dict[str, object]:
         payload: dict[str, object] = {"kind": self.kind, "tool_name": self.tool_name}
         if self.kind in {"file", "directory"}:
@@ -1722,6 +1746,8 @@ class PermissionRule:
             payload.update(operations=list(self.operations))
         elif self.kind == "publication":
             payload.update(pattern=self.pattern, operations=list(self.operations))
+        elif self.kind == "website":
+            payload.update(host=self.host, host_match=self.host_match)
         elif self.kind == "tool" and self.operations:
             payload.update(operations=list(self.operations))
         elif self.kind == "shell":
@@ -1747,6 +1773,8 @@ class PermissionRule:
             return self.resource_root(workspace)
         if self.is_host_rule:
             return self.host_text()
+        if self.kind == "website":
+            return self.host_text() if self.host else "*"
         if self.kind == "network":
             return (f"{self.scheme}://{self.host}:{self.port}" + (self.path if self.path_match == "exact" else "")) if self.host else f"{self.scheme}://*"
         if self.kind == "command":
@@ -1782,6 +1810,8 @@ class PermissionRule:
         if self.kind == "publication":
             what = "push any branch, never with force," if self.tool_name == GIT_PUSH else "open pull requests"
             return f"{what} to {self.pattern}"
+        if self.kind == "website":
+            return f"use {self.host_text() if self.host else 'every website'} in your own browser, signed in as you"
         if self.kind == "sandbox_network":
             return "sandbox commands may use the network; file isolation remains"
         if self.kind == "tool":
@@ -1818,6 +1848,8 @@ class PermissionRule:
     ) -> bool:
         if self.is_host_rule:
             return tool_name in HOST_RULE_TOOLS and _host_rule_matches(self, effect, context)
+        if self.kind == "website":
+            return context is not None and bool(context.site) and (not self.host or host_matches(self.host, self.host_match, context.site))
         if (not names_tool(self.tool_name, tool_name) and not (self.kind in {"file", "directory"} and self.tool_name == "*")
                 and not (self.kind == "tool" and _mcp_name_matches(self.tool_name, tool_name, subject, effect))):
             return False
