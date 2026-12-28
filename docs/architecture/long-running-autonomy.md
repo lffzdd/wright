@@ -86,8 +86,9 @@ Web 控制台可能一个会话都没开。启动时，以及创建或恢复定�
 
 使用 `wright --ui headless --workspace DIR` 显式启动本地常驻宿主，它执行这个目录里的全部定义。
 `--automation-session SESSION_ID` 只用于旧版本留下的、没有工作目录的定义，不恢复、
-启动或借用那个聊天 Session。宿主不会安装
-LaunchAgent/systemd、不会 daemonize、不会开放端口；进程仍在前台，Ctrl-C 即关闭。
+启动或借用那个聊天 Session。它不会
+转到后台，也不开放端口；进程仍在前台，Ctrl-C 即关闭。没有窗口时由
+[后台控制台](multi-process-sessions.md#没有终端的进程)执行所有项目的定义。
 别的进程持有该目录的任务锁时，它待命并说明这一点。
 数据库中有 job 定义只表示任务已持久化，不表示没有一个存活宿主时它仍在执行。
 

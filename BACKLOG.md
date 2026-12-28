@@ -142,6 +142,20 @@
 - 什么时候做：正式对外发布时。上架后扩展 ID 会变，要一起改 `extension_setup.py` 的 `EXTENSION_ID`
 - 相关：`src/wright/infrastructure/browser/extension/`、`docs/architecture/permissions.md`（“用户自己的浏览器”）
 
+## 后台运行
+
+### Windows 上关掉窗口仍会中断工作
+
+- 现状：macOS 和 Linux 上关掉终端后工作继续，也能在登录时启动。Windows 上 `wright background` 只提示不支持，行为和以前一样。
+- 为什么没做：Windows 没有 `setsid`，控制台关闭时会结束挂在上面的全部进程，要让 Wright 从一开始就脱离控制台运行，再转发输入输出，需要在真实机器上单独验证。
+- 什么时候做：有 Windows 用户需要，或做桌面应用时一起解决。
+
+### 被杀掉的进程会留下 socket 文件
+
+- 现状：Wright 被强行结束后，`~/.wright/run/` 里的 `.sock` 文件要等同一会话再次打开才删除，测试多的机器上会攒下几百个。它们是空文件，不影响使用。
+- 为什么没做：不在这次改动范围内。清理前要确认没有进程在监听。
+- 什么时候做：下次改会话连接时，顺便在启动时清理。
+
 ## MCP
 
 ### 取消 MCP 调用依赖 SDK 的私有字段

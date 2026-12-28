@@ -52,6 +52,7 @@ uv tool install git+https://github.com/lffzdd/wright
 | `wright --ui cli` | 纯文本 REPL |
 | `wright -p "…"` | 执行[一个任务](docs/zh-CN/scripting.md)后退出，也有 [GitHub Action](docs/zh-CN/github-action.md) |
 | `wright --ui acp` | 在 Zed 等[编辑器](docs/zh-CN/editors.md)里使用 |
+| `wright --bg "任务"` | [没有终端也继续](docs/zh-CN/background.md)的任务 |
 | `wright --ui headless` | 无界面运行[定时任务](docs/zh-CN/schedules.md) |
 
 ## 长期记忆
