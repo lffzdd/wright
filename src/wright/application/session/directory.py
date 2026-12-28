@@ -887,6 +887,7 @@ class SessionDirectory:
                 "active": False,
                 "user_goal": saved.display_title() if hasattr(saved, "display_title") else saved.user_goal,
                 "model": saved.model_name,
+                "work": (saved.work or {}).get("id", ""),
                 "interaction_mode": saved.authorization.interaction_mode,
                 "permission_mode": saved.authorization.permission_mode,
                 "environment": saved.environment,

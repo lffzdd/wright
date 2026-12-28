@@ -35,6 +35,9 @@ class AgentProfile:
     role_instruction: str = ""
     # A user-defined subagent's own instructions, added to Wright's rather than replacing them.
     agent_instructions: str = ""
+    # The name and instructions of the work the main agent runs as; also added, never replacing.
+    work_name: str = ""
+    work_instructions: str = ""
 
 
 @dataclass(frozen=True)

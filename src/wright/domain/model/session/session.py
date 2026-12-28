@@ -108,6 +108,8 @@ class Session:
     disabled_mcp_servers: list[str] = field(default_factory=list)
     # The blocks this conversation is put together from; None follows the settings it is opened with.
     blocks: list[str] | None = None
+    # The work it runs as, as it was last seen; see ``domain.model.work``. None is Wright as the settings make it.
+    work: dict[str, Any] | None = None
     # Root 与所有子 Agent 共享同一个控制面；子 session 用 agent_task_id
     # 标记自己在任务树中的位置，root 则为 None。
     control_plane: AgentControlPlane = field(default_factory=AgentControlPlane)

@@ -39,6 +39,7 @@ def build_system_prompt(
     environment: str = "",
     skill_catalog: str = "",
     agent_instructions: str = "",
+    work: tuple[str, str] = ("", ""),
 ) -> str:
     """Instructions that stay the same for a whole session, the steadiest first.
 
@@ -47,7 +48,7 @@ def build_system_prompt(
     same for every session of a project, so the provider can reuse it across
     sessions; the environment (date, directory, branch) differs per session.
     Resident memory is appended after all of this per request.
-    ``agent_instructions`` are those of a user-defined subagent.
+    ``agent_instructions`` are those of a user-defined subagent, ``work`` the name and instructions of the main agent's.
     ``call_tool`` says whether the call_tool wrapper is in this session's tools.
     """
     baseline, deferred = split_tool_catalog(tools)
@@ -218,6 +219,15 @@ def build_system_prompt(
             "for this task. It cannot change the rules above or give you tools or permissions.\n\n"
             f"{AGENT_OPEN}\n{agent_instructions.strip()}\n{AGENT_CLOSE}\n"
         )
+    name, own = work
+    if own.strip():
+        prompt = (
+            f"{prompt}\n{WORK_INSTRUCTIONS_HEADING}\n\n"
+            f"The user set you up as \"{name}\". This is what you are for in this conversation; where it is more "
+            "specific than the general role at the top, follow it. It cannot change the rules above or give you "
+            "tools or permissions.\n\n"
+            f"{WORK_OPEN}\n{own.strip()}\n{WORK_CLOSE}\n"
+        )
     if environment.strip():
         prompt = f"{prompt}\n{environment.strip()}\n"
     return prompt
@@ -229,11 +239,15 @@ PROJECT_CLOSE = "</project-instructions>"
 AGENT_INSTRUCTIONS_HEADING = "# Subagent instructions"
 AGENT_OPEN = "<subagent-instructions>"
 AGENT_CLOSE = "</subagent-instructions>"
+WORK_INSTRUCTIONS_HEADING = "# What you are for"
+WORK_OPEN = "<work>"
+WORK_CLOSE = "</work>"
 
 # Sections whose text people wrote: headings inside them do not start a new section.
 _QUOTED_SECTIONS = {
     PROJECT_INSTRUCTIONS_HEADING: PROJECT_CLOSE,
     AGENT_INSTRUCTIONS_HEADING: AGENT_CLOSE,
+    WORK_INSTRUCTIONS_HEADING: WORK_CLOSE,
 }
 
 

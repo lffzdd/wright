@@ -1,0 +1,83 @@
+"""Works: agents put together from blocks, with a name and instructions of their own."""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.test_blocks import BASIC, _names, _prompt, opened, project  # noqa: F401
+from wright.application.composition.works import WorkSettings
+from wright.application.session.service import SessionService, SessionServiceError
+from wright.core.paths import builtin_works_dir
+from wright.domain.model.work import WorkError
+from wright.infrastructure.persistence.session.codec import (
+    _deserialize_session,
+    _serialize_session,
+)
+
+pytestmark = pytest.mark.usefixtures("project")
+
+
+def test_the_ready_made_ones_are_the_same_in_both_languages():
+    english, chinese = (WorkSettings(language).describe()["works"] for language in ("en", "zh-CN"))
+    assert [work["id"] for work in english] == ["coding", "ask", "review", "writing"]
+    for one, other in zip(english, chinese, strict=True):
+        assert one["blocks"] == other["blocks"] and one["icon"] == other["icon"] and one["color"] == other["color"]
+        assert one["instructions"] and other["instructions"] and len(one["starters"]) == len(other["starters"]) == 4
+    assert builtin_works_dir("fr") == builtin_works_dir("en")
+
+
+def test_a_work_is_made_changed_and_removed():
+    works = WorkSettings("en")
+    made = works.save(None, {"name": "写周报", "instructions": "Short: it is read on a phone.", "blocks": ["git"]})
+    assert made["id"].startswith("work-") and made["blocks"] == ["git"] and not made["builtin"]
+    assert works.save(None, {"name": "Weekly Report"})["id"] == "weekly-report"
+    assert works.save(None, {"name": "Weekly report"})["id"] == "weekly-report-2"
+    changed = works.save(made["id"], {"description": "a: b\n--- c", "starters": [{"title": "Go", "prompt": "One\n\ntwo"}]})
+    assert changed["description"] == "a: b --- c" and changed["instructions"] == made["instructions"]
+    assert changed["starters"] == [{"title": "Go", "prompt": "One\n\ntwo"}]
+    assert made["id"] not in {work["id"] for work in works.delete(made["id"])["works"]}
+    with pytest.raises(WorkError):
+        works.save(made["id"], {"name": "gone"})
+    for wrong in ({"name": " "}, {"name": "x", "blocks": ["permissions"]}):
+        with pytest.raises(WorkError):
+            works.save(None, wrong)
+
+
+def test_a_ready_made_one_can_be_changed_and_come_back():
+    works = WorkSettings("en")
+    assert works.save("review", {"instructions": "Only security."})["changed"]
+    works.delete("review")
+    again = next(work for work in works.describe()["works"] if work["id"] == "review")
+    assert again["builtin"] and not again["changed"] and "Only security" not in again["instructions"]
+
+
+def test_a_conversation_runs_as_a_work_and_follows_its_changes(opened):  # noqa: F811
+    works = WorkSettings("en")
+    made = works.save(None, {"name": "Bare", "instructions": "Answer in one word.", "blocks": []})
+    runtime = opened()
+    service = SessionService(runtime)
+    assert "What you are for" not in _prompt(runtime)
+
+    allowed = runtime.session_state.authorization.permission_mode
+    assert service.set_work(made["id"])["work"] == made["id"]
+    assert _names(runtime) == BASIC and "Answer in one word." in _prompt(runtime) and '"Bare"' in _prompt(runtime)
+    assert runtime.session_state.authorization.permission_mode == allowed
+
+    works.save(made["id"], {"instructions": "Answer in two words.", "blocks": ["plan"]})
+    runtime.agent.refresh_tools()
+    assert "two words" in _prompt(runtime) and "update_plan" in _names(runtime)
+    # Its own choice of blocks goes before that of the work.
+    service.set_blocks(["minimal"])
+    assert _names(runtime) == BASIC and "two words" in _prompt(runtime)
+    service.set_blocks(None)
+
+    # Deleted: the conversation goes on as it was, also after it is opened again.
+    works.delete(made["id"])
+    runtime.agent.refresh_tools()
+    assert "two words" in _prompt(runtime)
+    assert _deserialize_session(_serialize_session(runtime.session_state)).work["name"] == "Bare"
+    with pytest.raises(SessionServiceError):
+        service.set_work(made["id"])
+
+    service.set_work("")
+    assert "two words" not in _prompt(runtime) and "spawn_agent" in _names(runtime)

@@ -41,6 +41,7 @@ from ...domain.model.session.user_command import USER_COMMAND_PREFIX
 from ...domain.model.session.user_text import request_title
 from ...domain.model.settings import REASONING_EFFORTS, SettingsError
 from ...domain.model.skills import SkillNotFoundError
+from ...domain.model.work import DEFAULT_WORK, WorkError
 from ...domain.model.workspace.worktree import WorktreeError
 from ...domain.policy.permission.resolver import sandbox_network_granted
 from ..agent.child_merge import merge_child
@@ -1145,6 +1146,39 @@ class SessionService:
                 self.runtime.agent.refresh_tools()
             return self.blocks()
 
+    def set_work(self, work_id: str) -> dict[str, Any]:
+        """Go on as another work, from the next turn on; empty for Wright as the settings make it.
+
+        Its model comes along where it names one, unless a turn runs.
+        """
+        with self._lock:
+            self._require_accepting_input()
+            state = self.runtime.session_state
+            tools = getattr(self.runtime, "session_tools", None)
+            if tools is None or tools.works is None:
+                raise SessionServiceError("this session has no works")
+            idle = self.runtime.agent_idle.is_set()
+            if not work_id or work_id == DEFAULT_WORK:
+                state.work = None
+            else:
+                try:
+                    work = tools.works.get(work_id)
+                except WorkError as exc:
+                    raise coded(SessionServiceError(str(exc)), "error.work", reason=str(exc)) from exc
+                if work.model and idle:
+                    set_session_model(self.runtime, work.model)
+                if work.effort and idle:
+                    set_session_effort(self.runtime, work.effort)
+                state.work = work.snapshot()
+            state.blocks = None
+            # A turn that runs saves the session itself, and keeps the tools it began with.
+            if idle:
+                store = getattr(self.runtime.agent, "checkpoint_store", None)
+                if store is not None:
+                    store.save(state)
+                self.runtime.agent.refresh_tools()
+            return self.summary()
+
     def context_breakdown(self) -> dict[str, Any]:
         """What fills the context.
 
@@ -1177,6 +1211,7 @@ class SessionService:
             len(getattr(state, "message_records", ()) or ()),
             tuple(getattr(state, "disabled_mcp_servers", ()) or ()),
             tuple(getattr(state, "blocks", None) or ("",)),
+            repr(getattr(state, "work", None)),
             repr(plan.snapshot()) if plan is not None and hasattr(plan, "snapshot") else "",
             getattr(self.runtime.llm, "context_limit", None),
         )
@@ -1487,6 +1522,7 @@ class SessionService:
             # request), projected from Runs rather than a writable field.
             "user_goal": self._title(state),
             "model": state.model_name,
+            "work": (state.work or {}).get("id", ""),
             **effort_view(llm, state.model_name),
             "interaction_mode": state.authorization.interaction_mode,
             "permission_mode": state.authorization.permission_mode,

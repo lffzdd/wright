@@ -136,6 +136,7 @@ from .settings import (
 )
 from .stores import agent_worktrees
 from .toolset import has_browser, main_agent_tools, shared_tools
+from .works import works_store
 
 logger = get_logger(__name__)
 # RAGChain's embedder and reranker call SiliconFlow, so its key comes from that provider.
@@ -993,7 +994,7 @@ def assemble_runtime(
     session_tools = SessionTools(
         mcp_manager, session_state, base=assembled_base, tools=tools,
         slot=sum(tool.name not in settings.tools.disabled for tool in active_base_tools),
-        disabled=settings.tools.disabled, blocks=blocks,
+        disabled=settings.tools.disabled, blocks=blocks, works=works_store(),
     )
     prepared = session_tools.prepared
     role_instruction = get_role_instruction(config.mode)

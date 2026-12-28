@@ -95,6 +95,7 @@ class WorkspaceSessionBody(BaseModel):
     # What a new worktree starts from; empty for what is checked out.
     branch: str = ""
     model: str | None = None
+    work: str = ""
     prompt: str | None = None
     resume: str | None = None
     continue_latest: bool = False
@@ -300,6 +301,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
                 environment=body.environment,
                 branch=body.branch,
                 model=body.model,
+                work=body.work,
                 prompt=body.prompt,
                 resume=body.resume,
                 continue_latest=body.continue_latest,

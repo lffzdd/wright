@@ -362,6 +362,7 @@ class FileSessionRepository(ISessionRepository):
                     "status": _checkpoint_run_status(session_info),
                     "user_goal": _checkpoint_title(session_info),
                     "environment": session_info.get("environment", "local"),
+                    "work": (session_info.get("work") or {}).get("id", ""),
                     "branch_name": session_info.get("branch_name"),
                     "git_branch": _saved_branch(session_info, saved_time),
                     "execution_root": session_info.get("workspace_dir", ""),

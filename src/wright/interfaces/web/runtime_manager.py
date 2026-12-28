@@ -92,6 +92,9 @@ class RuntimeManager:
     def blocks(self, session_id: str) -> dict[str, Any]:
         return self.get(session_id).blocks()
 
+    def set_work(self, session_id: str, work_id: str) -> dict[str, Any]:
+        return self.get(session_id).set_work(work_id)
+
     def set_blocks(self, session_id: str, chosen: list[str] | None) -> dict[str, Any]:
         return self.get(session_id).set_blocks(chosen)
 
@@ -116,6 +119,7 @@ class RuntimeManager:
         environment: str | None = None,
         branch: str = "",
         model: str | None = None,
+        work: str = "",
         prompt: str | None = None,
         resume: str | None = None,
         continue_latest: bool = False,
@@ -133,6 +137,7 @@ class RuntimeManager:
             environment=environment,
             branch=branch,
             model=model,
+            work=work,
             prompt=prompt,
             resume=resume,
             continue_latest=continue_latest,
@@ -194,6 +199,7 @@ class RuntimeManager:
         permission_mode: str | None = None,
         execution_mode: str | None = None,
         branch: str = "",
+        work: str = "",
     ) -> SessionHandle | AttachedHandle:
         session_id = resume or uuid4().hex[:12]
         publisher = EventPublisher(
@@ -236,6 +242,13 @@ class RuntimeManager:
         handle.submit_error = None
         with self._lock:
             self._handles[handle.session_id] = handle
+        if work and not resume and not continue_latest:
+            try:
+                handle.set_work(work)
+                if model:
+                    handle.set_model(model)
+            except RuntimeManagerError as exc:
+                handle.submit_error = str(exc)
         if (interaction_mode or permission_mode or execution_mode) and not resume and not continue_latest:
             try:
                 handle.set_execution_policy(

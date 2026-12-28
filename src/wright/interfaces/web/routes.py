@@ -44,6 +44,8 @@ class SessionRequest(BaseModel):
     # What a new worktree starts from; empty for what is checked out.
     branch: str = ""
     model: str | None = None
+    # The work it runs as; empty for Wright as the settings make it.
+    work: str = ""
     prompt: str | None = None
     resume: str | None = None
     continue_latest: bool = False
@@ -82,6 +84,10 @@ class EffortRequest(BaseModel):
 class SessionBlocksRequest(BaseModel):
     # null follows the settings again.
     blocks: list[str] | None = Field(default=None, max_length=100)
+
+
+class SessionWorkRequest(BaseModel):
+    work: str = Field(default="", max_length=64)
 
 
 class RewindRequest(BaseModel):
@@ -243,6 +249,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
                 environment=body.environment,
                 branch=body.branch,
                 model=body.model,
+                work=body.work,
                 prompt=body.prompt,
                 resume=body.resume,
                 continue_latest=body.continue_latest,
@@ -563,6 +570,15 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         _require_auth(request, auth)
         try:
             return manager.set_blocks(session_id, body.blocks)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.put("/sessions/{session_id}/work")
+    def set_session_work(session_id: str, body: SessionWorkRequest, request: Request) -> dict[str, Any]:
+        """Let this conversation go on as another work, from its next turn on."""
+        _require_auth(request, auth)
+        try:
+            return manager.set_work(session_id, body.work)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 

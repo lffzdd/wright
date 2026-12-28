@@ -1,0 +1,78 @@
+"""A work: an agent someone put together from blocks, with a name, to use again and again.
+
+It says what the agent is for (its instructions), which blocks it has and which model it runs on. It never says
+anything about permissions or the sandbox: those are the same for every work.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from .blocks import expand
+
+# The work that follows the settings: what Wright is without any other.
+DEFAULT_WORK = "wright"
+WORK_ID_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+WORK_COLORS = ("gray", "blue", "green", "orange", "violet")
+MAX_WORK_ID_CHARS = 64
+MAX_WORK_NAME_CHARS = 40
+MAX_WORK_DESCRIPTION_CHARS = 300
+MAX_WORK_INSTRUCTIONS_CHARS = 20_000
+MAX_STARTERS = 6
+MAX_WORKS = 100
+
+
+class WorkError(ValueError):
+    """The work is missing or cannot be used."""
+
+
+@dataclass(frozen=True)
+class Starter:
+    title: str
+    prompt: str
+
+
+@dataclass(frozen=True)
+class Work:
+    id: str
+    name: str
+    description: str = ""
+    # The name of a picture the interfaces know, and one of WORK_COLORS.
+    icon: str = "cube"
+    color: str = "gray"
+    instructions: str = ""
+    # Empty: the model new conversations use.
+    model: str = ""
+    effort: str = ""
+    # None follows the settings.
+    blocks: tuple[str, ...] | None = None
+    starters: tuple[Starter, ...] = ()
+    # Comes with Wright. ``changed``: the user has a version of their own.
+    builtin: bool = False
+    changed: bool = False
+
+    def snapshot(self) -> dict[str, Any]:
+        """What a conversation keeps of it, to go on once the work is gone."""
+        return {
+            "id": self.id, "name": self.name, "icon": self.icon, "color": self.color, "instructions": self.instructions,
+            "blocks": None if self.blocks is None else list(self.blocks),
+        }
+
+
+def from_snapshot(value: Mapping[str, Any]) -> Work:
+    blocks = value.get("blocks")
+    return Work(
+        id=str(value.get("id") or DEFAULT_WORK), name=str(value.get("name") or ""), icon=str(value.get("icon") or "cube"),
+        color=str(value.get("color") or "gray"), instructions=str(value.get("instructions") or ""),
+        blocks=None if blocks is None else expand(str(name) for name in blocks),
+    )
+
+
+__all__ = [
+    "DEFAULT_WORK", "MAX_STARTERS", "MAX_WORKS", "MAX_WORK_DESCRIPTION_CHARS", "MAX_WORK_ID_CHARS",
+    "MAX_WORK_INSTRUCTIONS_CHARS", "MAX_WORK_NAME_CHARS", "WORK_COLORS", "WORK_ID_RE", "Starter", "Work", "WorkError",
+    "from_snapshot",
+]

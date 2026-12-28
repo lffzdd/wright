@@ -7,12 +7,14 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from ...domain.gateway.works import IWorks
 from ...domain.model.agent.profile import AgentProfile
 from ...domain.model.blocks import BACKGROUND, MCP, MEMORY, PLAN, block_of, expand
 from ...domain.model.mcp import MCP_TOOL_PREFIX
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import GENERATE_IMAGE, SHELL
+from ...domain.model.work import Work, WorkError, from_snapshot
 from ...infrastructure.tools.command import foreground_shell_tool
 from ...infrastructure.tools.mcp_client import McpManager
 from ...utils.token_counter import estimate_tokens
@@ -33,9 +35,12 @@ def tools_of(tools: Sequence[Tool], blocks: Collection[str]) -> list[Tool]:
     return [foreground_shell_tool(tool) if tool.name == SHELL else tool for tool in kept]
 
 
-def prepare_blocks(session: Any, tools: Sequence[Tool], blocks: Collection[str]) -> PreparedTools:
+def prepare_blocks(
+    session: Any, tools: Sequence[Tool], blocks: Collection[str], work: Work | None = None,
+) -> PreparedTools:
     profile = AgentProfile(
         "root", allow_interaction=True, allow_background_tasks=BACKGROUND in blocks, allow_delegation=True,
+        work_name=work.name if work else "", work_instructions=work.instructions if work else "",
     )
     prepared = prepare_model_tools(session, tools_of(tools, blocks), profile)
     return replace(prepared, memory=MEMORY in blocks)
@@ -58,7 +63,7 @@ class SessionTools:
 
     def __init__(
         self, manager: McpManager, session: Session, *, base: list[Tool], tools: list[Tool],
-        slot: int, disabled: Collection[str], blocks: Sequence[str] = ("all",),
+        slot: int, disabled: Collection[str], blocks: Sequence[str] = ("all",), works: IWorks | None = None,
     ) -> None:
         self.manager = manager
         self._session = session
@@ -68,6 +73,8 @@ class SessionTools:
         self._slot = slot
         self._disabled = frozenset(disabled)
         self._default = expand(blocks)
+        self.works = works
+        self._work = self._current_work()
         self._render: RenderPrompt = lambda prepared: ""
         self._instructions: Callable[[], str] = str
         self._active: frozenset[str] = frozenset()
@@ -79,8 +86,28 @@ class SessionTools:
 
     @property
     def blocks(self) -> tuple[str, ...]:
-        """The session's own set, or the one from the settings it was opened with."""
-        return self._default if self._session.blocks is None else expand(self._session.blocks)
+        """The session's own set, that of its work, or the one from the settings it was opened with."""
+        if self._session.blocks is not None:
+            return expand(self._session.blocks)
+        work = self._work
+        return self._default if work is None or work.blocks is None else work.blocks
+
+    def _current_work(self) -> Work | None:
+        """The work as it is now, so what is changed at the workbench shows with the next message.
+
+        One that was deleted since goes on as the conversation last saw it.
+        """
+        kept = self._session.work
+        if kept is None:
+            return None
+        if self.works is not None:
+            try:
+                work = self.works.get(str(kept.get("id") or ""))
+                self._session.work = work.snapshot()
+                return work
+            except WorkError:
+                pass
+        return from_snapshot(kept)
 
     def changed(self, *, new_turn: bool = False) -> PreparedTools | None:
         """``new_turn``: other blocks are taken up too. They stay the same within a turn."""
@@ -91,7 +118,11 @@ class SessionTools:
                 kept = [tool for tool in tools if not tool.name.startswith(MCP_TOOL_PREFIX)]
                 # The same place as at the start, so the rest of the list keeps its order.
                 tools[:] = [*kept[:self._slot], *current, *kept[self._slot:]]
-        if fresh is None and not (new_turn and self._wanted() != self._active):
+        before = self._work
+        if new_turn:
+            self._work = self._current_work()
+        same = self._work == before
+        if fresh is None and not (new_turn and not (same and self._wanted() == self._active)):
             return None
         self.prepared = self._assemble(self._wanted() if new_turn else self._active)
         return self.prepared
@@ -107,7 +138,7 @@ class SessionTools:
             _seen[self._session.project_root] = of_servers
         for everything, offered in zip(self._everything, self._offered, strict=True):
             offered[:] = tools_of(everything, self._active)
-        return prepare_blocks(self._session, self._everything[1], self._active)
+        return prepare_blocks(self._session, self._everything[1], self._active, self._work)
 
     def describe_with(self, render: RenderPrompt, instructions: Callable[[], str]) -> None:
         """``instructions``: the project's own, which are in every request too."""

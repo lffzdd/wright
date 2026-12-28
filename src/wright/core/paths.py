@@ -135,6 +135,16 @@ def extension_directories() -> list[Path]:
     return [resolved(path) for path in (user_skills_dir(), builtin_skills_dir()) if path.is_dir()]
 
 
+def user_works_dir() -> Path:
+    return wright_home() / "works"
+
+
+def builtin_works_dir(language: str) -> Path:
+    """The works that come with Wright, in the language of the interface."""
+    base = Path(__file__).resolve().parent.parent / "resources" / "works"
+    return base / language if (base / language).is_dir() else base / "en"
+
+
 def user_agents_dir() -> Path:
     return wright_home() / "agents"
 

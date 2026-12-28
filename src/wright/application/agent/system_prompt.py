@@ -45,6 +45,7 @@ def render_system_prompt(
         role_instruction=role_instruction or getattr(prepared.profile, "role_instruction", ""),
         project_instructions=project_instructions,
         agent_instructions=prepared.profile.agent_instructions,
+        work=(prepared.profile.work_name, prepared.profile.work_instructions),
         call_tool=any(tool.name == CALL_TOOL for tool in prepared.tools),
         environment=environment,
         skill_catalog=skill_catalog,

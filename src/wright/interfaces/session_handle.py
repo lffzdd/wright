@@ -525,6 +525,13 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
 
+    def set_work(self, work_id: str) -> dict[str, Any]:
+        try:
+            self.service.set_work(work_id)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc)) from exc
+        return self.summary()
+
     def set_mcp_server(self, name: str, enabled: bool) -> list[dict[str, Any]]:
         try:
             return self.service.set_mcp_server(name, enabled)
