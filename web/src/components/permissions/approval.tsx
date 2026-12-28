@@ -31,7 +31,7 @@ import {
   DIGIT_ARM_MS, IMPLIED_FLAGS, LONG_RULE, actionOf, approvalReason, describeChoice, directoryGroup, directoryLevels,
   displayPath,
   isMac, keptChoiceLabel, mayNeedNetwork, quickChoice, quickLabel,
-  quickRuleDetails, rank, sentence, targetOf, type Choice,
+  quickRuleDetails, rank, sentence, targetOf, USER_SITE, type Choice,
 } from "./approvalChoices";
 
 /** Longer changes start folded: the answers should stay in view. */
@@ -74,6 +74,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   // Only this command: the session itself stays in the sandbox.
   const leavesSandbox = interaction.reason_code === "permission.outside_sandbox";
   if (leavesSandbox) ask = tr("web.approval.ask.outside_sandbox");
+  if (interaction.reason_code === USER_SITE) ask = tr("web.approval.ask.user_site");
   const shownTarget = action === "file_read" || action === "file_write"
     ? target.split("\n").map((line) => displayPath(line, root)).join("\n")
     : target;

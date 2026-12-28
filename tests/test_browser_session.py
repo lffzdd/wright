@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from wright.application.browser.browsers import Browsers
 from wright.application.browser.session import BrowserSession, page_origin
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.gateway.browser import BrowserError
@@ -63,7 +64,8 @@ def browser(served, rules):
 
 
 def tools(browser):
-    return {tool.name: tool for tool in browser_tools(browser)}
+    both = browser if isinstance(browser, Browsers) else Browsers(browser, users=None)
+    return {tool.name: tool for tool in browser_tools(both)}
 
 
 def run(browser, name, args, **capabilities):

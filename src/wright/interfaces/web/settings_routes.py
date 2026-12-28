@@ -49,6 +49,7 @@ from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.settings import SettingsError
 from ...domain.model.skills import SkillNotFoundError
 from ..skill_text import localized_skills
+from .browser_routes import add_browser_routes
 from .errors import error_detail
 from .knowledge_routes import add_knowledge_routes
 from .plugin_routes import add_plugin_routes
@@ -186,6 +187,7 @@ def add_settings_routes(
     _add_user_routes(router, Depends(require))
     _add_hook_routes(router, Depends(require), hooks_option, session_hooks)
     add_plugin_routes(router, Depends(require))
+    add_browser_routes(router, Depends(require))
 
 
 def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependency: Any) -> None:

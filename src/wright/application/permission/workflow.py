@@ -537,11 +537,13 @@ class AuthorizationWorkflow:
                 resource_scope = path_module(remember_rule.root).join(remember_rule.root, remember_rule.pattern)
             elif remember_rule.kind == "directory":
                 resource_scope = remember_rule.resource_root(str(cwd.value))
+            elif remember_rule.kind == "website":
+                resource_scope = remember_rule.host
             elif remember_rule.kind == "network":
                 resource_scope = f"{', '.join(remember_rule.methods)} {remember_rule.scheme}://{remember_rule.host}:{remember_rule.port}"
             elif remember_rule.kind == "shell":
                 resource_scope = f"{remember_rule.pattern} · {remember_rule.cwd}"
-            candidates = [("publication" if remember_rule.kind == "publication" else "rule", remember_rule, resource_scope)]
+            candidates = [(remember_rule.kind if remember_rule.kind in {"publication", "website"} else "rule", remember_rule, resource_scope)]
             if remember_rule.kind == "network":
                 path = urlsplit(next((str(item.declaration.value) for item in targets if item.declaration.kind == "url"), "")).path or "/"
                 path_rule = replace(remember_rule, path=path, path_match="exact")

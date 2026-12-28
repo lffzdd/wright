@@ -2456,6 +2456,8 @@ dependencies = [
 [package.optional-dependencies]
 browser = [
     { name = "playwright" },
+    { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "websockets", version = "17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 
 [package.dev-dependencies]
@@ -2492,6 +2494,7 @@ requires-dist = [
     { name = "textual", specifier = ">=8.2.8" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.35,<1" },
     { name = "watchfiles", specifier = ">=1" },
+    { name = "websockets", marker = "extra == 'browser'", specifier = ">=14" },
 ]
 provides-extras = ["browser"]
 

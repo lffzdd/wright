@@ -1,21 +1,26 @@
 """The process that holds the browser. Started by ``engine.py``; imports nothing from Wright.
 
-    python -I worker.py PROXY_PORT
+    WRIGHT_BROWSER_WAY=<port of the proxy, or ws:// address of the user's browser> python -I worker.py
 
 Reads one JSON request per line on standard input and answers each with one
 JSON line. It ends, and the browser with it, when standard input closes. A page
 can block the browser for good (an endless script), so the owner may also kill
 this process at any time.
 
-The browser gets no other way out than the proxy: loopback addresses are not
+The user's own browser is reached through ``user_browser.py``, which holds back
+what they have not allowed. Its settings and its other tabs are left alone.
+
+The browser of our own gets no other way out than the proxy: loopback addresses are not
 exempt, and WebRTC, which would send UDP past any proxy, may only use it too.
 """
 
 import base64
 import json
+import os
 import re
 import sys
 from collections import deque
+from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, TimeoutError, sync_playwright
 
@@ -40,10 +45,12 @@ class Failure(Exception):
 
 
 class Browser:
-    def __init__(self, playwright, proxy_port):
+    def __init__(self, playwright, way):
         self._chromium = playwright.chromium
-        self._proxy = {"server": f"http://127.0.0.1:{proxy_port}", "bypass": "<-loopback>"}
+        self._users = way if way.startswith("ws://") else ""
+        self._proxy = {"server": f"http://127.0.0.1:{way}", "bypass": "<-loopback>"}
         self._browser = None
+        self._link = None
         self._context = None
         self._page = None
         self._text = ""
@@ -67,11 +74,17 @@ class Browser:
         raise Failure("NO_BROWSER" if missing else "The browser did not start: " + problems[0][:1_000])
 
     def _start(self, width, height, any_certificate):
-        if self._browser is None:
-            self._browser = self._launch()
-        self._context = self._browser.new_context(
-            viewport={"width": width, "height": height}, accept_downloads=False, ignore_https_errors=any_certificate,
-        )
+        if self._users:
+            # Without Playwright's own ideas of color scheme and downloads: it is the user's browser.
+            self._browser = self._chromium.connect_over_cdp(self._users, no_defaults=True)
+            self._link = self._browser.new_browser_cdp_session()
+            self._context = self._browser.contexts[0]
+        else:
+            if self._browser is None:
+                self._browser = self._launch()
+            self._context = self._browser.new_context(
+                viewport={"width": width, "height": height}, accept_downloads=False, ignore_https_errors=any_certificate,
+            )
         self._context.set_default_timeout(ACTION_MS)
         self._context.on("page", self._watch)
         # On the context: a new tab asks for its page before anyone can listen to it.
@@ -107,6 +120,29 @@ class Browser:
 
     # What the page did -----------------------------------------------------
 
+    def _host(self, request=None):
+        """The website that a line belongs to. In the user's browser, one website does not learn about another."""
+        if not self._users:
+            return ""
+        try:
+            address = request.url if request and request.is_navigation_request() else (request.frame if request else self._page).url
+        except (AttributeError, Error):
+            return None
+        return (urlsplit(address).hostname or "").removeprefix("www.")
+
+    def held_back(self):
+        """Whether the page is of a website that the user has not allowed.
+
+        Asked before anything is tried on the page: Playwright remembers a refusal, and would go on
+        with it after the user has allowed the website.
+        """
+        return self._link is not None and self._page is not None and not self._link.send(
+            "Wright.allowed", {"url": self._page.url})["allowed"]
+
+    def _lines(self, kept):
+        host = self._host()
+        return [line for owner, line in kept if owner == host]
+
     def _console(self, kind, text, location):
         where = location.get("url", "")
         line = f"[{kind}] {text[:2_000]}" + (f" ({where}:{location.get('lineNumber', 0) + 1})" if where else "")
@@ -119,7 +155,7 @@ class Browser:
 
     def _record(self, request, outcome, bad):
         line = f"{request.method} {request.url[:500]} -> {outcome}"
-        self.network.append(line)
+        self.network.append((self._host(request), line))
         if bad and not _asked_by_browser(request.url):
             self.news.append(line)
 
@@ -170,7 +206,7 @@ class Browser:
             page.close()
             self.news.append("The new tab could not be opened, so it was closed; you are looking at the page before it.")
 
-    def open(self, url, width, height, any_certificate):
+    def open(self, url, width=None, height=None, any_certificate=False):
         if self._context is None:
             self._start(width, height, any_certificate)
         elif self._page is None:
@@ -178,7 +214,8 @@ class Browser:
         self.console.clear()
         self.network.clear()
         self.news.clear()
-        self.page().set_viewport_size({"width": width, "height": height})
+        if width and height:
+            self.page().set_viewport_size({"width": width, "height": height})
         status = None
         try:
             response = self.page().goto(url, wait_until="load", timeout=LOAD_MS)
@@ -189,7 +226,7 @@ class Browser:
             self._replace_tab()
             if "ERR_HTTP_RESPONSE_CODE_FAILURE" in error.message:
                 # The failed load is recorded after the answer that caused it.
-                outcomes = [line.rpartition(" -> ")[2] for line in self.network]
+                outcomes = [line.rpartition(" -> ")[2] for _, line in self.network]
                 answer = next((outcome for outcome in reversed(outcomes) if outcome.isdigit()), "400 or above")
                 raise Failure(
                     f"The server answered {url} with status {answer} and no content, so there is no page to look at. "
@@ -251,6 +288,8 @@ class Browser:
 
     def view(self, ref=None):
         page = self.page()
+        if self.held_back():
+            return {"url": page.url}
         text = self._element(ref).aria_snapshot(mode="ai") if ref else page.aria_snapshot(mode="ai")
         self._text = text
         return {"url": page.url, "title": page.title(), "page": text[:PAGE_CHARACTERS],
@@ -262,7 +301,7 @@ class Browser:
 
     def network_log(self):
         self.page()
-        return {"lines": list(self.network)}
+        return {"lines": self._lines(self.network)}
 
     def evaluate(self, script):
         value = self.page().evaluate(script)
@@ -300,7 +339,7 @@ def main():
     # Nothing else may write into the answers.
     sys.stdout = sys.stderr
     with sync_playwright() as playwright:
-        browser = Browser(playwright, int(sys.argv[1]))
+        browser = Browser(playwright, os.environ["WRIGHT_BROWSER_WAY"])
         operations = {
             "open": browser.open, "reset": browser.reset, "act": browser.act, "view": browser.view, "console": browser.console_log,
             "network": browser.network_log, "evaluate": browser.evaluate, "screenshot": browser.screenshot,
@@ -308,6 +347,8 @@ def main():
         for line in sys.stdin:
             request = json.loads(line)
             try:
+                if request["operation"] not in {"open", "view"} and browser.held_back():
+                    raise Failure("The user has not allowed the website of the page in front")
                 answer = {"ok": operations[request["operation"]](**request["arguments"])}
             except Failure as error:
                 answer = {"error": str(error)}

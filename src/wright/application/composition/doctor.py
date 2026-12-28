@@ -18,7 +18,7 @@ from ...core.paths import agent_directories, wright_home
 from ...domain.gateway.mcp_config import McpConfigUnreadable
 from ...domain.model.mcp import mcp_transport
 from ...domain.model.settings import SettingsError
-from ...infrastructure.browser import INSTALL_HINT, browser_available
+from ...infrastructure.browser import INSTALL_HINT, ExtensionSetup, browser_available
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
 from ...infrastructure.language.catalog import LANGUAGE_SERVERS, installed_command
 from ...infrastructure.runtime.sandbox import sandbox_status
@@ -120,6 +120,12 @@ def _browser(_root: Path) -> Iterator[tuple[str, str]]:
         yield OK, "Playwright is installed; it uses Chrome, Edge or its own Chromium"
     else:
         yield OK, f"not installed. {INSTALL_HINT}"
+        return
+    if sys.platform != "win32" and (state := ExtensionSetup().state()).browsers:
+        if state.connected:
+            yield OK, f"your own browser is connected: {', '.join(state.connected)}"
+        else:
+            yield WARNING, "your own browser is set up, but Wright's extension is not connected; run: wright browser"
 
 
 def _programs(_root: Path) -> Iterator[tuple[str, str]]:

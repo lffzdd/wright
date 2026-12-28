@@ -41,6 +41,7 @@ from ...domain.policy.permission.types import (
     InvocationIdentity,
     PermissionSubject,
 )
+from ...domain.policy.permission.user_sites import site_rule
 from .checkpoint import CheckpointParticipant
 from .egress import ShellEgressPolicy, reviewed_hosts
 from .publication import AuthorizedPublication, publication_roots
@@ -557,6 +558,11 @@ class PermissionService:
         snapshot = self.snapshot(session)
         decision = decide_egress(host, port, private=private, settings=snapshot.settings, session_rules=snapshot.rules)
         return decision.verdict if decision.rule is not None else ""
+
+    def site_rule(self, session, site: str) -> str:
+        """The same about a website in the user's own browser."""
+        snapshot = self.snapshot(session)
+        return site_rule(site, snapshot.settings, snapshot.rules)
 
     def _egress_policy(self, session, grant, workflow, tool_call, scope, cancelled) -> ShellEgressPolicy:
         """Per-host decisions for this command's egress proxy, from live rules."""

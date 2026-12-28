@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
 import type {
   HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, PluginRow, ProjectHooksView, SettingScope,
-  SkillSwitchesView,
+  SkillSwitchesView, UserBrowserView,
 } from "../../../types";
 import type { Run } from "./useRuntimeSettings";
 
@@ -108,6 +108,15 @@ export function usePlugins(run: Run) {
   };
 }
 export type PluginsState = ReturnType<typeof usePlugins>;
+
+export function useUserBrowser(run: Run) {
+  const resource = useResource<UserBrowserView>(() => api.userBrowser(), "user-browser", run);
+  return {
+    ...resource,
+    setUp: () => resource.apply(() => api.setUpUserBrowser()),
+    remove: () => resource.apply(() => api.removeUserBrowser()),
+  };
+}
 
 export function useMcpConfig(projectId: string | null, run: Run) {
   const resource = useResource<McpConfigView>(() => api.mcpConfig(projectId), `mcp:${projectId}`, run);

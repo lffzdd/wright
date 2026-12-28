@@ -22,9 +22,13 @@ export function actionOf(interaction: Interaction): Action {
   return "tool";
 }
 
+/** A website in the browser the user works in, signed in as them. */
+export const USER_SITE = "permission.user_site";
+
 export function targetOf(interaction: Interaction, action: Action): string {
   if (action === "shell") return interaction.command || interaction.subject || "";
   if (action === "network") return interaction.subject || "";
+  if (interaction.reason_code === USER_SITE) return interaction.http_target || interaction.subject || "";
   if (action === "http" && interaction.http_target) return `${interaction.http_method || "GET"} ${interaction.http_target}`;
   if (interaction.targets?.length) return [...new Set(interaction.targets)].join("\n");
   return interaction.subject || interaction.tool_name || "";
@@ -111,6 +115,7 @@ export function describeChoice(choice: Choice, root?: string): string {
     const target = choice.scope.replace(/^[A-Z]+(?:, [A-Z]+)* /, "");
     return `${networkRuleLabel(choice.resource ?? {}, target)} · ${lifetime}`;
   }
+  if (kind === "website") return t("web.approval.rule_website", { site: choice.scope, lifetime });
   if (kind === "publication") {
     return t(choice.resource?.tool_name === "git_push" ? "web.approval.rule_push" : "web.approval.rule_pull_request", { lifetime });
   }

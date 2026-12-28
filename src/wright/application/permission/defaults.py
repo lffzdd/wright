@@ -107,6 +107,12 @@ class PermissionDefaults:
             except ValueError as exc:
                 raise PermissionDefaultsError(str(exc)) from exc
             return self._save_allow(rule, scope)
+        if resource.get("kind") == "website":
+            try:
+                rule = PermissionRule.website_grant(str(resource.get("host") or ""))
+            except ValueError as exc:
+                raise PermissionDefaultsError(str(exc)) from exc
+            return self._save_allow(rule, scope)
         kind, raw = resource.get("kind"), resource.get("path")
         operations = resource.get("operations")
         if kind not in ("file", "directory") or not isinstance(raw, str) or not raw.strip():
@@ -231,6 +237,8 @@ def _text(rule: PermissionRule) -> str:
         return rule.legacy_text
     if rule.is_host_rule:
         return f"network({rule.host_text()})"
+    if rule.kind == "website":
+        return f"{rule.tool_name}({rule.display_target('')})"
     if rule.kind == "shell":
         return f"{rule.tool_name}({rule.subject_glob or rule.pattern})"
     if rule.kind == "tool":

@@ -9,6 +9,7 @@ import { HooksCard } from "./HooksCard";
 import { McpCard } from "./McpCard";
 import type { SkillSwitchesState } from "./resources";
 import { SecretRow } from "./SecretField";
+import { UserBrowserCard } from "./UserBrowserCard";
 
 const TOOL_ICONS = {
   read: "eye",
@@ -42,6 +43,8 @@ export function toolsEntries(ctx: SectionContext): Entry[] {
   const timeoutItem = ctx.runtime.item("tools.shell_timeout");
   return present([
     ...tools,
+    { id: "user-browser", group: "browser", terms: `${tr("web.browser.title")} ${tr("web.settings.group.browser")} browser extension`,
+      node: <UserBrowserCard run={ctx.run} permissions={ctx.permissions} /> },
     timeoutItem && ctx.row("tools.shell_timeout", {
       control: (props) => <TextSetting item={timeoutItem} {...props} suffix={tr("web.settings.unit_seconds")} />,
     }, "shell"),

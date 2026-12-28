@@ -64,6 +64,7 @@ from ...infrastructure.browser import (
     MAX_FILE_BYTES,
     FolderPages,
     PlaywrightEngine,
+    UserBrowserEngine,
     why_unavailable,
 )
 from ...infrastructure.config.plugin_list import plugin_list_path
@@ -107,7 +108,9 @@ from ..agent import (
     ensure_system_prompt,
     prepare_model_tools,
 )
+from ..browser.browsers import Browsers
 from ..browser.session import BrowserSession
+from ..browser.user_browser import UserBrowser
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..execution.services import RuntimeServices
 from ..lifecycle import LifecycleConfigError
@@ -776,9 +779,12 @@ def assemble_runtime(
         commands=command_execution,
         identity=identity,
         browser=(
-            BrowserSession(
-                PlaywrightEngine, command_execution.served_ports, partial(permissions.host_rule, session_state),
-                files=_page_files(permissions, session_state),
+            Browsers(
+                BrowserSession(
+                    PlaywrightEngine, command_execution.served_ports, partial(permissions.host_rule, session_state),
+                    files=_page_files(permissions, session_state),
+                ),
+                UserBrowser(UserBrowserEngine, partial(permissions.site_rule, session_state)),
             )
             if config.mode != "general" and sys.platform != "win32" else None
         ),

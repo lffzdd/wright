@@ -923,6 +923,17 @@ export type McpServerRow = {
   /** The user's answer to a server the repository brings along. */
   approval?: "approved" | "rejected" | "unasked";
 };
+/** Wright's extension in the browsers the user works in. */
+export type UserBrowserView = {
+  available: boolean;
+  /** What has to be installed first; empty when nothing. */
+  support: string;
+  folder: string;
+  /** Browsers that are prepared for the extension. */
+  browsers: string[];
+  /** Browsers in which it runs now. */
+  connected: string[];
+};
 export type PluginRow = {
   name: string; version: string; description: string; enabled: boolean;
   source: string; commit: string; ref: string;

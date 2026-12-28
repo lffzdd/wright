@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Wright",
+  "version": "1.0.0",
+  "minimum_chrome_version": "125",
+  "description": "Lets Wright, the coding agent on this computer, use the websites you allow.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArXVCbcL5QXV7GFcPN0nqmC+MAY2izJ/iZ+cpzilJT1IlyznpSJq3cOkUDlQbAvTych+odxzl7eFrtCXLjHj9fjxciTvMdWTKW/ixM9hhvqfatPY/wFAydHCWfCDY2zq0wSLHZToSJ66vMklrXJSFuCqmXtDmoOJmhqnO0rvcFyGdkfbjy3f2aplLBpH7eG5jd1K5eeXIt8qtj55Nu1+r+QzI+kMldegx159FGJJ3HqwNqXcXilyurwx1BL6lM30gEWLk7yyvn+rJ7obFb10PnFf7OHbk0whFf4J2GlirrWL9eSFsWeubeydKLX9Ag8JEtdvg3z2WRrlMfvJayKuk2wIDAQAB",
+  "permissions": [
+    "debugger",
+    "nativeMessaging",
+    "tabs",
+    "tabGroups",
+    "alarms",
+    "storage",
+    "webNavigation"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Wright"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

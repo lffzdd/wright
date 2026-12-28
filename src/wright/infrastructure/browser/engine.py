@@ -11,7 +11,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from ...core.local_ports import LOOPBACK
 from ...domain.gateway.browser import BrowserError
@@ -60,6 +60,10 @@ def why_unavailable() -> str:
     )
 
 
+class Way(Protocol):
+    def close(self) -> None: ...
+
+
 class PlaywrightEngine:
     def __init__(
         self, decider: EgressDecider, *, idle_seconds: float = IDLE_SECONDS,
@@ -70,7 +74,7 @@ class PlaywrightEngine:
         self._idle_seconds = idle_seconds
         self._lock = threading.Lock()
         self._process: subprocess.Popen[str] | None = None
-        self._lease: EgressLease | None = None
+        self._way: Way | None = None
         self._answers: queue.Queue[str | None] = queue.Queue()
         self._idle: threading.Timer | None = None
 
@@ -129,22 +133,27 @@ class PlaywrightEngine:
                     "A script in it may never end. Open the page again with browser_open."
                 )
 
+    def _way_out(self) -> tuple[Way, str]:
+        """What the browser's traffic goes through, and what the worker is told about it."""
+        lease = self._open_lease(self._decider, resolver=_resolve, max_connections=_CONNECTIONS)
+        return lease, str(lease.port)
+
     def _start(self) -> None:
         if reason := why_unavailable():
             raise BrowserError(reason)
-        lease = self._open_lease(self._decider, resolver=_resolve, max_connections=_CONNECTIONS)
+        way, told = self._way_out()
         try:
             process = subprocess.Popen(
-                [sys.executable, "-I", str(Path(__file__).with_name("worker.py")), str(lease.port)],
+                [sys.executable, "-I", str(Path(__file__).with_name("worker.py"))],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
-                env=clean_environment(), start_new_session=True,
+                env={**clean_environment(), "WRIGHT_BROWSER_WAY": told}, start_new_session=True,
             )
         except BaseException:
-            lease.close()
+            way.close()
             raise
         # Its own queue: an old process must not answer for this one.
         answers: queue.Queue[str | None] = queue.Queue()
-        self._process, self._lease, self._answers = process, lease, answers
+        self._process, self._way, self._answers = process, way, answers
 
         def read() -> None:
             assert process.stdout is not None
@@ -155,9 +164,9 @@ class PlaywrightEngine:
         threading.Thread(target=read, name="wright-browser", daemon=True).start()
 
     def _stop(self) -> None:
-        process, lease, self._process, self._lease = self._process, self._lease, None, None
-        if lease is not None:
-            lease.close()
+        process, way, self._process, self._way = self._process, self._way, None, None
+        if way is not None:
+            way.close()
         if process is None:
             return
         # Playwright's driver ends the browser once this process is gone.

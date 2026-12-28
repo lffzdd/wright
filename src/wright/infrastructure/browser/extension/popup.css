@@ -1,0 +1,14 @@
+:root { color-scheme: light dark; --line: light-dark(#e4e4e2, #3a3a3a); --quiet: light-dark(#6b6b68, #a3a3a0); }
+body { width: 280px; margin: 0; padding: 14px; font: 13px/1.5 system-ui, sans-serif; }
+header { display: flex; align-items: center; gap: 8px; }
+#state { margin-left: auto; color: var(--quiet); }
+#note { margin: 10px 0 0; }
+#note:empty, #tabs:empty { display: none; }
+ul { margin: 10px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+li { overflow: hidden; border-bottom: 1px solid var(--line); }
+li button { width: 100%; padding: 6px 0; overflow: hidden; border: 0; background: none; color: inherit;
+  font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+#switch { width: 100%; margin-top: 12px; padding: 7px; border: 1px solid var(--line); border-radius: 8px;
+  background: none; color: inherit; font: inherit; cursor: pointer; }
+#switch:hover { background: light-dark(#f3f3f1, #2b2b2b); }
+code { user-select: all; }

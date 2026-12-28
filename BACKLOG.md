@@ -135,6 +135,13 @@
 - 什么时候做：先在 Windows CI 上跑通打开网站，本机页面等沙箱支持端口
 - 相关：`src/wright/application/browser/session.py`、`docs/architecture/permissions.md`（“浏览器”）
 
+### 浏览器扩展没有上架应用商店
+
+- 现状：用户要开启“开发者模式”，再手动加载 `~/.wright/browser/extension`。Wright 更新后会让扩展自己重新加载
+- 为什么没做：上架要开发者账号和审核，发布由维护者决定
+- 什么时候做：正式对外发布时。上架后扩展 ID 会变，要一起改 `extension_setup.py` 的 `EXTENSION_ID`
+- 相关：`src/wright/infrastructure/browser/extension/`、`docs/architecture/permissions.md`（“用户自己的浏览器”）
+
 ## MCP
 
 ### 取消 MCP 调用依赖 SDK 的私有字段

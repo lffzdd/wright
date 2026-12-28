@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -34,6 +35,22 @@ class BrowserEngine(Protocol):
 BrowserEngineFactory = Callable[[EgressDecider], BrowserEngine]
 
 
+# Whether the page at an address may be read and used in the person's own browser now.
+SitePermission = Callable[[str], bool]
+UserBrowserFactory = Callable[[SitePermission], BrowserEngine]
+
+
+@dataclass(frozen=True)
+class ExtensionState:
+    """Wright's extension in the person's own browsers."""
+
+    folder: str
+    # Browsers that know which program the extension talks to.
+    browsers: tuple[str, ...] = ()
+    # Browsers in which it runs now.
+    connected: tuple[str, ...] = ()
+
+
 class PageFiles(Protocol):
     """Files of the project as pages, served to the browser only."""
 
@@ -49,4 +66,6 @@ class PageFiles(Protocol):
     def close(self) -> None: ...
 
 
-__all__ = ["BrowserEngine", "BrowserEngineFactory", "BrowserError", "PageFiles"]
+__all__ = [
+    "BrowserEngine", "BrowserEngineFactory", "BrowserError", "ExtensionState", "PageFiles", "SitePermission", "UserBrowserFactory",
+]

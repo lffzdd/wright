@@ -67,6 +67,8 @@ def answer_text(choice: dict[str, Any], cwd: str = "") -> str:
         name = "sandbox_network"
     elif kind in {"network", "network_host"} and scope:
         name, values = "network", {"target": scope}
+    elif kind == "website":
+        name, values = "website", {"target": scope}
     elif kind == "tool" and resource.get("tool_name"):
         tool = str(resource["tool_name"])
         server = re.fullmatch(r"mcp__(.+)__\*", tool)

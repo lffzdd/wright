@@ -86,3 +86,19 @@ it("spells out mode caveats only for the broadest mode", () => {
   rerender(<PermissionsPanel sessionId="s" grants={{ ...grants, permission_mode: "bypass" }} update={vi.fn()} interactionMode="agent" permissionMode="bypass" />);
   expect(document.querySelector(".perm-mode-help")?.textContent).toBeTruthy();
 });
+
+it("asks about a website in the user's own browser as that, not as a request", () => {
+  const website = (lifetime: string) => ({
+    id: `allow_${lifetime}_website`, label: "", scope: "github.com", persistence: "", lifetime, resource_kind: "website",
+  });
+  render(<PermissionApproval sessionId="s" respond={vi.fn()} interaction={{
+    request_id: "site", kind: "permission", tool_name: "browser_open", subject: "https://github.com/me", reason: "",
+    reason_code: "permission.user_site", reason_params: { site: "github.com" },
+    http_method: "GET", http_target: "https://github.com/me", operation: "network_read, operate_page, user_browser",
+    choices: [{ id: "allow_once", label: "", scope: "", persistence: "" }, website("session"), website("user"),
+      { id: "deny", label: "", scope: "", persistence: "" }],
+  }} />);
+  expect(screen.getByRole("heading", { name: "Wright wants to use your browser" })).toBeTruthy();
+  expect(screen.getByText("https://github.com/me")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Allow github\.com in your browser for this session/ })).toBeTruthy();
+});
