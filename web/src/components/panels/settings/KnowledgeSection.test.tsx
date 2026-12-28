@@ -128,30 +128,39 @@ describe("KnowledgeSection", () => {
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
-  it("adds vectors by choosing a model, as on the Models page, and takes them away again", async () => {
-    const { save } = show();
-    fireEvent.click(await screen.findByRole("button", { name: "Knowledge embedding model" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /BAAI\/bge-m3/ }));
+  it("turns vectors on, then lets the model be chosen, and remembers it while off", async () => {
+    localStorage.clear();
+    const models = ["sf/BAAI/bge-m3", "sf/Qwen/Embed-8B"];
+    const { save } = show({ models });
+    const name = "Knowledge embedding model";
+    expect((await screen.findByRole("switch", { name: "Vectors" })).getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Vectors" }));
     expect(save).toHaveBeenCalledWith("knowledge.embedding_model", "sf/BAAI/bge-m3", "user");
-    expect(screen.getByText(/Documents and questions are sent to its provider/)).toBeTruthy();
     cleanup();
-    const chosen = show({ values: { "knowledge.embedding_model": "sf/BAAI/bge-m3" } });
-    const picker = await screen.findByRole("button", { name: "Knowledge embedding model" });
-    expect(picker.textContent).toContain("BAAI/bge-m3SiliconFlow");
-    fireEvent.click(picker);
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Not used" }));
-    expect(chosen.save).toHaveBeenCalledWith("knowledge.embedding_model", null, "user");
+    const on = show({ models, values: { "knowledge.embedding_model": "sf/Qwen/Embed-8B" } });
+    expect(await screen.findByText("Documents and questions go to SiliconFlow")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(screen.queryByRole("menuitemradio", { name: "Not used" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /BAAI\/bge-m3/ }));
+    expect(on.save).toHaveBeenLastCalledWith("knowledge.embedding_model", "sf/BAAI/bge-m3", "user");
+    fireEvent.click(screen.getByRole("switch", { name: "Vectors" }));
+    expect(on.save).toHaveBeenLastCalledWith("knowledge.embedding_model", null, "user");
+    cleanup();
+    const again = show({ models });
+    fireEvent.click(await screen.findByRole("switch", { name: "Vectors" }));
+    expect(again.save).toHaveBeenCalledWith("knowledge.embedding_model", "sf/Qwen/Embed-8B", "user");
   });
 
   it("leads to the providers when none has a model for it", async () => {
-    const { openSection } = show({ models: [] });
-    fireEvent.click(await screen.findByRole("button", { name: "Knowledge rerank model" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Manage providers and models" }));
+    const { openSection } = show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a model for this" }));
+    expect(screen.queryByRole("switch", { name: "Rerank" })).toBeNull();
     expect(openSection).toHaveBeenCalledWith("models", "providers");
   });
 
   it("tries a search and shows how each passage was found", async () => {
-    const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue({ mode: "hybrid", reranked: false, note: "", hits: [
+    const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue({ mode: "hybrid", reranked: true, note: "", hits: [
       { content: "[page 3]\nRefunds take three days.", score: 1, source: "upload:rules.pdf", line: null, page: 3, chunk_index: 0, chunk_total: 1, methods: ["keyword", "vector"] },
     ] });
     show();
@@ -162,6 +171,7 @@ describe("KnowledgeSection", () => {
     expect(document.querySelector("mark")?.textContent).toBe("Refunds");
     const hit = within(screen.getByText("rules.pdf · page 3").closest("li")!);
     expect(hit.getByText("Vectors")).toBeTruthy();
+    expect(screen.getByText("Put in order by the rerank model.")).toBeTruthy();
     expect(screen.queryByText(/\[page 3\]/)).toBeNull();
   });
 });

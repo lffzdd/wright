@@ -30,6 +30,7 @@ export function KnowledgeTrySearch({ projectId }: { projectId: string | null }) 
     {error && <p className="settings-problem" role="alert">{error}</p>}
     {found?.note && <p className="hint">{found.note}</p>}
     {found && <div role="status">{!found.hits.length && <p className="hint">{tr("web.knowledge.no_hits")}</p>}</div>}
+    {found?.reranked && found.hits.length > 0 && <p className="hint">{tr("web.knowledge.reranked")}</p>}
     {found && found.hits.length > 0 && <ol className="knowledge-hits">
       {found.hits.map((hit) => <Hit key={`${hit.source} ${hit.chunk_index}`} hit={hit} query={found.query} />)}
     </ol>}
