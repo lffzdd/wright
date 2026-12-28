@@ -60,7 +60,7 @@ describe("works", () => {
   it("saves the instructions after a pause, and what is still waiting when the page goes away", () => {
     vi.useFakeTimers();
     const save = vi.fn();
-    const { unmount } = render(<InstructionsBrick work={review} save={save} />);
+    const { unmount } = render(<InstructionsBrick work={review} save={save} drafting={false} />);
     const box = screen.getByRole("textbox");
     fireEvent.change(box, { target: { value: "Be kind." } });
     expect(save).not.toHaveBeenCalled();

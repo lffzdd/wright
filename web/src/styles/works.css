@@ -83,10 +83,25 @@
 .work-pictures > .icon-button { width: 32px; height: 32px; border-radius: 8px; }
 .work-pictures > [aria-pressed="true"] { background: var(--bg-active); color: var(--text); }
 
-.work-instructions { display: grid; grid-column: 1 / -1; gap: 2px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-card); font-size: 13px; }
+.work-instructions { display: grid; grid-column: 1 / -1; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-card); font-size: 13px; }
 .work-instructions:focus-within { border-color: var(--accent); }
-.work-instructions > textarea { min-height: 84px; max-height: 40vh; padding: 0; border: 0; background: none; color: var(--text-2); font: 400 13px/1.6 var(--font-sans); outline: none; resize: vertical; field-sizing: content; }
-.work-instructions > textarea:focus { color: var(--text); }
+.work-instructions > label { display: grid; gap: 2px; }
+.work-instructions textarea { min-height: 84px; max-height: 40vh; padding: 0; border: 0; background: none; color: var(--text-2); font: 400 13px/1.6 var(--font-sans); outline: none; resize: vertical; field-sizing: content; }
+.work-instructions textarea:focus { color: var(--text); }
+.work-wish { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.work-wish > .hint { margin: 0; }
+.work-wish > .button { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+
+.draft-notes { margin-bottom: 18px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); font-size: 13px; }
+.draft-notes > header { display: flex; align-items: center; gap: 8px; }
+.draft-notes h2 { flex: 1; margin: 0; font-size: 13px; font-weight: 500; }
+.draft-notes .text-button { display: inline-flex; align-items: center; gap: 5px; }
+.draft-notes > ul { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.draft-notes li { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.draft-notes li > svg { flex: none; color: var(--text-2); }
+.draft-notes li > b { flex: none; min-width: 72px; font-weight: 500; }
+.draft-notes li > span { flex: 1; min-width: 0; color: var(--text-2); }
+.draft-notes li > .button { flex: none; }
 .brick.model-brick { cursor: pointer; }
 /* The board can be taller than the window here, so only the weight stays in view. */
 .workbench .blocks-top { display: contents; }

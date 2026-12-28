@@ -8,6 +8,8 @@ A work is an agent put together from blocks, with a name, that you can use again
 
 Click the plus beside **Works** in the sidebar and choose **Put together a new one**. This opens the workbench: build on the left, try it on the right. Changes count from the next message. The conversation you try it in is not kept.
 
+If you do not know where to begin, say in **Instructions** what it should do and click **Put it together**. The model of new conversations gives it a name, writes the instructions and chooses the few blocks it needs, each with the reason. A block that is not set up yet is not added, and you get a button to set it up. You can change everything afterwards, and your changes are not touched again. **Say it differently** goes back to your sentence. The button is there as long as the work has no blocks.
+
 - **Instructions**: who it is and how it works, in your own words.
 - **Model**: without a choice, it uses the model of new conversations.
 - **Blocks**: drag one onto the board to add it, and off the board to remove it. The number above is what every request holds.

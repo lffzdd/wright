@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "../../api";
 import { downloadText } from "../../app/browser";
 import type { useDrafts } from "../../app/useDrafts";
@@ -15,6 +15,7 @@ import { confirmDialog } from "../ui/dialogs";
 import { Icon } from "../ui/Icon";
 import { MenuButton, type MenuEntry } from "../ui/Menu";
 import { Select } from "../ui/Select";
+import { DraftNotes } from "./DraftNotes";
 import { TryPane } from "./TryPane";
 import { boardOf, fromBoard, WorkBricksContext } from "./workBricks";
 import { WorkSchedules } from "./WorkSchedules";
@@ -39,6 +40,8 @@ export function Workbench({
 }: WorkbenchHost) {
   const tr = useT();
   const work = works.find(works.editing) ?? works.works[0];
+  /** The work whose form for a time was asked for, and how often. */
+  const [timing, setTiming] = useState({ id: "", times: 0 });
   const own = work.id !== DEFAULT_WORK;
   const save = (values: WorkPatch) => { void works.save(work.id, values); };
   const run: Run = async (task) => {
@@ -57,8 +60,10 @@ export function Workbench({
   const sources = {
     chosen: work.knowledge, choose: (knowledge: string[]) => save({ knowledge }), projectId: settings.projectId,
   };
+  const untouched = !work.builtin && !work.blocks?.length && !work.works.length && !works.drafts.of(work.id);
   const head = own && <>
-    <InstructionsBrick work={work} save={save} />
+    <InstructionsBrick key={work.id} work={work} save={save} drafting={works.drafts.busy(work.id)}
+      onDraft={untouched ? (wish) => { void works.drafts.make(work, wish, settings.projectId); } : undefined} />
     <ModelBrick work={work} settings={settings} onModel={(model) => save({ model })} />
   </>;
   return <main className="conversation workbench">
@@ -74,11 +79,13 @@ export function Workbench({
     <div className="workbench-body">
       <div className="work-build">
         {own ? <WorkCard work={work} save={save} /> : <p className="hint">{tr("web.work.default_note")}</p>}
+        {own && <DraftNotes work={work} drafts={works.drafts} openSection={openSection}
+          onSchedule={settings.projectId ? () => setTiming({ id: work.id, times: timing.times + 1 }) : undefined} />}
         <WorkBricksContext value={{ works: others, open: works.edit, sources: own ? sources : undefined }}>
           <BlocksSection blocks={blocks} openSection={openSection} head={head} looseOnly />
         </WorkBricksContext>
-        {own && <StartersEditor work={work} save={save} />}
-        {own && <WorkSchedules work={work} projectId={settings.projectId}
+        {own && <StartersEditor key={`${work.id}-${Boolean(works.drafts.of(work.id))}`} work={work} save={save} />}
+        {own && <WorkSchedules key={`${work.id}-${timing.times}`} work={work} adding={timing.id === work.id} projectId={settings.projectId}
           openSession={openSession} onError={onError} />}
       </div>
       <TryPane work={work} drafts={drafts} settings={settings} model={work.model || defaultModel} />

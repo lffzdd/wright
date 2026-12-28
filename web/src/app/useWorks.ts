@@ -3,6 +3,7 @@ import { api } from "../api";
 import { useT } from "../i18n";
 import type { ReasoningEffort, Work, WorkPatch } from "../types";
 import type { DraftPolicy } from "./useDrafts";
+import { useWorkDrafts } from "./useWorkDrafts";
 
 /** Wright as the settings make it: the work that is there without any other. */
 export const DEFAULT_WORK = "wright";
@@ -65,6 +66,22 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
   const put = (work: Work) => setSaved((now) => (
     now.some(({ id }) => id === work.id) ? now.map((item) => item.id === work.id ? work : item) : [...now, work]
   ));
+  /** Shows at once; what cannot be saved is taken back. Says whether it was saved. */
+  const save = async (id: string, values: WorkPatch): Promise<boolean> => {
+    setSaved((now) => now.map((work) => work.id === id ? { ...work, ...values } : work));
+    setSaving((count) => count + 1);
+    try {
+      put(await api.saveWork(id, values));
+      return true;
+    } catch (error) {
+      onError(error);
+      await reload().catch(() => undefined);
+      return false;
+    } finally {
+      setSaving((count) => count - 1);
+    }
+  };
+  const drafts = useWorkDrafts({ save, untitled: tr("web.work.untitled"), onError });
   return {
     /** Nothing was ever chosen in this browser. */
     first,
@@ -79,21 +96,7 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
     asDraft: <T extends { draftPolicy: DraftPolicy }>(drafts: T): T => ({
       ...drafts, draftPolicy: { ...drafts.draftPolicy, work: current.id === DEFAULT_WORK ? undefined : current.id },
     }),
-    /** Shows at once; what cannot be saved is taken back. Says whether it was saved. */
-    save: async (id: string, values: WorkPatch): Promise<boolean> => {
-      setSaved((now) => now.map((work) => work.id === id ? { ...work, ...values } : work));
-      setSaving((count) => count + 1);
-      try {
-        put(await api.saveWork(id, values));
-        return true;
-      } catch (error) {
-        onError(error);
-        await reload().catch(() => undefined);
-        return false;
-      } finally {
-        setSaving((count) => count - 1);
-      }
-    },
+    save, drafts,
     create: async (values: WorkPatch): Promise<Work | null> => {
       try {
         const work = await api.newWork(values);

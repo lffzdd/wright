@@ -1,4 +1,4 @@
-import { Plus, X } from "@phosphor-icons/react";
+import { Plus, Sparkle, X } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useT } from "../../i18n";
 import type { Work, WorkPatch } from "../../types";
@@ -19,7 +19,7 @@ export function WorkCard({ work, save }: Edit) {
         data-tip={tr("web.work.look")} onClick={() => setPicking(!picking)}><WorkIcon work={work} size="large" /></button>
       <div className="work-words">
         <input {...name} className="work-name" aria-label={tr("web.work.name")} maxLength={40}
-          autoFocus={work.name === tr("web.work.untitled")} onFocus={(event) => event.target.select()} />
+          onFocus={(event) => event.target.select()} />
         <input {...description} className="work-purpose" aria-label={tr("web.work.description")}
           placeholder={tr("web.work.description")} maxLength={300} />
       </div>
@@ -34,14 +34,31 @@ export function WorkCard({ work, save }: Edit) {
   </div>;
 }
 
+/** The longest text that a draft is made from. */
+const MAX_WISH = 4_000;
+
 /** The instructions as a brick across the whole plate: they tell one work from another more than anything else. */
-export function InstructionsBrick({ work, save }: Edit) {
+export function InstructionsBrick({ work, save, drafting, onDraft }: Edit & {
+  drafting: boolean;
+  /** Puts the rest together from what is written here; missing once there is something to lose. */
+  onDraft?: (wish: string) => void;
+}) {
   const tr = useT();
   const text = useDraftText(work.instructions, (instructions) => save({ instructions }));
-  return <label className="work-instructions">
-    <span>{tr("web.block.instructions")}</span>
-    <textarea {...text} rows={4} maxLength={20_000} placeholder={tr("web.work.instructions_hint")} />
-  </label>;
+  const wish = text.value.trim();
+  return <div className="work-instructions">
+    <label>
+      <span>{tr("web.block.instructions")}</span>
+      <textarea {...text} rows={4} maxLength={20_000} readOnly={drafting}
+        autoFocus={Boolean(onDraft) && !work.instructions} placeholder={tr(onDraft ? "web.work.wish_hint" : "web.work.instructions_hint")} />
+    </label>
+    {onDraft && <div className="work-wish"><p className="hint" role="status">
+      {tr(drafting ? "web.work.drafting" : "web.work.wish_help")}</p>
+    <button type="button" className="button primary" disabled={!wish || wish.length > MAX_WISH || drafting}
+      onClick={() => onDraft(wish)}>
+      {drafting ? <span className="spin" aria-hidden="true" /> : <Sparkle size={14} />}{tr("web.work.draft")}</button>
+    </div>}
+  </div>;
 }
 
 const MOST = 6;

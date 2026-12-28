@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from ...application.composition.work_draft import MAX_WISH_CHARS, draft_work
 from ...application.composition.works import WorkSettings
 from ...domain.model.work import WorkError
 from ..i18n import get_locale
@@ -40,7 +42,12 @@ class WorkFile(BaseModel):
     text: str = Field(max_length=1_000_000)
 
 
-def add_work_routes(router: APIRouter, auth: Any) -> None:
+class WorkWish(BaseModel):
+    text: str = Field(max_length=MAX_WISH_CHARS)
+    project_id: str = Field(default="", max_length=200)
+
+
+def add_work_routes(router: APIRouter, auth: Any, resolve_root: Callable[[str], Path]) -> None:
     def save(work_id: str | None, body: WorkRequest) -> dict[str, Any]:
         try:
             return WorkSettings(get_locale()).save(work_id, body.model_dump(exclude_unset=True))
@@ -52,6 +59,12 @@ def add_work_routes(router: APIRouter, auth: Any) -> None:
             return call(value)
         except (WorkError, OSError) as exc:
             raise HTTPException(status_code=400, detail=error_detail(exc)) from exc
+
+    @router.post("/works/draft")
+    def draft(body: WorkWish, _: None = auth) -> dict[str, Any]:
+        """What a model would put together for this wish. Nothing is saved."""
+        root = resolve_root(body.project_id) if body.project_id else None
+        return answer(lambda wish: draft_work(wish, root), body.text)
 
     @router.get("/works/{work_id}/file")
     def share_work(work_id: str, _: None = auth) -> dict[str, Any]:

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { Work } from "../../types";
@@ -15,14 +15,18 @@ type Row = Record<string, unknown>;
 const POLL_MS = 2_000;
 
 /** When a work begins by itself in this project. */
-export function WorkSchedules({ work, projectId, openSession, onError }: {
+export function WorkSchedules({ work, projectId, adding = false, openSession, onError }: {
+  /** Begins with the form for a new one, in view. */
+  adding?: boolean;
   work: Work; projectId: string | null; openSession: (sessionId: string) => Promise<void>;
   onError: (error: unknown) => void;
 }) {
   const tr = useT();
   const [rows, setRows] = useState<Row[]>([]);
   /** The one in the form; null for a new one. */
-  const [form, setForm] = useState<Row | null>();
+  const [form, setForm] = useState<Row | null | undefined>(adding ? null : undefined);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => { if (adding) section.current?.scrollIntoView?.({ block: "center" }); }, [adding]);
   const load = useCallback(async () => {
     const all = projectId ? await api.projectSchedules(projectId) : [];
     setRows((Array.isArray(all) ? all : []).filter((row) => workOfSchedule(row) === work.id));
@@ -52,7 +56,7 @@ export function WorkSchedules({ work, projectId, openSession, onError }: {
       { label: tr("web.panel.delete"), danger: true, onSelect: () => { void remove(row); } },
     ];
   };
-  return <section className="work-schedules">
+  return <section ref={section} className="work-schedules">
     <h2 className="blocks-loose">{tr("web.work.schedules")}</h2>
     <p className="hint">{tr("web.work.schedules_help")}</p>
     {rows.map((row) => <Fragment key={String(row.id)}><div className="work-schedule">

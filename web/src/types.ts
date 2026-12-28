@@ -41,6 +41,16 @@ export type Work = {
 /** What a file with a work would bring: the work, those that come with it, and ids it names that are not there. */
 export type SharedWork = { work: Work; includes: Work[]; missing: string[] };
 export type WorkPatch = Partial<Omit<Work, "id" | "builtin" | "changed" | "instruction_tokens" | "mention_tokens">>;
+/** What a model puts together from one sentence. */
+export type WorkDraft = {
+  work: Pick<Work, "name" | "description" | "icon" | "color" | "instructions" | "starters"> & { blocks: string[] };
+  /** Why each block; one that is not ready has to be set up first and is not on. */
+  reasons: Array<{ id: string; why: string; ready: boolean }>;
+  /** When it is to start by itself, in the user's words. */
+  when: string;
+  /** What only the user can say. */
+  questions: string[];
+};
 
 export type SessionSummary = {
   /** The work it runs as; empty for Wright as the settings make it. */
