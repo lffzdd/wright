@@ -34,7 +34,9 @@
 uv tool install git+https://github.com/lffzdd/wright
 ```
 
-以后升级运行 `uv tool upgrade wright`。卸载方法见[快速开始](docs/zh-CN/getting-started.md#更新或卸载-wright)。
+以后更新运行 `wright update`。退回旧版和卸载见[快速开始](docs/zh-CN/getting-started.md#更新或卸载-wright)。
+
+之前用 Claude Code 或 Codex？运行 `wright import` 可以[导入设置和近期会话](docs/zh-CN/import.md)。
 
 进入自己的项目目录，运行 `wright --interface-language zh-CN` 打开中文 Web 控制台。在 **设置 → 模型** 中填写 API Key 并选择模型，也可以[登录 ChatGPT](docs/zh-CN/models.md)。只想用终端时，按[这几步](docs/zh-CN/getting-started.md#只用终端)操作。
 

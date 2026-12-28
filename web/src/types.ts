@@ -285,11 +285,13 @@ export type TimelineItem = {
   /** What the person quoted with this message. */
   quotes?: Quote[];
   output?: string;
-  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command" | "wake" | "moved";
+  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command" | "wake" | "moved" | "imported";
   status?: string;
   /** A shell command the person ran with `!`; `note` says what else there is to know about its end. */
   command?: string;
   exit_code?: number | null;
+  /** The other coding agent that the conversation came from. */
+  tool?: string;
   /** Where a session that moved went on, and with which branch. */
   environment?: "local" | "worktree";
   branch?: string;

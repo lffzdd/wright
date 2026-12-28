@@ -14,7 +14,7 @@ import { persisted, segmentId, TurnBlock, type MessageActions } from "./TurnBloc
 import { TurnProcess } from "./TurnProcess";
 import { appendStep, latestPlanCall, narrationIds, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
 import { startsTurn, summarizeTurns, turnKeys } from "./turnSummary";
-import { MovedDivider } from "./MovedDivider";
+import { ImportedDivider, MovedDivider } from "./MovedDivider";
 import { WakeDivider } from "./WakeDivider";
 
 const NO_ITEMS: TimelineItem[] = [];
@@ -55,7 +55,7 @@ type ItemSegment = Extract<Segment, { type: "item" }>;
 
 /** A message, what woke the agent, the person's own command or a compaction marker stands between turns, not in one. */
 const standsAlone = (segment: Segment): segment is ItemSegment => (
-  segment.type === "item" && (isUserText(segment.item) || ["compaction", "command", "wake", "moved"].includes(segment.item.kind))
+  segment.type === "item" && (isUserText(segment.item) || ["compaction", "command", "wake", "moved", "imported"].includes(segment.item.kind))
 );
 
 /** What the transcript needs to know about each settled or running turn, read off the timeline once. */
@@ -69,7 +69,7 @@ function indexTurns(timeline: TimelineItem[]) {
     const key = keys[index];
     keyOf.set(item.id, key);
     if (startsTurn(item) && !ordinals.has(key)) {
-      if (item.kind !== "wake" && item.kind !== "moved") messages += 1;
+      if (item.kind !== "wake" && item.kind !== "moved" && item.kind !== "imported") messages += 1;
       // The requests of a turn that an event started are listed with the message before it.
       if (messages) ordinals.set(key, messages - 1);
     }
@@ -168,6 +168,7 @@ export const Transcript = memo(function Transcript({
   const renderAlone = ({ item }: ItemSegment) => {
     if (item.kind === "command") return <OwnCommand key={item.id} item={item} />;
     if (item.kind === "wake") return <WakeDivider key={item.id} name={item.name} text={item.text} />;
+    if (item.kind === "imported") return <ImportedDivider key={item.id} tool={item.tool ?? ""} />;
     if (item.kind === "moved") return <MovedDivider key={item.id} environment={item.environment} branch={item.branch} />;
     return isUserText(item) ? renderUser(item) : <CompactionDivider key={item.id} text={item.text || ""} />;
   };

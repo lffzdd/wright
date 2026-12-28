@@ -167,6 +167,11 @@ def updates_path() -> Path:
     return wright_home() / "updates.json"
 
 
+def imports_path() -> Path:
+    """The conversations taken over from other coding agents."""
+    return wright_home() / "imports.json"
+
+
 def user_settings_path() -> Path:
     """Typed runtime settings set by the person. See docs/architecture/settings.md."""
     return wright_home() / "settings.json"

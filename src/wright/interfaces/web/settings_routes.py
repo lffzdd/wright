@@ -54,6 +54,7 @@ from ..skill_text import localized_skills
 from .background_routes import add_background_routes
 from .browser_routes import add_browser_routes
 from .errors import error_detail
+from .import_routes import add_import_routes
 from .knowledge_routes import add_knowledge_routes
 from .plugin_routes import add_plugin_routes
 from .remote_routes import add_remote_routes
@@ -313,6 +314,7 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
         return usage_ledger().month()
 
     add_knowledge_routes(router, base, auth, root_dependency)
+    add_import_routes(router, base, auth, root_dependency)
 
     @router.get(f"{base}/memory/summary")
     def read_memory_summary(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:

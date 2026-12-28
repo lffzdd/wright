@@ -71,6 +71,10 @@ def _run() -> None:
         from .interfaces.cli.connect import run_connect_command
 
         raise SystemExit(run_connect_command(sys.argv[2:]))
+    if sys.argv[1:2] == ["import"]:
+        from .interfaces.cli.import_command import run_import_command
+
+        raise SystemExit(run_import_command(sys.argv[2:]))
     if sys.argv[1:2] == ["update"]:
         from .interfaces.cli.update import run_update_command
 

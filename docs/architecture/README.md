@@ -26,6 +26,7 @@
 - [权限与原生 Shell 隔离](permissions.md)
 - [长期记忆](memory.md)
 - [Skills 与知识检索](skills-and-knowledge.md)
+- [更新和导入](updates-and-import.md)
 - [Lifecycle Hooks 与结构化 Trace](lifecycle-hooks-and-traces.md)
 
 [Web reference](../design/web-reference.html) · [Hook configuration example](../../examples/lifecycle-hooks.example.json)

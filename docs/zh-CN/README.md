@@ -27,6 +27,7 @@
 - [技能](skills.md)
 - [知识库](knowledge.md)
 - [插件](plugins.md)
+- [从 Claude Code 或 Codex 导入](import.md)
 - [自定义子 Agent](subagents.md)
 - [在编辑器中使用](editors.md)
 - [一直做到目标达成](goals.md)

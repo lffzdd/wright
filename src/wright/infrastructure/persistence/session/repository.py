@@ -7,9 +7,10 @@ Encoding, link checks, and interrupted-tool recovery live beside it.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import weakref
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +102,19 @@ class FileSessionRepository(ISessionRepository):
     def save(self, session: Session) -> Path:
         with transaction(), self._save_lock:
             return self._save_unlocked(session)
+
+    def changed_at(self, session_id: str) -> float | None:
+        """When the stored session last changed, or None without one."""
+        return self.path_for(session_id).stat().st_mtime if self.exists(session_id) else None
+
+    def save_dated(self, session: Session, changed_at: float) -> None:
+        """Store a session whose last change was some time ago, so that it takes its place among the others."""
+        path = self.save(session)
+        with transaction(), self._save_lock:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["saved_at"] = datetime.fromtimestamp(changed_at, timezone.utc).isoformat()
+            atomic_write(path, dump_checkpoint(data))
+        os.utime(path, (changed_at, changed_at))
 
     def _save_unlocked(self, session: Session) -> Path:
         path = self.path_for(session.session_id)
