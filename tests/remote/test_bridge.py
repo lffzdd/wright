@@ -139,6 +139,8 @@ def test_both_come_back_after_the_relay_was_away(computer, phone, relay):
     relay.stop()
     with pytest.raises(ConnectionClosed):
         phone.hear()
+    # The phone may notice before the computer does.
+    wait_until(lambda: computer.store.status()["state"] != "connected", "the computer did not notice")
     relay.start()
     wait_until(lambda: computer.store.status()["state"] == "connected", "the computer did not come back")
     phone.connect(invitation=False)
