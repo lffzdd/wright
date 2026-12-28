@@ -71,7 +71,8 @@ def checker(tmp_path, monkeypatch):
     yield make
     for item in made:
         item.servers.close()
-        assert all(process.poll() is not None for process in item.started)
+        for process in item.started:
+            process.wait(5)  # ended by the close above; a slow machine takes a moment to say so
 
 
 @posix
