@@ -574,12 +574,6 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 
 ## 文档与界面用词
 
-### 记忆层级在界面里有两套叫法
-- 现状：记忆页面用 Always on / Indexed / On demand（中文 常驻 / 索引 / 按需），会话侧栏的记忆面板用 pinned / indexed / archived（中文 置顶 / 索引 / 归档）。用户文档和 `docs/assets/memory/` 的示意图已按记忆页面的叫法统一
-- 为什么没做：整理文档时发现，改界面文案不在那次范围内
-- 什么时候做：下次改记忆面板时，把 `web.panel.tier_*` 和 `web.panel.facts_hint` 改成和 `web.memory.tier.*` 一致
-- 相关：`web/src/i18n.ts`
-
 ## 故障与恢复
 
 ### 前台命令运行期间，用户手工保存的文件会算成 Wright 的改动
