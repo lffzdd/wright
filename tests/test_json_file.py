@@ -2,6 +2,7 @@
 
 import errno
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -9,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from wright.application.workspace.catalog import WorkspaceCatalog
+from wright.core.json_file import replace_text
 from wright.core.preferences import load_preferences, save_preference
 from wright.infrastructure.config.project_answers import ProjectAnswers
 
@@ -84,3 +86,23 @@ for number in range(15):
 def test_preferences_that_cannot_be_read_are_empty(tmp_path):
     (tmp_path / "preferences.json").write_text("[")
     assert load_preferences(tmp_path / "preferences.json") == {}
+
+
+def test_a_file_somebody_reads_is_replaced_a_moment_later(tmp_path, monkeypatch):
+    """Windows refuses to replace a file that is open; the reader is done at once."""
+    target = tmp_path / "status.json"
+    target.write_text("old", encoding="utf-8")
+    real, refused = os.replace, []
+
+    def replace(source, destination):
+        if len(refused) < 2:
+            error = PermissionError(13, "Access is denied")
+            error.winerror = 5
+            refused.append(destination)
+            raise error
+        real(source, destination)
+
+    monkeypatch.setattr(os, "replace", replace)
+    replace_text(target, "new", mode=0o600)
+
+    assert target.read_text(encoding="utf-8") == "new" and len(refused) == 2

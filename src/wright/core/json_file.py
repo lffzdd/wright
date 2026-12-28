@@ -14,6 +14,7 @@ from typing import Any
 
 from .file_lock import FileLock
 from .logger import get_logger
+from .open_files import once_free
 
 logger = get_logger(__name__)
 _LOCK = threading.RLock()
@@ -61,7 +62,8 @@ def replace_text(target: Path, text: str, *, mode: int) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.chmod(temporary, mode)
-        os.replace(temporary, target)
+        # Windows refuses while somebody reads the file, which is over in a moment.
+        once_free(lambda: os.replace(temporary, target))
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
