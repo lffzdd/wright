@@ -9,11 +9,13 @@ and the mask sent back stands for the stored value.
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from ...domain.gateway.mcp_config import McpConfigStore, McpScope, McpTrust
+from ...domain.gateway.secrets import SecretStore
 from ...domain.model.mcp import (
     MCP_TRANSPORTS,
     REDACTED,
@@ -25,6 +27,9 @@ from ...domain.model.mcp import (
 )
 
 _NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+# Keys that were typed in for a server. The file has only ``${WRIGHT_MCP_…}``.
+_KEPT = "WRIGHT_MCP_"
+_KEPT_REFERENCE = re.compile(r"\$\{(WRIGHT_MCP_[A-Z0-9_]+)\}")
 
 
 class McpConfigError(ValueError):
@@ -32,8 +37,10 @@ class McpConfigError(ValueError):
 
 
 class McpConfigService:
-    def __init__(self, store: McpConfigStore, *, project_trusted: bool, trust: McpTrust | None = None) -> None:
+    def __init__(self, store: McpConfigStore, *, project_trusted: bool, trust: McpTrust | None = None,
+                 secrets: SecretStore | None = None) -> None:
         self.store = store
+        self._secrets = secrets
         # Every project's servers may start, without an answer for each.
         self.project_trusted = project_trusted
         self._trust = trust
@@ -86,7 +93,9 @@ class McpConfigService:
             "servers": sorted(rows, key=lambda row: (row["name"], row["scope"])),
         }
 
-    def save(self, scope: McpScope, name: str, form: Mapping[str, Any], *, previous: str | None = None) -> dict[str, Any]:
+    def save(self, scope: McpScope, name: str, form: Mapping[str, Any], *, previous: str | None = None,
+             secret: Collection[str] = ()) -> dict[str, Any]:
+        """Store a server. The values of the names in ``secret`` go where API keys are kept, not into the file."""
         self._check_scope(scope)
         if not _NAME.match(name):
             raise McpConfigError("Name may use letters, digits, '.', '_' and '-' (64 at most)")
@@ -96,11 +105,15 @@ class McpConfigService:
         if previous and previous != name and name in stored:
             raise McpConfigError(f"A server named {name} already exists")
         entry = _entry(form, old)
+        keep = self._take_secrets(name, entry, secret, self._kept_elsewhere(scope, old_name)) if secret else {}
         # What the user writes here is approved, but editing an entry they were not asked about is no answer.
         approve = scope == "project" and (not old or self.approval(old_name, stored.get(old_name)) == "approved")
+        for key, value in keep.items():
+            self._secrets.write(key, value)
         self.store.write_server(scope, name, entry)
         if previous and previous != name:
             self.store.write_server(scope, previous, None)
+        self._forget_unused(old)
         if approve and self._trust is not None:
             self._trust.decide(name, entry, True)
             if previous and previous != name:
@@ -133,12 +146,46 @@ class McpConfigService:
 
     def remove(self, scope: McpScope, name: str) -> dict[str, Any]:
         self._check_scope(scope)
+        old = self._servers(scope).get(name)
         if name not in self._servers(scope):
             raise McpConfigError(f"No {scope} server named {name}")
         self.store.write_server(scope, name, None)
+        self._forget_unused(old)
         if scope == "project" and self._trust is not None:
             self._trust.decide(name, None, None)
         return self.describe()
+
+    def _take_secrets(self, name: str, entry: dict[str, Any], secret: Collection[str], used: set[str]) -> dict[str, str]:
+        """Put names in the place of some values of ``env`` and ``headers``; returns the values by those names."""
+        taken = {}
+        for key in ("env", "headers"):
+            for field, value in (entry.get(key) or {}).items():
+                # What refers to a variable already is no value to hide.
+                if field not in secret or not value or "${" in value:
+                    continue
+                if self._secrets is None or re.search(r"['\r\n\x00]", value):
+                    raise McpConfigError(f"{field} has a character that a key cannot have")
+                kept = _KEPT + re.sub(r"[^A-Z0-9]+", "_", f"{name}_{field}".upper())
+                # Names that differ only in punctuation must not share a key.
+                while kept in used or kept in taken:
+                    kept += "_2"
+                taken[kept] = value
+                entry[key] = {**entry[key], field: f"${{{kept}}}"}
+        return taken
+
+    def _forget_unused(self, old: object) -> None:
+        """Remove the keys of an entry that no server needs any more."""
+        if self._secrets is not None and (gone := _kept_names(old)):
+            for name in gone - self._kept_elsewhere():
+                self._secrets.write(name, None)
+
+    def _kept_elsewhere(self, scope: McpScope | None = None, name: str = "") -> set[str]:
+        """The keys that the servers need, leaving out one of them."""
+        return _kept_names([
+            entry for layer in ("user", "project") if self.store.path(layer) is not None
+            # A mistake in one entry or file must not stop work on another.
+            for server, entry in self.store.readable_servers(layer).items() if (layer, server) != (scope, name)
+        ])
 
     def _servers(self, scope: McpScope) -> Mapping[str, Any]:
         try:
@@ -151,6 +198,10 @@ class McpConfigService:
             raise McpConfigError("Scope must be user or project")
         if self.store.path(scope) is None:
             raise McpConfigError("No project is open")
+
+
+def _kept_names(value: object) -> set[str]:
+    return set(_KEPT_REFERENCE.findall(json.dumps(value, default=str)))
 
 
 def _public(entry: object) -> dict[str, Any]:

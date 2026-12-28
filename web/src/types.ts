@@ -1022,6 +1022,20 @@ export type McpServerForm = {
   env?: Record<string, string | null>;
   headers?: Record<string, string | null>;
   previous?: string;
+  /** Names among env and headers whose values go to where API keys are kept. */
+  secret?: string[];
+};
+/** Something a person fills in before a server can be used. */
+export type McpInput = {
+  name: string; description: string; required: boolean; secret: boolean; default: string; choices: string[];
+};
+/** A server that can be added. "{{0}}" in a value stands for the first input. */
+export type McpListing = {
+  id: string; title: string; publisher: string; description: string; website: string;
+  transport: McpTransport; url: string; command: string;
+  /** In groups that are used together or not at all, such as an option and its value. */
+  args: string[][];
+  env: Record<string, string>; headers: Record<string, string>; inputs: McpInput[];
 };
 
 export type HookRun = {

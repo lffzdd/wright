@@ -343,6 +343,8 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `DELETE /settings/permissions/rules/{scope}/{id}` | removes a rule; built-in rules are refused |
 | `GET /settings/skills`, `PUT /settings/skills/{id}` | skill switches without a session |
 | `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `PUT /settings/mcp/{scope}/{name}/enabled`, `PUT /settings/mcp/{name}/trust`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, a `null` value keeps the stored one, and `enabled: false` skips the server when new sessions start |
+| `GET /settings/mcp-registry?search=` | the public registry of MCP servers, asked by the server and only for a search that was typed. Its answer is untrusted: names, versions and addresses must have the expected form, addresses must be `https://`, and a server whose start is not fully understood is left out. |
+| `PUT /settings/mcp/{name}` with `secret` | names among `env` and `headers` whose values are kept with the API keys as `WRIGHT_MCP_<SERVER>_<FIELD>`; the file refers to them. They are removed once no entry refers to them. |
 | `GET /settings/usage` | monthly cost, input/output tokens, session count and average duration, 14-day daily totals, previous-month comparison, and month-end pace forecast |
 | `GET /settings/knowledge/status` | the sources of the project and those of all projects, each with its state and the files left out; how far indexing is; whether search is hybrid |
 | `POST /settings/knowledge/index` | bring both indexes up to date in the background, or build them again (`rebuild`); may call the embedding API |

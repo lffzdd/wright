@@ -114,7 +114,7 @@
 .search-box { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; width: 320px; max-width: 100%; padding: 0 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-main); color: var(--text-muted); transition: border-color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out); }
 .search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
 .set-body .search-box input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: var(--text-sm); }
-.set-body .search-box input:focus { box-shadow: none; }
+.set-body .search-box input:focus { outline: 0; box-shadow: none; }
 .search-box input::-webkit-search-cancel-button { display: none; }
 .search-box-clear { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-full); background: var(--bg-card-secondary); color: var(--text-secondary); cursor: pointer; }
 @media (max-width: 640px) { .search-box { width: auto; flex: 1; } }

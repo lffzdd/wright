@@ -595,6 +595,14 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .plugin-dialog-body { display: flex; flex-direction: column; gap: 14px; max-height: 56vh; overflow: auto; font-size: var(--text-sm); }
 .plugin-dialog-body > * { flex: none; }
 .plugin-dialog .plugin-dialog-body > p { max-height: none; overflow: visible; }
+.mcp-registry-title { justify-content: flex-start; gap: 4px; }
+.mcp-listing-name { font-size: 13.5px; font-weight: 600; }
+.mcp-listing-by { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-listing-kind { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+@media (max-width: 480px) { .mcp-listing-kind > span { display: none; } }
+.mcp-add-by { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.mcp-add-form { display: flex; flex-direction: column; gap: 12px; }
+.settings .mcp-add-form .hint { margin: 0; color: var(--muted); font-size: 12px; }
 .plugin-drawer-head { display: flex; align-items: center; gap: 12px; }
 .plugin-drawer-head > .hint { min-width: 0; overflow-wrap: anywhere; }
 .plugin-parts h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 12.5px; font-weight: 600; }

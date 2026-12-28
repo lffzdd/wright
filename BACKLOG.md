@@ -173,6 +173,14 @@
 - 什么时候做：升级 `mcp` 时先看它是否已支持取消，支持就删掉这段
 - 相关：`src/wright/infrastructure/tools/mcp_connection.py`
 
+### “常用”里没有 Figma
+
+**现状**：Figma 的远程 MCP 只允许它批准过的客户端登录，Wright 不在名单里，会被拒绝（403）。
+
+**为什么没做**：放进列表也用不了。装了 Figma 桌面版的人可以手动添加它在本机开的地址。
+
+**什么时候做**：Wright 进了 Figma 的客户端名单，或 Figma 取消这个限制。加到 `web/src/components/panels/settings/knownMcp.ts`。
+
 ### 正在运行的子 Agent 不会换上新的 MCP 工具
 - 现状：主 Agent 在两次模型请求之间换上新的工具列表，新派出的子 Agent 也用新列表；已在运行的子 Agent 保持启动时的列表，调用已撤下的工具会收到失败结果
 - 为什么没做：子 Agent 通常很短，且角色会筛选工具，中途换列表要重新筛选

@@ -1,5 +1,5 @@
 import type {
-  Marketplace, McpConfigView, McpServerForm, PluginOutcome, PluginParts, PluginRow, SettingScope,
+  Marketplace, McpConfigView, McpListing, McpServerForm, PluginOutcome, PluginParts, PluginRow, SettingScope,
 } from "../types";
 import { json, settingsPath } from "./request";
 
@@ -26,6 +26,8 @@ export const extensionsApi = {
     json<{ plugins: PluginRow[] }>(`/api/v1/settings/plugins/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
   removePlugin: (name: string) =>
     json<{ plugins: PluginRow[] }>(`/api/v1/settings/plugins/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  searchMcpRegistry: (query: string) =>
+    json<{ servers: McpListing[] }>(`/api/v1/settings/mcp-registry?search=${encodeURIComponent(query)}`),
   mcpConfig: (projectId: string | null) => json<McpConfigView>(`${settingsPath(projectId)}/mcp`),
   saveMcpServer: (projectId: string | null, name: string, body: McpServerForm) => json<McpConfigView>(`${settingsPath(projectId)}/mcp/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify(body) }),
   setMcpServerEnabled: (projectId: string | null, scope: SettingScope, name: string, enabled: boolean) =>

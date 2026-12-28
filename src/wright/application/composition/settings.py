@@ -180,6 +180,7 @@ def mcp_config_service(project_root: Path | None) -> McpConfigService:
         JsonMcpConfigStore(project_root),
         project_trusted=settings_service(None).load().mcp.trust_project,
         trust=JsonMcpTrust(project_root) if project_root is not None else None,
+        secrets=UserSecretStore(prefer_keychain=_keys_go_to_keychain),
     )
 
 

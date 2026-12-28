@@ -67,7 +67,8 @@ export function mcpEntries(ctx: SectionContext): Entry[] {
   return [{
     id: "mcp", terms: terms.join(" "),
     node: <McpCard key={ctx.projectId ?? ""} mcp={ctx.mcp} hasProject={Boolean(ctx.projectId)}
-      live={ctx.liveMcp} />,
+      live={ctx.liveMcp} plugins={ctx.plugins.data?.plugins ?? []} keysGoTo={ctx.secrets.data?.storage}
+      openPlugins={() => ctx.openSection("plugins")} />,
   }];
 }
 

@@ -719,7 +719,7 @@ describe("SettingsPage tools", () => {
     openSection("Tools");
     fireEvent.click(await screen.findByRole("switch", { name: "Turn lint on or off" }));
     openSection("MCP servers");
-    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add manually" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "docs" } });
     fireEvent.change(screen.getByLabelText("Command and arguments, one per line"), { target: { value: "npx\ndocs" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));

@@ -121,3 +121,37 @@ def test_an_exported_bundle_hides_arguments_and_gives_them_back_only_to_the_same
     preview = bundle.apply(["mcp"], document)
     bundle.apply(["mcp"], document, preview["revision"])
     assert "hunter2" not in path.read_text() and "somebody-elses-program" in path.read_text()
+
+
+class _Secrets:
+    def __init__(self):
+        self.kept = {}
+
+    def write(self, name, value):
+        self.kept.pop(name, None) if value is None else self.kept.update({name: value})
+
+
+def test_a_key_typed_in_is_kept_out_of_the_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path))
+    secrets = _Secrets()
+    service = McpConfigService(JsonMcpConfigStore(None), project_trusted=False, secrets=secrets)
+    form = {"transport": "http", "url": "https://x.test/mcp", "headers": {"Authorization": "Bearer one", "X-Team": "red"}}
+    service.save("user", "git-hub", form, secret=["Authorization"])
+    file = user_mcp_config_path()
+    entry = json.loads(file.read_text())["mcpServers"]["git-hub"]
+    assert entry["headers"] == {"Authorization": "${WRIGHT_MCP_GIT_HUB_AUTHORIZATION}", "X-Team": "red"}
+    assert secrets.kept == {"WRIGHT_MCP_GIT_HUB_AUTHORIZATION": "Bearer one"}
+    # A new name keeps the key; a value that cannot be one is refused before anything changes.
+    service.save("user", "hub", {**form, "headers": {"Authorization": None}}, previous="git-hub")
+    assert list(secrets.kept.values()) == ["Bearer one"]
+    with pytest.raises(McpConfigError):
+        service.save("user", "hub", {**form, "headers": {"Authorization": "a\nb"}}, secret=["Authorization"])
+    assert list(secrets.kept.values()) == ["Bearer one"]
+    # Another server whose name differs only in punctuation has a key of its own.
+    service.save("user", "git_hub", form, secret=["Authorization"])
+    assert len(secrets.kept) == 2
+    service.remove("user", "git_hub")
+    assert len(secrets.kept) == 1
+    # It goes with the last server that needs it.
+    service.remove("user", "hub")
+    assert secrets.kept == {}

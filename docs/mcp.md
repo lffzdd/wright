@@ -37,9 +37,19 @@ wright mcp add-json '{"mcpServers": {"github": {"url": "https://api.githubcopilo
 wright mcp add --header 'Authorization: Bearer ${GITHUB_TOKEN}' github https://api.githubcopilot.com/mcp/
 ```
 
+## Find one in the web console
+
+Open **Settings › MCP servers › Browse**. It starts with some common servers, and a search also asks the [MCP registry](https://registry.modelcontextprotocol.io). Anyone can list a server there and nobody reviews them, so check who publishes one before you add it.
+
+Each server is marked **Remote** (Wright connects to its address; nothing runs on your computer) or **Local** (a program is started on your computer). **Add** first shows that address or command, then asks for what the server needs. Keys go to the system keychain and `mcp.json` only has `${WRIGHT_MCP_…}`; without a keychain they go to `~/.wright/.env`. Removing the server removes its keys too.
+
+Most local servers need Node.js (`npx`), [uv](https://docs.astral.sh/uv/) (`uvx`) or Docker. For a remote one that asks you to sign in, click **Authorize** after adding it.
+
+**Added** also lists the servers that plugins bring. They are switched and removed with their plugin.
+
 ## Add a local server by hand
 
-1. Open **Settings → MCP servers** or edit `~/.wright/mcp.json`. The [example](../examples/mcp.json) shows two independent entries. Choose one and merge it into `mcpServers`.
+1. Click **Add manually** in **Settings → MCP servers**, or edit `~/.wright/mcp.json`. The [example](../examples/mcp.json) shows two independent entries. Choose one and merge it into `mcpServers`.
 2. For `filesystem`, install Node.js with `npx` and replace the placeholder directory with the absolute path of a small test folder. The sample uses `npx -y`, which may download and run the package. For `echo`, provide your own server script.
 3. Start a new session. Check the server status and tool count. Ask Wright to list the files in the test folder using that server. Review the tool call and compare it with the folder.
 
