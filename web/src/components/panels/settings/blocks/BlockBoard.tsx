@@ -33,7 +33,7 @@ export function BlockBoard({ view, on, drag, lit, fresh, disabled, head, ref,
   const shown = on.flatMap((id) => byId.get(id) ?? []);
   const others = shown.filter(({ id }) => id !== drag?.id);
   const taken = drag && byId.get(drag.id);
-  const most = Math.max(view.basic.tokens, view.project_tokens ?? 0, ...view.blocks.map(({ tokens }) => tokens));
+  const most = Math.max(view.basic.tokens, ...view.blocks.map(({ tokens }) => tokens));
   const keys = (event: KeyboardEvent<HTMLButtonElement>, id: string) => {
     if (disabled || (event.key !== "Delete" && event.key !== "Backspace")) return;
     event.preventDefault();
@@ -54,9 +54,6 @@ export function BlockBoard({ view, on, drag, lit, fresh, disabled, head, ref,
     aria-label={tr("web.blocks.board")}>
     {head}
     <Brick id="basic" group="basic" tokens={view.basic.tokens} most={most} lit={lit === "basic"} locked onClick={() => onOpen("basic")} />
-    {Boolean(view.project_tokens) && <Brick id="project" group="basic" tokens={view.project_tokens ?? 0} most={most}
-      lit={lit === "project"} locked
-      onClick={() => onOpen("project")} />}
     {others.slice(0, place).map(brick)}
     {slot}
     {others.slice(place).map(brick)}

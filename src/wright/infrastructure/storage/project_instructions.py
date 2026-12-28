@@ -62,6 +62,15 @@ def read_project_instructions(root: Path | None) -> str:
     return _read(Path(root), _reader(Path(root))) if root is not None else ""
 
 
+def instruction_sources(root: Path | None) -> list[tuple[str, bool, str]]:
+    """The files that apply, in order: the path, whether it is the user's own for every project, and its text."""
+    if root is None:
+        return []
+    root = Path(root)
+    personal, found, _partial = _sources(root, _reader(root))
+    return [*((path, True, text) for path, text in personal), *((path, False, text) for path, text in found)]
+
+
 def read_user_instructions() -> str:
     """Only what the user wrote for every project."""
     return _joined(_reader(Path.home()).file(user_instructions_path(), personal=True))
@@ -80,22 +89,26 @@ def _reader(root: Path) -> InstructionReader:
 
 
 def _read(root: Path, reader: InstructionReader) -> str:
-    personal = [
-        (f"{source} (the user's own instructions for every project)", text)
-        for source, text in reader.file(user_instructions_path(), personal=True)
-    ]
-    found: list[Source] = []
-    partial: list[tuple[str, Path]] = []
-    for folder in (*_enclosing_directories(root), root):
-        texts, rules = _of_directory(folder, reader)
-        found += texts
-        partial += rules
+    own, found, partial = _sources(root, reader)
+    personal = [(f"{source} (the user's own instructions for every project)", text) for source, text in own]
     # The project's own file needs no word on where it is from when it is all there is.
     if not personal and [source for source, _text in found] in ([str(root / name)] for name in _NAMES):
         text = found[0][1]
     else:
         text = _joined([*personal, *found])
     return "\n\n".join(part for part in (text, _nested_pointer(root), _rules_pointer(root, partial)) if part)
+
+
+def _sources(root: Path, reader: InstructionReader) -> tuple[list[Source], list[Source], list[tuple[str, Path]]]:
+    """The user's own, the project's, and the rules for certain paths."""
+    personal = reader.file(user_instructions_path(), personal=True)
+    found: list[Source] = []
+    partial: list[tuple[str, Path]] = []
+    for folder in (*_enclosing_directories(root), root):
+        texts, rules = _of_directory(folder, reader)
+        found += texts
+        partial += rules
+    return personal, found, partial
 
 
 def _joined(sources: list[Source]) -> str:
@@ -169,6 +182,7 @@ __all__ = [
     "MAX_PROJECT_INSTRUCTIONS_CHARS",
     "PROJECT_INSTRUCTIONS_FILE",
     "ProjectInstructions",
+    "instruction_sources",
     "read_project_instructions",
     "read_repository_instructions",
     "read_user_instructions",

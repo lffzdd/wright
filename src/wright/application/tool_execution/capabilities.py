@@ -227,6 +227,7 @@ def _delegation(session, services, journal_factory, permission_service, read_ins
     def share_control_plane(child, call_id: str = "") -> None:
         child.control_plane = control
         child.execution_mode = session.execution_mode
+        child.project_instructions = session.project_instructions
         # The same list, so a server the user turns off is off for running children too.
         child.disabled_mcp_servers = session.disabled_mcp_servers
         child.changes_owner = session.changes_owner or (session.session_id, call_id)

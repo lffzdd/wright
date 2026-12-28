@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Sequence
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -15,12 +16,14 @@ from ...domain.model.blocks import (
     IMAGES,
     MCP,
     PRESETS,
+    PROJECT,
     SKILLS,
     block_of,
     preset_of,
 )
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import SHELL
+from ...infrastructure.storage.project_instructions import instruction_sources
 from ...infrastructure.tools.block_tools import WORTH_SUGGESTING, suggest_blocks_tool
 from ...utils.token_counter import estimate_tokens, estimate_tools_tokens
 from ..agent.components import PreparedTools
@@ -101,6 +104,15 @@ def describe_blocks(
     }
 
 
+def name_instructions(view: dict[str, Any], root: Path | None) -> None:
+    """Say which files the project's instructions come from, each with its own share."""
+    row = next(row for row in view["blocks"] if row["id"] == PROJECT)
+    row["files"] = [
+        {"path": path, "personal": personal, "tokens": estimate_tokens(text)}
+        for path, personal, text in instruction_sources(root)
+    ]
+
+
 def needs_of(block_id: str, tools: Sequence[Tool]) -> str:
     """What has to be set up before the block does anything: ``model``, ``server`` or ``setup``."""
     own = [tool for tool in tools if block_of(tool.name) == block_id]
@@ -108,7 +120,7 @@ def needs_of(block_id: str, tools: Sequence[Tool]) -> str:
         return "" if own else "server"
     if block_id == IMAGES and own and not own[0].stub_to_model:
         return "model"
-    return "" if own or block_id == SKILLS else "setup"
+    return "" if own or block_id in {SKILLS, PROJECT} else "setup"
 
 
-__all__ = ["RenderPrompt", "describe_blocks", "needs_of"]
+__all__ = ["RenderPrompt", "describe_blocks", "name_instructions", "needs_of"]

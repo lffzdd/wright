@@ -115,7 +115,7 @@ def test_a_work_fitted_into_another_is_a_subagent_with_its_own_blocks(opened):  
     definition = runtime.session_tools._agents.get("查资料")
     names = {tool.name for tool in definition.offered}
     assert "web_fetch" in names and "spawn_agent" not in names and "glob" not in names
-    assert definition.instructions == "Cite."
+    assert definition.instructions == "Cite." and definition.project_instructions is False
 
     # Renamed at the workbench: known by the new name from the next message on.
     works.save(reader["id"], {"name": "Reader"})

@@ -196,7 +196,7 @@ class Agent:
             tool_schemas=prepared.schemas,
             tool_names=prepared.names,
             # The stored system prompt may predate this agent's tools or memory.
-            render_system_prompt=lambda: self.render_prompt(self._prepared, project=self._project_instructions),
+            render_system_prompt=lambda: self.render_prompt(self._prepared),
             emit_lifecycle=self._run_events.emit,
             is_cancelled=self._is_cancelled,
             record_auxiliary_usage=self._record_auxiliary_usage,
@@ -246,10 +246,10 @@ class Agent:
     def project_instructions(self) -> str:
         return self._project_instructions
 
-    def render_prompt(self, prepared: PreparedTools, *, project: str = "") -> str:
+    def render_prompt(self, prepared: PreparedTools) -> str:
         """The system prompt with these tools."""
         return render_system_prompt(
-            prepared, self._given_memory if prepared.memory else None, self._role_instruction, project,
+            prepared, self._given_memory if prepared.memory else None, self._role_instruction, self._project_instructions,
             environment=self._environment, skill_catalog=self._prompt_manager.skill_catalog_section(prepared.tools),
         )
 

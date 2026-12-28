@@ -18,7 +18,9 @@ export function toolGroupEntries(ctx: SectionContext): Entry[] {
     return present([!ctx.searching && { id: "tools-loading", group: "builtins", terms: "",
       node: <p className="hint settings-gated" role={blocks.error ? "alert" : "status"}>{blocks.error || tr("web.panel.loading")}</p> }]);
   }
-  const groups = view.blocks.map((block) => ({ id: block.id, tools: block.tools, block }));
+  // The project's instructions are a block without tools.
+  const groups = view.blocks.filter(({ files }) => !files)
+    .map((block) => ({ id: block.id, tools: block.tools, block }));
   if (ctx.searching) {
     return groups.flatMap(({ id, tools }) => tools.map((tool): Entry => {
       const { name, hint } = toolText(tool.name, tr);

@@ -7,6 +7,7 @@ import type { SectionId } from "../entries";
 import { useBrickWords, useBrickWork } from "../../../works/workBricks";
 import { WorkSources } from "../../../works/WorkSources";
 import { BlockIcon } from "./BlockIcon";
+import { InstructionFiles } from "./InstructionFiles";
 import { SETUP_SECTION } from "./setup";
 import { ToolRow } from "./ToolRow";
 import type { BlocksState } from "./useBlocks";
@@ -24,8 +25,7 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
   const { view } = blocks;
   if (!view) return null;
   const block = view.blocks.find((item) => item.id === id);
-  const project = { tokens: view.project_tokens ?? 0, prompt_tokens: view.project_tokens ?? 0, tools: [] };
-  const { tokens, prompt_tokens, tools } = block ?? (id === "project" ? project : view.basic);
+  const { tokens, prompt_tokens, tools } = block ?? view.basic;
   const { name, hint, about } = words(id);
   const off = toolsOff(tools);
   const section = SETUP_SECTION[id];
@@ -49,10 +49,11 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
     <p>{about}</p>
     {id === "knowledge" && <WorkSources />}
     {!fitted && <><h3>{tr("web.blocks.inside")}</h3>
-    {note && <p className="hint">{note}</p>}
+    {note && !block?.files && <p className="hint">{note}</p>}
     <ul className="tool-rows">
       {tools.map((tool) => <ToolRow key={tool.name} tool={tool} blocks={blocks} idle={isIdle(view, id)} />)}
-      {prompt_tokens > 0 && <li className="tool-prompt"><span>{tr("web.blocks.in_prompt")}</span><span>{prompt_tokens.toLocaleString()}</span></li>}
+      {block?.files ? <InstructionFiles files={block.files} />
+        : prompt_tokens > 0 && <li className="tool-prompt"><span>{tr("web.blocks.in_prompt")}</span><span>{prompt_tokens.toLocaleString()}</span></li>}
     </ul></>}
   </Drawer>;
 }

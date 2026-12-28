@@ -6,6 +6,7 @@ import { useBrickWords, useBrickWork } from "../../../works/workBricks";
 import { WorkIcon } from "../../../works/WorkIcon";
 import { BlockIcon } from "./BlockIcon";
 import type { SectionId } from "../entries";
+import { filesText } from "./InstructionFiles";
 import { BlockSwitch } from "./BlockSwitch";
 import type { BlocksState } from "./useBlocks";
 
@@ -30,6 +31,7 @@ function BlockCard({ block, on, lit, blocks, disabled, onToggle, onOpen, onGrab,
   block: BlockView; on: boolean; lit: boolean;
 }) {
   const { name, hint } = useBrickWords()(block.id);
+  const tr = useT();
   const fitted = useBrickWork(block.id);
   const loose = !on && !disabled && !block.needs;
   return <li id={`block-card-${block.id}`} className={`block-card${on ? " on" : ""}${loose ? " loose" : ""}${lit ? " lit" : ""}`} data-group={block.group}
@@ -38,7 +40,7 @@ function BlockCard({ block, on, lit, blocks, disabled, onToggle, onOpen, onGrab,
       : <span className="block-tile"><BlockIcon id={block.id} size={17} /></span>}
     <div className="block-text">
       <button type="button" className="block-name" onClick={() => onOpen(block.id)}>{name}</button>
-      <p>{hint}</p>
+      <p>{block.files?.length ? filesText(block.files, tr) : hint}</p>
       <p className="block-cost"><BlockCost block={block} /></p>
     </div>
     <div className="block-side" onPointerDown={(event) => event.stopPropagation()}><BlockSwitch block={block} on={on} blocks={blocks} onToggle={onToggle} openSection={openSection} /></div>
@@ -49,6 +51,7 @@ export function BlockCost({ block }: { block: BlockView }) {
   const tr = useT();
   if (block.needs) return tr(`web.blocks.needs.${block.needs}`);
   if (block.unmeasured) return tr("web.blocks.unmeasured");
+  if (block.files && !block.files.length) return tr("web.blocks.files_none");
   const off = toolsOff(block.tools);
   const cost = tr("web.blocks.tokens", { count: block.tokens.toLocaleString() });
   return off ? `${cost} · ${tr("web.blocks.tools_off", { count: off })}` : cost;

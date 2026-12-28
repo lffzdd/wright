@@ -43,7 +43,7 @@ def render_system_prompt(
         prompt_tools,
         memory_section=memory.instructions() if memory else "",
         role_instruction=role_instruction or getattr(prepared.profile, "role_instruction", ""),
-        project_instructions=project_instructions,
+        project_instructions=project_instructions if prepared.project else "",
         agent_instructions=prepared.profile.agent_instructions,
         work=(prepared.profile.work_name, prepared.profile.work_instructions),
         call_tool=any(tool.name == CALL_TOOL for tool in prepared.tools),

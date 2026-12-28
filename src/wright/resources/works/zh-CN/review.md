@@ -3,7 +3,7 @@ name: 审查
 description: 读改动，指出问题
 icon: review
 color: orange
-blocks: [read, edit, shell, files, git, agents, ask]
+blocks: [project, read, edit, shell, files, git, agents, ask]
 starters:
   - title: "审查我的改动"
     prompt: "审查我还没提交的改动。"

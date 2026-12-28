@@ -8,6 +8,7 @@ from pathlib import Path
 from ...domain.gateway.agent_definitions import IAgentDefinitions
 from ...domain.gateway.works import IWorks
 from ...domain.model.agent.definition import AgentDefinition, AgentEntry
+from ...domain.model.blocks import PROJECT
 from ...domain.model.tool_definition import Tool
 from ...domain.model.work import Work, WorkError
 from ...utils.token_counter import estimate_tokens
@@ -29,7 +30,7 @@ class WorkAgents:
         self._tools: ToolsWith = lambda work: ()
 
     def fit(self, works: Sequence[Work], tools: ToolsWith) -> None:
-        """Works are named as the person named them; of two with one name the first counts."""
+        """``tools`` gives those of a work. Works are named as the person named them; of two with one name the first counts."""
         self._works = {work.name: work for work in reversed(works)}
         self._tools = tools
 
@@ -46,6 +47,7 @@ class WorkAgents:
         return AgentDefinition(
             name=work.name, description=_described(work),
             instructions=work.instructions, path=Path(), offered=tuple(self._tools(work)), model=work.model,
+            project_instructions=None if work.blocks is None else PROJECT in work.blocks,
         )
 
 

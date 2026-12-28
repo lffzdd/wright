@@ -32,13 +32,12 @@ from ...domain.model.skills import SKILL_LOADER_NAME
 from ...domain.model.tool_definition import Tool
 from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ...infrastructure.tools.knowledge.search import build_knowledge_tools
-from ...utils.token_counter import estimate_tokens
 from ..agent import build_agent_tools
 from ..agent.components import PreparedTools
 from ..agent.system_prompt import describe_environment, render_system_prompt
 from ..memory.prompt import build_memory_instructions
 from ..skills import catalog_section
-from .block_costs import describe_blocks
+from .block_costs import describe_blocks, name_instructions
 from .images import image_tool
 from .session_tools import SessionTools, prepare_blocks, seen_mcp_tools, tools_of
 from .settings import mcp_config_service, settings_service, skill_switches
@@ -76,12 +75,14 @@ class BlockSettings:
         skills = skill_switches(self._root)
         metas = list(skills.list_metas())
         environment = describe_environment(self._root or Path.home())
+        instructions = ProjectInstructions()(self._root) if self._root is not None else ""
 
         def render(prepared: PreparedTools) -> str:
             loads = metas and any(tool.name == SKILL_LOADER_NAME for tool in prepared.tools)
             return render_system_prompt(
                 prepared, _MemoryText() if prepared.memory else None, environment=environment,
                 skill_catalog=catalog_section(metas) if loads else "",
+                project_instructions=instructions,
             )
 
         def weigh(of: WrightSettings) -> dict[str, Any]:
@@ -90,6 +91,7 @@ class BlockSettings:
         view = weigh(settings)
         if settings.tools.disabled:
             _add_switched_off(view, weigh(_all_tools(settings)), settings.tools.disabled)
+        name_instructions(view, self._root)
         servers = self._has_servers()
         for row in view["blocks"]:
             row["locked"] = self._locked(row["switch"])
@@ -102,7 +104,6 @@ class BlockSettings:
                     view["on"] = [name for name in chosen if name in {*view["on"], MCP}]
         return {
             **view,
-            "project_tokens": estimate_tokens(ProjectInstructions()(self._root)) if self._root is not None else 0,
             "source": settings.sources.get("tools.blocks", "default"),
             "locked": self._locked("tools.blocks"),
             "tools_locked": self._locked("tools.disabled"),

@@ -108,6 +108,8 @@ class Session:
     disabled_mcp_servers: list[str] = field(default_factory=list)
     # The blocks this conversation is put together from; None follows the settings it is opened with.
     blocks: list[str] | None = None
+    # Whether the project's instructions are in its prompt, and in those of its subagents. Follows the blocks.
+    project_instructions: bool = True
     # The work it runs as, as it was last seen; see ``domain.model.work``. None is Wright as the settings make it.
     work: dict[str, Any] | None = None
     # Root 与所有子 Agent 共享同一个控制面；子 session 用 agent_task_id

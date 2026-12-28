@@ -26,6 +26,8 @@ class PreparedTools:
     names: dict[str, str]
     # Whether the agent uses its long-term memory.
     memory: bool = True
+    # Whether it is told the instructions of the project.
+    project: bool = True
 
 
 class ToolSource(Protocol):

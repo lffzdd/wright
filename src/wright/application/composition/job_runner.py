@@ -20,6 +20,7 @@ from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.gateway.scheduling import RunExecution
 from ...domain.model.agent import AgentProfile
 from ...domain.model.agent.control import AgentControlError, AgentControlPlane
+from ...domain.model.blocks import PROJECT, from_stored
 from ...domain.model.llm import UsageRecord
 from ...domain.model.llm.catalog import choose_protocol
 from ...domain.model.llm.model_errors import resolve_transport
@@ -406,6 +407,12 @@ def launch_job_run(
     )
     child_session.project_root = root_session.project_root if root_session is not None else workspace_dir
     child_session.work = None if work is None else work.snapshot()
+    if work is not None and work.blocks is not None:
+        child_session.project_instructions = PROJECT in work.blocks
+    elif root_session is not None:
+        child_session.project_instructions = root_session.project_instructions
+    else:
+        child_session.project_instructions = PROJECT in from_stored(load_settings(workspace_dir).tools.blocks)
     child_session.reasoning_effort = (work.effort if work else "") or child_session.reasoning_effort
     # Whoever continues the conversation goes on with the model that had it.
     child_session.model_name = getattr(run_llm, "model", None)
@@ -473,7 +480,9 @@ def launch_job_run(
         work_name=work.name if work else "",
         work_instructions=instructions_with(work, fitted if max_depth > 1 else ()),
     )
-    durable_prepared = prepare_model_tools(child_session, child_tools, durable_profile)
+    durable_prepared = replace(
+        prepare_model_tools(child_session, child_tools, durable_profile), project=child_session.project_instructions,
+    )
     ensure_system_prompt(
         child_session, durable_prepared, None, project_instructions=instructions, permissions=child_assembly.permissions,
     )

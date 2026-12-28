@@ -4,8 +4,8 @@ A block is a whole ability: its tools, what the system prompt says about them an
 background. What no block claims is always there: only the few tools Wright adds by itself, such as
 ``tool_search``. Permissions, the sandbox and the check of what leaves the machine are not blocks.
 
-Reading, editing and commands became blocks later than the others. A stored set from before does not name them and
-still means to have them, so sets are stored with ``bare`` in front where one of the three is missing.
+Reading, editing, commands and the project's instructions became blocks later than the others. A stored set from
+before does not name them and still means to have them, so sets are stored with ``bare`` in front where one is missing.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from .mcp import MCP_TOOL_PREFIX
 READING = "read"
 EDITING = "edit"
 COMMANDS = "shell"
+PROJECT = "project"
 MEMORY = "memory"
 SKILLS = "skills"
 KNOWLEDGE = "knowledge"
@@ -46,6 +47,7 @@ BLOCKS: tuple[Block, ...] = (
     _block(READING, "code", "read", "grep"),
     _block(EDITING, "code", "edit", "write"),
     _block(COMMANDS, "code", "shell"),
+    _block(PROJECT, "knowledge"),
     _block(MEMORY, "knowledge", "memory_write", "memory_search", "memory_read", "memory_update", "memory_forget",
            "memory_space", "commitment_create", "commitment_update", switch="memory.enabled"),
     _block(AGENTS, "teamwork", "spawn_agent", "message_agent", "merge_agent", "wait_agent", "cancel_agent",
@@ -72,10 +74,12 @@ _BY_TOOL: Mapping[str, str] = {tool: block.id for block in BLOCKS for tool in bl
 # Sets with a name. ``all`` also takes in the blocks of later versions.
 BARE = "bare"
 BASICS = (READING, EDITING, COMMANDS)
+# What a stored set has without saying so.
+IMPLIED = (*BASICS, PROJECT)
 PRESETS: Mapping[str, tuple[str, ...]] = {
     BARE: (),
-    "minimal": BASICS,
-    "coding": (*BASICS, AGENTS, BACKGROUND, PLAN, "files", SKILLS, "web", "git", "ask", MCP),
+    "minimal": IMPLIED,
+    "coding": (*IMPLIED, AGENTS, BACKGROUND, PLAN, "files", SKILLS, "web", "git", "ask", MCP),
     "all": BLOCK_IDS,
 }
 
@@ -102,16 +106,16 @@ def expand(values: Iterable[str]) -> tuple[str, ...]:
 
 
 def from_stored(values: Iterable[str]) -> tuple[str, ...]:
-    """The blocks of a set from a file or typed by hand, which has the basic three unless it starts from ``bare``."""
+    """The blocks of a set from a file or typed by hand, which has the ``IMPLIED`` ones unless it starts from ``bare``."""
     given = tuple(values)
     chosen = expand(given)
-    return chosen if BARE in given else (*(name for name in BASICS if name not in chosen), *chosen)
+    return chosen if BARE in given else (*(name for name in IMPLIED if name not in chosen), *chosen)
 
 
 def stored(chosen: Iterable[str]) -> tuple[str, ...]:
     """The other way round: ``from_stored`` gives exactly these blocks again."""
     ids = expand(chosen)
-    return ids if set(BASICS) <= set(ids) else (BARE, *ids)
+    return ids if set(IMPLIED) <= set(ids) else (BARE, *ids)
 
 
 def working(chosen: Collection[str]) -> frozenset[str]:
@@ -151,7 +155,7 @@ def store_sets(sets: Mapping[str, Sequence[str]]) -> list[str]:
 
 
 __all__ = [
-    "AGENTS", "BACKGROUND", "BARE", "BASICS", "BLOCKS", "BLOCK_IDS", "COMMANDS", "EDITING", "IMAGES", "KNOWLEDGE", "MCP",
-    "MEMORY", "PLAN", "PRESETS", "READING", "SKILLS", "Block", "block", "block_of", "compact", "expand", "from_stored",
+    "AGENTS", "BACKGROUND", "BARE", "BASICS", "BLOCKS", "BLOCK_IDS", "COMMANDS", "EDITING", "IMAGES", "IMPLIED", "KNOWLEDGE",
+    "MCP", "MEMORY", "PLAN", "PRESETS", "PROJECT", "READING", "SKILLS", "Block", "block", "block_of", "compact", "expand", "from_stored",
     "preset_of", "saved_sets", "store_sets", "stored", "working",
 ]

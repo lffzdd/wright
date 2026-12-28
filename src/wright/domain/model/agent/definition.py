@@ -40,6 +40,8 @@ class AgentDefinition:
     model: str = ""
     # What it gets in place of the tools of the agent that starts it.
     offered: tuple[Tool, ...] | None = None
+    # Whether it is told the project's instructions; None: as the agent that starts it.
+    project_instructions: bool | None = None
 
 
 @dataclass(frozen=True)

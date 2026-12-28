@@ -12,12 +12,12 @@ const view: BlocksView = {
   on: ["memory", "plan", "agents"], preset: "all",
   presets: { bare: [], minimal: ["shell"], coding: ["plan", "agents"], all: ["plan", "memory", "agents", "images", "knowledge"] },
   basic: { tokens: 2000, prompt_tokens: 500, tools: [] }, lookup: { tokens: 400, blocks: ["agents"] },
-  project_tokens: 50, saved: [{ name: "Notes", blocks: ["memory", "plan"] }],
+  saved: [{ name: "Notes", blocks: ["memory", "plan"] }],
 };
 
 it("adds up what every request holds, with the shared part once", () => {
-  expect(fixedTokens(view)).toBe(2000 + 50 + 400 + 4600);
-  expect(fixedTokens(view, [])).toBe(2050);
+  expect(fixedTokens(view)).toBe(2000 + 400 + 4600);
+  expect(fixedTokens(view, [])).toBe(2000);
 });
 
 it("takes a tool off its block at once, and puts it back", () => {
@@ -53,6 +53,6 @@ it("puts a brick where it was let go, and takes it off beside the board", () => 
 });
 
 it("splits the total by kind, the largest first, with the shared part on its own", () => {
-  expect(shares(view).map(({ id }) => id)).toEqual(["basic", "lookup", "project", "memory", "agents", "plan"]);
-  expect(shares(view, ["plan"]).map(({ id }) => id)).toEqual(["basic", "project", "plan"]);
+  expect(shares(view).map(({ id }) => id)).toEqual(["basic", "lookup", "memory", "agents", "plan"]);
+  expect(shares(view, ["plan"]).map(({ id }) => id)).toEqual(["basic", "plan"]);
 });

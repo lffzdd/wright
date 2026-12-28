@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -18,6 +18,7 @@ from ...domain.model.blocks import (
     MCP,
     MEMORY,
     PLAN,
+    PROJECT,
     block_of,
     expand,
     working,
@@ -37,12 +38,11 @@ from ...infrastructure.tools.block_tools import suggest_blocks_tool
 from ...infrastructure.tools.command import foreground_shell_tool
 from ...infrastructure.tools.knowledge import knowledge_tool_for
 from ...infrastructure.tools.mcp_client import McpManager
-from ...utils.token_counter import estimate_tokens
 from ..agent import prepare_model_tools
 from ..agent.components import PreparedTools
 from ..agent.subagent import with_agents
 from ..workspace.modes import ceiling_for
-from .block_costs import RenderPrompt, describe_blocks, needs_of
+from .block_costs import RenderPrompt, describe_blocks, name_instructions, needs_of
 from .work_agents import WorkAgents, fitted_works, instructions_with
 
 
@@ -75,7 +75,7 @@ def prepare_blocks(
         work_instructions=instructions_with(work, fitted if AGENTS in blocks else ()),
     )
     prepared = prepare_model_tools(session, tools_of(tools, blocks, work.knowledge if work else ()), profile)
-    return replace(prepared, memory=MEMORY in blocks)
+    return replace(prepared, memory=MEMORY in blocks, project=PROJECT in blocks)
 
 
 # What the servers of a project offered last in this process, to weigh them without a session.
@@ -114,7 +114,6 @@ class SessionTools:
         self._fitted: tuple[Work, ...] = ()
         self._fit_works()
         self._render: RenderPrompt = lambda prepared: ""
-        self._instructions: Callable[[], str] = str
         self._active: frozenset[str] = frozenset()
         self.prepared = self._assemble()
 
@@ -191,6 +190,7 @@ class SessionTools:
 
     def _assemble(self, blocks: frozenset[str] | None = None) -> PreparedTools:
         self._active = self._wanted() if blocks is None else blocks
+        self._session.project_instructions = PROJECT in self._active
         if of_servers := tuple(tool for tool in self._everything[0] if block_of(tool.name) == MCP):
             _seen.pop(self._session.project_root, None)
             _seen[self._session.project_root] = of_servers
@@ -210,18 +210,16 @@ class SessionTools:
         off = set(BLOCK_IDS) - self._active - self._unasked()
         return [name for name in BLOCK_IDS if name in off and not needs_of(name, self._everything[1])]
 
-    def describe_with(self, render: RenderPrompt, instructions: Callable[[], str]) -> None:
-        """``instructions``: the project's own, which are in every request too."""
-        self._render, self._instructions = render, instructions
+    def describe_with(self, render: RenderPrompt) -> None:
+        self._render = render
 
     def describe(self) -> dict[str, Any]:
         """The blocks with what each costs, and which are on."""
         view = describe_blocks(
             self._everything[1], self._render, self.blocks, prepare=prepare_blocks, left_out=self._unasked(),
         )
-        return {
-            **view, "project_tokens": estimate_tokens(self._instructions()), "own": self._session.blocks is not None,
-        }
+        name_instructions(view, self._session.workspace_dir)
+        return {**view, "own": self._session.blocks is not None}
 
     def unavailable(self) -> list[tuple[str, str]]:
         if MCP not in self._active:

@@ -18,6 +18,7 @@ from wright.domain.model.blocks import (
     BASICS,
     BLOCK_IDS,
     BLOCKS,
+    IMPLIED,
     PRESETS,
     block_of,
     compact,
@@ -48,23 +49,23 @@ def test_every_tool_is_in_one_block_or_always_there():
 
 
 def test_a_set_is_stored_by_its_preset_and_keeps_an_order_of_its_own():
-    assert expand(["bare"]) == () and expand(["minimal"]) == BASICS and expand(["all"]) == BLOCK_IDS
+    assert expand(["bare"]) == () and expand(["minimal"]) == IMPLIED and expand(["all"]) == BLOCK_IDS
     assert expand(["web", "coding", "from-a-later-version"])[0] == "web"
     assert compact(BLOCK_IDS) == ("all",)
-    assert compact(()) == ("bare",) and compact(BASICS) == ("minimal",)
+    assert compact(()) == ("bare",) and compact(IMPLIED) == ("minimal",)
     turned = tuple(reversed(PRESETS["coding"]))
     assert compact(turned) == (*turned, "coding") and expand(compact(turned)) == turned
-    assert compact((*BASICS, "memory", "web")) == (*BASICS, "memory", "web")
+    assert compact((*IMPLIED, "memory", "web")) == (*IMPLIED, "memory", "web")
     # What cannot be on now does not make a set another one.
     assert preset_of([name for name in BLOCK_IDS if name != "images"], unusable={"images"}) == "all"
     sets = {"Look things up": ("web", "browser"), "Bare": ()}
     assert saved_sets(store_sets(sets)) == sets
 
 
-def test_a_set_from_before_they_were_blocks_keeps_files_and_commands():
-    assert from_stored(["web", "memory"]) == (*BASICS, "web", "memory") and from_stored([]) == BASICS
-    assert saved_sets(["Look things up: web browser"]) == {"Look things up": (*BASICS, "web", "browser")}
-    for chosen in ((), ("web",), ("web", "read"), (*BASICS, "web"), PRESETS["coding"]):
+def test_a_set_from_before_they_were_blocks_keeps_files_commands_and_instructions():
+    assert from_stored(["web", "memory"]) == (*IMPLIED, "web", "memory") and from_stored([]) == IMPLIED
+    assert saved_sets(["Look things up: web browser"]) == {"Look things up": (*IMPLIED, "web", "browser")}
+    for chosen in ((), ("web",), ("web", "read"), (*BASICS, "web"), (*IMPLIED, "web"), PRESETS["coding"]):
         assert from_stored(stored(chosen)) == chosen == from_stored(compact(chosen))
 
 
@@ -158,7 +159,7 @@ def test_an_agent_without_files_and_commands_says_nothing_of_them(project, opene
     assert not {"notebook_edit", "edit", "shell", "shell_output"} & _names(runtime)
     assert "path:line" in _prompt(runtime) and "You cannot open files" not in _prompt(runtime)
     # Typed by hand a set has them, as in the settings file.
-    assert apply_control(service, ControlAction("blocks", "plan"))["on"] == [*BASICS, "plan"]
+    assert apply_control(service, ControlAction("blocks", "plan"))["on"] == [*IMPLIED, "plan"]
     assert apply_control(service, ControlAction("blocks", "bare plan"))["on"] == ["plan"]
     assert _deserialize_session(_serialize_session(runtime.session_state)).blocks == ["plan"]
 
@@ -283,6 +284,26 @@ def test_plan_mode_brings_the_plan(opened):
     service.set_execution_policy(interaction_mode="agent")
     runtime.agent.refresh_tools()
     assert _names(runtime) == BASIC
+
+
+def test_the_instructions_of_the_project_come_off(project, opened):
+    root, _ = project
+    (root / "AGENTS.md").write_text("Use tabs. " * 50, encoding="utf-8")
+    runtime = opened()
+    service = SessionService(runtime)
+    assert "Use tabs." in _prompt(runtime) and runtime.session_state.project_instructions
+    view = service.blocks()
+    row = next(row for row in view["blocks"] if row["id"] == "project")
+    assert [(Path(file["path"]).name, file["personal"]) for file in row["files"]] == [("AGENTS.md", False)]
+    assert row["tokens"] >= row["files"][0]["tokens"] > 50 and not row["needs"]
+    settings_row = next(row for row in BlockSettings(root).describe()["blocks"] if row["id"] == "project")
+    assert settings_row["tokens"] == pytest.approx(row["tokens"], abs=5) and settings_row["files"] == row["files"]
+
+    service.set_blocks([name for name in view["on"] if name != "project"])
+    runtime.agent.refresh_tools()
+    assert "Use tabs." not in _prompt(runtime) and not runtime.session_state.project_instructions
+    # It is still weighed, so the board can show what putting it on costs.
+    assert next(row for row in service.blocks()["blocks"] if row["id"] == "project")["tokens"] == row["tokens"]
 
 
 def test_the_command_shows_and_changes_them(opened):

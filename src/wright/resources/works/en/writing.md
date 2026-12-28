@@ -3,7 +3,7 @@ name: Writing
 description: Drafts and edits documents
 icon: pen
 color: violet
-blocks: [read, edit, files, web, knowledge, ask]
+blocks: [project, read, edit, files, web, knowledge, ask]
 starters:
   - title: "Edit a text"
     prompt: "Edit a text for me. Ask me for it and who will read it."

@@ -733,6 +733,12 @@ export type BlockTool = {
 };
 /** What the model is told about a tool, word for word. */
 export type ToolText = { name: string; description: string; parameters: Record<string, unknown>; on_demand: boolean };
+/** A file with standing instructions, such as AGENTS.md. */
+export type InstructionFile = {
+  path: string; tokens: number;
+  /** The user's own, which applies in every project. */
+  personal: boolean;
+};
 /** One block of an agent, and what it adds to every request. */
 export type BlockView = {
   id: string; group: string; tokens: number; prompt_tokens: number; tools: BlockTool[];
@@ -742,6 +748,8 @@ export type BlockView = {
   needs: "" | "model" | "server" | "setup" | "system" | "tools";
   /** The environment variable that decides that setting. */
   locked?: string;
+  /** The files that the project's instructions come from. */
+  files?: InstructionFile[];
   /** Its cost shows only once a session has used it. */
   unmeasured?: boolean;
 };
@@ -756,7 +764,6 @@ export type BlocksView = {
   lookup: { tokens: number; blocks: string[] };
   /** The tool that says which block is missing. It is there while one of these is. */
   offer?: { tokens: number; blocks: string[] };
-  project_tokens?: number;
   /** On the workbench: the instructions of the work. */
   work_tokens?: number;
   /** In the settings: which file decides, and the variable that does so before any file. */
