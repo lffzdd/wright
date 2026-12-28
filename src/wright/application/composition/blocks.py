@@ -1,0 +1,174 @@
+"""The blocks as the settings choose them, and what each would cost, without a session."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from ...common.errors import coded
+from ...domain.model.blocks import (
+    BLOCK_IDS,
+    BLOCKS,
+    KNOWLEDGE,
+    MCP,
+    PRESETS,
+    block,
+    compact,
+    expand,
+    saved_sets,
+    store_sets,
+)
+from ...domain.model.settings import (
+    SETTING_SPECS,
+    SettingScope,
+    SettingsError,
+    WrightSettings,
+)
+from ...domain.model.skills import SKILL_LOADER_NAME
+from ...infrastructure.storage.project_instructions import ProjectInstructions
+from ...infrastructure.tools.knowledge.search import build_knowledge_tools
+from ...utils.token_counter import estimate_tokens
+from ..agent import build_agent_tools
+from ..agent.components import PreparedTools
+from ..agent.system_prompt import render_system_prompt
+from ..memory.prompt import build_memory_instructions
+from ..skills import catalog_section
+from .block_costs import describe_blocks
+from .images import image_tool
+from .session_tools import SessionTools, prepare_blocks, seen_mcp_tools
+from .settings import mcp_config_service, settings_service, skill_switches
+from .toolset import main_agent_tools, shared_tools
+
+_DEFAULT_ON = {spec.key: spec.default for spec in SETTING_SPECS}
+
+
+def chosen_blocks(settings: WrightSettings, *, with_knowledge: bool = False) -> tuple[str, ...]:
+    """The blocks a new session gets: those of the setting whose own switch is on as well."""
+    return tuple(
+        name for name in expand(settings.tools.blocks)
+        if not block(name).switch or settings.value(block(name).switch) or (name == KNOWLEDGE and with_knowledge)
+    )
+
+
+class _MemoryText:
+    """What the prompt says about memory. No memory is opened to weigh it."""
+
+    @staticmethod
+    def instructions() -> str:
+        return build_memory_instructions()
+
+
+class BlockSettings:
+    """The board of the settings page."""
+
+    def __init__(self, project_root: Path | None) -> None:
+        self._root = project_root
+        self._service = settings_service(project_root)
+
+    def describe(self) -> dict[str, Any]:
+        settings = self._service.load()
+        chosen = chosen_blocks(settings)
+        skills = skill_switches(self._root)
+        metas = list(skills.list_metas())
+
+        def render(prepared: PreparedTools) -> str:
+            loads = metas and any(tool.name == SKILL_LOADER_NAME for tool in prepared.tools)
+            return render_system_prompt(
+                prepared, _MemoryText() if prepared.memory else None, skill_catalog=catalog_section(metas) if loads else "",
+            )
+
+        view = describe_blocks(self._tools(settings, skills), render, chosen, prepare=prepare_blocks, left_out=_never_on(settings))
+        servers = self._has_servers()
+        for row in view["blocks"]:
+            row["locked"] = self._locked(row["switch"])
+            if row["id"] == MCP and servers and row["needs"]:
+                # What they cost shows once a session has connected them.
+                row.update(needs="", unmeasured=True)
+                if MCP in chosen:
+                    view["on"] = [name for name in chosen if name in {*view["on"], MCP}]
+        return {
+            **view,
+            "project_tokens": estimate_tokens(ProjectInstructions()(self._root)) if self._root is not None else 0,
+            "source": settings.sources.get("tools.blocks", "default"),
+            "locked": self._locked("tools.blocks"),
+            "saved": [{"name": name, "blocks": list(ids)} for name, ids in saved_sets(settings.tools.block_sets).items()],
+        }
+
+    def choose(self, scope: SettingScope, wanted: Sequence[str] | None) -> dict[str, Any]:
+        """Use these blocks, given by id or as a preset. None goes back to what applies without this file."""
+        if wanted is None:
+            self._service.update(scope, "tools.blocks", None)
+            return self.describe()
+        if unknown := [name for name in wanted if name not in {*BLOCK_IDS, *PRESETS}]:
+            raise coded(SettingsError(f"unknown block: {unknown[0]}"), "error.block_unknown", name=unknown[0])
+        settings = self._service.load()
+        for name in expand(wanted):
+            switch = block(name).switch
+            # A preset leaves alone what is off unless asked for, such as the knowledge base.
+            if switch and not settings.value(switch) and (name in wanted or _DEFAULT_ON[switch]):
+                if self._locked(switch):
+                    raise coded(
+                        SettingsError(f"{switch} is turned off by {self._locked(switch)}"), "error.block_locked",
+                        name=self._locked(switch),
+                    )
+                if scope == "project":
+                    # The switch is for all projects. The others stay without the block.
+                    everywhere = chosen_blocks(settings_service(None).load())
+                    self._service.update("user", "tools.blocks", list(compact(everywhere)))
+                self._service.update("user", switch, True)
+        before = self.describe()
+        waiting = {row["id"] for row in before["blocks"] if row["needs"]} | _never_on(self._service.load())
+        waiting -= set(wanted)
+        ids = expand(wanted)
+        # The board does not show what is not set up yet, so its absence there says nothing.
+        if len(wanted) != 1 or wanted[0] not in PRESETS:
+            ids += tuple(name for name in expand(settings.tools.blocks) if name in waiting and name not in ids)
+        self._service.update(scope, "tools.blocks", list(compact(ids, unusable=waiting)))
+        return self.describe()
+
+    def save_set(self, name: str, ids: Sequence[str] | None) -> dict[str, Any]:
+        """Keep a set under a name; None forgets it."""
+        name = " ".join(name.replace(":", " ").replace(",", " ").split())[:40]
+        if not name or name in PRESETS:
+            raise coded(SettingsError("A set of blocks needs a name of its own"), "error.block_set_name")
+        sets = saved_sets(self._service.load().tools.block_sets)
+        sets.pop(name, None)
+        if ids is not None:
+            sets[name] = expand(ids)
+        self._service.update("user", "tools.block_sets", store_sets(sets) or None)
+        return self.describe()
+
+    def _tools(self, settings: WrightSettings, skills) -> list:
+        root = self._root or Path.home()
+        shared = [
+            *shared_tools("coding", settings, root, image_tool(self._root, None)),
+            *SessionTools.deferred(seen_mcp_tools(self._root)), *build_knowledge_tools(None),
+        ]
+        return main_agent_tools(
+            build_agent_tools(None, shared, depth=0, max_depth=1, enable_scheduling=True),
+            mode="coding", disabled=settings.tools.disabled, browser=object(), memory=None, skills=skills,
+        )
+
+    def _has_servers(self) -> bool:
+        try:
+            view = mcp_config_service(self._root).describe()
+        except Exception:
+            return False
+        return any(server.get("enabled", True) for server in view.get("servers", ()))
+
+    def _locked(self, key: str) -> str:
+        """The environment variable that decides a setting."""
+        if not key:
+            return ""
+        spec = next(spec for spec in SETTING_SPECS if spec.key == key)
+        environment = self._service.store.environment()
+        return next((name for name in spec.env if (environment.get(name) or "").strip()), "")
+
+
+def _never_on(settings: WrightSettings) -> set[str]:
+    """Blocks that are off until someone asks for them, and nobody has."""
+    return {item.id for item in BLOCKS if item.switch and not _DEFAULT_ON[item.switch] and not settings.value(item.switch)}
+
+
+__all__ = ["BlockSettings", "chosen_blocks"]

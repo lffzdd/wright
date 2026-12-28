@@ -105,6 +105,7 @@ def _serialize_frame(session: Session) -> dict[str, Any]:
             "goal": session.goal.to_dict() if session.goal is not None else None,
             "plan": session.plan_manager.snapshot(),
             "disabled_mcp_servers": list(session.disabled_mcp_servers),
+            "blocks": None if session.blocks is None else list(session.blocks),
             "agent_control": session.control_plane.snapshot(),
             "agent_transcripts": {
                 task_id: _serialize_transcript(source)
@@ -299,6 +300,9 @@ def _deserialize_session(payload: Any) -> Session:
         isinstance(item, str) and item for item in disabled_mcp_value
     ):
         raise CheckpointError("disabled_mcp_servers must be an array of non-empty strings")
+    blocks = data.get("blocks")
+    if blocks is not None and not (isinstance(blocks, list) and all(isinstance(item, str) for item in blocks)):
+        raise CheckpointError("blocks must be an array of strings")
     try:
         control_plane = AgentControlPlane.from_snapshot(
             data.get("agent_control", {}), mark_interrupted=True
@@ -394,6 +398,7 @@ def _deserialize_session(payload: Any) -> Session:
         plan_manager=plan_manager,
         goal=Goal.from_dict(data.get("goal")),
         disabled_mcp_servers=list(dict.fromkeys(disabled_mcp_value)),
+        blocks=blocks,
         control_plane=control_plane,
         agent_task_id=agent_task_id,
         agent_root_turn_id=agent_root_turn_id,

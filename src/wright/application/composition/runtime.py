@@ -47,12 +47,6 @@ from ...domain.model.settings import (
     WrightSettings,
 )
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import (
-    BROWSER_OPEN,
-    FILE_CHANGE_TOOLS,
-    SHELL,
-    names_tool,
-)
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.policy import (
     PermissionRequest,
@@ -65,7 +59,6 @@ from ...infrastructure.browser import (
     FolderPages,
     PlaywrightEngine,
     UserBrowserEngine,
-    why_unavailable,
 )
 from ...infrastructure.config.plugin_list import plugin_list_path
 from ...infrastructure.config.secret_store import UserSecretStore
@@ -86,20 +79,12 @@ from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ...infrastructure.storage.saved_results import discard_saved_results
 from ...infrastructure.storage.shared_folders import SharedFolders
 from ...infrastructure.storage.skill_registry import SkillRegistry
-from ...infrastructure.tools import tools as base_tools
-from ...infrastructure.tools.browser_tools import browser_tools
-from ...infrastructure.tools.human_input import ask_user_tool
-from ...infrastructure.tools.loop_tools import manage_loop_tool
 from ...infrastructure.tools.mcp_client import (
     START_WAIT,
     McpManager,
     parse_mcp_servers,
 )
-from ...infrastructure.tools.publish_tools import publish_tools
 from ...infrastructure.tools.result_tool import result_tool
-from ...infrastructure.tools.review_tools import report_findings_tool
-from ...infrastructure.tools.skill_tools import resident_skill_tools
-from ...infrastructure.tools.web_search import optional_web_search_tools
 from ..agent import (
     Agent,
     AgentBackgroundRuntime,
@@ -107,7 +92,6 @@ from ..agent import (
     bind_root_checkpoint,
     build_agent_tools,
     ensure_system_prompt,
-    prepare_model_tools,
 )
 from ..browser.browsers import Browsers
 from ..browser.session import BrowserSession
@@ -127,20 +111,20 @@ from ..skills import EnabledSkills
 from ..tool_execution.approval import InteractiveApprovalHandler
 from ..tool_execution.capabilities import assemble_tool_capabilities
 from .auto_review import auto_reviewer
-from .capabilities import local_permission_service, optional_code_lookup
+from .blocks import chosen_blocks
+from .capabilities import local_permission_service
 from .host import ApplicationHost
 from .images import image_tool
 from .knowledge import optional_knowledge_tools
 from .lifecycle_loader import hooks_path, load_lifecycle_manager
-from .mcp_tools import SessionMcpTools
 from .memory_assembly import (
     assemble_memory_manager,
     egress_guard,
-    memory_tools,
 )
 from .project_hooks import ProjectHooks
 from .project_mcp import ProjectMcp
 from .runtime_config import RuntimeConfig
+from .session_tools import SessionTools, tools_of
 from .settings import (
     command_limits,
     disabled_skills,
@@ -151,6 +135,7 @@ from .settings import (
     write_disabled_skills,
 )
 from .stores import agent_worktrees
+from .toolset import main_agent_tools, shared_tools
 
 logger = get_logger(__name__)
 # RAGChain's embedder and reranker call SiliconFlow, so its key comes from that provider.
@@ -195,6 +180,8 @@ class WrightRuntime:
     pull_requests: PullRequests | None = None
     # The skill catalog with the settings switches applied.
     skills: EnabledSkills | None = None
+    # The blocks this session is put together from.
+    session_tools: SessionTools | None = None
     # Effective settings this runtime was built with.
     settings: WrightSettings = field(default_factory=WrightSettings)
     # Models the picker offers now; asked on each look so settings changes, new keys and sign-ins show up.
@@ -498,23 +485,6 @@ def _open_request_log(
     directory = request_log_dir(project_root)
     prune_request_logs(directory, days)
     return FileRequestLog(directory / f"{session_id}.jsonl")
-
-
-def _select_base_tools(
-    config: RuntimeConfig, settings: WrightSettings, project_root: Path, workspace_dir: Path, router: ModelRouter,
-) -> tuple[list, list]:
-    knowledge_tools = optional_knowledge_tools(
-        settings.knowledge, project_root, enabled=True if config.with_rag else None, router=router,
-    )
-    active_base_tools = [*base_tools, *optional_web_search_tools(provider=settings.tools.web_search),
-                         image_tool(project_root, _live_price_book(settings.llm))]
-    if config.mode == "general":
-        coding_only = FILE_CHANGE_TOOLS | {SHELL}
-        active_base_tools = [t for t in active_base_tools if t.name not in coding_only]
-    else:
-        active_base_tools += optional_code_lookup(workspace_dir)
-    disabled = settings.tools.disabled
-    return [tool for tool in active_base_tools if not any(names_tool(off, tool.name) for off in disabled)], knowledge_tools
 
 
 def _create_llm_clients(
@@ -923,16 +893,22 @@ def assemble_runtime(
     # 默认只委派叶子子 Agent（max_depth=1）。嵌套 spawn 仍由控制面支持，
     # 无人值守 durable run 会显式打开第二层。
     # knowledge_search 是只读检索：启用后放进 base，让子 Agent 也能查知识库。
-    active_base_tools, knowledge_tools = _select_base_tools(config, settings, project_root, workspace_dir, router)
+    blocks = chosen_blocks(settings, with_knowledge=config.with_rag)
+    active_base_tools = shared_tools(
+        config.mode, settings, workspace_dir, image_tool(project_root, _live_price_book(settings.llm)),
+    )
+    knowledge_tools = optional_knowledge_tools(
+        settings.knowledge, project_root, enabled=True if config.with_rag else None, router=router,
+    )
 
     # defer_to_model 只推迟 MCP 工具的 schema 暴露，连接在 McpManager.start() 里已经开始。
-    # 连得慢的服务器和之后的工具变化由 SessionMcpTools 在两次模型请求之间补进来。
+    # 连得慢的服务器和之后的工具变化由 SessionTools 在两次模型请求之间补进来。
     # 设置里关掉的工具在这里就去掉，子 Agent 不会拿到主 Agent 没有的工具。
     assembled_base = [
         tool
         for tool in (
             *active_base_tools,
-            *SessionMcpTools.deferred(mcp_tools),
+            *SessionTools.deferred(mcp_tools),
             *knowledge_tools,
         )
         if tool.name not in settings.tools.disabled
@@ -953,21 +929,19 @@ def assemble_runtime(
     )
     # Every tool call that can send text off the machine is checked against
     # memory first, for this agent and every subagent sharing these services.
-    # memory.enabled=false leaves the agent without memory, but the check
+    # Without the memory block the agent has no memory, but the check
     # stays: facts may already be in a resumed transcript.
     services.egress_guard = egress_guard(store_manager)
-    memory_manager = store_manager if settings.memory.enabled else None
+    memory_manager = store_manager
     shared_folders = SharedFolders(workspace_dir)
     skill_registry = EnabledSkills(
         SkillRegistry(skill_directories(workspace_dir), plugins, shared_folders),
         disabled_skills(project_root, settings.skills.disabled),
         write_disabled_skills(project_root),
     )
-    # 注册与 schema 暴露分开：加载器常驻注册，有技能时才出现在当轮 schema 和目录里。
-    skill_tools = resident_skill_tools(skill_registry)
     request_log = _open_request_log(config, settings, project_root, session_state.session_id)
-    tools = [
-        *build_agent_tools(
+    tools = main_agent_tools(
+        build_agent_tools(
             llm_client.fast_client or llm_client,
             assembled_base,
             depth=0,
@@ -979,23 +953,9 @@ def assemble_runtime(
             request_log=request_log,
             definitions=FileAgentDefinitions(agent_directories(workspace_dir), plugins, shared_folders),
         ),
-        ask_user_tool,
-        manage_loop_tool,
-        report_findings_tool,
-        # 推送和拉取请求每次都要问人，所以也只给主 Agent。
-        *(tool for tool in publish_tools if config.mode != "general" and tool.name not in settings.tools.disabled),
-        *(
-            tool for tool in (
-                browser_tools(runtime_resources.browser, unavailable=why_unavailable())
-                if runtime_resources.browser is not None else ()
-            )
-            # Without the one that opens a page the others have nothing to work on.
-            if not {tool.name, BROWSER_OPEN} & set(settings.tools.disabled)
-        ),
-        *(memory_tools(memory_manager) if memory_manager is not None else ()),
-        *skill_tools,
-    ]
-
+        mode=config.mode, disabled=settings.tools.disabled, browser=runtime_resources.browser, memory=memory_manager,
+        skills=skill_registry,
+    )
     # Automation is process/application owned, not consumed by this Session's
     # event worker.  The foreground Session keeps its own subagent runtime but
     # all scheduling tools resolve this host scheduler through RuntimeServices.
@@ -1007,7 +967,7 @@ def assemble_runtime(
             llm=llm_client,
             # Host builds its own MCP wrappers and never retains tools bound
             # to the Session-owned manager above.
-            base_tools=[*active_base_tools, *knowledge_tools],
+            base_tools=tools_of([*active_base_tools, *knowledge_tools], blocks),
             permission_service=permissions,
             mcp_configs=mcp_configs,
             artifact_store=artifact_store,
@@ -1027,16 +987,15 @@ def assemble_runtime(
         permissions=permissions,
     )
 
-    tools = [tool for tool in tools if tool.name not in settings.tools.disabled]
     if result_schema is not None:
         tools.append(result_tool(result_schema))
-    prepared = prepare_model_tools(session_state, tools)
     # The general tools come first in both lists; build_agent_tools starts from assembled_base.
-    session_mcp = SessionMcpTools(
+    session_tools = SessionTools(
         mcp_manager, session_state, base=assembled_base, tools=tools,
         slot=sum(tool.name not in settings.tools.disabled for tool in active_base_tools),
-        disabled=settings.tools.disabled,
+        disabled=settings.tools.disabled, blocks=blocks,
     )
+    prepared = session_tools.prepared
     role_instruction = get_role_instruction(config.mode)
     reply_language = {"en": "English", "zh-CN": "Simplified Chinese"}.get(settings.session.reply_language)
     if reply_language:
@@ -1045,7 +1004,7 @@ def assemble_runtime(
         role_instruction = f"{role_instruction}\n{SINGLE_RUN_INSTRUCTION}"
     project_instructions = services.read_instructions(workspace_dir)
     ensure_system_prompt(
-        session_state, prepared, memory_manager,
+        session_state, prepared, memory_manager if prepared.memory else None,
         role_instruction=role_instruction, project_instructions=project_instructions,
         permissions=assembly.permissions,
     )
@@ -1077,7 +1036,7 @@ def assemble_runtime(
             else checkpoint_store
         ),
         lifecycle=lifecycle,
-        skills=skill_registry if skill_tools else None,
+        skills=skill_registry,
         services=services,
         runtime_resources=runtime_resources,
         expose_scheduling=True,
@@ -1086,8 +1045,9 @@ def assemble_runtime(
         read_instructions=services.read_instructions,
         request_log=request_log,
         summary_at=_summary_watermark(settings.llm),
-        tool_source=session_mcp,
+        tool_source=session_tools,
     )
+    session_tools.describe_with(agent.render_prompt, lambda: agent.project_instructions)
     bind_root_checkpoint(agent)
 
     try:
@@ -1132,13 +1092,13 @@ def assemble_runtime(
         text_llm=llm_client.fast_client or selector_llm,
         pull_requests=GitHubPullRequests(),
         skills=skill_registry,
+        session_tools=session_tools,
         settings=settings,
         model_choices=lambda: live_model_choices(project_root, settings.llm),
     )
-    if memory_manager is not None:
-        runtime.unsubscribe_reminders = services.job_scheduler.subscribe_notices(
-            lambda: memory_manager.poll_reminders(publisher)
-        )
+    runtime.unsubscribe_reminders = services.job_scheduler.subscribe_notices(
+        lambda: agent.memory.poll_reminders(publisher) if agent.memory is not None else None
+    )
     return runtime
 
 

@@ -79,6 +79,8 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return effort_notice(result)
     if action.name == "mcp":
         return mcp_text(result["mcp_servers"])
+    if action.name == "blocks":
+        return blocks_text(result)
     if action.name == "hooks":
         return project_hooks_text(result)
     if action.name == "allow":
@@ -201,6 +203,27 @@ def mcp_text(servers: list[dict[str, Any]]) -> str:
         lines.extend(f"    {command.usage}  {command.description}" for command in mcp_prompt_commands([server]))
     lines.append(t("control.mcp.usage"))
     return "\n".join(lines)
+
+
+def blocks_text(view: dict[str, Any]) -> str:
+    """The blocks of this conversation and what each adds to every request."""
+    on = set(view["on"])
+    total = fixed_tokens(view)
+    preset = t(f"control.blocks.{view['preset'] or 'own'}")
+    lines = [t("control.blocks", preset=preset, total=f"{total:,}")]
+    lines.append(f"  ■ {t('block.basic')}  {view['basic']['tokens']:,}")
+    for row in view["blocks"]:
+        cost = t("control.blocks.needs") if row["needs"] else f"{row['tokens']:,}"
+        lines.append(f"  {'■' if row['id'] in on else '□'} {row['id']}  {t('block.' + row['id'])}  {cost}")
+    lines.append(t("control.blocks.usage"))
+    return "\n".join(lines)
+
+
+def fixed_tokens(view: dict[str, Any]) -> int:
+    """What the blocks that are on, and the basics, add to every request."""
+    on = set(view["on"])
+    lookup = view["lookup"]["tokens"] if on & set(view["lookup"]["blocks"]) else 0
+    return view["basic"]["tokens"] + view["project_tokens"] + lookup + sum(row["tokens"] for row in view["blocks"] if row["id"] in on)
 
 
 def project_hooks_text(view: dict[str, Any], *, commands: str = "/hooks") -> str:

@@ -79,6 +79,11 @@ class EffortRequest(BaseModel):
     effort: str
 
 
+class SessionBlocksRequest(BaseModel):
+    # null follows the settings again.
+    blocks: list[str] | None = Field(default=None, max_length=100)
+
+
 class RewindRequest(BaseModel):
     message_id: str
     command_id: str
@@ -540,6 +545,24 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         _require_auth(request, auth)
         try:
             return {"skills": manager.set_skill(session_id, skill_id, body.enabled)}
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.get("/sessions/{session_id}/blocks")
+    def session_blocks(session_id: str, request: Request) -> dict[str, Any]:
+        """The blocks this conversation is put together from, and what each costs."""
+        _require_auth(request, auth)
+        try:
+            return manager.blocks(session_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.put("/sessions/{session_id}/blocks")
+    def set_session_blocks(session_id: str, body: SessionBlocksRequest, request: Request) -> dict[str, Any]:
+        """Other blocks for this conversation only, from its next turn on."""
+        _require_auth(request, auth)
+        try:
+            return manager.set_blocks(session_id, body.blocks)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 

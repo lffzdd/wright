@@ -11,7 +11,7 @@ from tests.permission_helpers import memory_permissions
 from tests.responses import event, response
 from tests.runtime_helpers import tool_runtime_for_session
 from wright.application.agent import AgentBackgroundRuntime, make_spawn_agent_tool
-from wright.application.composition import runtime as composition
+from wright.application.composition import toolset as composition
 from wright.application.composition.job_runner import launch_job_run
 from wright.application.composition.runtime import (
     RuntimeConfig,

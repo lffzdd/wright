@@ -16,6 +16,7 @@ from typing import Any
 from uuid import uuid4
 
 from ...common.errors import coded
+from ...domain.model.blocks import BLOCK_IDS
 from ...domain.model.session.goal import GoalError, parse_goal_command
 from ..session_runtime.errors import SessionServiceError
 
@@ -46,6 +47,7 @@ _IMMEDIATE = {
     "/doc": "document",
     "/rewind": "rewind",
     "/mcp": "mcp",
+    "/blocks": "blocks",
     "/hooks": "hooks",
     "/env": "environment",
     "/environment": "environment",
@@ -192,6 +194,8 @@ def apply_control(
         return _rewind(service, action.argument)
     if action.name == "mcp":
         return _mcp(service, action.argument)
+    if action.name == "blocks":
+        return _blocks(service, action.argument)
     if action.name == "hooks":
         if action.argument not in {"", "trust", "distrust"}:
             raise ValueError("use /hooks, /hooks trust or /hooks distrust")
@@ -247,6 +251,24 @@ def _mcp(service: Any, argument: str) -> dict[str, Any]:
     else:
         rows = service.set_mcp_server(name, verb == "on")
     return {"mcp_servers": rows}
+
+
+def _blocks(service: Any, argument: str) -> dict[str, Any]:
+    """Show the blocks, use a set of them, or add and take away single ones."""
+    if not argument:
+        return service.blocks()
+    words = argument.split()
+    if words == ["default"]:
+        return service.set_blocks(None)
+    if all(word[0] in "+-" for word in words):
+        chosen = list(service.blocks()["on"])
+        for word in words:
+            name = word[1:]
+            if name not in BLOCK_IDS:
+                raise coded(ValueError(f"unknown block: {name}"), "error.block_unknown", name=name)
+            chosen = [*(item for item in chosen if item != name), *([name] if word[0] == "+" else [])]
+        return service.set_blocks(chosen)
+    return service.set_blocks(words)
 
 
 def _rewind(service: Any, argument: str) -> dict[str, Any]:

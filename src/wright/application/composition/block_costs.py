@@ -1,0 +1,92 @@
+"""What each block adds to every request, in estimated tokens."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection, Sequence
+from types import SimpleNamespace
+from typing import Any
+
+from ...domain.model.blocks import (
+    BACKGROUND,
+    BLOCK_IDS,
+    BLOCKS,
+    IMAGES,
+    MCP,
+    PRESETS,
+    SKILLS,
+    block_of,
+    preset_of,
+)
+from ...domain.model.tool_definition import Tool
+from ...utils.token_counter import estimate_tokens, estimate_tools_tokens
+from ..agent.components import PreparedTools
+from ..tool_execution.tool_search import DISCOVERY_TOOL_NAMES
+
+RenderPrompt = Callable[[PreparedTools], str]
+
+
+def describe_blocks(
+    tools: Sequence[Tool], render: RenderPrompt, chosen: Collection[str], *,
+    prepare: Callable[[Any, Sequence[Tool], Collection[str]], PreparedTools], left_out: Collection[str] = (),
+) -> dict[str, Any]:
+    """Every block with its tools and its share of the system prompt.
+
+    A block's share is what the prompt loses without it, so the parts add up to what is really sent, but for
+    a sentence two blocks share. ``left_out`` blocks make no difference to which preset this is.
+    """
+    session = SimpleNamespace(disabled_mcp_servers=())
+    everything = prepare(session, tools, BLOCK_IDS)
+    cost = {everything.names[schema["name"]]: estimate_tools_tokens([schema]) for schema in everything.schemas}
+    whole = estimate_tokens(render(everything))
+
+    def tools_in(owner: str) -> list[dict[str, Any]]:
+        listed = [
+            {"name": tool.name, "tokens": cost.get(tool.name, 0)} for tool in everything.tools
+            if block_of(tool.name) == owner and tool.name not in DISCOVERY_TOOL_NAMES
+        ]
+        return sorted(listed, key=lambda item: -item["tokens"])
+
+    rows = []
+    for block in BLOCKS:
+        without = prepare(session, tools, [name for name in BLOCK_IDS if name != block.id])
+        prompt = max(0, whole - estimate_tokens(render(without)))
+        listed = tools_in(block.id)
+        rows.append({
+            "id": block.id, "group": block.group, "switch": block.switch, "tools": listed, "prompt_tokens": prompt,
+            "tokens": prompt + sum(item["tokens"] for item in listed), "needs": _needs(block.id, tools),
+        })
+    bare = prepare(session, tools, ())
+    basic, basic_prompt = tools_in(""), estimate_tokens(render(bare))
+    # Without background commands the shell describes itself more briefly; the block that adds them pays for the rest.
+    short_shell = sum(estimate_tools_tokens([schema]) for schema in bare.schemas if bare.names[schema["name"]] not in DISCOVERY_TOOL_NAMES)
+    longer = sum(item["tokens"] for item in basic) - short_shell
+    for row in rows:
+        if row["id"] == BACKGROUND:
+            row["tokens"] += longer
+            row["prompt_tokens"] += longer
+    unusable = {row["id"] for row in rows if row["needs"]}
+    return {
+        "blocks": rows,
+        "on": [name for name in chosen if name not in unusable],
+        "preset": preset_of(chosen, unusable={*unusable, *left_out}),
+        "presets": {name: list(ids) for name, ids in PRESETS.items()},
+        "basic": {"tools": basic, "prompt_tokens": basic_prompt, "tokens": short_shell + basic_prompt},
+        # tool_search and call_tool come along with the first block that has rarely used tools.
+        "lookup": {
+            "tokens": sum(cost.get(name, 0) for name in DISCOVERY_TOOL_NAMES),
+            "blocks": sorted({block_of(tool.name) for tool in tools if tool.defer_to_model} - {"", *unusable}),
+        },
+    }
+
+
+def _needs(block_id: str, tools: Sequence[Tool]) -> str:
+    """What has to be set up before the block does anything: ``model``, ``server`` or ``setup``."""
+    own = [tool for tool in tools if block_of(tool.name) == block_id]
+    if block_id == MCP:
+        return "" if own else "server"
+    if block_id == IMAGES and own and not own[0].stub_to_model:
+        return "model"
+    return "" if own or block_id == SKILLS else "setup"
+
+
+__all__ = ["RenderPrompt", "describe_blocks"]

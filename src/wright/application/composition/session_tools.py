@@ -1,0 +1,133 @@
+"""The tools of one session: its blocks, and what its MCP servers offer now."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+from ...domain.model.agent.profile import AgentProfile
+from ...domain.model.blocks import BACKGROUND, MCP, MEMORY, PLAN, block_of, expand
+from ...domain.model.mcp import MCP_TOOL_PREFIX
+from ...domain.model.session import Session
+from ...domain.model.tool_definition import Tool
+from ...domain.model.tool_names import GENERATE_IMAGE, SHELL
+from ...infrastructure.tools.command import foreground_shell_tool
+from ...infrastructure.tools.mcp_client import McpManager
+from ...utils.token_counter import estimate_tokens
+from ..agent import prepare_model_tools
+from ..agent.components import PreparedTools
+from ..workspace.modes import ceiling_for
+from .block_costs import RenderPrompt, describe_blocks
+
+
+def tools_of(tools: Sequence[Tool], blocks: Collection[str]) -> list[Tool]:
+    """The tools that are there with these blocks. Without background commands the shell does not speak of them."""
+    kept = [tool for tool in tools if not (owner := block_of(tool.name)) or owner in blocks]
+    if all(tool.name == GENERATE_IMAGE and not tool.stub_to_model for tool in kept if tool.defer_to_model):
+        # Without a model it only says how to choose one, which is not worth the tools for looking it up.
+        kept = [tool for tool in kept if tool.name != GENERATE_IMAGE]
+    if BACKGROUND in blocks:
+        return kept
+    return [foreground_shell_tool(tool) if tool.name == SHELL else tool for tool in kept]
+
+
+def prepare_blocks(session: Any, tools: Sequence[Tool], blocks: Collection[str]) -> PreparedTools:
+    profile = AgentProfile(
+        "root", allow_interaction=True, allow_background_tasks=BACKGROUND in blocks, allow_delegation=True,
+    )
+    prepared = prepare_model_tools(session, tools_of(tools, blocks), profile)
+    return replace(prepared, memory=MEMORY in blocks)
+
+
+# What the servers of a project offered last in this process, to weigh them without a session.
+_seen: dict[Path, tuple[Tool, ...]] = {}
+
+
+def seen_mcp_tools(project_root: Path | None) -> tuple[Tool, ...]:
+    return _seen.get(project_root, ()) if project_root is not None else next(reversed(_seen.values()), ())
+
+
+class SessionTools:
+    """Offers the agent a new tool list when the session's blocks or its MCP servers' tools change.
+
+    A new list changes ``tools`` in the request, and so costs the provider's prompt cache once.
+    Schemas of MCP tools are deferred.
+    """
+
+    def __init__(
+        self, manager: McpManager, session: Session, *, base: list[Tool], tools: list[Tool],
+        slot: int, disabled: Collection[str], blocks: Sequence[str] = ("all",),
+    ) -> None:
+        self.manager = manager
+        self._session = session
+        self._everything = (list(base), list(tools))
+        # ``base`` is the very list subagents and scheduled runs start from.
+        self._offered = (base, tools)
+        self._slot = slot
+        self._disabled = frozenset(disabled)
+        self._default = expand(blocks)
+        self._render: RenderPrompt = lambda prepared: ""
+        self._instructions: Callable[[], str] = str
+        self._active: frozenset[str] = frozenset()
+        self.prepared = self._assemble()
+
+    @staticmethod
+    def deferred(tools: Sequence[Tool]) -> list[Tool]:
+        return [replace(tool, defer_to_model=True) for tool in tools]
+
+    @property
+    def blocks(self) -> tuple[str, ...]:
+        """The session's own set, or the one from the settings it was opened with."""
+        return self._default if self._session.blocks is None else expand(self._session.blocks)
+
+    def changed(self, *, new_turn: bool = False) -> PreparedTools | None:
+        """``new_turn``: other blocks are taken up too. They stay the same within a turn."""
+        fresh = self.manager.changed_tools()
+        if fresh is not None:
+            current = [tool for tool in self.deferred(fresh) if tool.name not in self._disabled]
+            for tools in self._everything:
+                kept = [tool for tool in tools if not tool.name.startswith(MCP_TOOL_PREFIX)]
+                # The same place as at the start, so the rest of the list keeps its order.
+                tools[:] = [*kept[:self._slot], *current, *kept[self._slot:]]
+        if fresh is None and not (new_turn and self._wanted() != self._active):
+            return None
+        self.prepared = self._assemble(self._wanted() if new_turn else self._active)
+        return self.prepared
+
+    def _wanted(self) -> frozenset[str]:
+        # A plan is what Plan mode is for.
+        return frozenset((*self.blocks, PLAN) if ceiling_for(self._session) == "plan" else self.blocks)
+
+    def _assemble(self, blocks: frozenset[str] | None = None) -> PreparedTools:
+        self._active = self._wanted() if blocks is None else blocks
+        if of_servers := tuple(tool for tool in self._everything[0] if block_of(tool.name) == MCP):
+            _seen.pop(self._session.project_root, None)
+            _seen[self._session.project_root] = of_servers
+        for everything, offered in zip(self._everything, self._offered, strict=True):
+            offered[:] = tools_of(everything, self._active)
+        return prepare_blocks(self._session, self._everything[1], self._active)
+
+    def describe_with(self, render: RenderPrompt, instructions: Callable[[], str]) -> None:
+        """``instructions``: the project's own, which are in every request too."""
+        self._render, self._instructions = render, instructions
+
+    def describe(self) -> dict[str, Any]:
+        """The blocks with what each costs, and which are on."""
+        view = describe_blocks(self._everything[1], self._render, self.blocks, prepare=prepare_blocks)
+        return {
+            **view, "project_tokens": estimate_tokens(self._instructions()), "own": self._session.blocks is not None,
+        }
+
+    def unavailable(self) -> list[tuple[str, str]]:
+        if MCP not in self._active:
+            return []
+        return [
+            (row["name"], row["status"]) for row in self.manager.servers()
+            if (row["status"] in {"connecting", "failed", "auth_required"} or row["reason"] == "unasked")
+            and row["name"] not in self._session.disabled_mcp_servers
+        ]
+
+
+__all__ = ["SessionTools", "prepare_blocks", "seen_mcp_tools", "tools_of"]

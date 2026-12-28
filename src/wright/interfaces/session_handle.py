@@ -505,6 +505,18 @@ class SessionHandle:
             raise RuntimeManagerError(str(exc)) from exc
         return self.summary()
 
+    def blocks(self) -> dict[str, Any]:
+        try:
+            return self.service.blocks()
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc)) from exc
+
+    def set_blocks(self, chosen: list[str] | None) -> dict[str, Any]:
+        try:
+            return self.service.set_blocks(chosen)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc)) from exc
+
     def set_mcp_server(self, name: str, enabled: bool) -> list[dict[str, Any]]:
         try:
             return self.service.set_mcp_server(name, enabled)

@@ -1,0 +1,269 @@
+"""The blocks an agent is put together from."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from tests.responses import event, response
+from wright.application.composition.blocks import BlockSettings
+from wright.application.composition.settings import settings_service
+from wright.application.composition.runtime import assemble_runtime, shutdown_runtime
+from wright.application.composition.runtime_config import RuntimeConfig
+from wright.application.session.controls import ControlAction, apply_control
+from wright.application.session.service import SessionService
+from wright.domain.model.blocks import (
+    BLOCK_IDS,
+    BLOCKS,
+    PRESETS,
+    block_of,
+    compact,
+    expand,
+    preset_of,
+    saved_sets,
+    store_sets,
+)
+from wright.domain.model.tool_names import BUILTIN_TOOL_NAMES
+from wright.infrastructure.persistence.session.codec import (
+    _deserialize_session,
+    _serialize_session,
+)
+from wright.interfaces.commands import control_text, fixed_tokens
+
+BASIC = {"read", "write", "edit", "shell", "grep"}
+ALWAYS = BASIC | {"tool_search", "call_tool", "submit_result"}
+
+
+def test_every_tool_is_in_one_block_or_always_there():
+    assert {name for name in BUILTIN_TOOL_NAMES if not block_of(name)} == ALWAYS
+    listed = [tool for block in BLOCKS for tool in block.tools]
+    assert len(listed) == len(set(listed)) and set(listed) <= BUILTIN_TOOL_NAMES
+    assert block_of("mcp__docs__search") == "mcp"
+
+
+def test_a_set_is_stored_by_its_preset_and_keeps_an_order_of_its_own():
+    assert expand(["minimal"]) == () and expand(["all"]) == BLOCK_IDS
+    assert expand(["web", "coding", "from-a-later-version"])[0] == "web"
+    assert compact(BLOCK_IDS) == ("all",)
+    assert compact(()) == ("minimal",)
+    turned = tuple(reversed(PRESETS["coding"]))
+    assert compact(turned) == (*turned, "coding") and expand(compact(turned)) == turned
+    assert compact(("memory", "web")) == ("memory", "web")
+    # What cannot be on now does not make a set another one.
+    assert preset_of([name for name in BLOCK_IDS if name != "images"], unusable={"images"}) == "all"
+    sets = {"Look things up": ("web", "browser"), "Bare": ()}
+    assert saved_sets(store_sets(sets)) == sets
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("WRIGHT_HOME", str(home))
+    monkeypatch.setenv("OPENAI_API_KEY", "placeholder")
+    for name in ("WRIGHT_BLOCKS", "WRIGHT_MEMORY_ENABLED", "WRIGHT_KNOWLEDGE_ENABLED", "WRIGHT_IMAGE_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    home.mkdir()
+    root = tmp_path / "project"
+    root.mkdir()
+
+    def settings(**sections):
+        (home / "settings.json").write_text(json.dumps({"llm": {"model": "openai/gpt-6-luna"}, **sections}))
+
+    settings()
+    return root, settings
+
+
+@pytest.fixture
+def opened(project):
+    root, _ = project
+    runtimes = []
+
+    def start():
+        runtime = assemble_runtime(RuntimeConfig(workspace=root), start_automation=False)
+        runtimes.append(runtime)
+        return runtime
+
+    yield start
+    for runtime in runtimes:
+        shutdown_runtime(runtime)
+
+
+def _names(runtime):
+    return {schema["name"] for schema in runtime.agent.tool_schemas}
+
+
+def _fixed(service):
+    return sum(item["tokens"] for item in service.context_breakdown()["categories"] if item["group"] == "fixed")
+
+
+def settings_of(root):
+    return tuple(settings_service(root).load().tools.blocks)
+
+
+def _prompt(runtime):
+    return runtime.agent.render_prompt(runtime.session_tools.prepared)
+
+
+def test_the_smallest_agent_has_five_tools_and_says_nothing_of_the_others(project, opened):
+    _, settings = project
+    settings(tools={"blocks": ["minimal"]})
+    runtime = opened()
+
+    assert _names(runtime) == BASIC
+    assert runtime.agent.memory is None
+    assert runtime.services.egress_guard is not None  # not a block
+    shell = next(schema for schema in runtime.agent.tool_schemas if schema["name"] == "shell")
+    said = _prompt(runtime) + json.dumps(shell)
+    for word in ("memory_write", "tool_search", "shell_output", "command_id", "run_in_background", "Long-term memory", "load_skill"):
+        assert word not in said
+    assert not runtime.agent.tool_dispatcher.runtime.allow_background_tasks
+    # Subagents and scheduled runs start from the same tools.
+    assert {tool.name for tool in runtime.assembled_base_tools} == BASIC
+    assert {tool.name for tool in runtime.application_host.base_tools} == BASIC
+
+
+def test_a_block_that_is_not_set_up_costs_nothing(project, opened):
+    root, settings = project
+    settings(tools={"blocks": ["images", "mcp"]})
+    assert _names(opened()) == BASIC
+    # The board cannot show it, so a choice there leaves it; a preset is meant as it is.
+    board = BlockSettings(root)
+    assert board.choose("project", [])["on"] == []
+    assert set(settings_of(root)) >= {"images", "mcp"}
+    board.choose("project", ["minimal"])
+    assert settings_of(root) == ("minimal",)
+
+
+def test_everything_is_on_without_a_choice(opened):
+    runtime = opened()
+    assert {"memory_write", "spawn_agent", "tool_search", "update_plan", "load_skill"} <= _names(runtime)
+    assert runtime.agent.memory is not None and "Long-term memory" in _prompt(runtime)
+    assert "shell_output" in _prompt(runtime)
+    assert runtime.agent.tool_dispatcher.runtime.allow_background_tasks
+
+
+def test_the_costs_add_up_to_what_a_request_holds(project, opened):
+    _, settings = project
+    for preset in PRESETS:
+        settings(tools={"blocks": [preset]})
+        runtime = opened()
+        view = runtime.session_tools.describe()
+        sent = sum(item["tokens"] for item in runtime.agent.preview_context()["categories"] if item["group"] == "fixed")
+        assert view["preset"] == preset
+        assert fixed_tokens(view) == pytest.approx(sent, rel=0.05)
+
+
+def test_one_conversation_changes_its_blocks_and_keeps_them(project, opened):
+    runtime = opened()
+    service = SessionService(runtime)
+    before = _fixed(service)
+
+    view = service.set_blocks(["web", "plan"])
+    assert view["on"] == ["web", "plan"] and view["own"] and view["preset"] == ""
+    assert _names(runtime) == BASIC | {"web_fetch", "http_request", "update_plan"} | ({"web_search"} & _names(runtime))
+    assert runtime.agent.memory is None and "Long-term memory" not in _prompt(runtime)
+    assert _fixed(service) < before / 2
+    state = runtime.session_state
+    assert _deserialize_session(_serialize_session(state)).blocks == ["web", "plan"]
+
+    view = service.set_blocks(None)
+    assert view["preset"] == "all" and not view["own"] and runtime.agent.memory is not None
+    assert _deserialize_session(_serialize_session(state)).blocks is None
+
+
+def test_a_turn_keeps_the_blocks_it_began_with(opened):
+    runtime = opened()
+    service = SessionService(runtime)
+    offered = []
+
+    class Model:
+        context_limit = 128_000
+        calls = 0
+
+        def __call__(self, messages, *, tools):
+            offered.append({tool["name"] for tool in tools})
+            Model.calls += 1
+            if Model.calls == 1:
+                runtime.agent_idle.clear()
+                service.set_blocks(["minimal"])
+                yield event(response(calls=[{"name": "ls", "arguments": {}}]))
+            else:
+                yield event(response(content="done"))
+
+    runtime.agent.llm = runtime.agent._model_turn.llm = Model()
+    assert runtime.agent.run("look") == "done"
+    assert offered[0] == offered[1] > BASIC
+    assert runtime.agent.run("again") == "done"
+    assert offered[2] == BASIC
+
+
+def test_plan_mode_brings_the_plan(opened):
+    runtime = opened()
+    service = SessionService(runtime)
+    service.set_blocks(["minimal"])
+    service.set_execution_policy(interaction_mode="plan")
+    runtime.agent.refresh_tools()
+    assert "update_plan" in _names(runtime)
+    service.set_execution_policy(interaction_mode="agent")
+    runtime.agent.refresh_tools()
+    assert _names(runtime) == BASIC
+
+
+def test_the_command_shows_and_changes_them(opened):
+    service = SessionService(opened())
+    shown = ControlAction("blocks")
+    assert "memory" in control_text(shown, apply_control(service, shown), service.summary())
+    assert apply_control(service, ControlAction("blocks", "coding"))["preset"] == "coding"
+    changed = apply_control(service, ControlAction("blocks", "+memory -web"))["on"]
+    assert "memory" in changed and "web" not in changed
+    with pytest.raises(ValueError, match="unknown block"):
+        apply_control(service, ControlAction("blocks", "+wings"))
+    assert apply_control(service, ControlAction("blocks", "default"))["preset"] == "all"
+
+
+def test_the_settings_page_weighs_the_same_blocks_without_a_session(project, opened):
+    root, _ = project
+    ours, theirs = BlockSettings(root).describe(), opened().session_tools.describe()
+    for mine, other in zip(ours["blocks"], theirs["blocks"], strict=True):
+        if mine["id"] != "knowledge":  # a session has the tool only with the knowledge base on
+            assert mine["tokens"] == pytest.approx(other["tokens"], abs=30), mine["id"]
+    assert ours["preset"] == "all" and "knowledge" not in ours["on"]
+
+
+def test_a_choice_is_saved_and_turns_on_the_blocks_own_switch(project):
+    root, settings = project
+    settings(memory={"enabled": False})
+    board = BlockSettings(root)
+    assert "memory" not in board.describe()["on"]
+
+    view = board.choose("user", ["memory", "knowledge", "web"])
+    assert view["on"] == ["memory", "knowledge", "web"]
+    # The preset leaves what is off unless asked for.
+    settings()
+    view = BlockSettings(root).choose("project", ["all"])
+    assert view["preset"] == "all" and view["source"] == "project" and "knowledge" not in view["on"]
+    # Taking one off and putting it back is the preset again.
+    settings(memory={"enabled": False})
+    assert "memory" in BlockSettings(root).choose("project", ["memory"])["on"]
+    assert "memory" not in BlockSettings(None).describe()["on"]
+    settings()
+    board.choose("project", ["all"])
+    rest = [name for name in view["on"] if name != "web"]
+    assert board.choose("project", rest)["preset"] == ""
+    assert board.choose("project", [*rest, "web"])["preset"] == "all"
+    assert board.choose("project", None)["source"] == "default"
+
+
+def test_own_sets_have_names(project):
+    board = BlockSettings(project[0])
+    assert board.save_set("Look: up", ["web", "browser"])["saved"] == [{"name": "Look up", "blocks": ["web", "browser"]}]
+    with pytest.raises(ValueError):
+        board.save_set("all", ["web"])
+    assert board.save_set("Look up", None)["saved"] == []
+
+
+def test_the_environment_decides_first(project, monkeypatch):
+    monkeypatch.setenv("WRIGHT_BLOCKS", "minimal")
+    view = BlockSettings(project[0]).describe()
+    assert view["preset"] == "minimal" and view["locked"] == "WRIGHT_BLOCKS"

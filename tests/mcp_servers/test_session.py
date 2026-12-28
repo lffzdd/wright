@@ -24,7 +24,7 @@ from tests.test_web_server import FakeManager
 from wright.application.composition.agent_factory import create_agent
 from wright.application.composition.capabilities import local_permission_service
 from wright.application.composition.host import ApplicationHost
-from wright.application.composition.mcp_tools import SessionMcpTools
+from wright.application.composition.session_tools import SessionTools
 from wright.application.session.controls import ControlAction, apply_control
 from wright.application.session.service import SessionService, SessionServiceError
 from wright.application.session_runtime.publisher import EventPublisher
@@ -65,9 +65,9 @@ class ScriptLLM:
 
 def _agent(manager, llm, tmp_path, *, disabled=()):
     session = Session.create("mcp", tmp_path)
-    base = [_plain("before"), *SessionMcpTools.deferred(manager.tools()), _plain("after")]
+    base = [_plain("before"), *SessionTools.deferred(manager.tools()), _plain("after")]
     tools = list(base)
-    source = SessionMcpTools(manager, session, base=base, tools=tools, slot=1, disabled=disabled)
+    source = SessionTools(manager, session, base=base, tools=tools, slot=1, disabled=disabled)
     return create_agent(llm, tools, session, tool_source=source), base
 
 
