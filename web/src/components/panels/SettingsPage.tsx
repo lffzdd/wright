@@ -18,6 +18,8 @@ import { permissionsEntries } from "./settings/PermissionsSection";
 import {
   useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useReloadOnChange, useSecrets, useSkillSwitches,
 } from "./settings/resources";
+import { BlockSets, blocksEntries } from "./settings/blocks/BlocksSection";
+import { useBlocks } from "./settings/blocks/useBlocks";
 import { pluginEntries } from "./settings/PluginsCard";
 import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
 import { useProvidersFirst, useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
@@ -29,6 +31,7 @@ const BUILDERS: Record<SectionId, (ctx: SectionContext) => Entry[]> = {
   general: generalEntries,
   appearance: appearanceEntries,
   models: modelsEntries,
+  blocks: blocksEntries,
   context: contextEntries,
   permissions: permissionsEntries,
   tools: toolsEntries,
@@ -84,7 +87,9 @@ export function SettingsPage({
   const skills = useSkillSwitches(projectId, status.run);
   const mcp = useMcpConfig(projectId, status.run);
   const plugins = usePlugins(status.run);
+  const blocks = useBlocks(projectId, status.run, () => { void runtime.reload(); });
   const hooks = useHooks(projectId, String(runtime.item("hooks.config")?.value ?? ""), status.run);
+  useReloadOnChange(weighsOnBlocks(runtime.view), blocks.reload);
   useReloadOnChange(runtime.item("mcp.trust_project")?.value, mcp.reload);
   useReloadOnChange(runtime.item("hooks.trust_project")?.value, hooks.project.reload);
   const [localSection, setSection] = useState<SectionId>("general");
@@ -103,7 +108,7 @@ export function SettingsPage({
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
     tr, projectId, searching: Boolean(needle), modelsTab, runtime, run: status.run, field,
-    secrets, permissions, skills, mcp, plugins, hooks, showKeys, liveMcp, openSession, onOpenSkills,
+    secrets, permissions, skills, mcp, plugins, blocks, hooks, showKeys, liveMcp, openSession, onOpenSkills,
     openSection: (id, tab) => {
       if (tab) setModelsTab(tab);
       go(id);
@@ -163,7 +168,7 @@ export function SettingsPage({
   };
   return <SettingsFrame
     shown={shown} section={section} title={title} notice={status.notice} search={search} searching={Boolean(needle)}
-    control={!needle && (section === "memory" || section === "knowledge") ? sectionSwitch(ctx, section) : undefined}
+    control={needle ? undefined : sectionControl(ctx, section)}
     help={needle ? undefined : sectionHelp(section, tr)}
     onEscape={escape} onClose={onClose}
     navigation={<div className="set-tabs" role="tablist" aria-orientation="vertical" onKeyDown={(event) => {
@@ -209,6 +214,19 @@ export function SettingsPage({
       </section>)}
     </div>
   </SettingsFrame>;
+}
+
+/** What stands beside the title of a section. */
+function sectionControl(ctx: SectionContext, section: SectionId) {
+  if (section === "blocks") return <BlockSets blocks={ctx.blocks} hasProject={Boolean(ctx.projectId)} />;
+  return section === "memory" || section === "knowledge" ? sectionSwitch(ctx, section) : undefined;
+}
+
+/** The settings that change which blocks are on, or what they cost. */
+function weighsOnBlocks(view: RuntimeSettingsView | null): string | undefined {
+  const keys = ["memory.enabled", "knowledge.enabled", "images.model", "tools.disabled", "tools.web_search"];
+  if (!view) return undefined;
+  return JSON.stringify(view.settings.filter(({ key }) => keys.includes(key)).map(({ value }) => value));
 }
 
 function sectionItems(id: SectionId, ctx: SectionContext, needle: string): Entry[] {

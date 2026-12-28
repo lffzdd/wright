@@ -93,6 +93,8 @@ _LEGACY = {
     "WRIGHT_AUTO_MODE_NEVER": ("auto_mode.never", "a, b", ("a", "b")),
     "WRIGHT_AUTO_MODE_TIMEOUT": ("auto_mode.timeout", "20", 20),
     "WRIGHT_DISABLED_TOOLS": ("tools.disabled", "read,write", ("read", "write")),
+    "WRIGHT_BLOCKS": ("tools.blocks", "coding,memory", ("coding", "memory")),
+    "WRIGHT_BLOCK_SETS": ("tools.block_sets", "research: web browser", ("research: web browser",)),
     "WRIGHT_SHELL_TIMEOUT": ("tools.shell_timeout", "60", 60),
     "WRIGHT_SHELL_OUTPUT": ("tools.shell_output", "10000", "10000"),
 }
@@ -157,10 +159,12 @@ def test_project_file_cannot_set_user_only_keys(key):
 
 def test_project_safe_keys_are_only_model_choices_and_skill_switches():
     # skills.disabled only takes skills away, so a cloned project file setting it grants nothing.
+    # tools.blocks offers only what Wright has anyway: each tool still needs its permission, and memory and
+    # knowledge search their own switch, which only the user has.
     # knowledge.paths cannot reach outside the project, and only the user turns knowledge search on.
     assert {spec.key for spec in SETTING_SPECS if spec.project_safe} == {
         "llm.model", "llm.context_limit", "llm.context_limits", "llm.memory_model", "skills.disabled",
-        "knowledge.paths",
+        "knowledge.paths", "tools.blocks",
     }
 
 

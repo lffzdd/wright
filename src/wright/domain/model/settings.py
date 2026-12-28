@@ -341,6 +341,11 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec("auto_mode.timeout", "int", 45, env=("WRIGHT_AUTO_MODE_TIMEOUT",), minimum=5,
                 description="Auto mode: seconds the reviewer may take before the action is put to you, or refused when nobody can answer."),
     SettingSpec("tools.disabled", "list", (), env=("WRIGHT_DISABLED_TOOLS",), description="Disabled built-in tools."),
+    SettingSpec("tools.blocks", "list", ("all",), env=("WRIGHT_BLOCKS",), project_safe=True,
+                description="The blocks an agent is put together from: all, coding, minimal or block ids such as plan, memory and web. "
+                            "What is left out costs no context. A block with a switch of its own, such as memory.enabled, needs both."),
+    SettingSpec("tools.block_sets", "list", (), env=("WRIGHT_BLOCK_SETS",),
+                description="Your own named sets of blocks, each as name: block block."),
     SettingSpec("tools.shell_timeout", "int", 0, env=("WRIGHT_SHELL_TIMEOUT",), minimum=0,
                 description="Hard Shell timeout in seconds (zero keeps current behavior)."),
     SettingSpec("tools.shell_output", "choice", "default", env=("WRIGHT_SHELL_OUTPUT",),
@@ -449,6 +454,8 @@ class ToolsSettings:
     web_search: str = "auto"
     check_edits: bool = True
     disabled: tuple[str, ...] = ()
+    blocks: tuple[str, ...] = ("all",)
+    block_sets: tuple[str, ...] = ()
     shell_timeout: int = 0
     shell_output: str = "default"
 

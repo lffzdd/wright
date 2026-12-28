@@ -65,6 +65,8 @@ sessions.
 | `knowledge.rerank_model` | `provider/model` | empty (keep the merged ranking) | `WRIGHT_KNOWLEDGE_RERANK_MODEL` | no |
 | `tools.web_search` | `auto` \| `tavily` \| `brave` \| `off` | `auto` (first provider with a key) | `WRIGHT_SEARCH_PROVIDER` | no |
 | `tools.check_edits` | boolean | true | `WRIGHT_CHECK_EDITS` | no |
+| `tools.blocks` | list of sets and block ids | `all` | `WRIGHT_BLOCKS` | yes |
+| `tools.block_sets` | list of `name: block block` | empty | `WRIGHT_BLOCK_SETS` | no |
 | `mcp.trust_project` | boolean | false | `WRIGHT_TRUST_PROJECT_MCP` | no |
 | `sandbox.default_execution` | `sandbox` \| `host` | `sandbox` | `WRIGHT_DEFAULT_EXECUTION` | no |
 | `sandbox.egress` | `proxy` \| `legacy` | `proxy` | `WRIGHT_SANDBOX_EGRESS` | no |
@@ -146,6 +148,8 @@ mode (see [permissions.md](permissions.md#自动审查模式auto)). They are rea
 a change counts at once. All of them are user-only: a repository must not choose
 who reviews its commands or what is let through. A damaged `auto_mode.block` or
 `auto_mode.never` is an error instead of an empty list.
+`tools.blocks` chooses what an agent is put together from (see [blocks.md](blocks.md)). A project file may
+set it: it adds and removes tools, but loosens no permission and turns on neither memory nor knowledge.
 `tools.disabled` excludes named built-ins from new sessions and their subagents, `tools.shell_timeout`
 caps command lifetime, and `tools.shell_output` sets how many bytes of a command's output one result
 shows the model (8,000 by default). Subagents and scheduled runs keep to both. The setting does not

@@ -93,6 +93,8 @@ class Session:
     # MCP servers this conversation has turned off: their tools are neither
     # shown to the model nor callable until turned back on.
     disabled_mcp_servers: list[str] = field(default_factory=list)
+    # The blocks this conversation is put together from; None follows the settings it is opened with.
+    blocks: list[str] | None = None
     # Root 与所有子 Agent 共享同一个控制面；子 session 用 agent_task_id
     # 标记自己在任务树中的位置，root 则为 None。
     control_plane: AgentControlPlane = field(default_factory=AgentControlPlane)

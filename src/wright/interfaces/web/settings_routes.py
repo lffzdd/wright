@@ -52,6 +52,7 @@ from ...domain.model.settings import SettingsError
 from ...domain.model.skills import SkillNotFoundError
 from ..skill_text import localized_skills
 from .background_routes import add_background_routes
+from .block_routes import add_block_routes
 from .browser_routes import add_browser_routes
 from .errors import error_detail
 from .import_routes import add_import_routes
@@ -318,6 +319,7 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
         return usage_ledger().month()
 
     add_knowledge_routes(router, base, auth, root_dependency)
+    add_block_routes(router, base, auth, root_dependency)
     add_import_routes(router, base, auth, root_dependency)
 
     @router.get(f"{base}/memory/summary")

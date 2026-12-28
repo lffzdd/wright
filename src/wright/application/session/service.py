@@ -13,7 +13,7 @@ import json
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -26,6 +26,7 @@ from ...domain.model.agent.control import (
     AgentTaskRecord,
 )
 from ...domain.model.attachment import AttachmentError
+from ...domain.model.blocks import BLOCK_IDS, PRESETS, expand
 from ...domain.model.command import STOPPED_BY_USER
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
 from ...domain.model.llm.model_names import effort_levels_by_name, nearest_effort
@@ -1117,6 +1118,33 @@ class SessionService:
         set_session_effort(self.runtime, effort)
         return self.summary()
 
+    def blocks(self) -> dict[str, Any]:
+        """The blocks of this conversation, what each costs, and which are on."""
+        tools = getattr(self.runtime, "session_tools", None)
+        if tools is None:
+            raise SessionServiceError("this session has no blocks")
+        return tools.describe()
+
+    def set_blocks(self, chosen: Sequence[str] | None) -> dict[str, Any]:
+        """Put this conversation together from other blocks, from the next turn on. None follows the settings again."""
+        with self._lock:
+            self._require_accepting_input()
+            state = self.runtime.session_state
+            if chosen is not None and (unknown := [name for name in chosen if name not in {*BLOCK_IDS, *PRESETS}]):
+                raise coded(SessionServiceError(f"unknown block: {unknown[0]}"), "error.block_unknown", name=unknown[0])
+            previous, state.blocks = state.blocks, None if chosen is None else list(expand(chosen))
+            # A turn that runs saves the session itself, and keeps the tools it began with.
+            if self.runtime.agent_idle.is_set():
+                store = getattr(self.runtime.agent, "checkpoint_store", None)
+                if store is not None:
+                    try:
+                        store.save(state)
+                    except Exception as exc:
+                        state.blocks = previous
+                        raise SessionServiceError(f"checkpoint failed: {exc}") from exc
+                self.runtime.agent.refresh_tools()
+            return self.blocks()
+
     def context_breakdown(self) -> dict[str, Any]:
         """What fills the context.
 
@@ -1148,6 +1176,7 @@ class SessionService:
         key = (
             len(getattr(state, "message_records", ()) or ()),
             tuple(getattr(state, "disabled_mcp_servers", ()) or ()),
+            tuple(getattr(state, "blocks", None) or ("",)),
             repr(plan.snapshot()) if plan is not None and hasattr(plan, "snapshot") else "",
             getattr(self.runtime.llm, "context_limit", None),
         )

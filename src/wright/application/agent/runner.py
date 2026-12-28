@@ -121,7 +121,9 @@ class Agent:
         self._expose_scheduling = expose_scheduling
         # 长期记忆协作者:只主 Agent 注入,子 Agent 传 None(保持纯净隔离上下文)。
         # Agent 只在主循环里喊它三声:构造时取指令、每轮注入召回、收口后提取落盘。
-        self.memory = memory
+        # A session can switch it off and on, so what it was given is kept.
+        self._given_memory = memory
+        self.memory = memory if prepared.memory else None
         self.skills = skills
         self.verifier = verifier
         self.max_verification_retries = max_verification_retries
@@ -135,9 +137,9 @@ class Agent:
         self.ended_meanwhile: Callable[[], list[dict]] | None = None
         self._usage_observer = usage_observer
         self._execution_journal = execution_journal
-        if self.memory is not None:
-            self.memory.usage_observer = self._record_auxiliary_usage
-            bind_project = getattr(self.memory, "bind_project", None)
+        if memory is not None:
+            memory.usage_observer = self._record_auxiliary_usage
+            bind_project = getattr(memory, "bind_project", None)
             if callable(bind_project):
                 bind_project(self.session_state.project_root)
             self._recover_pending_episodes()
@@ -177,6 +179,7 @@ class Agent:
             session_state.workspace_dir, temporary=permissions.temporary_folder(session_state),
             folders=permissions.added_folders(session_state),
         )
+        self._role_instruction, self._environment = role_instruction, environment
         self._prompt_manager = AgentPromptManager(
             session_state,
             skills=skills,
@@ -187,17 +190,13 @@ class Agent:
             llm,
             session_state,
             events,
-            memory=memory,
+            memory=self.memory,
             context_builder=self.context_builder,
             prompt_manager=self._prompt_manager,
             tool_schemas=prepared.schemas,
             tool_names=prepared.names,
             # The stored system prompt may predate this agent's tools or memory.
-            render_system_prompt=lambda: render_system_prompt(
-                self._prepared, memory, role_instruction, self._project_instructions,
-                environment=environment,
-                skill_catalog=self._prompt_manager.skill_catalog_section(),
-            ),
+            render_system_prompt=lambda: self.render_prompt(self._prepared, project=self._project_instructions),
             emit_lifecycle=self._run_events.emit,
             is_cancelled=self._is_cancelled,
             record_auxiliary_usage=self._record_auxiliary_usage,
@@ -243,14 +242,27 @@ class Agent:
         self._checkpoint()
         return result
 
-    def _refresh_tools(self) -> None:
+    @property
+    def project_instructions(self) -> str:
+        return self._project_instructions
+
+    def render_prompt(self, prepared: PreparedTools, *, project: str = "") -> str:
+        """The system prompt with these tools."""
+        return render_system_prompt(
+            prepared, self._given_memory if prepared.memory else None, self._role_instruction, project,
+            environment=self._environment, skill_catalog=self._prompt_manager.skill_catalog_section(prepared.tools),
+        )
+
+    def refresh_tools(self, *, new_turn: bool = True) -> None:
         """Take up tools that changed since the last request. Never during one."""
-        prepared = self._tool_source.changed() if self._tool_source is not None else None
+        prepared = self._tool_source.changed(new_turn=new_turn) if self._tool_source is not None else None
         if prepared is None:
             return
         self._prepared = prepared
-        self.capabilities = prepared.capabilities
+        self.profile, self.capabilities = prepared.profile, prepared.capabilities
+        self.memory = self._model_turn.memory = self._given_memory if prepared.memory else None
         self._schema_tools = self._prompt_manager.schema_tools = prepared.tools
+        self._model_turn.take_schemas()
         self.tool_dispatcher.replace_tools(prepared.tools, prepared.capabilities)
 
     def _run_turn(
@@ -850,13 +862,13 @@ class Agent:
     ) -> str | None:
         """运行当前 user turn 直到 final_answer 或耗尽步数。"""
         counters = RetryCounters()
-        for _ in range(max_steps):
+        for step in range(max_steps):
             if self._stop_if_cancelled(record_memory=record_memory):
                 return None
             if not self._take_hook_feedback(record_memory=record_memory):
                 return None
             self._tell_what_ended()
-            self._refresh_tools()
+            self.refresh_tools(new_turn=step == 0)
             reminders = self._ephemeral_reminders()
             try:
                 response, usage_record = self._run_turn(reminders)

@@ -166,6 +166,7 @@ class ToolDispatchService:
         # Set for a side conversation: whether something else works in the directory right now.
         self.works_beside: Callable[[], bool] = lambda: False
         self.on_tool_output = on_tool_output
+        self._allow_background_tasks = allow_background_tasks
         self.lifecycle = lifecycle
         self.runtime = ToolRuntime(
             capabilities=self.capabilities,
@@ -190,6 +191,9 @@ class ToolDispatchService:
         """Serve another tool list from the next batch on. Call it between batches only."""
         self.tool_registry = {tool.name: tool for tool in tools}
         self.capability_snapshot = snapshot
+        self.runtime = replace(
+            self.runtime, allow_background_tasks=self._allow_background_tasks and snapshot.profile.allow_background_tasks,
+        )
 
     def bind_run(
         self,

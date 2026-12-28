@@ -6,6 +6,8 @@ import type { ExecutionMode, FileReference, ReasoningEffort } from "../types";
 /** Choices made on the new-session screen; `model` and `effort` stay unset until someone picks one. */
 export type DraftPolicy = {
   interaction_mode: string; permission_mode: string; model?: string; effort?: ReasoningEffort;
+  /** The blocks of the next session only. */
+  blocks?: string[];
 };
 /** Where the composer keeps its text until the project is known. */
 export const LOCAL_DRAFT = "draft:local";

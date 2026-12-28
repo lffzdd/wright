@@ -8,6 +8,7 @@
 
 - [快速开始](getting-started.md)
 - [模型与厂商](models.md)
+- [选择 Agent 有哪些能力](blocks.md)
 - [配置参考](configuration.md)
 
 ## 在项目中工作

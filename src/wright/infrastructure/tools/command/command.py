@@ -115,6 +115,25 @@ def _for_model(data: dict[str, Any], created: Sequence[str] = ()) -> dict[str, A
     return shown
 
 
+_IN_BACKGROUND = (
+    "Long-running commands auto-background after timeout and return a command_id; for a subagent or a "
+    "scheduled job, which have no background, they are stopped instead. "
+    "To start a server that others should reach, such as a development server, name the ports it listens on in "
+    "ports. The command then runs in the background, the call returns once the server answers, and its page can be "
+    "opened with browser_open and its port reached by later commands. Tests that start their own servers need no ports. "
+    "What a command starts with & and leaves running goes on in the background too. "
+    "Set run_in_background=true to background immediately and return a command_id. "
+    "You are told when a background command ends, with its output, both while you work and after your reply, "
+    "so do not poll it: go on with other work, or end your turn. "
+    "Use shell_output to look at it before that, or with timeout when you can do nothing else until it ends, and shell_kill to stop it. "
+    "Of a large output you get the beginning and the end; find lines in the rest with "
+    "shell_output(pattern=...) instead of running the command again."
+)
+_IN_FOREGROUND = (
+    "A command that runs past its timeout is stopped, and so is what it leaves running with &. "
+    "Of a large output you get the beginning and the end; pass it through grep, head or tail to see a part."
+)
+
 execute_command_tool = Tool(
     name="shell",
     roles=ALL_ROLES,
@@ -134,19 +153,7 @@ execute_command_tool = Tool(
         "outside_sandbox=true from the start: the user is asked, and it runs as if they had typed it. "
         "The working directory persists across calls (cd works) and is returned as cwd "
         "on every result — do not cd into the directory you are already in. "
-        "Put temporary files in the session's temporary folder; $TMPDIR points to it in the sandbox and its files stay across calls. "
-        "Long-running commands auto-background after timeout and return a command_id; for a subagent or a "
-        "scheduled job, which have no background, they are stopped instead. "
-        "To start a server that others should reach, such as a development server, name the ports it listens on in "
-        "ports. The command then runs in the background, the call returns once the server answers, and its page can be "
-        "opened with browser_open and its port reached by later commands. Tests that start their own servers need no ports. "
-        "What a command starts with & and leaves running goes on in the background too. "
-        "Set run_in_background=true to background immediately and return a command_id. "
-        "You are told when a background command ends, with its output, both while you work and after your reply, "
-        "so do not poll it: go on with other work, or end your turn. "
-        "Use shell_output to look at it before that, or with timeout when you can do nothing else until it ends, and shell_kill to stop it. "
-        "Of a large output you get the beginning and the end; find lines in the rest with "
-        "shell_output(pattern=...) instead of running the command again."
+        "Put temporary files in the session's temporary folder; $TMPDIR points to it in the sandbox and its files stay across calls. " + _IN_BACKGROUND
     ),
     parameters={
         "type": "object",
@@ -206,4 +213,23 @@ execute_command_tool = Tool(
     timeout_owner="tool",
 )
 
-__all__ = ["execute_command", "execute_command_tool"]
+
+def foreground_shell_tool(tool: Tool) -> Tool:
+    """The shell for an agent without background commands: it neither offers nor describes them."""
+    properties = {
+        name: schema for name, schema in tool.parameters["properties"].items() if name not in {"ports", "run_in_background"}
+    }
+    properties["timeout"] = {
+        "type": "integer",
+        "description": (
+            f"Seconds after which it is stopped, up to {MAX_TOOL_WAIT_SECONDS} (default: {_ONLY_FOREGROUND_SECONDS}). "
+            "Set it for builds and test suites that take longer"
+        ),
+    }
+    return replace(
+        tool, description=tool.description.replace(_IN_BACKGROUND, _IN_FOREGROUND),
+        parameters={**tool.parameters, "properties": properties},
+    )
+
+
+__all__ = ["execute_command", "execute_command_tool", "foreground_shell_tool"]

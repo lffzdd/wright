@@ -12,6 +12,7 @@ finished.
     uv run python scripts/coding_eval.py               # Wright's own tasks once on GPT-6 Luna
     uv run python scripts/coding_eval.py --set external
     uv run python scripts/coding_eval.py --set frontend,large --jobs 2
+    uv run python scripts/coding_eval.py --set external --blocks minimal
     uv run python scripts/coding_eval.py --tasks archive-fork,tool-duration --runs 3
 
 Results go to ``.wright/evals/coding/``: one JSON file per call of this script,
@@ -267,7 +268,7 @@ def check(task: dict) -> dict:
     return {"id": task["id"], "ok": ok, "fixed": fixed, "failing": failing, "detail": detail}
 
 
-def run(task: dict, model: str, max_steps: int, effort: str, sign_in: SignIn, logs: Path) -> dict:
+def run(task: dict, model: str, max_steps: int, effort: str, blocks: str, sign_in: SignIn, logs: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="wright-coding-", ignore_cleanup_errors=True) as root:
         work, home = Path(root).resolve() / "work", Path(root) / "home"
         prepare(task, work)
@@ -276,7 +277,7 @@ def run(task: dict, model: str, max_steps: int, effort: str, sign_in: SignIn, lo
                if not key.startswith(("WRIGHT_", "OPENAI_", "DEEPSEEK_")) and key != "VIRTUAL_ENV"}
         env["PATH"] = os.pathsep.join(part for part in env["PATH"].split(os.pathsep)
                                       if not part.startswith(str(ROOT)))
-        env.update(WRIGHT_HOME=str(home), WRIGHT_AUTO_TITLE="0", WRIGHT_REASONING_EFFORT=effort,
+        env.update(WRIGHT_HOME=str(home), WRIGHT_AUTO_TITLE="0", WRIGHT_REASONING_EFFORT=effort, WRIGHT_BLOCKS=blocks,
                    # The fixes are public: without this, a run could look them up.
                    WRIGHT_DISABLED_TOOLS="web_search,web_fetch,http_request", WRIGHT_SANDBOX_NETWORK_POLICY="deny",
                    WRIGHT_SANDBOX_LOCAL_SERVERS="1")  # some projects test against servers they start
@@ -316,6 +317,7 @@ def main() -> None:
     parser.add_argument("--model", default="openai/gpt-6-luna")
     parser.add_argument("--max-steps", type=int, default=100)
     parser.add_argument("--effort", default="default", help="reasoning effort: default, low, medium, high or max")
+    parser.add_argument("--blocks", default="all", help="what Wright is put together from: minimal, coding, all or block ids")
     args = parser.parse_args()
     chosen = set(TASKS) if args.set == "all" else set(args.set.split(","))
     if unknown := chosen - set(TASKS):
@@ -340,14 +342,14 @@ def main() -> None:
         RESULTS.mkdir(parents=True, exist_ok=True)
         output, logs = RESULTS / f"{started}.json", RESULTS / started
         logs.mkdir()
-        for row in pool.map(lambda task: run(task, args.model, args.max_steps, args.effort, sign_in, logs), tasks * args.runs):
+        for row in pool.map(lambda task: run(task, args.model, args.max_steps, args.effort, args.blocks, sign_in, logs), tasks * args.runs):
             rows.append(row)
             usage = row.get("usage") or {}
             print(f"{'pass' if row['passed'] else 'FAIL'} {row['id']:<24} {row['status']:<10} "
                   f"steps={row.get('steps', '-')} seconds={round(row.get('seconds') or 0)} "
                   f"tokens={usage.get('total_tokens', '-')}", flush=True)
             head, dirty = _revision()
-            output.write_text(json.dumps({"model": args.model, "effort": args.effort, "revision": head, "dirty": dirty, "rows": rows},
+            output.write_text(json.dumps({"model": args.model, "effort": args.effort, "blocks": args.blocks, "revision": head, "dirty": dirty, "rows": rows},
                                          ensure_ascii=False, indent=1))
     done = [row for row in rows if row.get("steps")]
     print(f"\n{sum(row['passed'] for row in rows)}/{len(rows)} passed")

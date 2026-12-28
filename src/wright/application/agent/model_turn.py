@@ -112,6 +112,9 @@ class ModelTurnRunner:
     def context_limit(self) -> int | None:
         return self.llm.context_limit
 
+    def take_schemas(self) -> None:
+        self.tool_schemas, self._tool_names = encode_tools(self._prompt_manager.visible_schema_tools())
+
     def run(
         self,
         reminders: Sequence[dict] = (),
@@ -124,9 +127,7 @@ class ModelTurnRunner:
         # Schema exposure is snapshotted for this request. Deferred tools are
         # stubs, and neither the interaction mode nor the MCP switches filter
         # it, so the list stays byte-identical for the whole session.
-        self.tool_schemas, self._tool_names = encode_tools(
-            self._prompt_manager.visible_schema_tools(),
-        )
+        self.take_schemas()
         self.ui.on_turn_begin()
 
         built = self._build_turn_view(reminders)

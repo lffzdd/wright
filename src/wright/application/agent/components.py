@@ -24,13 +24,18 @@ class PreparedTools:
     tools: list[Tool]
     schemas: list[dict]
     names: dict[str, str]
+    # Whether the agent uses its long-term memory.
+    memory: bool = True
 
 
 class ToolSource(Protocol):
     """Tools that can change while the agent runs, such as those of MCP servers."""
 
-    def changed(self) -> PreparedTools | None:
-        """The whole new tool list, or None when nothing changed since the last call."""
+    def changed(self, *, new_turn: bool = False) -> PreparedTools | None:
+        """The whole new tool list, or None when nothing changed since the last call.
+
+        ``new_turn``: also take up what may only change between turns.
+        """
         ...
 
     def unavailable(self) -> list[tuple[str, str]]:

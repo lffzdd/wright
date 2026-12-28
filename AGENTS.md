@@ -43,6 +43,7 @@ uv run python scripts/session_eval.py
 
 - 权限、审批、沙箱、Agent 用的浏览器：[docs/architecture/permissions.md](docs/architecture/permissions.md)
 - 运行时设置（settings.json、分层、环境变量覆盖）：[docs/architecture/settings.md](docs/architecture/settings.md)
+- 能力积木（哪些工具和提示词会带上、占用怎么算）：[docs/architecture/blocks.md](docs/architecture/blocks.md)
 - 模型厂商、Key、ChatGPT 登录、模型列表和路由：[docs/architecture/models-and-providers.md](docs/architecture/models-and-providers.md)
 - 工具调用协议：[docs/architecture/native-tool-calling.md](docs/architecture/native-tool-calling.md)
 - 子 Agent 和多 Agent：[docs/architecture/multiagent-control-plane.md](docs/architecture/multiagent-control-plane.md)

@@ -1,0 +1,129 @@
+import { useEffect, useRef, useState } from "react";
+import { fixedTokens, PRESETS, presetBlocks, presetOf, sameSet, savedName } from "../../../../blocks";
+import { useT } from "../../../../i18n";
+import type { BlocksView } from "../../../../types";
+import { promptDialog } from "../../../ui/dialogs";
+import { Icon } from "../../../ui/Icon";
+import { MenuButton, type MenuEntry } from "../../../ui/Menu";
+import { SegmentedControl } from "../../../ui/SegmentedControl";
+import type { Entry, SectionContext, SectionId } from "../entries";
+import { BlockBoard } from "./BlockBoard";
+import { BlockCards } from "./BlockCards";
+import { BlockDrawer } from "./BlockDrawer";
+import type { BlocksState } from "./useBlocks";
+import { dropped, useBrickDrag } from "./useBrickDrag";
+
+export function blocksEntries(ctx: SectionContext): Entry[] {
+  const { tr, blocks } = ctx;
+  const names = blocks.view?.blocks.map(({ id }) => `${tr(`web.block.${id}`)} ${tr(`web.block.${id}.hint`)}`) ?? [];
+  if (ctx.searching && !blocks.view) return [];
+  return [{
+    id: "tools.blocks", terms: [tr("web.settings.section.blocks"), "token", ...names].join(" "),
+    node: <BlocksSection blocks={blocks} openSection={ctx.openSection} />,
+  }];
+}
+
+/** How long the drop of a brick shows. */
+const LANDING_MS = 260;
+
+function BlocksSection({ blocks, openSection }: {
+  blocks: BlocksState; openSection: (section: SectionId) => void;
+}) {
+  const tr = useT();
+  const board = useRef<HTMLDivElement>(null);
+  const [lit, setLit] = useState("");
+  const [fresh, setFresh] = useState("");
+  const [opened, setOpened] = useState("");
+  useEffect(() => {
+    if (!fresh) return undefined;
+    const timer = window.setTimeout(() => setFresh(""), LANDING_MS);
+    return () => window.clearTimeout(timer);
+  }, [fresh]);
+  const on = blocks.view?.on ?? [];
+  const { drag, begin } = useBrickDrag(board, (done) => {
+    const next = dropped(on, done);
+    if (done.at !== null) setFresh(done.id);
+    if (next.join() !== on.join()) void blocks.choose(next);
+  });
+  const { view } = blocks;
+  if (!view) {
+    return <p className="hint settings-gated" role={blocks.error ? "alert" : "status"}>
+      {blocks.error || tr("web.panel.loading")}</p>;
+  }
+
+  const disabled = Boolean(view.locked);
+  const toggle = (id: string, add: boolean) => {
+    if (add) setFresh(id);
+    void blocks.choose(add ? [...on, id] : on.filter((item) => item !== id));
+  };
+  return <div className="blocks">
+    <div className="blocks-top">
+      <BlocksTotal view={view} next={drag ? dropped(on, drag) : on} />
+      <BlockBoard ref={board} view={view} on={on} drag={drag} fresh={fresh} disabled={disabled} onGrab={begin}
+        onOpen={setOpened} onRemove={(id) => toggle(id, false)} onPoint={setLit} />
+    </div>
+    <p className="blocks-legend hint"><span>{disabled ? tr("web.blocks.locked", { name: view.locked ?? "" }) : tr("web.blocks.how")}</span>
+      <span>{tr("web.blocks.stud")}</span></p>
+    <BlockCards view={view} on={on} lit={lit} disabled={disabled} onToggle={toggle} onOpen={setOpened} onGrab={begin}
+      openSection={openSection} />
+    {opened && <BlockDrawer id={opened} view={view} onClose={() => setOpened("")} openSection={openSection} />}
+  </div>;
+}
+
+/** What every request holds with the set as it would be if the brick were let go now. */
+function BlocksTotal({ view, next }: { view: BlocksView; next: string[] }) {
+  const tr = useT();
+  const total = fixedTokens(view, next);
+  const difference = total - fixedTokens(view);
+  return <div className="blocks-total" aria-live="polite" aria-atomic="true">
+    <strong>{tr("web.blocks.total", { count: total.toLocaleString() })}</strong>
+    <span>{tr("web.blocks.every_request")}</span>
+    {difference !== 0 && <span className="blocks-difference">
+      {difference > 0 ? "+" : "−"}{Math.abs(difference).toLocaleString()}</span>}
+  </div>;
+}
+
+/** Beside the title of the section: the ready-made sets, and what else can be done with a set. */
+export function BlockSets({ blocks, hasProject }: { blocks: BlocksState; hasProject: boolean }) {
+  const { view } = blocks;
+  return view && <SetsOf blocks={blocks} view={view} hasProject={hasProject} disabled={Boolean(view.locked)} />;
+}
+
+function SetsOf({ blocks, view, hasProject, disabled }: {
+  blocks: BlocksState; view: BlocksView; hasProject: boolean; disabled: boolean;
+}) {
+  const tr = useT();
+  const own = savedName(view, view.on);
+  const preset = presetOf(view, view.on);
+  const here = view.source === "project";
+  const keep = async () => {
+    const name = await promptDialog({ title: tr("web.blocks.keep_title"), message: tr("web.blocks.keep_hint"), initial: own });
+    if (name?.trim()) await blocks.keep(name.trim(), view.on);
+  };
+  const saved = view.saved ?? [];
+  const items: MenuEntry[] = [
+    ...saved.map((set) => ({
+      label: set.name, checked: sameSet(set.blocks, view.on), disabled,
+      onSelect: () => { void blocks.choose(set.blocks); },
+    })),
+    ...(saved.length ? ["separator" as const] : []),
+    { label: tr("web.blocks.keep"), icon: <Icon name="plus" size={14} />, onSelect: () => { void keep(); } },
+    ...(own ? [{ label: tr("web.blocks.forget", { name: own }), icon: <Icon name="trash" size={14} />, danger: true,
+      onSelect: () => { void blocks.keep(own, null); } }] : []),
+    ...(hasProject ? ["separator" as const, {
+      label: tr("web.blocks.project_only"), on: here, disabled,
+      onSelect: () => { void (here ? blocks.leaveProject() : blocks.choose(view.on, "project")); },
+    }] : []),
+  ];
+  return <div className="blocks-bar">
+    {here && <span className="tag">{tr("web.blocks.project_only")}</span>}
+    <SegmentedControl ariaLabel={tr("web.blocks.sets")} value={own && !preset ? own : preset} disabled={disabled}
+      onChange={(name) => { void blocks.usePreset(name); }}
+      options={[
+        ...PRESETS.map((name) => ({ value: name as string, label: tr(`web.blocks.preset.${name}`),
+          title: tr("web.blocks.tokens", { count: fixedTokens(view, presetBlocks(view, name)).toLocaleString() }) })),
+        ...(own && !preset ? [{ value: own, label: own }] : []),
+      ]} />
+    <MenuButton label={tr("web.blocks.more")} items={items}><Icon name="dots" size={16} /></MenuButton>
+  </div>;
+}

@@ -70,12 +70,12 @@ def _install(directory: Path, *, description: str, body: str) -> SkillRegistry:
 
 
 def test_production_loader_is_resident_and_first_request_can_load(tmp_path: Path):
-    runtime = (
+    toolset = (
         Path(__file__).resolve().parents[2]
-        / "src/wright/application/composition/runtime.py"
+        / "src/wright/application/composition/toolset.py"
     ).read_text(encoding="utf-8")
-    assert "resident_skill_tools(" in runtime
-    assert "for tool in optional_skill_tools" not in runtime
+    assert "resident_skill_tools(" in toolset
+    assert "for tool in optional_skill_tools" not in toolset
 
     registry = _install(
         tmp_path,

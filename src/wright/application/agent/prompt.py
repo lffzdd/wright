@@ -52,12 +52,12 @@ class AgentPromptManager:
             self._catalog = list(self.skills.list_metas()) if self.skills is not None else []
         return self._catalog
 
-    def skill_loader_exposed(self) -> bool:
-        """True when this session both lists skills and can call load_skill."""
+    def skill_loader_exposed(self, tools: Sequence[Tool] | None = None) -> bool:
+        """True when this session both lists skills and can call load_skill, with ``tools`` or with those it has."""
         if self.skills is None or not self.catalog_snapshot():
             return False
         tool = next(
-            (item for item in self.schema_tools if item.name == SKILL_LOADER_NAME),
+            (item for item in (self.schema_tools if tools is None else tools) if item.name == SKILL_LOADER_NAME),
             None,
         )
         # A deferred loader would never be in the schema list.
@@ -77,9 +77,9 @@ class AgentPromptManager:
             return list(self.schema_tools)
         return [tool for tool in self.schema_tools if tool.name != SKILL_LOADER_NAME]
 
-    def skill_catalog_section(self) -> str:
+    def skill_catalog_section(self, tools: Sequence[Tool] | None = None) -> str:
         """The system prompt's skill section; empty when the loader is not offered."""
-        if not self.skill_loader_exposed():
+        if not self.skill_loader_exposed(tools):
             return ""
         return catalog_section(self.catalog_snapshot())
 

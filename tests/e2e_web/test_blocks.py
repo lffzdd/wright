@@ -1,0 +1,129 @@
+"""The blocks: put on and taken off by hand in the settings, and changed for one conversation at the composer."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from .conftest import ENABLED
+
+pytestmark = pytest.mark.skipif(not ENABLED, reason="set WRIGHT_E2E_WEB=1 to run browser end-to-end tests")
+expect = pytest.importorskip("playwright.sync_api").expect
+
+DONE = [{"content": "Hello.", "finish_reason": "stop"}]
+
+
+def _sent_tools(stack) -> set[str]:
+    """The tools of the last request that had any: a title or a summary has none."""
+    lines = [json.loads(line) for line in (stack.root / "requests.jsonl").read_text().splitlines()]
+    tools = next(line["tools"] for line in reversed(lines) if line.get("tools"))
+    return {tool["function"]["name"] for tool in tools}
+
+
+def _board(page):
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("dialog", name="Settings", exact=True).get_by_role("tab", name="Blocks", exact=True).click()
+    board = page.get_by_role("group", name="What the agent is put together from")
+    expect(board).to_be_visible()
+    return board
+
+
+def _close(page) -> None:
+    page.get_by_role("button", name="Close settings").click()
+
+
+def _drag(page, source, x: float, y: float, *, drop: bool = True) -> None:
+    box = source.bounding_box()
+    page.mouse.move(box["x"] + 60, box["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 70, box["y"] + 30, steps=3)
+    page.mouse.move(x, y, steps=6)
+    if drop:
+        page.mouse.up()
+
+
+def _saved(page) -> None:
+    expect(page.locator(".set-head .set-saved.show")).to_contain_text("Saved")
+
+
+def test_bricks_are_dragged_on_and_off(page):
+    board = _board(page)
+    bricks = board.locator("[data-brick]")
+    page.get_by_role("radio", name="Minimal", exact=True).click()
+    expect(bricks).to_have_count(1)
+    area = board.bounding_box()
+    inside = area["x"] + area["width"] / 2, area["y"] + 50
+    card = page.locator(".block-card").filter(has_text="Task plan")
+    memory = page.locator(".block-card").filter(has_text="Remembers your preferences")
+
+    # Escape puts it back, and leaves the settings open.
+    _drag(page, card, *inside, drop=False)
+    expect(page.locator(".blocks-difference")).to_contain_text("+")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect(bricks).to_have_count(1)
+    expect(board).to_be_visible()
+
+    _drag(page, card, *inside)
+    expect(board.locator("[data-brick=plan]")).to_be_visible()
+    expect(card.get_by_role("switch")).to_be_checked()
+    # A drag is no click: the details stay closed.
+    expect(page.locator(".block-drawer")).to_have_count(0)
+    _drag(page, memory, *inside)
+    expect(bricks).to_have_count(3)
+    # To the front, and the order is kept.
+    first = board.locator("[data-brick=plan]").bounding_box()
+    _drag(page, board.locator("[data-brick=memory]"), first["x"] + 5, first["y"] + 20)
+    expect(bricks.nth(1)).to_have_attribute("data-brick", "memory")
+    _saved(page)
+    page.wait_for_timeout(500)
+    page.reload()
+    board = _board(page)
+    bricks = board.locator("[data-brick]")
+    expect(bricks.nth(1)).to_have_attribute("data-brick", "memory")
+    expect(bricks.nth(2)).to_have_attribute("data-brick", "plan")
+
+    _drag(page, bricks.nth(1), area["x"] + 200, area["y"] + area["height"] + 200)
+    expect(bricks).to_have_count(2)
+    # By keyboard: Enter opens it, Delete takes it off.
+    bricks.nth(1).focus()
+    page.keyboard.press("Enter")
+    expect(page.locator(".block-drawer")).to_be_visible()
+    page.keyboard.press("Escape")
+    bricks.nth(1).focus()
+    page.keyboard.press("Delete")
+    expect(bricks).to_have_count(1)
+    page.wait_for_timeout(500)
+    _close(page)
+
+
+def test_a_conversation_has_a_set_of_its_own(stack, console):
+    page = console.page
+    board = _board(page)
+    page.get_by_role("radio", name="Minimal", exact=True).click()
+    expect(board.locator("[data-brick]")).to_have_count(1)
+    page.wait_for_timeout(500)
+    _close(page)
+
+    # Chosen before the conversation exists, for that one only.
+    console.new_task()
+    page.get_by_role("button", name="Blocks", exact=True).click()
+    page.get_by_role("menuitemcheckbox", name="Task plan").click()
+    page.keyboard.press("Escape")
+    stack.script(DONE)
+    console.send("hello")
+    assert _sent_tools(stack) == {"read", "write", "edit", "shell", "grep", "update_plan"}
+
+    # And in the middle of it, from the next message on.
+    page.get_by_role("button", name="Blocks", exact=True).click()
+    page.get_by_role("menuitemradio", name="Coding").click()
+    page.wait_for_timeout(500)
+    stack.script(DONE)
+    console.send("again")
+    assert {"glob", "shell_output"} <= _sent_tools(stack)
+
+    console.new_task()
+    stack.script(DONE)
+    console.send("another one")
+    assert _sent_tools(stack) == {"read", "write", "edit", "shell", "grep"}

@@ -27,7 +27,7 @@ export function MemorySection({ projectId, options, note = "", openSession }: {
   projectId: string | null;
   options: ReactNode[];
   /** Said above everything else, such as that memory is off. */
-  note?: string;
+  note?: ReactNode;
   openSession?: (id: string) => void;
 }) {
   const tr = useT();

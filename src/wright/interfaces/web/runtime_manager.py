@@ -88,6 +88,12 @@ class RuntimeManager:
     def set_effort(self, session_id: str, effort: str) -> dict[str, Any]:
         return self.get(session_id).set_effort(effort)
 
+    def blocks(self, session_id: str) -> dict[str, Any]:
+        return self.get(session_id).blocks()
+
+    def set_blocks(self, session_id: str, chosen: list[str] | None) -> dict[str, Any]:
+        return self.get(session_id).set_blocks(chosen)
+
     def set_mcp_server(self, session_id: str, name: str, enabled: bool) -> list[dict[str, Any]]:
         return self.get(session_id).set_mcp_server(name, enabled)
 

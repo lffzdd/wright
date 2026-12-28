@@ -3,6 +3,7 @@ import { useState, type CSSProperties } from "react";
 import { CodeWrapContext } from "./components/code/codeWrap";
 import { useT } from "./i18n";
 import { onPhone } from "./transport";
+import { draftComposer } from "./app/draftComposer";
 import { composerConnection, useTabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
 import { consoleSettings, useDocumentStyle } from "./app/consoleSettings";
@@ -33,6 +34,7 @@ import { useWorkspaces } from "./app/useWorkspaces";
 import { hasDraftContent, withFileReference, withRequest } from "./components/composer/draft";
 import type { Ask } from "./components/inspector/branch/BranchBar";
 import { effortOf } from "./components/composer/effort";
+import { SessionBlocksPill } from "./components/composer/BlocksPill";
 import { ComposerBars } from "./components/composer/ComposerBars";
 import { Composer } from "./components/composer/Composer";
 import { CapabilityTopbar } from "./components/panels/CapabilityTopbar";
@@ -242,12 +244,8 @@ export default function App() {
     railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)} effort={drafts.draftPolicy.effort}
     workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
     composer={{
-      sendWithModifier: ui.sendWithModifier, projectId: projectKey() || null, models,
-      currentModel: drafts.draftPolicy.model || defaultModel, modelOverview: settingsView?.models,
-      onManageModels: () => openSettings("models"), onModel: (model) => drafts.chooseDraftPolicy({ model }),
-      onEffort: (effort) => drafts.chooseDraftPolicy({ effort }),
-      interactionMode: drafts.draftPolicy.interaction_mode, permissionMode: drafts.draftPolicy.permission_mode,
-      onPolicy: async (body) => drafts.chooseDraftPolicy(body),
+      ...draftComposer(drafts, projectKey() || null, defaultModel, settingsView, openSettings, fail),
+      sendWithModifier: ui.sendWithModifier, models,
       submit: (commandId, prompt, attachmentIds, documentIds, references, quotes) =>
         actions.beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds, references, quotes),
     }} />;
@@ -340,6 +338,8 @@ export default function App() {
               sendWithModifier={ui.sendWithModifier}
               sessionId={state.session.session_id}
               context={typeof breakdown?.total === "number" && <ContextRing total={breakdown.calibrated_used ?? breakdown.used ?? breakdown.total} limit={breakdown.limit} onClick={() => showInspectorTab("context")} />}
+              blocks={browsing === "live" && <SessionBlocksPill sessionId={state.session.session_id} onError={fail}
+                moment={`${Boolean(running)} ${state.session.interaction_mode}`} onManage={() => openSettings("blocks")} />}
               projectId={projectKey() || null} mcpServers={state.mcp_servers}
               deferUploads={browsing === "preview"}
               connection={composerConnection(state, browsing === "preview")}

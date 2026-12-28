@@ -65,6 +65,7 @@ def new_side_session(main: Session, side_id: str) -> Session:
     side.model_name, side.reasoning_effort = main.model_name, main.reasoning_effort
     side.llm_transport = main.llm_transport
     side.disabled_mcp_servers = list(main.disabled_mcp_servers)
+    side.blocks = None if main.blocks is None else list(main.blocks)
     return side
 
 

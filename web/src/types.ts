@@ -691,6 +691,37 @@ export type FolderListing = {
 
 export type SettingScope = "user" | "project";
 
+export type BlockTool = { name: string; tokens: number };
+/** One block of an agent, and what it adds to every request. */
+export type BlockView = {
+  id: string; group: string; tokens: number; prompt_tokens: number; tools: BlockTool[];
+  /** The setting that also has to be on. */
+  switch: string;
+  /** What has to be set up first; empty when nothing. */
+  needs: "" | "model" | "server" | "setup" | "system";
+  /** The environment variable that decides that setting. */
+  locked?: string;
+  /** Its cost shows only once a session has used it. */
+  unmeasured?: boolean;
+};
+export type BlocksView = {
+  blocks: BlockView[];
+  /** The ones that are on, in the order of the board. */
+  on: string[];
+  preset: string;
+  presets: Record<string, string[]>;
+  basic: { tokens: number; prompt_tokens: number; tools: BlockTool[] };
+  /** Comes along with the first of these blocks. */
+  lookup: { tokens: number; blocks: string[] };
+  project_tokens?: number;
+  /** In the settings: which file decides, and the variable that does so before any file. */
+  source?: string;
+  locked?: string;
+  saved?: Array<{ name: string; blocks: string[] }>;
+  /** In a session: it has a set of its own. */
+  own?: boolean;
+};
+
 /** One typed runtime setting, as GET /settings describes it. */
 export type RuntimeSetting = {
   key: string;

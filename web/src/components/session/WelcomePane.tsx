@@ -48,7 +48,7 @@ export function WelcomePane({
   effort?: ReasoningEffort;
   composer: Pick<ComposerProps,
     "sendWithModifier" | "projectId" | "models" | "currentModel" | "modelOverview" | "onModel" | "onEffort" | "onManageModels"
-    | "interactionMode" | "permissionMode" | "onPolicy" | "submit">;
+    | "interactionMode" | "permissionMode" | "onPolicy" | "submit" | "blocks">;
 }) {
   const tr = useT();
   const chosen = composer.currentModel;

@@ -21,6 +21,7 @@
 @import "./styles/inspector/permissions.css";
 @import "./styles/pages.css";
 @import "./styles/memory.css";
+@import "./styles/blocks.css";
 @import "./styles/settings.css";
 @import "./styles/terminal.css";
 @import "./styles/overlays.css";

@@ -1,0 +1,77 @@
+/* The blocks an agent is put together from: base plate, bricks, cards, and the switch at the composer. */
+:is(.brick, .brick-slot, .block-card, .block-head) { --tone: var(--text-2); --wash: var(--bg-card); }
+:is(.brick, .brick-slot, .block-card, .block-head)[data-group="code"] { --tone: var(--tint-blue); --wash: var(--wash-blue); }
+:is(.brick, .brick-slot, .block-card, .block-head)[data-group="knowledge"] { --tone: var(--tint-violet); --wash: var(--wash-violet); }
+:is(.brick, .brick-slot, .block-card, .block-head)[data-group="teamwork"] { --tone: var(--tint-orange); --wash: var(--wash-orange); }
+:is(.brick, .brick-slot, .block-card, .block-head)[data-group="online"] { --tone: var(--tint-green); --wash: var(--wash-green); }
+
+/* The plate stays in view, so a card from further down can be dropped on it. */
+.blocks-bar { display: flex; align-items: center; gap: 6px; }
+.blocks-top { padding: 0 0 6px; background: var(--bg-elev); }
+@media (min-height: 640px) and (min-width: 721px) { .blocks-top { position: sticky; top: -5px; z-index: 2; margin-top: -17px; padding-top: 17px; } }
+.blocks-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.blocks-total strong { color: var(--text); font-size: 20px; font-weight: 500; line-height: 1.5; }
+.blocks-difference { margin-left: auto; font-size: var(--text-sm); }
+.brick-board {
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: 14px 5px; min-height: 190px; margin-top: 10px; padding: 20px 14px 14px;
+  border: 1.5px solid transparent; border-radius: 10px; background: var(--bg-sub); transition: border-color .15s;
+}
+.brick-board.over { border-color: var(--accent); }
+.brick, .brick-slot { width: max(104px, calc(var(--studs) * 14px + 12px)); max-width: 100%; height: 46px; border-radius: 5px; }
+.brick {
+  position: relative; display: flex; align-items: center; gap: 6px; min-width: max-content; padding: 0 10px;
+  border: 1px solid var(--tone); background: linear-gradient(var(--wash), var(--wash)), var(--bg-card); color: var(--tone);
+  font: 400 13px var(--font-sans); white-space: nowrap; touch-action: none; user-select: none; cursor: grab;
+}
+.brick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.brick svg { flex: none; }
+.brick.locked { cursor: pointer; }
+.brick-studs { position: absolute; top: -7px; right: 7px; left: 6px; display: flex; gap: 4px; height: 6px; overflow: hidden; }
+.brick-studs i { flex: none; width: 10px; border-radius: 2px 2px 0 0; background: var(--tone); }
+.brick-slot { border: 1.5px dashed var(--tone); }
+.brick-ghost {
+  position: fixed; z-index: var(--z-toast); left: var(--drag-x); top: var(--drag-y); pointer-events: none;
+  transform: translate(-30px, -24px) rotate(-3deg);
+}
+body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-select: none; }
+@media (prefers-reduced-motion: no-preference) { .brick.fresh { animation: brick-land .22s ease-out; } }
+@keyframes brick-land { 0% { transform: translateY(-9px); } 70% { transform: translateY(2px); } 100% { transform: none; } }
+.blocks-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; margin: 0; }
+
+.block-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+.block-card {
+  position: relative; display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 12px;
+  border: 1px solid var(--border-strong); border-radius: 10px; transition: border-color .15s, background .15s;
+}
+.block-card:is(:hover, .lit) { border-color: var(--tone); }
+.block-card.lit { background: var(--wash); }
+.block-tile { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--wash); color: var(--tone); }
+.block-text { flex: 1; min-width: 0; font-size: var(--text-sm); line-height: 1.5; }
+.block-text p { margin: 0; color: var(--text-2); font-size: var(--text-xs); }
+.block-cost { font-variant-numeric: tabular-nums; }
+.block-name { padding: 0; border: 0; background: none; color: var(--text); font: 500 13px/1.5 var(--font-sans); text-align: left; }
+.block-name::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+.block-name:focus-visible { outline: none; }
+.block-name:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -1px; }
+.block-card.loose .block-name { cursor: grab; }
+.block-side { position: relative; z-index: 1; flex: none; }
+.settings .block-side .sbtn { height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
+.block-drawer > .drawer-head > .listing-head { flex: 1; }
+.block-drawer h3 { margin: 4px 0 -12px; font-size: var(--text-sm); font-weight: 600; }
+.block-parts { margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); }
+.block-parts li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.block-parts li > :last-child { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.blocks-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+.composer .cbar > .select-blocks { flex: none; }
+/* With little room the size says enough, and on a phone the button alone. */
+@container conversation (max-width: 800px) { .composer .cbar > .select-blocks :is(.select-value, .select-caret) { display: none; } }
+@container conversation (max-width: 480px) {
+  .composer .cbar > .select-blocks { width: 30px; padding: 0; justify-content: center; }
+  .composer .cbar > .select-blocks .select-suffix { display: none; }
+}
+/* The smallest page has no room left; the settings have the same choice. */
+@container conversation (max-width: 340px) { .composer .cbar > .select-blocks { display: none; } }
+.composer .cbar > .select-blocks .select-suffix { font-variant-numeric: tabular-nums; }
+.blocks-cost { color: var(--text-3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.blocks-note { margin: 0; padding: 8px 10px; color: var(--text-2); font-size: var(--text-xs); line-height: 1.5; }
