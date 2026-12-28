@@ -281,6 +281,8 @@ def test_closing_during_a_call_and_while_connecting_does_not_wait_for_them(tmp_p
     log = tmp_path / "log"
     manager = McpManager([local(env={"MCP_TEST_LOG": str(log)}), local("late", "--delay", "30", env={"MCP_TEST_LOG": str(log)})])
     manager.start(wait=2)
+    # A busy machine may need longer than that to start the first server.
+    assert until(lambda: "mcp__s__slow" in {tool.name for tool in manager.tools()}, 30)
     results: list = []
     thread = threading.Thread(target=lambda: results.append(call(manager, "s__slow", {"seconds": 30})))
     thread.start()
