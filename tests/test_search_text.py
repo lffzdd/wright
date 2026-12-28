@@ -30,19 +30,19 @@ def _seen(result):
 
 def test_the_path_of_a_match_is_written_once(runtime):
     result = grep_files(r"\bos\b", path="src/a.py", runtime=runtime)
-    assert _seen(result)["matches"] == "src/a.py\n1: import os\n4:     return os.name, os.sep"
+    assert _seen(result)["matches"] == "src/a.py\n1:import os\n4:    return os.name, os.sep"
     assert [(item["line"], item["column"]) for item in result.data["matches"]] == [(1, 8), (4, 12), (4, 21)]
 
 
 def test_lines_around_a_match_are_marked_and_are_no_matches(runtime):
     result = grep_files("return", context=1, runtime=runtime)
-    assert _seen(result)["matches"] == "src/a.py\n3- def load():\n4:     return os.name, os.sep\n5- "
+    assert _seen(result)["matches"] == "src/a.py\n3-def load():\n4:    return os.name, os.sep\n5-"
     assert len(result.data["matches"]) == 1
 
 
 def test_the_last_match_allowed_keeps_the_lines_after_it(runtime):
     result = grep_files("import|x = 1", path="src/a.py", context=1, max_results=1, runtime=runtime)
-    assert _seen(result)["matches"] == "src/a.py\n1: import os\n2- "
+    assert _seen(result)["matches"] == "src/a.py\n1:import os\n2-"
     assert result.data["truncated"] and "first 1 match" in result.data["note"]
 
 
