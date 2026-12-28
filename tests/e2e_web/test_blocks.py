@@ -86,16 +86,44 @@ def test_bricks_are_dragged_on_and_off(page):
 
     _drag(page, bricks.nth(1), area["x"] + 200, area["y"] + area["height"] + 200)
     expect(bricks).to_have_count(2)
-    # By keyboard: Enter opens it, Delete takes it off.
+    # By keyboard: Enter finds its card, Delete takes it off.
     bricks.nth(1).focus()
     page.keyboard.press("Enter")
-    expect(page.locator(".block-drawer")).to_be_visible()
-    page.keyboard.press("Escape")
+    expect(page.locator(".block-card.lit")).to_contain_text("Task plan")
     bricks.nth(1).focus()
     page.keyboard.press("Delete")
     expect(bricks).to_have_count(1)
     page.wait_for_timeout(500)
     _close(page)
+
+
+def test_a_part_of_the_bar_finds_its_brick_and_card(page):
+    board = _board(page)
+    page.get_by_role("radio", name="Everything", exact=True).click()
+    part = page.locator("[data-share=schedule]")
+    card = page.locator("#block-card-schedule")
+    part.click()
+    page.mouse.move(5, 5)
+    expect(part).to_have_attribute("aria-pressed", "true")
+    expect(board.locator("[data-brick=schedule]")).to_contain_class("lit")
+    expect(card).to_contain_class("lit")
+    # It was further down, and comes to stand below what is pinned.
+    expect(card).to_be_in_viewport(ratio=1)
+    page.wait_for_timeout(600)
+    assert card.bounding_box()["y"] >= board.bounding_box()["y"] + board.bounding_box()["height"]
+    part.click()
+    page.mouse.move(5, 5)
+    expect(page.locator(".block-card.lit")).to_have_count(0)
+
+    # The details have the switch too.
+    card.get_by_role("button", name="Schedules").click()
+    drawer = page.locator(".block-drawer")
+    drawer.get_by_role("switch").click()
+    expect(drawer).to_contain_text("Off")
+    expect(board.locator("[data-brick=schedule]")).to_have_count(0)
+    expect(part).to_have_count(0)
+    page.keyboard.press("Escape")
+    _saved(page)
 
 
 def test_a_conversation_has_a_set_of_its_own(stack, console):

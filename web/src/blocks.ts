@@ -1,19 +1,33 @@
 import type { BlocksView, BlockView } from "./types";
 
-/** One stud of a brick, in tokens. */
-export const STUD_TOKENS = 200;
 export const PRESETS = ["minimal", "coding", "all"] as const;
 
-export function studs(tokens: number): number {
-  return Math.max(1, Math.round(tokens / STUD_TOKENS));
+/** The kinds of blocks, in the order of the bar. */
+export const GROUPS = ["basic", "knowledge", "teamwork", "online", "code"] as const;
+/** The tools for looking up rarely used ones. They come along with the first block that has any. */
+export const LOOKUP = "lookup";
+
+export type Share = { id: string; group: string; tokens: number };
+
+/** What the total is made of, kind by kind and the largest first. */
+export function shares(view: BlocksView, on: readonly string[] = view.on): Share[] {
+  const all: Share[] = [
+    { id: "basic", group: "basic", tokens: view.basic.tokens },
+    { id: "project", group: "basic", tokens: view.project_tokens ?? 0 },
+    { id: LOOKUP, group: "basic", tokens: lookupTokens(view, on) },
+    ...view.blocks.filter(({ id }) => on.includes(id)),
+  ];
+  return GROUPS.flatMap((group) => all.filter((share) => share.group === group && share.tokens > 0)
+    .sort((left, right) => right.tokens - left.tokens));
+}
+
+function lookupTokens(view: BlocksView, on: readonly string[]): number {
+  return view.lookup.blocks.some((id) => on.includes(id)) ? view.lookup.tokens : 0;
 }
 
 /** What every request holds before anything is said, with these blocks on. */
 export function fixedTokens(view: BlocksView, on: readonly string[] = view.on): number {
-  const chosen = new Set(on);
-  const blocks = view.blocks.filter(({ id }) => chosen.has(id)).reduce((sum, { tokens }) => sum + tokens, 0);
-  const lookup = view.lookup.blocks.some((id) => chosen.has(id)) ? view.lookup.tokens : 0;
-  return view.basic.tokens + (view.project_tokens ?? 0) + lookup + blocks;
+  return shares(view, on).reduce((sum, { tokens }) => sum + tokens, 0);
 }
 
 /** What cannot be on now makes no difference to which preset this is. */

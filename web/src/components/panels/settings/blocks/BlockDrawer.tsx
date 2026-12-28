@@ -1,5 +1,6 @@
 import { useT } from "../../../../i18n";
 import type { BlocksView } from "../../../../types";
+import { Switch } from "../../capability";
 import { Drawer } from "../../../ui/Drawer";
 import { Icon } from "../../../ui/Icon";
 import type { SectionId } from "../entries";
@@ -7,8 +8,9 @@ import { BlockIcon } from "./BlockIcon";
 import { SETUP_SECTION } from "./setup";
 
 /** One block up close: its tools, and what each part of it costs. */
-export function BlockDrawer({ id, view, onClose, openSection }: {
-  id: string; view: BlocksView; onClose: () => void; openSection: (section: SectionId) => void;
+export function BlockDrawer({ id, view, on, disabled, onToggle, onClose, openSection }: {
+  id: string; view: BlocksView; on: boolean; disabled: boolean; onToggle: (id: string, on: boolean) => void;
+  onClose: () => void; openSection: (section: SectionId) => void;
 }) {
   const tr = useT();
   const block = view.blocks.find((item) => item.id === id);
@@ -21,9 +23,14 @@ export function BlockDrawer({ id, view, onClose, openSection }: {
     <div className="listing-who"><h2>{name}</h2>
       <span className="hint">{tr("web.blocks.tokens", { count: tokens.toLocaleString() })}</span></div>
   </div>;
-  const footer = section && <button type="button" className="button" onClick={() => { onClose(); openSection(section); }}>
+  const settings = section && <button type="button" className="button" onClick={() => { onClose(); openSection(section); }}>
     {tr("web.blocks.open_settings", { name: tr(`web.settings.section.${section}`) })}<Icon name="chevron" size={13} />
   </button>;
+  const choice = block && !block.needs && <span className="block-choice">
+    <Switch label={name} checked={on} disabled={disabled || Boolean(block.locked)}
+      onChange={(next) => onToggle(id, next)} />
+    {tr(on ? "web.blocks.on" : "web.blocks.off")}</span>;
+  const footer = (choice || settings) && <>{choice}{settings}</>;
   return <Drawer title={name} head={head} onClose={onClose} className="block-drawer" footer={footer || undefined}>
     <p>{tr(`web.block.${id}.about`)}</p>
     <h3>{tr("web.blocks.inside")}</h3>

@@ -23,7 +23,7 @@ function placeAt(board: HTMLElement, id: string, x: number, y: number): number |
     .filter((brick) => brick.dataset.brick !== id);
   const next = others.findIndex((brick) => {
     const box = brick.getBoundingClientRect();
-    return y < box.top - MARGIN || (y < box.bottom + MARGIN / 2 && x < box.left + box.width / 2);
+    return y < box.top || (y < box.bottom + MARGIN / 2 && x < box.left + box.width / 2);
   });
   return next < 0 ? others.length : next;
 }
