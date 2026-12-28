@@ -79,7 +79,7 @@ class TerminalHome:
             if self.lost:
                 return
             time.sleep(0.05)
-        if not self._left.is_set():
+        if not self._left.is_set() and not self.lost:
             os._exit(137)
 
     def unwound(self) -> None:

@@ -17,6 +17,7 @@ from ...application.session_runtime.events import (
     notice_display,
 )
 from ...application.workspace.references import shown_words
+from ...core.logger import get_logger
 from ...domain.model.tool import ToolCall, ToolResult
 from ..i18n import failure_text, format_issues, present, queue_text, t
 from .activity import wake_text
@@ -24,6 +25,8 @@ from .agents import AgentProgress
 from .contracts import TURN_FAILED, Renderer, is_own_command
 from .goal import goal_change
 from .tool import call_line
+
+logger = get_logger(__name__)
 
 
 class RendererEventSubscriber:
@@ -56,8 +59,13 @@ class RendererEventSubscriber:
 
     def __call__(self, event: UiEventEnvelope) -> None:
         with self._gate:
-            if not self._stopped:
+            if self._stopped:
+                return
+            try:
                 self._project(event)
+            except OSError:
+                # A window that was closed takes nothing any more. That must not end the turn it showed.
+                logger.debug("an event could not be drawn", exc_info=True)
 
     def _project(self, event: UiEventEnvelope) -> None:
         payload = event.payload
