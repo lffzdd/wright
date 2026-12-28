@@ -7,6 +7,7 @@ import io
 import os
 import sys
 import threading
+import time
 import wave
 from types import SimpleNamespace
 
@@ -300,6 +301,9 @@ def test_linux_without_portaudio_records_with_arecord(tmp_path, monkeypatch):
     program.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
     recording = microphone.open_microphone({})
+    deadline = time.monotonic() + 10
+    while not recording.seconds and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert samples(recording.stop()) == b"abcd"
 
     program.write_text("#!/bin/sh\nexit 1\n")
