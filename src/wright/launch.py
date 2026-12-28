@@ -18,8 +18,17 @@ from .core.true_paths import resolved
 from .interfaces.cli.args import runtime_config_from_args
 from .interfaces.i18n import t
 
+# The desktop app asks for a folder then. The home folder is no project: looking through it takes minutes.
+NO_PROJECT_YET = 3
+
 
 def launch(args: argparse.Namespace) -> None:
+    if args.desktop and args.workspace is None:
+        from .interfaces.background.resident import last_project
+
+        args.workspace = last_project()
+        if args.workspace is None:
+            raise SystemExit(NO_PROJECT_YET)
     workspace = resolved(args.workspace or Path.cwd())
     load_env(workspace)
     leave_own_environment(os.environ, workspace)
