@@ -142,6 +142,15 @@
 - 什么时候做：正式对外发布时。上架后扩展 ID 会变，要一起改 `extension_setup.py` 的 `EXTENSION_ID`
 - 相关：`src/wright/infrastructure/browser/extension/`、`docs/architecture/permissions.md`（“用户自己的浏览器”）
 
+## 用手机访问
+
+### 真手机和真服务器还没走过
+
+- 现状：配对、发消息、审批、断线重连和撤销在本机用 Chromium 和 WebKit 走通，通知只用 Chromium 模拟推送。`deploy/relay` 没有在真服务器上跑过。
+- 为什么没做：要一台服务器、一个域名和一部手机；iPhone 模拟器要先装好 Xcode。
+- 什么时候做：有域名和服务器时。用流量走一遍同样的流程，确认锁屏通知，并确认添加到主屏幕时 iOS 保留了地址里 `#` 后面的部分（不保留时要在主屏幕上的页面里粘贴地址）。
+- 相关：`docs/architecture/phone-access.md`
+
 ## 后台运行
 
 ### Windows 上关掉窗口仍会中断工作

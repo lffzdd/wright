@@ -53,6 +53,7 @@ Open **View model requests** under the reply to check which files the model saw.
 | `wright -p "…"` | [One task](docs/scripting.md), then exit. Also as a [GitHub Action](docs/github-action.md) |
 | `wright --ui acp` | [Inside an editor](docs/editors.md) such as Zed |
 | `wright --bg "TASK"` | A task that [goes on without a terminal](docs/background.md) |
+| `wright remote pair` | [Your phone](docs/phone.md), through a relay of your own |
 | `wright --ui headless` | [Scheduled tasks](docs/schedules.md) without a UI |
 
 ## Long-term memory
