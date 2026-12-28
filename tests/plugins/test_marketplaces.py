@@ -206,6 +206,38 @@ def test_a_list_says_what_is_in_its_plugins(client, market, make, commit, tmp_pa
     assert _named(client)["plugins"][1]["parts"] is None
 
 
+@pytest.mark.parametrize("before", ["listed", "opened"])
+def test_a_plugin_that_was_looked_at_opens_without_a_download(client, market, tmp_path, before):
+    source = market()
+    client.post(MARKETS, json={"source": source})
+    preview = lambda: client.post(f"{URL}/preview", json={"source": source, "name": "outside"})  # noqa: E731
+    if before == "listed":
+        assert _look(client, "outside")["outside"]
+    else:
+        assert preview().status_code == 200
+    away = (tmp_path / "sources" / "outside").rename(tmp_path / "away")
+    seen = preview().json()["plugin"]
+    assert seen["about"] == {"outside:notes": "Write release notes"}
+    # Installing it does not rely on what was kept.
+    assert client.post(URL, json={"source": source, "name": "outside"}).status_code == 400
+    away.rename(tmp_path / "sources" / "outside")
+    # The list changed, so the plugin may have.
+    market(description="again")
+    client.post(f"{MARKETS}/team/refresh")
+    (tmp_path / "sources" / "outside").rename(tmp_path / "away")
+    assert preview().status_code == 400
+
+
+def test_a_language_server_is_looked_for_each_time(client, market, make, commit, tmp_path, monkeypatch):
+    commit(make("outside", **{".lsp.json": {"x": {"command": "x-server", "extensionToLanguage": {".x": "x"}}}}))
+    source = market()
+    client.post(MARKETS, json={"source": source})
+    preview = lambda: client.post(f"{URL}/preview", json={"source": source, "name": "outside"}).json()["plugin"]["problems"]  # noqa: E731
+    assert "x-server is not installed" in preview()[0]
+    monkeypatch.setattr("wright.application.composition.plugins.shutil.which", lambda name: name)
+    assert preview() == []
+
+
 def test_a_plugin_without_an_author_shows_whose_repository_it_is(client, market):
     client.post(MARKETS, json={"source": market(plugins=[
         {"name": "away", "source": {"source": "github", "repo": "ann/away"}}, {"name": "inside", "source": "./plugins/inside"}])})

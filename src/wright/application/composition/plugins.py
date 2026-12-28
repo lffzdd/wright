@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ... import __version__
 from ...common.errors import coded, error_display
 from ...core.variables import expand
 from ...domain.model.lifecycle import LifecycleConfigError
@@ -101,12 +102,38 @@ class PluginService:
             raise
 
     def preview(self, source: str, name: str = "") -> dict[str, Any]:
-        """What a plugin would bring. The files that say so are downloaded and read, then thrown away."""
-        candidate = self._store.fetch(*self._listed(source, name), look=True)
+        """What a plugin would bring. The files that say so are downloaded and read, then thrown away.
+
+        What was read is kept until the list says that the plugin changed. Installing always downloads it again.
+        """
+        source, name = self._listed(source, name)
+        if (known := self._known_view(source, name)) is not None:
+            return known
+        candidate = self._store.fetch(source, name, look=True)
         try:
-            return _view(candidate.plugin, candidate.contents, programs(candidate.plugin, candidate.contents))
+            view = _view(candidate.plugin, candidate.contents, programs(candidate.plugin, candidate.contents))
+            market, stamp = self._listing_stamp(source, name)
+            if market is not None and stamp:
+                self._store.marketplaces.keep_parts(market, {name: _found(candidate, stamp)})
+            return view
         finally:
             self._store.discard(candidate)
+
+    def _listing_stamp(self, source: str, name: str) -> tuple[Marketplace | None, str]:
+        """The list a plugin is in, as it is on this computer, and the state of the plugin in it."""
+        market = self._store.marketplaces.checkout(source, float("inf")) if name else None
+        if market is None:
+            return None, ""
+        entry = next((entry for entry in self._store.marketplaces.entries(market) if entry["name"] == name), None)
+        return market, _stamp(market, entry) if entry is not None else ""
+
+    def _known_view(self, source: str, name: str) -> dict[str, Any] | None:
+        market, stamp = self._listing_stamp(source, name)
+        row = self._store.marketplaces.known_parts(market).get(name) if market is not None and stamp else None
+        # Another version of Wright may be able to use more of it.
+        if not isinstance(row, dict) or row.get("stamp") != stamp or row.get("wright") != __version__:
+            return None
+        return row["view"] if isinstance(row.get("view"), dict) else None
 
     def install(self, source: str, name: str = "", agreed: Collection[str] = (), seen: bool = True) -> dict[str, Any]:
         """Install a plugin for a page. The answer may be a question first: which one, or whether its programs may run.
@@ -213,23 +240,22 @@ class PluginService:
         market = self._store.marketplaces.get(market_name)
         entries = {entry["name"]: entry for entry in self._store.marketplaces.entries(market) if entry["name"] in names}
 
-        def look(entry: Mapping[str, Any]) -> dict[str, int] | None:
+        def look(entry: Mapping[str, Any]) -> dict[str, Any] | None:
+            stamp = _stamp(market, entry)
             try:
                 candidate = self._store.fetch(market.source, entry["name"], look=True, list_age=float("inf"))
             except PluginError as exc:
                 # Read, and there is nothing in it for Wright.
-                return {} if error_display(exc)[0] == "error.plugin_empty" else None
+                return {"stamp": stamp, "parts": {}} if error_display(exc)[0] == "error.plugin_empty" else None
             try:
-                return _count(candidate)
+                return _found(candidate, stamp)
             finally:
                 self._store.discard(candidate)
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             found = dict(zip(entries, pool.map(look, entries.values()), strict=True))
-        self._store.marketplaces.keep_parts(market, {
-            name: {"stamp": _stamp(market, entries[name]), "parts": parts} for name, parts in found.items() if parts is not None
-        })
-        return found
+        self._store.marketplaces.keep_parts(market, {name: row for name, row in found.items() if row is not None})
+        return {name: None if row is None else row["parts"] for name, row in found.items()}
 
     def _listed(self, source: str, name: str) -> tuple[str, str]:
         """``NAME`` or ``NAME@MARKETPLACE`` as the source of that marketplace and the name in it."""
@@ -316,6 +342,19 @@ def _stamp(market: Marketplace, entry: Mapping[str, Any]) -> str:
     # One that names no commit is looked at again when the list is.
     pinned = isinstance(source, dict) and source.get("sha")
     return hashlib.sha256(json.dumps([entry, "" if pinned else market.commit], sort_keys=True).encode()).hexdigest()[:20]
+
+
+def _found(candidate: Candidate, stamp: str) -> dict[str, Any]:
+    """What is kept about a plugin that was looked at."""
+    row: dict[str, Any] = {"stamp": stamp, "parts": _count(candidate)}
+    # Whether the program of a language server is on this computer can change at any time.
+    if candidate.contents.language_servers:
+        return row
+    try:
+        view = _view(candidate.plugin, candidate.contents, programs(candidate.plugin, candidate.contents))
+    except PluginError:
+        return row
+    return {**row, "wright": __version__, "view": view}
 
 
 def _count(candidate: Candidate) -> dict[str, int]:
