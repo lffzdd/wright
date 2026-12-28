@@ -3,7 +3,7 @@ import type { KnowledgeStatusView } from "../../../types";
 import { HelpTip } from "../../ui/Drawer";
 import { Tag } from "../capability";
 import type { SectionContext } from "./entries";
-import { kindModelEntry } from "./kindModels";
+import { FeatureModel } from "./FeatureModel";
 
 /** Keywords, vectors beside them, and a rerank model after both. */
 export function KnowledgeMethods({ ctx, status }: { ctx: SectionContext; status: KnowledgeStatusView | null }) {
@@ -18,8 +18,7 @@ export function KnowledgeMethods({ ctx, status }: { ctx: SectionContext; status:
         <div className="row-ctl"><Tag>{tr("web.knowledge.always_on")}</Tag></div>
       </div></div>
       {kinds.map((kind) => <div key={kind} className="settings-entry">
-        {kindModelEntry(ctx, `knowledge.${kind}_model`)?.node}
-        {status?.[kind].problem && <p className="settings-problem" role="note">{status[kind].problem}</p>}
+        <FeatureModel ctx={ctx} setting={`knowledge.${kind}_model`} words={`web.knowledge.${kind}`} problem={status?.[kind].problem} />
       </div>)}
     </div>
   </section>;

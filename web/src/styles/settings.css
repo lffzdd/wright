@@ -299,6 +299,10 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .knowledge-foot > .hint { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .knowledge-foot > button { flex: none; font-size: 12.5px; }
 .knowledge-methods > .settings-panel { margin-top: 11px; }
+/* A switch, and under it the model it works with. */
+.feature-model-choice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 12px; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--bg-sub); }
+.feature-model-choice > .hint { flex: 1; min-width: 160px; margin: 0; font-size: 12.5px; }
+.feature-model > .role-warn { margin: 0 0 12px; }
 .knowledge-try form { display: flex; gap: 8px; margin-top: 11px; }
 .settings .knowledge-try input { flex: 1; min-width: 0; }
 .knowledge-files > .search-box { margin-bottom: 12px; }

@@ -149,7 +149,7 @@ it("shows what is remembered in the memory section, and keeps it there while mem
   expect(screen.queryByRole("tab", { name: "Options" })).toBeNull();
 });
 
-it("offers no model for finding memories by meaning at first, and says who gets the memories before a model is chosen", async () => {
+it("offers recall by meaning off, and says who gets the memories before it is turned on", async () => {
   const view = baseView();
   const models = {
     config: {}, models: [], templates: [],
@@ -160,11 +160,10 @@ it("offers no model for finding memories by meaning at first, and says who gets 
   openSection("Memory");
   fireEvent.click(await screen.findByRole("tab", { name: "Options" }));
 
-  const picker = await screen.findByRole("button", { name: "Memory embedding model" });
-  expect(picker.textContent).toBe("Not used");
-  expect(screen.getByText(/sensitive facts never are/)).toBeTruthy();
-  fireEvent.click(picker);
-  fireEvent.click(await screen.findByRole("menuitemradio", { name: /BAAI\/bge-m3/ }));
+  const recall = await screen.findByRole("switch", { name: "Recall by meaning too" });
+  expect(recall.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByText(/sensitive facts never do/)).toBeTruthy();
+  fireEvent.click(recall);
   await waitFor(() => expect(calls.some((call) => (
     JSON.stringify(call.body ?? {}).includes('"sf/BAAI/bge-m3"')
   ))).toBe(true));

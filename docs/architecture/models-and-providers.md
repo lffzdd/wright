@@ -138,7 +138,7 @@ are left out. SiliconFlow is asked for each kind, since its names do not tell.
 In the web console every setting that takes a model uses `ModelRolePicker`, whatever
 the kind; `kindModels.tsx` holds which settings take which kind. The Assignment tab
 of the Models section lists all of them, and the Knowledge and Memory sections show
-their own again with the same row. A provider's list offers the same choice from the
+their own as a switch with that picker under it (`FeatureModel.tsx`): off is no model. A provider's list offers the same choice from the
 model's side (`UseFor.tsx`).
 
 Once a provider has a fetched model list, Settings and pickers show only the

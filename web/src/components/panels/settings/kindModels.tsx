@@ -1,5 +1,6 @@
 import type { ModelOverview, ProviderStatus } from "../../../types";
 import { promptDialog } from "../../ui/dialogs";
+import type { MenuEntry } from "../../ui/Menu";
 import { present, type Entry, type SectionContext } from "./entries";
 import { ModelRolePicker } from "./ModelRolePicker";
 
@@ -34,29 +35,38 @@ export function otherModelsOf(overview: ModelOverview | undefined, providerId: s
     .filter((ref) => ref.startsWith(prefix)).map((ref) => ({ ref, name: ref.slice(prefix.length), kind })));
 }
 
-/** The row that picks the model of such a setting: the same wherever it is shown. */
-export function kindModelEntry(ctx: SectionContext, key: string, group?: string, note?: string): Entry | null {
-  const { tr, runtime } = ctx;
-  const overview = runtime.view?.models;
-  const kind = kindOf(key);
+/** Those that a setting can take. */
+export const modelsFor = (ctx: SectionContext, key: string) => listedOf(ctx.runtime.view?.models, kindOf(key));
+
+/** Picks the model of such a setting. `optional`: the menu can also choose none. */
+export function KindModelPicker({ ctx, setting, label, value, optional = false, disabled, apply, actions = [] }: {
+  ctx: SectionContext; setting: string; label: string; value: string; optional?: boolean;
+  disabled: boolean; apply: (value: string | null) => void; actions?: MenuEntry[];
+}) {
+  const { tr } = ctx;
+  const overview = ctx.runtime.view?.models;
+  const kind = kindOf(setting);
   const listed = listedOf(overview, kind);
-  const value = String(runtime.item(key)?.value ?? "");
-  const byHand = async (apply: (value: string) => void) => {
+  const byHand = async () => {
     const typed = await promptDialog({
       title: tr("web.models.by_hand"), message: tr("web.models.by_hand_hint", { example: EXAMPLES[kind] }), initial: value,
     });
     if (typed?.trim()) apply(typed.trim());
   };
+  return <ModelRolePicker label={label} value={value} empty={optional ? tr("web.models.unused") : ""} off
+    detail={overview && !listed.length ? tr("web.models.none_yet") : undefined} overview={overview}
+    choices={value ? [value, ...listed] : listed} none={whyNone(ctx, kind)} disabled={disabled} apply={apply}
+    onManage={() => ctx.openSection("models", "providers")}
+    actions={[{ label: tr("web.models.by_hand"), onSelect: () => { void byHand(); } }, ...actions]} />;
+}
+
+/** The row for such a setting on the Models page. */
+export function kindModelEntry(ctx: SectionContext, key: string, group?: string, note?: string): Entry | null {
+  const value = String(ctx.runtime.item(key)?.value ?? "");
   return ctx.row(key, {
-    advice: problemOf(ctx, value) ?? (value ? note : undefined), showMenu: false, resetInControl: true,
-    control: ({ label, stored, disabled, apply, actions }) => {
-      const chosen = String(stored ?? value);
-      return <ModelRolePicker label={label} value={chosen} empty={tr("web.models.unused")} off
-        detail={overview && !listed.length ? tr("web.models.none_yet") : undefined} overview={overview}
-        choices={chosen ? [chosen, ...listed] : listed} none={whyNone(ctx, kind)} disabled={disabled} apply={apply}
-        onManage={() => ctx.openSection("models", "providers")}
-        actions={[{ label: tr("web.models.by_hand"), onSelect: () => { void byHand(apply); } }, ...actions]} />;
-    },
+    advice: modelProblem(ctx, value) ?? (value ? note : undefined), showMenu: false, resetInControl: true,
+    control: ({ label, stored, disabled, apply, actions }) => <KindModelPicker ctx={ctx} setting={key} label={label}
+      value={String(stored ?? value)} optional disabled={disabled} apply={apply} actions={actions} />,
   }, group);
 }
 
@@ -75,7 +85,7 @@ const signedInOnly = (provider: ProviderStatus) =>
   !provider.key_set && Boolean(provider.credential) && !["api_key", "none"].includes(String(provider.credential));
 
 /** What keeps the chosen model from working. */
-function problemOf({ tr, runtime }: SectionContext, value: string): string | undefined {
+export function modelProblem({ tr, runtime }: SectionContext, value: string): string | undefined {
   const overview = runtime.view?.models;
   if (!overview || !value) return undefined;
   const chosen = overview.providers.find((provider) => provider.id === value.split("/")[0]);

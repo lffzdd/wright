@@ -13,6 +13,7 @@ import { choiceLabel, SettingRow, TextSetting } from "./fields";
 import { HelpTip } from "../../ui/Drawer";
 import { MemoryHelp } from "../memory/MemoryHelp";
 import { KnowledgeSection } from "./KnowledgeSection";
+import { FeatureModel } from "./FeatureModel";
 import { kindModelEntry } from "./kindModels";
 import { MemorySection } from "../memory/MemorySection";
 import { modelRoleEntry } from "./ModelsSection";
@@ -202,7 +203,10 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
     ...(memoryOn || ctx.searching ? [
       ctx.row("memory.auto_extract", { showHint: false }, "memory"),
       ctx.row("memory.recall", { showHint: false }, "memory"),
-      kindModelEntry(ctx, "memory.embedding_model", "memory"),
+      ctx.searching ? kindModelEntry(ctx, "memory.embedding_model", "memory") : {
+        id: "memory.embedding_model", terms: "",
+        node: <FeatureModel ctx={ctx} setting="memory.embedding_model" words="web.memory.by_meaning" />,
+      },
       // A search finds this one in Models.
       !ctx.searching && modelRoleEntry(ctx, "llm.memory_model", "memory"),
     ] : []),
