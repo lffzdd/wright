@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { useT } from "../../i18n";
+import { onPhone } from "../../transport";
 import { useContextMenu, type MenuEntry } from "../ui/Menu";
 import { EditorLogo, editorLabel } from "./editorMeta";
 import { OpenEditorContext } from "./openFile";
@@ -18,7 +19,7 @@ export function OpenInEditor({ path, line }: { path: string; line?: number }) {
       onSelect: () => editor.open(path, line, id),
     }));
   }, tr("web.open_editor"));
-  if (!editor || /^([/~]|[A-Za-z]:)/.test(path)) return null;
+  if (!editor || onPhone() || /^([/~]|[A-Za-z]:)/.test(path)) return null;
   const resolvedName = editor.resolved ? editorLabel(tr, editor.resolved) : "";
   const baseLabel = resolvedName ? tr("web.open_editor.in", { editor: resolvedName }) : tr("web.open_editor");
   const tip = canSwitch ? `${baseLabel} · ${tr("web.open_editor.switch_hint")}` : baseLabel;

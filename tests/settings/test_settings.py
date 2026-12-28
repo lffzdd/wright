@@ -64,6 +64,8 @@ _LEGACY = {
     "WRIGHT_UI_FILE_EDITOR": ("ui.file_editor", "zed", "zed"),
     "WRIGHT_UI_REDUCE_MOTION": ("ui.reduce_motion", "1", True),
     "WRIGHT_UI_SHORTCUTS": ("ui.shortcuts", "settings=Mod+KeyG", ("settings=Mod+KeyG",)),
+    "WRIGHT_REMOTE_ENABLED": ("remote.enabled", "true", True),
+    "WRIGHT_REMOTE_RELAY": ("remote.relay", "https://relay.example.com", "https://relay.example.com"),
     "WRIGHT_SESSION_KEEP_RUNNING": ("session.keep_running", "false", False),
     "WRIGHT_SESSION_REPLY_LANGUAGE": ("session.reply_language", "en", "en"),
     "WRIGHT_LLM_MONTHLY_BUDGET": ("llm.monthly_budget", "50", 50),

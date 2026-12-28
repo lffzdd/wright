@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { api, ApiError } from "../api";
+import { transport, type Socket } from "../transport";
 import { parseEvent } from "../protocol";
 import { t } from "../i18n";
 import { applyEvent } from "../reducer";
@@ -52,7 +53,7 @@ export function useSessionStream({
   const [state, setState] = useState<ViewState | null>(null);
   const stateRef = useRef<ViewState | null>(null);
   stateRef.current = state;
-  const socket = useRef<WebSocket | null>(null);
+  const socket = useRef<Socket | null>(null);
   const commandWaiters = useRef(new Map<string, (outcome: CommandOutcome) => void>());
   const epoch = useRef(0);
   const streamId = useRef("");
@@ -120,8 +121,8 @@ export function useSessionStream({
       const sentHere = new Set<string>();
       let openedAt = 0;
       activeSent.current = sentHere;
-      const protocol = location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${protocol}://${location.host}/api/v1/sessions/${sessionId}/stream?stream_id=${snapshot.stream_id}&last_seq=${snapshot.last_seq}`);
+      const ws = transport().open(
+        `/api/v1/sessions/${sessionId}/stream?stream_id=${snapshot.stream_id}&last_seq=${snapshot.last_seq}`);
       socket.current = ws;
       const flushDeltas = (tailEvent?: StreamEvent) => {
         if (flushFrame !== null) {

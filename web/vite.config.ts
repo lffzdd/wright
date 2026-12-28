@@ -29,6 +29,8 @@ export default defineConfig({
     // The page's security policy takes fonts from files only.
     assetsInlineLimit: (path) => path.endsWith(".woff2") ? false : undefined,
     rollupOptions: {
+      // The console, and the page a phone opens from the relay.
+      input: { index: resolve(rootDir, "index.html"), phone: resolve(rootDir, "phone.html") },
       output: {
         // Vendor code changes rarely; keeping it apart means a rebuild only
         // rewrites the small app chunk in the committed static bundle.

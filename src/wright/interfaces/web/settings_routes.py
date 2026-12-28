@@ -54,6 +54,7 @@ from .browser_routes import add_browser_routes
 from .errors import error_detail
 from .knowledge_routes import add_knowledge_routes
 from .plugin_routes import add_plugin_routes
+from .remote_routes import add_remote_routes
 
 Scope = Literal["user", "project"]
 
@@ -190,6 +191,7 @@ def add_settings_routes(
     add_plugin_routes(router, Depends(require))
     add_browser_routes(router, Depends(require))
     add_background_routes(router, Depends(require))
+    add_remote_routes(router, Depends(require))
 
 
 def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependency: Any) -> None:

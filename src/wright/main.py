@@ -63,6 +63,14 @@ def _run() -> None:
         from .interfaces.cli.background import run_background_command
 
         raise SystemExit(run_background_command(sys.argv[2:]))
+    if sys.argv[1:2] == ["remote"]:
+        from .interfaces.cli.remote import run_remote_command
+
+        raise SystemExit(run_remote_command(sys.argv[2:]))
+    if sys.argv[1:2] == ["relay"]:
+        from .interfaces.cli.remote import run_relay_command
+
+        raise SystemExit(run_relay_command(sys.argv[2:]))
     if sys.argv[1:2] == ["hooks"]:
         from .interfaces.cli.hooks import run_hooks_command
 

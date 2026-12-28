@@ -925,6 +925,17 @@ export type McpServerRow = {
 };
 /** The console that runs without a terminal. */
 export type BackgroundView = { available: boolean; running: boolean; serves_this_page: boolean; at_login: boolean };
+/** Reaching this console from a phone, through a relay. */
+export type RemoteView = {
+  enabled: boolean;
+  relay: string;
+  has_password: boolean;
+  state: "off" | "connecting" | "connected" | "failed";
+  problem: string;
+  devices: { id: string; name: string; paired_at: number; seen_at: number; notifications: boolean }[];
+};
+/** `code` is the QR code of `url`, a row per entry with "1" for the dark squares. */
+export type PhoneInvitation = { url: string; expires_at: number; code: string[] };
 /** Wright's extension in the browsers the user works in. */
 export type UserBrowserView = {
   available: boolean;

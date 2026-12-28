@@ -1,8 +1,9 @@
 import { Brain, Clock, MagnifyingGlass, PuzzlePiece, Warning, X } from "@phosphor-icons/react";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { CodeWrapContext } from "./components/code/codeWrap";
 import { useT } from "./i18n";
-import { composerConnection, tabTitle } from "./app/browser";
+import { onPhone } from "./transport";
+import { composerConnection, useTabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
 import { consoleSettings, useDocumentStyle } from "./app/consoleSettings";
 import {
@@ -69,6 +70,7 @@ const closeIf = (open: boolean, close: () => void) => {
 
 export default function App() {
   const tr = useT();
+  const phone = onPhone();
   const [project, setProject] = useState<Record<string, unknown> | null>(null);
   const [fatal, setFatal] = useState("");
   const fail = (error: unknown) => setFatal(String(error));
@@ -82,15 +84,15 @@ export default function App() {
   const [panel, setPanel] = useState<Panel>(null);
   const [page, setPage] = useState<Page>(null);
   const [memoryTab, setMemoryTab] = useState<MemoryTab>("facts");
-  const settings = useSettingsDialog();
+  const [toast, setToast] = useToast();
+  const settings = useSettingsDialog(() => setToast(tr("web.phone.only_there")));
   const openSettings = (section?: SectionId, trigger?: HTMLElement) => {
-    settings.open(section, trigger);
     setPanel(null);
     setRailOpen(false);
+    settings.open(section, trigger);
   };
   const [renaming, setRenaming] = useState<string | null>(null);
   const [addingWorkspace, setAddingWorkspace] = useState(false);
-  const [toast, setToast] = useToast();
   const [submitSeq, setSubmitSeq] = useState(0);
   const markSubmitted = () => setSubmitSeq((count) => count + 1);
   const drafts = useDrafts();
@@ -123,7 +125,7 @@ export default function App() {
   const inspectorShown = inspectorCompact ? inspectorOpen && narrowInspector : inspectorOpen;
   const terminal = useTerminalPanel(ui.terminalDock, inspectorCompact, terminalHost(
     { open: inspectorShown && !page, tab: inspectorView.tab, close: closeInspector }, showInspectorTab));
-  const shellsBusy = useShellsBusy(selectedProjectId || null, Boolean(state) && !terminal.open);
+  const shellsBusy = useShellsBusy(phone ? null : selectedProjectId || null, Boolean(state) && !terminal.open);
   const git = useGitStatus({ state, projectId: booted ? selectedProjectId || null : null, shellsBusy,
     launchBranch: workspaceId.current === workspaces.launchId.current ? project?.branch : null });
   const review = useReviewLayout(
@@ -147,7 +149,7 @@ export default function App() {
     cancelTurn: () => { cancelTurn().catch(() => undefined); },
     toggleSidebar: toggleRail,
     toggleInspector,
-    toggleTerminal: () => { if (state && !page) terminal.toggle(); },
+    toggleTerminal: () => { if (state && !page && !phone) terminal.toggle(); },
     openAside: () => { if (state && !page) showInspectorTab("aside"); },
     escapeSteps: [
       () => closeIf(panel !== null, () => setPanel(null)),
@@ -195,9 +197,7 @@ export default function App() {
   const models = settingsView?.models?.role_choices
     ?? (Array.isArray(project?.models) ? project.models as string[] : []);
   // Sessions waiting on the person, counted in the tab title so a background tab still asks.
-  useEffect(() => {
-    document.title = tabTitle(sessions, state);
-  }, [sessions, state]);
+  useTabTitle(sessions, state);
 
   if (fatal && !project) return <main className="fatal"><Warning size={28} /><h1>{tr(fatal === tr("web.signed_out") ? "web.signed_out_title" : "web.fatal_title")}</h1><p>{fatal}</p><button className="button primary" onClick={() => location.reload()}>{tr("web.reload")}</button></main>;
   const breakdown = state?.context_breakdown;
@@ -277,8 +277,8 @@ export default function App() {
         onSelectWorkspace={(projectId) => {
           workspaces.selectWorkspace(projectId); leaveWorkspace(); setRailOpen(false);
         }}
-        onRegisterWorkspace={() => setAddingWorkspace(true)}
-        onUnregisterWorkspace={(target) => {
+        onRegisterWorkspace={phone ? undefined : () => setAddingWorkspace(true)}
+        onUnregisterWorkspace={phone ? undefined : (target) => {
           confirmDialog({ title: tr("web.unregister_confirm", { name: target.name }), message: tr("web.unregister_help"), confirmLabel: tr("web.unregister_workspace"), danger: true }).then(async (ok) => {
             if (!ok) return;
             await workspaces.unregisterWorkspace(target.project_id);
@@ -293,7 +293,7 @@ export default function App() {
         archived={<ArchivedSessions
           projectId={selectedProjectId || undefined} changed={sessions} actions={actions} onError={fail} />}
         onClose={(session) => actions.closeSession(session).catch(fail)}
-        nav={<>{navRow("memory", Brain)}{navRow("skills", PuzzlePiece)}{navRow("schedules", Clock)}</>}
+        nav={<>{!phone && <>{navRow("memory", Brain)}{navRow("skills", PuzzlePiece)}</>}{navRow("schedules", Clock)}</>}
       >{!workspaces.workspaces.length && <p className="empty-small">{tr("web.launch_project")}</p>}</SessionRail>
       {sidebarOpen && !compactViewport && <SidebarResizeHandle
         width={sidebarWidth} onWidthChange={setSidebarWidth} onCommit={commitSidebarWidth} />}
@@ -386,9 +386,9 @@ export default function App() {
         focusPath={focus.fileFocus?.path} focusLine={focus.fileFocus?.line} focusRequest={focus.fileFocus?.request}
         uncommitted={git.uncommitted} onFilesChanged={git.refreshNow} tabRequest={focus.tabRequest}
         subagentRequest={focus.subagentFocus} showCall={(callId) => showMessage({ callId })}
-        showMessage={showMessage} onTerminal={terminal.show} shortcuts={ui.shortcuts}
+        showMessage={showMessage} onTerminal={phone ? undefined : terminal.show} shortcuts={ui.shortcuts}
         keepTerminalTabs={inspectorCompact && terminal.chosen === "inspector"}
-        terminal={terminal.placement === "inspector" ? { projectId: selectedProjectId || null, onCommandEnd: git.refresh, onMoveOut: terminal.switchDock } : null}
+        terminal={terminal.placement === "inspector" && !phone ? { projectId: selectedProjectId || null, onCommandEnd: git.refresh, onMoveOut: terminal.switchDock } : null}
         onResume={actions.resumeSelected} onFeedback={appendPrompt} onCommand={setDraftCommand}
         onReference={(path, lines) => toComposer((now) => withFileReference(now, path, selectedProjectId, lines))}
       /></OpenFileContext.Provider></OpenEditorContext> : null}

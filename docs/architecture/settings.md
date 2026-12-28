@@ -93,6 +93,8 @@ See `.env.example` for their environment overrides. `ui.terminal_notifications`
 for you while the terminal is not in view. User-only
 `session.reply_language` selects automatic, English or Simplified Chinese. `session.keep_running` lets
 unfinished work, the web console and schedules go on after their terminal is closed (macOS and Linux).
+`remote.enabled` and `remote.relay` (`WRIGHT_REMOTE_ENABLED`, `WRIGHT_REMOTE_RELAY`, user-only) let paired
+phones reach the web console; see [phone-access.md](phone-access.md).
 
 `llm.output_limit` sets a per-request output ceiling (zero uses the provider
 default). `llm.monthly_budget` enables a user-wide monthly list-price ceiling

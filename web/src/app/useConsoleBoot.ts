@@ -79,13 +79,15 @@ export function useConsoleBoot({ preferences, workspaces, list, drafts, setProje
   // The address of a restarted Wright, opened in this tab, changes only the fragment, which loads nothing.
   // Signed in again, the page reconnects by itself, with what was typed still there.
   const signInAgain = useEffectEvent(async () => {
-    if (!await bootstrap()) return;
+    const signedIn = await bootstrap();
+    // On a phone a notification names the session it is about in the address.
+    const started = signedIn && !booted ? "" : takeStartSession();
+    if (!signedIn && !started) return;
     if (!booted) {
       location.reload();
       return;
     }
     setFatal("");
-    const started = takeStartSession();
     if (started) list.showSession(started, true);
   });
   useEffect(() => {

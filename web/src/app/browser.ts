@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { ViewState } from "../types";
 
 /**
@@ -11,6 +12,11 @@ export function tabTitle(
   if (open?.pending_interactions.length) waiting.add(open.session.session_id);
   else if (open) waiting.delete(open.session.session_id);
   return waiting.size ? `(${waiting.size}) Wright` : "Wright";
+}
+
+/** Keeps the tab's title: a tab in the background still says that something waits. */
+export function useTabTitle(...[sessions, open]: Parameters<typeof tabTitle>): void {
+  useEffect(() => { document.title = tabTitle(sessions, open); }, [sessions, open]);
 }
 
 const ENDING = new Set(["closing", "closed"]);

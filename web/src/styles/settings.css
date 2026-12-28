@@ -933,3 +933,6 @@ html.dark .swatch { --c: var(--cd); }
 .user-browser-folder code { overflow-wrap: anywhere; user-select: all; }
 .user-browser-site { min-height: 0; padding-block: 7px; }
 .user-browser-site .row-txt { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+/* Phones */
+.phone-pair { width: min(340px, calc(100vw - 32px)); }
+.phone-code { width: 100%; height: auto; border-radius: 8px; }

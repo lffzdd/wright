@@ -275,6 +275,10 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
                 description="Preferred language for Agent replies."),
     SettingSpec("session.keep_running", "bool", True, env=("WRIGHT_SESSION_KEEP_RUNNING",),
                 description="Go on with unfinished work, the Web console and schedules after the terminal is closed."),
+    SettingSpec("remote.enabled", "bool", False, env=("WRIGHT_REMOTE_ENABLED",), fail_closed=True,
+                description="Let paired phones reach the Web console through the relay."),
+    SettingSpec("remote.relay", "str", "", env=("WRIGHT_REMOTE_RELAY",), fail_closed=True,
+                description="Address of the relay that phones use, such as https://wright.example.com."),
     SettingSpec("llm.monthly_budget", "int", 0, env=("WRIGHT_LLM_MONTHLY_BUDGET",), minimum=0, fail_closed=True,
                 description="Global monthly model budget in USD. Zero disables the cap."),
     SettingSpec("llm.budget_alert", "bool", True, env=("WRIGHT_LLM_BUDGET_ALERT",), description="Show a reminder at 80 percent of the configured budget."),
@@ -359,6 +363,12 @@ class SessionSettings:
     auto_title: bool = True
     reply_language: str = "auto"
     keep_running: bool = True
+
+
+@dataclass(frozen=True)
+class RemoteSettings:
+    enabled: bool = False
+    relay: str = ""
 
 
 @dataclass(frozen=True)
@@ -448,6 +458,7 @@ class UiSettings:
 _SECTIONS: Mapping[str, type] = {
     "llm": LlmSettings,
     "session": SessionSettings,
+    "remote": RemoteSettings,
     "skills": SkillsSettings,
     "memory": MemorySettings,
     "logging": LoggingSettings,
@@ -470,6 +481,7 @@ class WrightSettings:
 
     llm: LlmSettings = field(default_factory=LlmSettings)
     session: SessionSettings = field(default_factory=SessionSettings)
+    remote: RemoteSettings = field(default_factory=RemoteSettings)
     skills: SkillsSettings = field(default_factory=SkillsSettings)
     memory: MemorySettings = field(default_factory=MemorySettings)
     logging: LoggingSettings = field(default_factory=LoggingSettings)
