@@ -13,6 +13,16 @@ from collections.abc import Callable
 _LEAVE = b"leave"
 
 
+def _own_line() -> int:
+    """Takes the line off standard input: a program started here would read from it, and on Windows, where
+    one waits to read, every other that only asks what its input is waits as well."""
+    line = os.dup(0)
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+    return line
+
+
 class DesktopLine:
     def __init__(self, *, end: Callable[[], None], leave: Callable[[], None], descriptor: int = 0) -> None:
         self._end = end
@@ -20,6 +30,8 @@ class DesktopLine:
         self._descriptor = descriptor
 
     def start(self) -> None:
+        if self._descriptor == 0:
+            self._descriptor = _own_line()
         threading.Thread(target=self._follow, name="desktop-line", daemon=True).start()
 
     def _follow(self) -> None:
