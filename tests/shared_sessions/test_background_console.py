@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import re
 import signal
 import sys
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -172,7 +174,9 @@ def test_the_page_controls_the_console_and_the_start_at_login(project):
     assert view == {"available": True, "running": True, "serves_this_page": True, "at_login": False}
     assert client.put("/settings/background", json={"at_login": True}).json()["at_login"]
     code, output = project.command("background")
-    assert code == 0 and "It starts when you log in." in output
+    # Some machines, GitHub's among them, run a person's services without a login.
+    lingers = sys.platform == "linux" and (Path("/var/lib/systemd/linger") / getpass.getuser()).exists()
+    assert code == 0 and ("It starts with the system." if lingers else "It starts when you log in.") in output
     assert [path for path in person.rglob("*") if "wright" in path.name]
     assert not client.put("/settings/background", json={"at_login": False}).json()["at_login"]
     client.put("/settings/background", json={"running": False}).raise_for_status()
