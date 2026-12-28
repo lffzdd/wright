@@ -269,8 +269,10 @@ def _row(view, block_id):
 
 
 def test_a_single_tool_is_switched_off_and_still_listed(project, opened, monkeypatch):
-    # Without Playwright the browser has one tool, which says how to install it.
+    # Windows has no browser, and without Playwright it has one tool, which says how to install it.
     monkeypatch.setattr("wright.application.composition.toolset.why_unavailable", lambda: "")
+    for module in ("blocks", "runtime"):
+        monkeypatch.setattr(f"wright.application.composition.{module}.has_browser", lambda mode: True)
     board = BlockSettings(project[0])
     before = _row(board.describe(), "browser")
     view = board.switch_tools(["browser_eval"], False)
