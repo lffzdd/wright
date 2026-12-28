@@ -4,7 +4,7 @@ import type {
   ChangePatch,
   ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HookRun, HooksView,
   KnowledgeSearchView, KnowledgeStatusView, KnowledgeWhere,
-  McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView,
+  McpConfigView, McpServerForm, ModelUsageView, PermissionDefaultsView,
   BackgroundView, PhoneInvitation, RemoteView,
   Marketplace, PluginOutcome, PluginRow, ProjectHooksView, UserBrowserView, WorktreeSetupView, ProviderForm,
   ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretPlace,
@@ -118,7 +118,6 @@ export const api = {
   knowledgeSearch: (projectId: string | null, query: string, topK = 5) => json<KnowledgeSearchView>(
     `${settingsPath(projectId)}/knowledge/search`, { method: "POST", body: JSON.stringify({ query, top_k: topK }) },
   ),
-  memorySummary: (projectId: string | null) => json<MemorySummaryView>(`${settingsPath(projectId)}/memory/summary`),
   release: () => json<{ current: string; latest: string | null; available: boolean; url?: string }>("/api/v1/settings/release"),
   health: () => json<{ ok: boolean }>("/api/v1/health", { cache: "no-store" }),
   preferences: () => json<{
@@ -384,6 +383,7 @@ export const api = {
     json<ChangePatch>(`/api/v1/sessions/${sessionId}/review/patch?path=${encodeURIComponent(path)}&scope=${scope}`),
   reviewAction: (sessionId: string, action: "accept" | "revert", paths: string[], expectedRevision?: string) => json<ChangeActionResult>(`/api/v1/sessions/${sessionId}/review/${action}`, { method: "POST", body: JSON.stringify({ confirm: true, paths, expected_revision: expectedRevision }) }),
   memory: (projectId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory`),
+  memoryItemChanges: (projectId: string, itemId: string) => json<unknown>(`/api/v1/workspaces/${projectId}/memory/items/${itemId}/changes`),
   createFact: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts`, { method: "POST", body: JSON.stringify(body) }),
   updateFact: (projectId: string, factId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts/${factId}`, { method: "PATCH", body: JSON.stringify(body) }),
   confirmFact: (projectId: string, factId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts/${factId}/confirm`, { method: "POST" }),

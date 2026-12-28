@@ -19,7 +19,7 @@ import { pluginEntries } from "./settings/PluginsCard";
 import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
 import { useProvidersFirst, useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
 import { usageEntries, aboutEntries } from "./settings/ManagementSections";
-import type { MemoryKind } from "./memory/types";
+import { MemoryHelp } from "./memory/MemoryHelp";
 import { shortcutEntries } from "./settings/ShortcutSection";
 import { SettingsFrame } from "./settings/SettingsFrame";
 
@@ -53,7 +53,7 @@ function writeShowKeys(value: boolean) {
 
 export function SettingsPage({
   theme, thoughtStyle = "quiet", turnSteps = "fold", inspectorOpen, save, projectId = null,
-  section: requestedSection, onSection, onClose, onOpenMemory, onOpenSkills, onRuntimeSaved, onPermissionDefault,
+  section: requestedSection, onSection, onClose, openSession, onOpenSkills, onRuntimeSaved, onPermissionDefault,
   onConfigurationApplied, liveMcp, shown = true,
 }: {
   theme: "dark" | "light" | "system";
@@ -65,7 +65,7 @@ export function SettingsPage({
   section?: SectionId;
   onSection?: (section: SectionId) => void;
   onClose?: () => void;
-  onOpenMemory?: (kind: MemoryKind) => void;
+  openSession?: (id: string) => void;
   onOpenSkills?: () => void;
   liveMcp?: SectionContext["liveMcp"];
   shown?: boolean;
@@ -99,7 +99,7 @@ export function SettingsPage({
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
     tr, projectId, searching: Boolean(needle), providersFirst, runtime, run: status.run, field,
-    secrets, permissions, skills, mcp, plugins, hooks, showKeys, liveMcp, onOpenMemory, onOpenSkills,
+    secrets, permissions, skills, mcp, plugins, hooks, showKeys, liveMcp, openSession, onOpenSkills,
     openSection: (id) => go(id),
     configurationApplied: () => {
       runtime.reload();
@@ -157,6 +157,7 @@ export function SettingsPage({
   return <SettingsFrame
     shown={shown} section={section} title={title} notice={status.notice} search={search} searching={Boolean(needle)}
     control={!needle && (section === "memory" || section === "knowledge") ? sectionSwitch(ctx, section) : undefined}
+    help={!needle && section === "memory" ? <MemoryHelp /> : undefined}
     onEscape={escape} onClose={onClose}
     navigation={<div className="set-tabs" role="tablist" aria-orientation="vertical" onKeyDown={(event) => {
       const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];

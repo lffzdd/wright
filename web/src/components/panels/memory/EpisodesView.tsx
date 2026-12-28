@@ -1,88 +1,81 @@
 import { useState } from "react";
-import { DotsThree, GitCommit, GitPullRequest } from "@phosphor-icons/react";
-import { confirmDialog } from "../../ui/dialogs";
-import { MenuButton } from "../../ui/Menu";
-import { api } from "../../../api";
+import { CaretDown, CaretRight } from "@phosphor-icons/react";
 import { useT } from "../../../i18n";
+import { SegmentedControl } from "../../ui/SegmentedControl";
 import { statusLabel } from "../shared";
-import { dayHeading, linkLabel, matches, relativeTime } from "./labels";
-import type { Episode, RunAction } from "./types";
+import {
+  monthTitle, passes, periodsOf, timeIn, unfinished, type EpisodeFilter, type Period,
+} from "./episodePeriods";
+import { matches, plainText } from "./labels";
+import type { Episode } from "./types";
 
-const EPISODE_TONES: Record<string, string> = { completed: "ok", failed: "danger" };
+const PAGE = 20;
+const FILTERS: EpisodeFilter[] = ["all", "unfinished", "lessons"];
 
-export function EpisodesView({ projectId, episodes, query, run }: {
-  projectId: string; episodes: Episode[]; query: string; run: RunAction;
+/** What was done, as a timeline. Older weeks and months stay folded, so the page has an end. */
+export function EpisodesView({ episodes, query, onOpen }: {
+  episodes: Episode[]; query: string; onOpen: (id: string) => void;
 }) {
   const tr = useT();
-  const visible = episodes.filter((item) => {
-    const lessons = item.lessons.flatMap((lesson) => [lesson.lesson, lesson.applies_when]);
-    return matches(query, item.goal, item.outcome, ...lessons);
-  });
-  if (!visible.length) {
+  const [filter, setFilter] = useState<EpisodeFilter>("all");
+  if (!episodes.length) {
     return <div className="mem-view" role="tabpanel"><div className="mem-empty">
-      <p className="mem-empty-title">{query.trim() ? tr("web.memory.empty.no_match") : tr("web.memory.empty.episodes")}</p>
-      {!query.trim() && <p className="hint">{tr("web.memory.empty.episodes_hint")}</p>}
+      <p className="mem-empty-title">{tr("web.memory.empty.episodes")}</p>
+      <p className="hint">{tr("web.memory.empty.episodes_hint")}</p>
     </div></div>;
   }
-  const groups: Array<{ day: string; items: Episode[] }> = [];
-  for (const item of visible) {
-    const day = dayHeading(tr, item.created_at);
-    const last = groups[groups.length - 1];
-    if (last && last.day === day) last.items.push(item);
-    else groups.push({ day, items: [item] });
-  }
+  const narrowed = Boolean(query.trim()) || filter !== "all";
+  const visible = episodes.filter((item) => {
+    const lessons = item.lessons.flatMap((lesson) => [lesson.lesson, lesson.applies_when]);
+    return passes(item, filter) && matches(query, item.goal, item.outcome, ...lessons);
+  });
   return <div className="mem-view" role="tabpanel">
-    {groups.map((group) => <section key={group.day} className="mem-group">
-      <header className="mem-group-head"><h2>{group.day}</h2></header>
-      <ol className="mem-timeline">
-        {group.items.map((item) => <EpisodeItem key={item.id} projectId={projectId} episode={item} run={run} />)}
-      </ol>
-    </section>)}
+    <div className="mem-filters">
+      <SegmentedControl ariaLabel={tr("web.memory.filter.episodes")} value={filter} onChange={setFilter}
+        options={FILTERS.map((value) => ({ value, label: tr(`web.memory.filter.episodes.${value}`) }))} />
+    </div>
+    {!visible.length && <div className="mem-empty"><p className="mem-empty-title">{tr("web.memory.empty.no_match")}</p></div>}
+    <div className="mem-periods">
+      {periodsOf(visible).map((period, index) => <PeriodGroup key={`${period.key} ${narrowed}`} period={period} onOpen={onOpen}
+        initiallyOpen={narrowed || index === 0 || period.kind === "today" || period.kind === "yesterday"} />)}
+    </div>
   </div>;
 }
 
-function EpisodeItem({ projectId, episode, run }: { projectId: string; episode: Episode; run: RunAction }) {
+function PeriodGroup({ period, initiallyOpen, onOpen }: {
+  period: Period; initiallyOpen: boolean; onOpen: (id: string) => void;
+}) {
   const tr = useT();
-  const [open, setOpen] = useState(false);
-  const title = episode.goal || episode.id;
-  const tone = EPISODE_TONES[episode.status] ?? "neutral";
-  const commits = episode.links?.commits ?? [];
-  const prs = episode.links?.prs ?? [];
-  const forget = async () => {
-    if (!await confirmDialog({ title: tr("web.memory.episode.forget_confirm"), message: title, confirmLabel: tr("web.memory.fact.forget"), danger: true })) return;
-    await run(() => api.forgetMemory(projectId, episode.id));
-  };
-  return <li className={`mem-episode${open ? " open" : ""}`}>
-    <span className={`mem-dot ${tone}`} aria-hidden="true" />
-    <div className="mem-episode-main">
-      <div className="mem-item-head">
-        <button type="button" className="mem-item-body" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <p className="mem-item-text">{title}</p>
-          {episode.outcome && <p className={`mem-episode-outcome${open ? " full" : ""}`}>{episode.outcome}</p>}
-          <div className="mem-item-meta">
-            <span className={`mem-status ${tone}`}>{statusLabel(tr, episode.status)}</span>
-            <span className="mem-dim">{relativeTime(tr, episode.created_at)}</span>
-            {episode.lessons.length > 0 && <span className="mem-learned">{tr("web.memory.episode.lesson")}</span>}
-            {episode.compacted && <span className="mem-dim">{tr("web.memory.episode.compacted")}</span>}
-          </div>
-        </button>
-        <div className="mem-item-actions">
-          <MenuButton label={tr("web.panel.actions_for", { name: title.slice(0, 40) })}
-            items={[{ label: tr("web.memory.fact.forget"), danger: true, onSelect: () => { forget().catch(() => undefined); } }]}>
-            <DotsThree size={16} weight="bold" />
-          </MenuButton>
-        </div>
-      </div>
-      {open && episode.lessons.length > 0 && <ul className="mem-lessons" aria-label={tr("web.memory.episode.lesson")}>
-        {episode.lessons.map((lesson) => <li key={lesson.lesson}>
-          <p>{lesson.lesson}</p>
-          {lesson.applies_when && <small>{tr("web.memory.episode.applies", { when: lesson.applies_when })}</small>}
-        </li>)}
-      </ul>}
-      {(commits.length > 0 || prs.length > 0) && <div className="mem-links">
-        {prs.map((url) => <a key={url} href={url} target="_blank" rel="noreferrer" className="mem-link"><GitPullRequest size={12} />{linkLabel("prs", url)}</a>)}
-        {commits.map((sha) => <span key={sha} className="mem-link" title={sha}><GitCommit size={12} />{linkLabel("commits", sha)}</span>)}
-      </div>}
-    </div>
+  const [open, setOpen] = useState(initiallyOpen);
+  const [shown, setShown] = useState(PAGE);
+  const title = period.kind === "month" ? monthTitle(period.at) : tr(`web.memory.period.${period.kind}`);
+  const left = period.items.length - shown;
+  return <section className="mem-period" aria-label={title}>
+    <button type="button" className="mem-period-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? <CaretDown size={12} /> : <CaretRight size={12} />}{title}<span className="mem-count">{period.items.length}</span>
+    </button>
+    {open && <ol className="mem-timeline">
+      {period.items.slice(0, shown).map((item) => <EpisodeRow key={item.id} episode={item}
+        time={timeIn(period.kind, item.created_at)} onOpen={() => onOpen(item.id)} />)}
+    </ol>}
+    {open && left > 0 && <button type="button" className="text-button mem-more" onClick={() => setShown(shown + PAGE)}>
+      {tr("web.memory.show_more", { count: Math.min(left, PAGE) })}
+    </button>}
+  </section>;
+}
+
+function EpisodeRow({ episode, time, onOpen }: { episode: Episode; time: string; onOpen: () => void }) {
+  const tr = useT();
+  const open = unfinished(episode);
+  return <li className="mem-episode">
+    <span className={`mem-dot ${open ? "warning" : "ok"}`} aria-hidden="true" />
+    <button type="button" className="mem-episode-main" onClick={onOpen}>
+      <span className="mem-episode-head">
+        <b>{plainText(episode.goal) || episode.id}</b>
+        {open && <span className="mem-status">{statusLabel(tr, episode.status)}</span>}
+        <span className="mem-dim">{time}</span>
+      </span>
+      {episode.outcome && <span className="mem-episode-outcome">{plainText(episode.outcome)}</span>}
+    </button>
   </li>;
 }

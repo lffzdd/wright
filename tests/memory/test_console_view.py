@@ -15,6 +15,7 @@ from wright.application.workspace.memory_view import (
     create_commitment,
     create_fact,
     forget,
+    item_changes,
     project_memory,
     revert_change,
     update_commitment,
@@ -143,3 +144,42 @@ def test_an_episode_shows_what_it_taught(tmp_path):
     [shown] = project_memory(service, bound_project_id="proj-a")["episodes"]
 
     assert shown["lessons"] == [{"lesson": "Add --group e2e", "applies_when": "tests/e2e_web"}]
+
+
+def test_every_episode_is_listed_with_its_whole_answer(tmp_path):
+    service = make_service(tmp_path)
+    for index in range(60):
+        service.store.save_episode(episode(f"ep-{index}", outcome="x" * 1_000, session_id=f"s-{index}"))
+
+    episodes = project_memory(service, bound_project_id="proj-a")["episodes"]
+
+    assert len(episodes) == 60
+    assert {len(item["outcome"]) for item in episodes} == {1_000}
+    assert {item["session_id"] for item in episodes} == {f"s-{index}" for index in range(60)}
+
+
+def test_a_fact_names_the_session_it_was_learned_in(tmp_path):
+    service = make_service(tmp_path)
+    service.store.save_episode(episode("ep-1", session_id="s-7"))
+    learned = write(service, "The release tag starts with v.", sources=("ep-1#answer",)).fact
+    quoted = write(service, "Tests run with uv.", sources=("sess=s-9;kind=user;msg=m1",)).fact
+    typed = write(service, "The console listens on port 8765.").fact
+
+    facts = {item["id"]: item["session_id"] for item in project_memory(service, bound_project_id="proj-a")["facts"]}
+
+    assert facts == {learned.id: "s-7", quoted.id: "s-9", typed.id: ""}
+
+
+def test_one_memory_shows_only_its_own_changes(tmp_path):
+    service = make_service(tmp_path)
+    service.ensure_repo_space("proj-b", "/work/proj-b")
+    mine = create_fact(service, bound_project_id="proj-a", content="Use uv in proj-a.", kind="fact")
+    create_fact(service, bound_project_id="proj-a", content="Answer in Chinese.", kind="preference")
+    service.update_fact(mine["id"], content="Use uv only.", actor="user")
+
+    changes = item_changes(service, mine["id"], bound_project_id="proj-a")
+
+    assert [item["action"] for item in changes] == ["update", "create"]
+    assert changes[0]["fields"] == [{"name": "content", "before": "Use uv in proj-a.", "after": "Use uv only."}]
+    with pytest.raises(MemoryViewError, match="another project"):
+        item_changes(service, mine["id"], bound_project_id="proj-b")

@@ -2,7 +2,6 @@ import type { IconName } from "../../ui/Icon";
 import type { ReactNode } from "react";
 import type { useT } from "../../../i18n";
 import type { McpServerView, RuntimeSetting } from "../../../types";
-import type { MemoryKind } from "../memory/types";
 import type { ThoughtStyle } from "../../../thoughtStyle";
 import type { TurnSteps } from "../../../turnSteps";
 import { SettingRow, type FieldContext } from "./fields";
@@ -38,7 +37,7 @@ export type SectionContext = {
   tr: ReturnType<typeof useT>;
   projectId: string | null;
   configurationApplied: () => void;
-  onOpenMemory?: (kind: MemoryKind) => void;
+  openSession?: (id: string) => void;
   onOpenSkills?: () => void;
   openSection: (section: SectionId) => void;
   searching: boolean;

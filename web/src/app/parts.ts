@@ -4,14 +4,13 @@ import { onDemand } from "../components/ui/onDemand";
 // What the first page does not show. Each part is its own file, fetched from the same local server.
 /** Beside a session; the welcome page has none. */
 export const Inspector = onDemand(() => import("../components/inspector/Inspector").then((part) => part.Inspector));
-export const MemoryPage = onDemand(() => import("../components/panels/memory/MemoryPage").then((part) => part.MemoryPage));
 export const SkillsPage = onDemand(() => import("../components/panels/SkillsPage").then((part) => part.SkillsPage));
 export const SchedulesPage = onDemand(
   () => import("../components/panels/SchedulesPage").then((part) => part.SchedulesPage));
 export const SearchDialog = onDemand(() => import("../components/panels/SearchDialog").then((part) => part.SearchDialog));
 export const SettingsPage = onDemand(() => import("../components/panels/SettingsPage").then((part) => part.SettingsPage));
 
-const PARTS = [Inspector, SettingsPage, SearchDialog, MemoryPage, SkillsPage, SchedulesPage];
+const PARTS = [Inspector, SettingsPage, SearchDialog, SkillsPage, SchedulesPage];
 
 /**
  * Fetches the parts once the page is usable and idle, so opening one later does
@@ -35,4 +34,3 @@ export function usePartsAhead(booted: boolean, sessionSelected: boolean) {
   }, [booted]);
 }
 
-export type { MemoryTab } from "../components/panels/memory/types";

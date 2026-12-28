@@ -74,3 +74,26 @@ export function linkLabel(kind: "commits" | "prs", value: string): string {
   const match = /\/([^/]+)\/pull\/(\d+)/.exec(value);
   return match ? `${match[1]}#${match[2]}` : value;
 }
+
+/** Markdown as one line of plain words, for a list. */
+export function plainText(markdown: string): string {
+  return markdown
+    .replace(/^[ \t]*(?:```|~~~).*$/gm, "")
+    .replace(/^[ \t]*\|?(?:[ \t]*:?-{2,}:?[ \t]*\|)+[ \t]*:?-*:?[ \t]*$/gm, "")
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, cells: string) => cells.split("|").map((cell) => cell.trim()).filter(Boolean).join("，"))
+    .replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+[.)])[ \t]+/gm, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__)(?=\S)(.+?)\1/g, "$2")
+    .replace(/(^|[^\w*])\*(?=\S)([^*\n]+?)\*(?![\w*])/g, "$1$2")
+    .replace(/`+([^`\n]+)`+/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** A full date, with the year when it is not this one. */
+export function shortDate(iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const year = at.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  return at.toLocaleDateString(getLocale(), { year, month: "short", day: "numeric" });
+}

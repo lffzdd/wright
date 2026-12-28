@@ -1,20 +1,12 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Inspector } from "../inspector/Inspector";
 import type { ViewState } from "../../types";
-import { MemoryPage } from "./memory/MemoryPage";
-import type { MemoryTab } from "./memory/types";
 import { SkillsPage } from "./SkillsPage";
 import { SchedulesPage } from "./SchedulesPage";
 import { SearchDialog } from "./SearchDialog";
 import { SettingsPage } from "./SettingsPage";
 import { openPanel } from "../../testing/inspectorPanel";
-import { useState } from "react";
-
-function Memory({ projectId, start = "facts" }: { projectId: string | null; start?: MemoryTab }) {
-  const [tab, setTab] = useState<MemoryTab>(start);
-  return <MemoryPage projectId={projectId} tab={tab} onTab={setTab} />;
-}
 
 afterEach(() => {
   cleanup();
@@ -130,149 +122,6 @@ describe("workspace panels", () => {
     expect(await screen.findByText("1 result")).toBeTruthy();
     expect(screen.getByText("return a")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledOnce();
-  });
-
-  it("groups facts by how they reach the agent and asks to review quarantined ones", async () => {
-    const calls: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push(`${init?.method ?? "GET"} ${url}`);
-      return { ok: true, statusText: "OK", json: async () => ({
-        facts: [
-          { id: "f-1", content: "Answer in Chinese.", kind: "preference", space_id: "global", tier: "pinned", status: "active", sensitivity: "personal", origin: "user_stated", revision: 1 },
-          { id: "f-2", content: "Deploy host is db.corp.internal.", kind: "fact", space_id: "repo:p", tier: "archived", status: "quarantined", sensitivity: "none", origin: "external", revision: 1 },
-        ],
-        episodes: [], commitments: [], changes: [],
-      }) };
-    }));
-    render(<Memory projectId="ws" />);
-    expect(await screen.findByText("Answer in Chinese.")).toBeTruthy();
-    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/workspaces/ws/memory");
-    expect(within(screen.getByRole("region", { name: "Always on" })).getByText("Answer in Chinese.")).toBeTruthy();
-    // The tier filter narrows the list to one group.
-    fireEvent.click(screen.getByRole("radio", { name: "On demand 0" }));
-    expect(screen.getByText("No facts here.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: "All 1" }));
-    // The card keeps type, scope and use; source and sensitivity wait in the details.
-    const card = screen.getByText("Answer in Chinese.").closest("button") as HTMLButtonElement;
-    expect(card.textContent).not.toContain("Personal");
-    fireEvent.click(card);
-    expect(screen.getByText("Source")).toBeTruthy();
-    expect(screen.getByText("Personal")).toBeTruthy();
-    const review = screen.getByRole("region", { name: "1 facts came from tool output" });
-    expect(within(review).getByText("Deploy host is db.corp.internal.")).toBeTruthy();
-    fireEvent.click(within(review).getByRole("button", { name: "Keep" }));
-    await vi.waitFor(() => expect(calls).toContain("POST /api/v1/workspaces/ws/memory/facts/f-2/confirm"));
-  });
-
-  it("shows what an episode taught once it is open, and finds it by that", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({
-      ok: true, statusText: "OK", json: async () => ({
-        facts: [], commitments: [], changes: [], episodes: [
-          { id: "ep-1", goal: "Run the browser tests", status: "completed", outcome: "Passed", created_at: "2026-12-01T10:00:00Z",
-            links: {}, lessons: [{ lesson: "Add --group e2e", applies_when: "running tests/e2e_web" }] },
-          { id: "ep-2", goal: "Rename a file", status: "completed", outcome: "Done", created_at: "2026-12-01T09:00:00Z", links: {} },
-        ],
-      }),
-    })));
-    render(<Memory projectId="ws" start="episodes" />);
-    const episode = await screen.findByRole("button", { name: /Run the browser tests.*Learned/ });
-    expect(screen.queryByText("Add --group e2e")).toBeNull();
-    fireEvent.click(episode);
-    expect(screen.getByText("Add --group e2e")).toBeTruthy();
-    expect(screen.getByText("Applies when: running tests/e2e_web")).toBeTruthy();
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "--group" } });
-    expect(screen.queryByText("Rename a file")).toBeNull();
-    expect(screen.getByText("Run the browser tests")).toBeTruthy();
-  });
-
-  it("lets the reader confirm what the agent worked out on its own", async () => {
-    const calls: string[] = [];
-    const inferred = { kind: "fact", space_id: "repo:p", tier: "archived", status: "active", sensitivity: "none", origin: "agent_inferred", revision: 1 };
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push(`${init?.method ?? "GET"} ${url}`);
-      return { ok: true, statusText: "OK", json: async () => ({
-        facts: [{ ...inferred, id: "f-1", content: "Production runs Python 3.10." }, { ...inferred, id: "f-2", content: "CI uses uv." }],
-        episodes: [], commitments: [],
-        changes: [{ id: 1, actor: "extractor", action: "create", target_id: "f-1", target_type: "fact" }],
-      }) };
-    }));
-    render(<Memory projectId="ws" />);
-    const late = (await screen.findByText("Production runs Python 3.10.")).closest("li") as HTMLElement;
-    expect(within(late).getByText("Added afterwards")).toBeTruthy();
-    expect(within(screen.getByText("CI uses uv.").closest("li") as HTMLElement).getByText("Agent inferred")).toBeTruthy();
-    fireEvent.click(within(late).getByRole("button", { name: "Confirm" }));
-    await vi.waitFor(() => expect(calls).toContain("POST /api/v1/workspaces/ws/memory/facts/f-1/confirm"));
-  });
-
-  it("opens on the kind it was asked for and says when that is saved and used", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({
-      ok: true, statusText: "OK", json: async () => ({ facts: [], episodes: [], commitments: [], changes: [] }),
-    })));
-    render(<Memory projectId="ws" start="commitments" />);
-    expect((await screen.findByRole("tab", { name: /Commitments/ })).getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByText("From a week before it is due, the agent brings it up.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "History" }));
-    expect(screen.queryByText("Saved")).toBeNull();
-  });
-
-  it("explains that memory needs a workspace instead of showing an unusable form", () => {
-    render(<Memory projectId={null} />);
-    expect(screen.getByText("No project is selected.")).toBeTruthy();
-    expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByRole("tablist")).toBeNull();
-  });
-
-  it("edits a fact in place with the revision it read", async () => {
-    const patches: Array<Record<string, unknown>> = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      if (init?.method === "PATCH") patches.push(JSON.parse(String(init.body)));
-      return { ok: true, statusText: "OK", json: async () => ({
-        facts: [{ id: "f-1", content: "Use uv, never pip install globally.", kind: "feedback", space_id: "repo:p", tier: "indexed", status: "active", sensitivity: "none", origin: "user_stated", revision: 2 }],
-        episodes: [], commitments: [], changes: [],
-      }) };
-    }));
-    render(<Memory projectId="ws" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-    const editor = screen.getByLabelText("Fact") as HTMLTextAreaElement;
-    expect(editor.value).toBe("Use uv, never pip install globally.");
-    fireEvent.change(editor, { target: { value: "Use uv only." } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await vi.waitFor(() => expect(patches).toHaveLength(1));
-    expect(patches[0]).toMatchObject({ content: "Use uv only.", expected_revision: 2 });
-  });
-
-  it("shows a change as a sentence with its field diff and undoes it", async () => {
-    const calls: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push(`${init?.method ?? "GET"} ${url}`);
-      return { ok: true, statusText: "OK", json: async () => ({
-        facts: [], episodes: [], commitments: [],
-        changes: [{ id: 7, at: new Date().toISOString(), actor: "user", action: "update", target_id: "f-1", target_type: "fact", summary: "Use uv.",
-          fields: [{ name: "tier", before: "indexed", after: "pinned" }], note: "", reverted: false, forgotten: false, undoable: true }],
-      }) };
-    }));
-    render(<Memory projectId="ws" />);
-    fireEvent.click(await screen.findByRole("tab", { name: "History" }));
-    expect(screen.getByText("You edited a fact")).toBeTruthy();
-    expect(screen.getByText("Indexed")).toBeTruthy();
-    expect(screen.getByText("Always on")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await vi.waitFor(() => expect(calls).toContain("POST /api/v1/workspaces/ws/memory/changes/7/revert"));
-  });
-
-  it("adds a commitment with a due date", async () => {
-    const posts: Array<Record<string, unknown>> = [];
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "POST") posts.push(JSON.parse(String(init.body)));
-      return { ok: true, statusText: "OK", json: async () => ({ facts: [], episodes: [], commitments: [], changes: [] }) };
-    }));
-    render(<Memory projectId="ws" />);
-    fireEvent.click(await screen.findByRole("tab", { name: /Commitments/ }));
-    fireEvent.click(screen.getByRole("button", { name: "New commitment" }));
-    fireEvent.change(screen.getByLabelText("Commitment"), { target: { value: "Rotate staging keys" } });
-    fireEvent.change(screen.getByLabelText("Due date"), { target: { value: "2026-12-01" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    await vi.waitFor(() => expect(posts).toEqual([{ content: "Rotate staging keys", due: "2026-12-01" }]));
   });
 
   it("requires a skill id and instructions before saving", async () => {

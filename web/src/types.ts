@@ -891,13 +891,6 @@ export type KnowledgeHitView = {
 };
 export type KnowledgeSearchView = { mode: "keyword" | "hybrid"; reranked: boolean; note: string; hits: KnowledgeHitView[] };
 
-export type MemorySummaryView = {
-  facts: number;
-  episodes: number;
-  commitments: number;
-  storage_dir: string;
-  scope: "project" | "global";
-};
 
 export type SkillScope = "project" | "shared" | "user" | "plugin" | "builtin";
 export type SkillFileRow = {

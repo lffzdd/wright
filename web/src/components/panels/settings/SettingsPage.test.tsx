@@ -850,6 +850,7 @@ describe("SettingsPage memory", () => {
     const calls = stubServer({ settings: [view(), view({ "memory.enabled": { value: false, user_value: false, source: "user" } })] });
     page();
     openSection("Memory");
+    fireEvent.click(await screen.findByRole("tab", { name: "Options" }));
     fireEvent.click(await screen.findByRole("switch", { name: "Recall related things on its own" }));
     await vi.waitFor(() => expect(settingWrites(calls)).toEqual([{ scope: "user", key: "memory.recall", value: false }]));
     expect(await screen.findByText(/Memory is off/)).toBeTruthy();

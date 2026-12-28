@@ -238,3 +238,17 @@
 /* ── .folder-clone ── */
 .folder-clone { display: grid; gap: 4px; }
 .folder-clone label { color: var(--text-secondary); font-size: var(--text-sm); }
+
+/* ── .drawer: explanations and histories at the right edge ── */
+.drawer-backdrop { position: fixed; inset: 0; z-index: var(--z-dialog); display: flex; justify-content: flex-end; background: var(--backdrop-soft); animation: fade-in var(--dur-fast) var(--ease-out); }
+.settings-layout > .drawer-backdrop { position: absolute; z-index: 2; }
+.drawer { display: flex; flex-direction: column; width: min(420px, 100%); height: 100%; border-left: 1px solid var(--border-strong); background: var(--bg-elev); box-shadow: var(--shadow-lg); animation: drawer-in var(--dur-base) var(--ease-out); }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; flex: none; height: 56px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--border-subtle); }
+.drawer-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.drawer-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 28px; font-size: 13px; line-height: 1.6; }
+.drawer-body > * { flex: none; }
+.drawer-body > p { margin: 0; }
+.drawer-body > .text-button { align-self: flex-start; margin-left: -6px; }
+.drawer-foot { display: flex; justify-content: flex-end; gap: 8px; flex: none; padding: 12px 20px; border-top: 1px solid var(--border-subtle); }
+@keyframes drawer-in { from { transform: translateX(16px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }

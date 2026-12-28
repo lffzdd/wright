@@ -38,6 +38,7 @@ from ...application.workspace.memory_view import (
     create_commitment,
     create_fact,
     forget,
+    item_changes,
     project_memory,
     revert_change,
     update_commitment,
@@ -674,6 +675,15 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             return forget(service, item_id, bound_project_id=bound, confirm=body.confirm)
         except MemoryViewError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/workspaces/{registered_id}/memory/items/{item_id}/changes")
+    def memory_item_changes(registered_id: str, item_id: str, request: Request) -> list[dict[str, Any]]:
+        require(request)
+        service, bound = memory_scope(registered_id)
+        try:
+            return item_changes(service, item_id, bound_project_id=bound)
+        except MemoryViewError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.post("/workspaces/{registered_id}/memory/commitments")
     def post_commitment(registered_id: str, body: CommitmentBody, request: Request) -> dict[str, Any]:

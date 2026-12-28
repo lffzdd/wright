@@ -2,6 +2,9 @@
 
 export type FactKind = "preference" | "constraint" | "fact" | "feedback" | "reference";
 export type Tier = "pinned" | "indexed" | "archived";
+/** In the order the legend shows them. */
+export const KINDS: FactKind[] = ["constraint", "preference", "fact", "feedback", "reference"];
+export const TIERS: Tier[] = ["pinned", "indexed", "archived"];
 export type FactStatus = "active" | "superseded" | "quarantined" | "deleted";
 export type Origin = "user_stated" | "user_confirmed" | "agent_inferred" | "external";
 export type Sensitivity = "none" | "personal" | "sensitive";
@@ -27,10 +30,13 @@ export type Fact = {
   use_count: number;
   revision: number;
   shareable: boolean;
+  /** The session it was learned in, when that is known. */
+  session_id: string;
 };
 
 export type Episode = {
   id: string;
+  session_id: string;
   goal: string;
   status: string;
   outcome: string;
@@ -84,4 +90,7 @@ export type MemorySnapshot = {
 export type RunAction = (action: () => Promise<unknown>) => Promise<boolean>;
 
 export type MemoryKind = "facts" | "episodes" | "commitments";
-export type MemoryTab = MemoryKind | "changes";
+export type MemoryTab = MemoryKind | "options";
+
+/** The memory that is open on its own page. */
+export type OpenMemory = { kind: MemoryKind; id: string };

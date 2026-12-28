@@ -12,7 +12,7 @@ import { PhonesCard } from "./PhonesCard";
 import { choiceLabel, SettingRow, TextSetting } from "./fields";
 import { KnowledgeSection } from "./KnowledgeSection";
 import { memoryByMeaning } from "./MemoryByMeaning";
-import { MemoryKinds } from "./MemoryKinds";
+import { MemorySection } from "../memory/MemorySection";
 import { modelRoleEntry } from "./ModelsSection";
 import { EDITOR_IDS, EditorLogo, editorLabel, isEditorId } from "../../code/editorMeta";
 import { SegmentedControl } from "../../ui/SegmentedControl";
@@ -187,11 +187,7 @@ export function sectionSwitch(ctx: SectionContext, section: "memory" | "knowledg
 export function memoryEntries(ctx: SectionContext): Entry[] {
   // A server without the memory switches has memory on.
   const memoryOn = ctx.runtime.item("memory.enabled")?.value !== false;
-  return present([
-    !ctx.searching && {
-      id: "memory-kinds", terms: "",
-      node: <MemoryKinds projectId={ctx.projectId} onOpen={ctx.projectId ? ctx.onOpenMemory : undefined} />,
-    },
+  const options = present([
     ctx.searching && ctx.row("memory.enabled"),
     ...(memoryOn || ctx.searching ? [
       ctx.row("memory.auto_extract", { showHint: false }, "memory"),
@@ -199,8 +195,16 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
       memoryByMeaning(ctx),
       // A search finds this one in Models.
       !ctx.searching && modelRoleEntry(ctx, "llm.memory_model", "memory"),
-    ] : [note("memory-off", ctx.tr("web.settings.memory_off"))]),
+    ] : []),
   ]);
+  if (ctx.searching) return options;
+  // What is already remembered stays in view, and can be changed, while memory is off.
+  return [{
+    id: "memory", terms: "",
+    node: <MemorySection projectId={ctx.projectId} openSession={ctx.openSession}
+      note={memoryOn ? "" : ctx.tr("web.settings.memory_off")}
+      options={options.map((entry) => <div key={entry.id} className="settings-entry">{entry.node}</div>)} />,
+  }];
 }
 
 export function knowledgeEntries(ctx: SectionContext): Entry[] {
