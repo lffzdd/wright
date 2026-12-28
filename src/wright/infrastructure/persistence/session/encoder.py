@@ -25,6 +25,9 @@ from .codec import (
     _serialize_turn,
 )
 
+# Before it stands only when the checkpoint was saved, and by which version of the format.
+CONTENT_STARTS = b', "session": '
+
 
 def dump_checkpoint(payload: Any) -> bytes:
     # No indentation: it switches Python to its slow encoder.
@@ -112,7 +115,7 @@ class CheckpointEncoder:
             for call_id, data in zip(executions, self._executions.encode(executions.values()), strict=True)
         ]
         return b"".join((
-            dump_checkpoint(frame)[:-1], b', "session": ', body[:-1],
+            dump_checkpoint(frame)[:-1], CONTENT_STARTS, body[:-1],
             b', "message_records": [', b", ".join(messages),
             b'], "turns": [', b", ".join(turns),
             b'], "tool_executions": {', b", ".join(calls), b"}}}",

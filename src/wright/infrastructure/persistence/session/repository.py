@@ -6,6 +6,7 @@ Encoding, link checks, and interrupted-tool recovery live beside it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -31,11 +32,12 @@ from .codec import (
     _SESSION_ID_PATTERN,
     CHECKPOINT_VERSION,
     _checkpoint_run_status,
+    last_talk,
 )
 from .codec import (
     _deserialize_session as _decode_session,
 )
-from .encoder import CheckpointEncoder, dump_checkpoint
+from .encoder import CONTENT_STARTS, CheckpointEncoder, dump_checkpoint
 from .partial_reply import PartialReplyFiles
 
 logger = get_logger(__name__)
@@ -85,6 +87,9 @@ class FileSessionRepository(ISessionRepository):
         self._partial_replies = PartialReplyFiles(self.directory)
         # One encoder per live session object; a reloaded session is a new object.
         self._encoders: dict[int, tuple[weakref.ref[Session], CheckpointEncoder]] = {}
+        # What this process wrote last to each file, and when each stored session was last talked in.
+        self._written: dict[Path, tuple[_Stamp, bytes]] = {}
+        self._talks: dict[Path, tuple[_Stamp, float]] = {}
         register_checkpoint_root(self.directory)
         with transaction():
             pass
@@ -109,6 +114,7 @@ class FileSessionRepository(ISessionRepository):
 
     def save_dated(self, session: Session, changed_at: float) -> None:
         """Store a session whose last change was some time ago, so that it takes its place among the others."""
+        session.talked_at = changed_at
         path = self.save(session)
         with transaction(), self._save_lock:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -122,9 +128,29 @@ class FileSessionRepository(ISessionRepository):
             raise _CheckpointError(
                 f"cannot save an unrecoverable session; workspace_dir does not exist: {session.workspace_dir}"
             )
-        atomic_write(path, self._encoder_for(session).encode(session))
+        data = self._encoder_for(session).encode(session)
+        content = hashlib.blake2b(data[data.index(CONTENT_STARTS):]).digest()
+        # Opening and closing a session leaves its file as it is.
+        if not self._holds(path, data, content):
+            atomic_write(path, data)
+        if (stamp := _stamp(path)) is not None:
+            self._written[path] = (stamp, content)
         self._partial_replies.drop_outdated(session)
         return path
+
+    def _holds(self, path: Path, data: bytes, content: bytes) -> bool:
+        """Whether the file holds this session already, whatever the time it was saved."""
+        stamp = _stamp(path)
+        if stamp is None:
+            return False
+        known = self._written.get(path)
+        if known is not None and known[0] == stamp:
+            return known[1] == content
+        try:
+            stored, new = json.loads(path.read_text(encoding="utf-8")), json.loads(data)
+        except (OSError, ValueError):
+            return False
+        return isinstance(stored, dict) and {**stored, "saved_at": ""} == {**new, "saved_at": ""}
 
     def save_partial_reply(self, session: Session, text: str) -> None:
         self.path_for(session.session_id)  # refuses an id that is not a file name
@@ -211,12 +237,15 @@ class FileSessionRepository(ISessionRepository):
                 raise _CheckpointError(f"cannot read checkpoint: {exc}") from exc
             partial = self._partial_replies.read(session_id)
         session = _decode_session(data)
+        talked_at = session.talked_at
         if partial is not None and partial.continues(session):
             session.record_cut_off_reply(partial.text)
         try:
             saved_at = datetime.fromisoformat(data["saved_at"]).timestamp()
         except (KeyError, TypeError, ValueError) as exc:
             raise _CheckpointError("checkpoint saved_at must be an ISO timestamp") from exc
+        # Reading it is not talking in it, also when that adds what a killed process left open.
+        session.talked_at = last_talk(data["session"], saved_at) if session.message_records else talked_at
         return session, saved_at
 
     def _checkpoint_paths(self) -> list[Path]:
@@ -236,7 +265,7 @@ class FileSessionRepository(ISessionRepository):
         if not self.directory.is_dir():
             return []
         paths = [path for path in self.directory.glob("*-side*.json") if main_session_id(path.stem) == session_id]
-        return [path.stem for path in sorted(paths, key=_changed_at, reverse=True)]
+        return [path.stem for path in self._by_last_talk(paths, len(paths))]
 
     def list_side_sessions(self, session_id: str) -> list[dict[str, Any]]:
         """Each with its title, empty while nothing was asked in it."""
@@ -246,12 +275,41 @@ class FileSessionRepository(ISessionRepository):
                 data = json.loads(self.path_for(side_id).read_text(encoding="utf-8"))
                 title = _checkpoint_title(data["session"])
                 listed.append({
-                    "session_id": side_id, "saved_at": data.get("saved_at", ""),
+                    "session_id": side_id, "talked_at": _iso(self._talked_at(self.path_for(side_id))),
                     "title": "" if title == INTERACTIVE_SESSION_LABEL else title,
                 })
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 logger.debug("skip unreadable checkpoint %s", side_id, exc_info=True)
         return listed
+
+    def _by_last_talk(self, paths: list[Path], count: int) -> list[Path]:
+        """The ``count`` sessions talked in last, the latest first.
+
+        A file is never older than the last talk in it, so the ones changed long ago need not be read.
+        """
+        found: list[tuple[float, Path]] = []
+        for changed, path in sorted(((_changed_at(path), path) for path in paths), reverse=True):
+            if len(found) >= count and found[count - 1][0] >= changed:
+                break
+            found.append((self._talked_at(path), path))
+            found.sort(reverse=True)
+        return [path for _, path in found[:count]]
+
+    def _talked_at(self, path: Path) -> float:
+        stamp = _stamp(path)
+        if stamp is None:
+            return 0  # deleted since it was listed
+        known = self._talks.get(path)
+        if known is not None and known[0] == stamp:
+            return known[1]
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            saved_at = datetime.fromisoformat(data["saved_at"]).timestamp()
+            talked = last_talk(data["session"], saved_at) or saved_at
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            talked = _changed_at(path)
+        self._talks[path] = (stamp, talked)
+        return talked
 
     def latest_session_id(self) -> str | None:
         if not self.directory.is_dir():
@@ -259,7 +317,7 @@ class FileSessionRepository(ISessionRepository):
         candidates = self._checkpoint_paths()
         if not candidates:
             return None
-        return max(candidates, key=lambda path: path.stat().st_mtime_ns).stem
+        return next((path.stem for path in self._by_last_talk(candidates, 1)), None)
 
     def load_latest(self) -> Session:
         with transaction():
@@ -274,9 +332,7 @@ class FileSessionRepository(ISessionRepository):
         candidates = self._checkpoint_paths()
         if not candidates:
             return []
-        sorted_paths = sorted(
-            candidates, key=lambda path: path.stat().st_mtime_ns, reverse=True
-        )[:limit]
+        sorted_paths = self._by_last_talk(candidates, limit)
 
         results: list[dict[str, Any]] = []
         for path in sorted_paths:
@@ -286,12 +342,10 @@ class FileSessionRepository(ISessionRepository):
                 if not isinstance(session_info, dict):
                     continue  # not a session checkpoint
                 saved_at = data.get("saved_at", "")
-                saved_at_str = saved_at
                 saved_time: float | None = None
                 if saved_at:
                     try:
                         dt = datetime.fromisoformat(saved_at).astimezone()
-                        saved_at_str = dt.strftime("%Y-%m-%d %H:%M:%S")
                         saved_time = dt.timestamp()
                     except Exception:
                         logger.debug(
@@ -301,7 +355,7 @@ class FileSessionRepository(ISessionRepository):
                         )
                 results.append({
                     "session_id": path.stem,
-                    "saved_at": saved_at_str,
+                    "talked_at": datetime.fromtimestamp(self._talked_at(path)).strftime("%Y-%m-%d %H:%M:%S"),
                     "status": _checkpoint_run_status(session_info),
                     "user_goal": _checkpoint_title(session_info),
                     "environment": session_info.get("environment", "local"),
@@ -321,11 +375,27 @@ class FileSessionRepository(ISessionRepository):
         return results
 
 
-def _changed_at(path: Path) -> int:
+_Stamp = tuple[int, int, int]
+
+
+def _stamp(path: Path) -> _Stamp | None:
+    """Changes with every write of the file."""
     try:
-        return path.stat().st_mtime_ns
+        found = path.stat()
+    except OSError:
+        return None
+    return found.st_mtime_ns, found.st_size, found.st_ino
+
+
+def _changed_at(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
     except OSError:
         return 0  # deleted since it was listed
+
+
+def _iso(moment: float) -> str:
+    return datetime.fromtimestamp(moment, timezone.utc).isoformat()
 
 
 def _saved_branch(session_info: dict[str, Any], saved_time: float | None) -> str | None:

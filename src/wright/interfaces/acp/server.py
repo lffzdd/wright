@@ -281,8 +281,8 @@ class AcpServer:
                 if row.get("user_goal"):
                     entry["title"] = row["user_goal"]
                 with contextlib.suppress(KeyError, TypeError, ValueError):
-                    saved = datetime.strptime(row["saved_at"], "%Y-%m-%d %H:%M:%S")
-                    entry["updatedAt"] = saved.astimezone().isoformat()
+                    talked = datetime.strptime(row["talked_at"], "%Y-%m-%d %H:%M:%S")
+                    entry["updatedAt"] = talked.astimezone().isoformat()
                 sessions.append(entry)
         sessions.sort(key=lambda entry: entry.get("updatedAt", ""), reverse=True)
         return {"sessions": sessions}

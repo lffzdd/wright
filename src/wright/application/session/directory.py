@@ -1175,8 +1175,7 @@ class SessionDirectory:
             if live is not None:
                 # The live summary has no clock of its own; the checkpoint's
                 # time lets lists order open sessions among closed ones.
-                if saved.get("saved_at"):
-                    live.setdefault("saved_at", saved["saved_at"])
+                live.setdefault("talked_at", saved["talked_at"])
                 if live.get("user_goal") is None:  # its owner did not answer
                     live.update({key: saved[key] for key in ("user_goal", "environment") if key in saved})
                 continue
