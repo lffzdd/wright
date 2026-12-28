@@ -157,6 +157,10 @@ def starts_at_login() -> bool:
     return login_item().enabled
 
 
+def starts_at_boot() -> bool:
+    return login_item().starts_at_boot
+
+
 def set_login_start(on: bool) -> Path:
     """Returns the file that says so to the system."""
     item = login_item()
@@ -166,6 +170,17 @@ def set_login_start(on: bool) -> Path:
     else:
         item.disable()
     return item.path
+
+
+def set_boot_start(on: bool) -> bool:
+    """Start with the system, before anybody logs in, as on a server. False when the system did not allow it."""
+    set_login_start(on)
+    allowed = login_item().set_boot_start(on)
+    if on and resident() is None:
+        with _one_at_a_time():
+            _switch().unlink(missing_ok=True)
+        login_item().run_now()
+    return allowed
 
 
 def supervise(project_root: Path | None) -> int:

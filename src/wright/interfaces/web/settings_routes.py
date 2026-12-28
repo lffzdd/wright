@@ -7,7 +7,6 @@ API keys and hooks belong to the user alone, so they have only the first.
 
 from __future__ import annotations
 
-import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
@@ -452,8 +451,8 @@ def _add_user_routes(router: APIRouter, auth: Any) -> None:
             url = chatgpt_service().start_login(redirect_uri)
         except ChatGPTAuthError as exc:
             raise _refused(exc) from exc
-        webbrowser.open(url)
-        return {"ok": True, **chatgpt_service().status()}
+        # The page opens it: this process may run on a server without a browser.
+        return {"ok": True, "url": url, **chatgpt_service().status()}
 
     @router.delete("/settings/chatgpt")
     def chatgpt_logout(_: None = auth) -> dict[str, Any]:

@@ -34,6 +34,7 @@
 - [在 GitHub Actions 中运行](github-action.md)
 - [没有终端也继续工作](background.md)
 - [用手机使用 Wright](phone.md)
+- [在服务器上运行 Wright](server.md)
 - [定时任务](schedules.md)
 
 ## 帮助

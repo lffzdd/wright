@@ -5,9 +5,11 @@ from __future__ import annotations
 import plistlib
 import shutil
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
+from wright.infrastructure.runtime import login_item
 from wright.infrastructure.runtime.login_item import LoginItem
 
 COMMAND = ["/opt/my tools/wright", "background", "run"]
@@ -45,3 +47,16 @@ def test_systemd_unit_is_enabled_by_its_link(tmp_path, shell, monkeypatch):
 
 def test_other_systems_have_none(tmp_path):
     assert not LoginItem(tmp_path, "win32").supported
+
+
+def test_a_server_starts_it_without_a_login(tmp_path, monkeypatch):
+    ran = []
+    monkeypatch.setattr(login_item.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(login_item.subprocess, "run", lambda command, **_: ran.append(command) or SimpleNamespace(returncode=0))
+    item = LoginItem(tmp_path, "linux")
+    assert item.set_boot_start(True) and item.run_now()
+    assert ran[0] == ["/bin/loginctl", "--no-ask-password", "enable-linger"]
+    assert ran[-1] == ["/bin/systemctl", "--user", "restart", "wright-background.service"]
+    monkeypatch.setattr(login_item.shutil, "which", lambda _name: None)
+    assert not item.set_boot_start(True) and not item.run_now()
+    assert not LoginItem(tmp_path, "darwin").set_boot_start(True)

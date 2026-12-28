@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import os
 import shlex
@@ -20,8 +21,10 @@ from ..background.process import own_command
 from ..background.resident import (
     ResidentError,
     console,
+    set_boot_start,
     set_login_start,
     start,
+    starts_at_boot,
     starts_at_login,
     stop_all,
     supervise,
@@ -40,12 +43,13 @@ def run_background_command(arguments: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="wright background", description=t("cli.background.help"))
     actions = parser.add_subparsers(dest="action", metavar="ACTION")
     actions.add_parser("list", help=t("cli.background.help.list")).add_argument("--json", action="store_true")
-    actions.add_parser("start", help=t("cli.background.help.start"))
+    actions.add_parser("start", help=t("cli.background.help.start")).add_argument("--json", action="store_true")
     for name in ("attach", "stop"):
         command = actions.add_parser(name, help=t(f"cli.background.help.{name}"))
         command.add_argument("session", nargs="?" if name == "stop" else None, metavar="SESSION_ID")  # type: ignore[arg-type]
     actions.add_parser("logs", help=t("cli.background.help.logs")).add_argument("-n", "--lines", type=int, default=40)
     actions.add_parser("login", help=t("cli.background.help.login")).add_argument("state", choices=("on", "off"))
+    actions.add_parser("boot", help=t("cli.background.help.boot")).add_argument("state", choices=("on", "off"))
     actions.add_parser("run", help=t("cli.background.help.run")).add_argument("--workspace", type=Path)
     given = parser.parse_args(arguments)
     if not supported():
@@ -54,7 +58,7 @@ def run_background_command(arguments: list[str]) -> int:
     if given.action == "run":
         return supervise(given.workspace)
     if given.action == "start":
-        return _start()
+        return _start(given.json)
     if given.action == "attach":
         return _attach(given.session)
     if given.action == "stop":
@@ -63,6 +67,8 @@ def run_background_command(arguments: list[str]) -> int:
         return _logs(given.lines)
     if given.action == "login":
         return _login(given.state == "on")
+    if given.action == "boot":
+        return _boot(given.state == "on")
     return _list(bool(getattr(given, "json", False)))
 
 
@@ -73,7 +79,8 @@ def _list(as_json: bool) -> int:
         return 0
     host = console()
     print(t("cli.background.console", url=host.url, pid=host.pid) if host else t("cli.background.no_console"))
-    print(t("cli.background.login_on" if starts_at_login() else "cli.background.login_off"))
+    starts = "boot_on" if starts_at_boot() else "login_on" if starts_at_login() else "login_off"
+    print(t(f"cli.background.{starts}"))
     for old in {item.version for item in live_hosts() if item.version != release_name()}:
         print(t("cli.background.other_version", version=old, current=release_name()))
     if not sessions:
@@ -95,12 +102,16 @@ def _where(item: RunningSession) -> str:
     return t(f"cli.background.where.{'web' if item.owner.interface == 'web' else 'terminal'}")
 
 
-def _start() -> int:
+def _start(as_json: bool) -> int:
+    """``as_json`` is what ``wright connect`` on another computer asks for: from no project in particular."""
     try:
-        host = start(resolved(Path.cwd()))
+        host = start(None if as_json else resolved(Path.cwd()))
     except (ResidentError, OSError) as exc:
         print(t("cli.background.not_started", log=log_file_path(), detail=exc), file=sys.stderr)
         return 1
+    if as_json:
+        print(json.dumps({"url": host.url, "version": host.version}))
+        return 0
     print(t("cli.background.console", url=host.url, pid=host.pid))
     if host.version != release_name():
         print(t("cli.background.other_version", version=host.version, current=release_name()))
@@ -152,6 +163,23 @@ def _login(on: bool) -> int:
         print(t("cli.hooks.not_saved", error=exc), file=sys.stderr)
         return 1
     print(t("cli.background.login_set" if on else "cli.background.login_unset", path=shlex.quote(str(path))))
+    return 0
+
+
+def _boot(on: bool) -> int:
+    if sys.platform == "darwin":
+        print(t("cli.background.boot_macos"), file=sys.stderr)
+        return 1
+    try:
+        allowed = set_boot_start(on)
+    except OSError as exc:
+        print(t("cli.hooks.not_saved", error=exc), file=sys.stderr)
+        return 1
+    if not allowed:
+        action = "enable-linger" if on else "disable-linger"
+        print(t("cli.background.boot_refused", command=f"sudo loginctl {action} {shlex.quote(getpass.getuser())}"), file=sys.stderr)
+        return 1
+    print(t("cli.background.boot_set" if on else "cli.background.boot_unset"))
     return 0
 
 

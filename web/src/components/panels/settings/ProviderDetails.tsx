@@ -184,6 +184,7 @@ function ChatGPTLine({ chatgpt, provider, ctx, onSignedIn }: {
   if (signIn.waiting) {
     return <>
       <span className="hint">{tr("web.models.chatgpt_opening")}</span>
+      <a className="text-button" href={signIn.page} target="_blank" rel="noreferrer">{tr("web.models.chatgpt_page")}</a>
       <button type="button" className="text-button" onClick={signIn.cancel}>{tr("web.cancel")}</button>
     </>;
   }

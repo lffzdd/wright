@@ -21,6 +21,7 @@ from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session_runtime.errors import SessionServiceError
 from ...application.workspace.catalog import WorkspaceCatalogError
 from ...application.workspace.changes import DiffError, list_changes
+from ...application.workspace.clone import CloneError, clone_repository
 from ...application.workspace.documents import DocumentError
 from ...application.workspace.files import (
     PathRejected,
@@ -194,6 +195,11 @@ class SkillBody(BaseModel):
     confirm: bool = False
 
 
+class WorkspaceClone(BaseModel):
+    url: str
+    parent: str
+
+
 class ScheduleBody(BaseModel):
     name: str | None = None
     prompt: str | None = None
@@ -240,6 +246,14 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             return manager.register_workspace(body.path)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 400, detail=error_detail(exc)) from exc
+
+    @router.post("/workspaces/clone")
+    def clone_workspace(body: WorkspaceClone, request: Request) -> dict[str, Any]:
+        require(request)
+        try:
+            return manager.register_workspace(str(clone_repository(body.url, Path(body.parent))))
+        except (CloneError, RuntimeManagerError) as exc:
+            raise HTTPException(status_code=400, detail=error_detail(exc)) from exc
 
     @router.post("/workspaces/select")
     def select_workspace(body: WorkspaceSelect, request: Request) -> dict[str, Any]:

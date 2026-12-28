@@ -851,14 +851,12 @@ def test_documents_can_be_searched_from_the_settings_page(tmp_path):
     assert client.post("/api/v1/workspaces/ws/settings/knowledge/search", json={"query": ""}).status_code == 422
 
 
-def test_chatgpt_login_requires_auth_and_callback_is_local(tmp_path, monkeypatch):
-    opened = []
-    monkeypatch.setattr("wright.interfaces.web.settings_routes.webbrowser.open", opened.append)
+def test_chatgpt_login_requires_auth_and_callback_is_local(tmp_path):
     client = _workspace_client(tmp_path)
     started = client.post("/api/v1/settings/chatgpt/login")
     assert started.status_code == 200, started.text
     assert started.json()["connected"] is False
-    assert opened and "auth.openai.com" in opened[0]
+    assert started.json()["url"].startswith("https://auth.openai.com/")
     denied = client.get("/auth/callback", params={"state": "nope", "error": "access_denied"})
     assert denied.status_code == 200
     assert "did not finish" in denied.text

@@ -1154,3 +1154,9 @@ export type RewindFiles = {
   files: { path: string; action: "restore" | "delete" | "unchanged" | "blocked"; reason: string; during?: string }[];
   revision: string;
 };
+
+export type ChatGPTLogin = {
+  ok: boolean; connected: boolean; sharing: boolean; email: string; usage_url: string;
+  /** Where to sign in. */
+  url: string;
+};

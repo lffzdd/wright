@@ -32,6 +32,7 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 - [Keep working until a goal is reached](goals.md)
 - [Keep working without a terminal](background.md)
 - [Use Wright from a phone](phone.md)
+- [Run Wright on a server](server.md)
 - [Run from a script](scripting.md)
 - [Run in GitHub Actions](github-action.md)
 - [Scheduled tasks](schedules.md)

@@ -43,8 +43,10 @@ export function useWorkspaces(onError: (message: string) => void) {
     selection.current.catch((error) => { if (workspaceId.current === projectId) onErrorRef.current(String(error)); });
   }, []);
 
-  const registerWorkspace = useCallback(async (path: string) => {
-    await api.registerWorkspace(path);
+  /** Adds a folder, or with `cloneFrom` the repository that is fetched into it. */
+  const registerWorkspace = useCallback(async (path: string, cloneFrom?: string) => {
+    if (cloneFrom) await api.cloneWorkspace(cloneFrom, path);
+    else await api.registerWorkspace(path);
     const registry = await api.workspaces();
     setWorkspaces(registry.projects.map((item) => ({ ...item, selected: item.project_id === workspaceId.current })));
   }, []);
