@@ -306,7 +306,7 @@ def launch_job_run(
             release_directory()
             return None
         if work.blocks is not None:
-            base_tools = tools_of(base_tools if every_tool is None else every_tool, work.blocks)
+            base_tools = tools_of(base_tools if every_tool is None else every_tool, work.blocks, work.knowledge)
     root_turn_id = _durable_root_turn_id(run_id)
     execution.set_run_root_turn(run_id, root_turn_id)
 
@@ -381,7 +381,9 @@ def launch_job_run(
     fitted = fitted_works(works, work)
     work_agents.fit(
         fitted,
-        lambda one: _durable_base_tools(base_tools if one.blocks is None else tools_of(every_tool or base_tools, one.blocks)),
+        lambda one: _durable_base_tools(
+            base_tools if one.blocks is None else tools_of(every_tool or base_tools, one.blocks, one.knowledge),
+        ),
     )
     child_tools = build_agent_tools(
         llm,

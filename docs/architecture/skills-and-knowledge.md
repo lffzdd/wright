@@ -208,9 +208,9 @@ project_safe，克隆来的仓库做不了这个选择。
 
 ## 子 Agent 与 durable run
 
-- **knowledge_search 给子 Agent，不给 durable run。** 它是只读检索，没有跨会话
-  副作用，子任务常常需要查资料。无人值守运行暂不给：接上嵌入模型后它会
-  联网并消耗额度，没有人在场时不替用户花。
+- **knowledge_search 给子 Agent，也给 durable run。** 它只读，没有跨会话副作用。只有
+  用户打开了知识库，或给作品装上了这块积木，运行里才有它；接上嵌入模型后每次搜索
+  只多一次很小的调用，不值得让到点开始的作品查不了资料。
 - **`load_skill` 不给子 Agent，也不给 durable run。** 子 Agent 的契约是自包含任务；
   父 Agent 应在 spawn 描述里写清流程。durable run 把步骤写进调度 prompt，避免
   用步数去发现和展开 skill。两者都没有技能目录。
@@ -218,8 +218,8 @@ project_safe，克隆来的仓库做不了这个选择。
 每个工具在 `Tool.roles` 上声明可以给哪些角色，由 `tools_for_role` 执行
 （见 [Multi-Agent 控制面](multiagent-control-plane.md#谁拿到哪些工具)）。
 默认只有 root：新工具不写声明就不会进子 Agent 或 durable run。共享的基础
-工具（文件、shell、计划、网络、MCP）声明 `ALL_ROLES`，`knowledge_search`
-声明 `INTERACTIVE_ROLES`；`load_skill` 不声明，所以只留在 root。
+工具（文件、shell、计划、网络、MCP）和 `knowledge_search`
+声明 `ALL_ROLES`；`load_skill` 不声明，所以只留在 root。
 
 ## 有意没做的事
 

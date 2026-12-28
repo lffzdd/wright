@@ -14,6 +14,7 @@ from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.policy import PermissionSettings
 from wright.infrastructure.persistence.autonomy_store import AutonomyStore
 from wright.infrastructure.tools import tools
+from wright.infrastructure.tools.knowledge import build_knowledge_tools
 
 
 class _Seen:
@@ -24,6 +25,19 @@ class _Seen:
     def __call__(self, messages, **kwargs):
         type(self).request = (self.model, str(messages[0]), {tool["name"]: tool for tool in kwargs["tools"]})
         yield event(_final("done"))
+
+
+class _Documents:
+    """Knowledge that remembers what it was kept to."""
+
+    kept: tuple = ()
+
+    def search(self, query, top_k):
+        return []
+
+    def only(self, sources):
+        type(self).kept = tuple(sources)
+        return self
 
 
 @pytest.fixture
@@ -39,7 +53,7 @@ def run(tmp_path, monkeypatch):
         store.claim_next_run(now=0)
         launch = launch_job_run(
             run_id=run_id, execution=store, root_session=session, scheduler=scheduler, llm=_Seen(),
-            base_tools=[], every_tool=tools, permission_service=memory_permissions(PermissionSettings(), workspace),
+            base_tools=[], every_tool=[*tools, *build_knowledge_tools(_Documents())], permission_service=memory_permissions(PermissionSettings(), workspace),
             background_runtime=background, services=services,
         )
         if launch is not None:
@@ -64,6 +78,13 @@ def test_a_run_is_done_by_its_work(run):
     assert "glob" in offered and "web_fetch" not in offered
     assert "- Reader: Looks things up" in offered["spawn_agent"]["description"]
     assert launch.session.work["id"] == report["id"]
+
+
+def test_a_run_looks_in_the_documents_of_its_work(run):
+    asking = WorkSettings("en").save(None, {"name": "Asks", "blocks": ["knowledge"], "knowledge": ["project:setting:docs"]})
+    _, finished = run(asking["id"])
+    assert finished.status == "completed", finished.error
+    assert "knowledge_search" in str(_Seen.request) and _Documents.kept == ("project:setting:docs",)
 
 
 def test_a_run_whose_work_is_gone_fails_instead_of_being_done_by_another(run):

@@ -100,9 +100,9 @@ def test_durable_run_and_its_child_tools(tmp_path, every_tool):
     store.close()
 
     durable, child = llm.requests[:2]
-    assert set(durable) == BASE | {"spawn_agent", "tool_search"}
-    # A durable run's child gets no more than the run itself, so no knowledge_search.
-    assert set(child) == BASE | {"tool_search"}
+    assert set(durable) == BASE | {"knowledge_search", "spawn_agent", "tool_search"}
+    # A durable run's child gets no more than the run itself.
+    assert set(child) == BASE | {"knowledge_search", "tool_search"}
     assert _shell_is_foreground_only(durable["shell"]) and _shell_is_foreground_only(child["shell"])
 
 

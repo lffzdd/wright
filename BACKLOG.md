@@ -708,12 +708,6 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：有人只用终端又需要自己拼时
 - 相关：`src/wright/application/session/controls.py` 的 `/work`
 
-### 定时开始的作品不能查知识库
-- 现状：`knowledge_search` 不给无人值守运行，装了“知识库”积木的作品到点自动开始时查不了资料，界面上也没说
-- 为什么没做：接上嵌入模型后会联网花额度，原来定的是没有人在场就不给；现在作品的积木是用户自己装的，这条要重新考虑
-- 什么时候做：下一步就该做
-- 相关：`src/wright/infrastructure/tools/knowledge/search.py` 的 `roles`、`job_runner.py`
-
 ## 启动速度
 
 ### `-p` 的首个请求要等 openai SDK 导入约 0.65 秒

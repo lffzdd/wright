@@ -23,7 +23,6 @@ ExecutionRole = Literal["root", "child", "durable"]
 # new tool never reaches an isolated child or an unattended durable run
 # unless its definition says so.
 ROOT_ONLY: frozenset[ExecutionRole] = frozenset({"root"})
-INTERACTIVE_ROLES: frozenset[ExecutionRole] = frozenset({"root", "child"})
 ALL_ROLES: frozenset[ExecutionRole] = frozenset({"root", "child", "durable"})
 
 
