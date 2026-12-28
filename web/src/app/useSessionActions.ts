@@ -99,7 +99,9 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
       updateDraft(owner, (item) => ({ ...item, reason: tr("web.sending_message") }));
       const files = await withLocalFiles(sessionId, current.localFiles, { attachmentIds, documentIds, quotes });
       const accepted = await api.submitTurn(sessionId, { prompt, command_id: commandId, references, ...files });
-      if (projectKey() === surface && epoch.current === generation) list.showSession(sessionId, true);
+      // Sent before the page knew its project: that is where the session began.
+      const here = !surface || projectKey() === surface;
+      if (here && epoch.current === generation) list.showSession(sessionId, true);
       refreshLater();
       if (accepted && (accepted as { duplicate?: boolean }).duplicate !== true) drafts.resetDraft(owner);
       return "accepted";

@@ -53,6 +53,34 @@ describe("web startup", () => {
     expect(snapshots).toBeGreaterThan(1);
   });
 
+  it("stays with what was sent before the page had loaded", async () => {
+    vi.stubGlobal("WebSocket", class { close() {} });
+    let answer: ((response: Response) => void) | null = null;
+    let create: ((response: Response) => void) | null = null;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+      const path = String(input);
+      if (path.endsWith("/sessions") && options?.method === "POST") {
+        return new Promise<Response>((resolve) => { create = resolve; });
+      }
+      if (path.includes("/workspaces")) return jsonResponse({ selected_project_id: "p", projects: [] });
+      if (path.includes("/project")) return new Promise<Response>((resolve) => { answer = resolve; });
+      if (path.includes("/snapshot")) return jsonResponse({ detail: "authentication required" }, 401);
+      if (path.includes("/sessions?")) return jsonResponse([]);
+      return jsonResponse({});
+    }));
+    render(<App />);
+    await waitFor(() => expect(answer).toBeTruthy());
+    const composer = screen.getByRole("textbox", { name: /instruct|message/i });
+    fireEvent.change(composer, { target: { value: "at once" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(create).toBeTruthy());
+    answer!(jsonResponse({ project_id: "p", name: "demo", project_root: "/tmp/demo" }));
+    await screen.findByText("No conversations yet.");
+    create!(jsonResponse({ session: { session_id: "early", active: true } }));
+    await waitFor(() => expect(Object.values({ ...localStorage })).toContain("early"));
+    expect(screen.queryByText(/What do you want to build/)).toBeNull();
+  });
+
   it("shows the session that Wright was started with, not the one last viewed", async () => {
     window.location.hash = "#bootstrap=secret&session=started";
     vi.stubGlobal("WebSocket", class { close() {} });
