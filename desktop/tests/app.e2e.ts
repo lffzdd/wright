@@ -1,6 +1,8 @@
 /** The real app with the real Wright and a scripted model. Needs a built `dist/` and the `.venv` of the checkout. */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _electron, type ElectronApplication, type Page } from "playwright";
@@ -23,8 +25,8 @@ let app: ElectronApplication | null = null;
 const script = (...replies: object[]) => writeFileSync(join(root, "queue.json"), JSON.stringify(replies));
 const wright = (...args: string[]) => execFileSync(python, ["-m", "wright.main", ...args], { env, cwd: root, encoding: "utf8" });
 
-async function open(): Promise<Page> {
-  app = await _electron.launch({ args: [join(checkout, "desktop")], env });
+async function open(...args: string[]): Promise<Page> {
+  app = await _electron.launch({ args: [...args, join(checkout, "desktop")], env });
   app.process().stderr?.on("data", (said: Buffer) => { if (/Error/.test(String(said))) console.log(String(said)); });
   const page = await app.firstWindow();
   await page.waitForSelector(".composer textarea", { timeout: 60_000 });
@@ -157,6 +159,51 @@ it("tells of a question while the window is away, and leads to it", async () => 
   await page.getByText("Written.").first().waitFor({ timeout: 12_000 });
   expect(existsSync(join(workspace, "made.txt"))).toBe(true);
   await quit("Stop and Quit");
+});
+
+it("shows a website in the panel, apart from Wright", async () => {
+  const seen: { path: string; agent: string; cookie: string }[] = [];
+  const site = createServer((request, response) => {
+    seen.push({ path: request.url!, agent: String(request.headers["user-agent"]), cookie: String(request.headers.cookie ?? "") });
+    response.setHeader("Set-Cookie", "signed=in");
+    response.setHeader("X-Frame-Options", "DENY");
+    response.setHeader("Content-Type", "text/html");
+    response.end(`<title>Shop ${request.url}</title><h1>The website</h1>
+      <a id="next" href="/next">next</a> <a id="tab" href="/tab" target="_blank">tab</a>`);
+  }).listen(0, "127.0.0.1");
+  await new Promise((resolve) => { site.once("listening", resolve); });
+  const { port } = site.address() as AddressInfo;
+  const page = await open(`--host-resolver-rules=MAP site.example 127.0.0.1:${port}`);
+  await page.locator(".sidebar").getByText("write a file").click();
+  await page.getByRole("button", { name: "Open in a tab" }).click();
+  await page.getByRole("menuitem", { name: "Page" }).click();
+  const address = page.locator(".page-bar input");
+  await address.fill("not an address");
+  await address.press("Enter");
+  await page.getByText("Enter an address").waitFor();
+  await address.fill("http://site.example/");
+  await address.press("Enter");
+  const guest = () => app!.evaluate(({ webContents }) => webContents.getAllWebContents()
+    .filter((item) => item.getType() === "webview").map((item) => item.getURL()));
+  await expect.poll(guest).toEqual(["http://site.example/"]);
+  await page.getByRole("tab", { name: "Shop /" }).waitFor();
+  const run = (script: string) => app!.evaluate(({ webContents }, code) => webContents.getAllWebContents()
+    .find((item) => item.getType() === "webview")!.executeJavaScript(code, true) as Promise<unknown>, script);
+  expect(await run("[typeof require, typeof process, typeof wrightDesktop, document.querySelector('h1').offsetHeight > 0]"))
+    .toEqual(["undefined", "undefined", "undefined", true]);
+  expect(await run("Notification.requestPermission()")).toBe("denied");
+  await run("document.querySelector('#next').click()");
+  await page.getByRole("tab", { name: "Shop /next" }).waitFor();
+  await run("document.querySelector('#tab').click()");
+  await page.getByRole("tab", { name: "Shop /tab" }).waitFor();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect.poll(guest).toEqual(["http://site.example/next"]);
+  await shot(page, "website");
+  expect(seen[0].agent).not.toMatch(/Electron|wright/i);
+  expect(seen[0].cookie).toBe("");
+  expect(seen.at(-1)!.cookie).toBe("signed=in");
+  expect(await app!.evaluate(({ session }) => session.defaultSession.cookies.get({ url: "http://site.example/" }))).toEqual([]);
+  site.close();
 });
 
 it("comes back when Wright crashes, with what was typed still there", async () => {

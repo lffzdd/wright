@@ -41,6 +41,12 @@ While the window is not in front, you get a notification when Wright needs an an
 
 `Ctrl+Option+W` (`Ctrl+Alt+W` on Windows and Linux) shows or hides the window from anywhere. Notifications and this shortcut are switched in the **Wright** menu on macOS and in the **File** menu elsewhere.
 
+## Look at a website beside the conversation
+
+In the panel on the right choose **＋ → Page** and enter an address such as `example.com`. You can go back and forward and sign in. Your sign-ins stay in this app, apart from Wright's own page. The agent does not see the websites you open here. To have it work with pages, see [look at pages with a browser](browser.md).
+
+For pages on this machine, such as `localhost:3000`, you can point at an element and say what should change, as in the browser.
+
 ## When it does not start
 
 The window shows what Wright said, with **Try again**. When Wright stops unexpectedly it is started again, and what you typed is still there. Only after several failures within 10 minutes does it stop and tell you.

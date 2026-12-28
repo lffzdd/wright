@@ -31,6 +31,12 @@
 
 页面用 `html[data-desktop]` 识别桌面窗口，样式集中在 `web/src/styles/desktop.css`。
 
+## 网站
+
+右侧面板里的网站用 `<webview>` 显示，因为多数网站不允许放进普通框架。`website.ts` 在挂载前检查：只能用 `persist:browser` 分区、只能是 http 或 https，没有 Node、没有 preload。这个分区和 Wright 的页面不共用 Cookie，摄像头、位置和通知等权限一律拒绝。登录弹窗可以打开，标题固定显示域名。
+
+本机页面仍走 `page_proxy.py`，因为“指给 Agent 看”需要在页面里加脚本。
+
 ## 测试
 
 在 `desktop/` 下运行 `npm test`（不需要窗口）和 `npm run test:e2e`（真实的 app、真实的 Wright、脚本化的模型）。

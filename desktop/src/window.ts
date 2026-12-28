@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { StartError } from "./backend.js";
 import type { Bounds, Store } from "./store.js";
 import { text } from "./texts.js";
+import { guardWebsites } from "./website.js";
 
 const SIZE = { width: 1360, height: 880 };
 const LOG_SHOWN = 4_000;
@@ -89,12 +90,14 @@ export class MainWindow {
       ...(process.platform === "darwin"
         ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 18 } }
         : { icon: join(this.root, "assets", "icon.png") }),
-      webPreferences: { preload: join(this.root, "dist", "preload.cjs"), sandbox: true, contextIsolation: true, spellcheck: false },
+      webPreferences: { preload: join(this.root, "dist", "preload.cjs"), sandbox: true, contextIsolation: true, spellcheck: false,
+        webviewTag: true },
     });
     this.window = window;
     if (this.store.get("maximized")) window.maximize();
     window.once("ready-to-show", () => window.show());
     const { webContents } = window;
+    guardWebsites(webContents);
     webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: "deny" }; });
     webContents.on("will-navigate", (event) => {
       if (originOf(event.url) === originOf(this.address)) return;
