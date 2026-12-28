@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld("wrightDesktop", {
   platform: process.platform,
   pickFolder: (): Promise<string | null> => ipcRenderer.invoke("pick-folder") as Promise<string | null>,
+  update: (page: string): Promise<string> => ipcRenderer.invoke("update", page) as Promise<string>,
   retry: (): void => ipcRenderer.send("retry"),
   onFullScreen: (listen: (on: boolean) => void): void => {
     ipcRenderer.on("full-screen", (_event, on: boolean) => listen(on));

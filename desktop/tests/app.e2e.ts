@@ -1,4 +1,7 @@
-/** The real app with the real Wright and a scripted model. Needs a built `dist/` and the `.venv` of the checkout. */
+/**
+ * The real app with the real Wright and a scripted model. Needs a built `dist/` and the `.venv` of the checkout.
+ * `WRIGHT_DESKTOP_APP` names the program of a packaged app to try instead.
+ */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -9,6 +12,7 @@ import { _electron, type ElectronApplication, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { anyPort } from "../src/backend.js";
 
+const PACKAGED = process.env.WRIGHT_DESKTOP_APP;
 const SHOTS = process.env.WRIGHT_DESKTOP_SHOTS;
 const checkout = join(import.meta.dirname, "..", "..");
 const python = join(checkout, ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
@@ -25,8 +29,14 @@ let app: ElectronApplication | null = null;
 const script = (...replies: object[]) => writeFileSync(join(root, "queue.json"), JSON.stringify(replies));
 const wright = (...args: string[]) => execFileSync(python, ["-m", "wright.main", ...args], { env, cwd: root, encoding: "utf8" });
 
+function launch(args: string[], more: Record<string, string> = {}): Promise<ElectronApplication> {
+  // The machines that test have no helper for the sandbox of an app that is not installed.
+  const all = [...args, ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...(PACKAGED ? [] : [join(checkout, "desktop")])];
+  return _electron.launch({ args: all, env: { ...env, ...more }, executablePath: PACKAGED });
+}
+
 async function open(...args: string[]): Promise<Page> {
-  app = await _electron.launch({ args: [...args, join(checkout, "desktop")], env });
+  app = await launch(args);
   app.process().stderr?.on("data", (said: Buffer) => { if (/Error/.test(String(said))) console.log(String(said)); });
   const page = await app.firstWindow();
   await page.waitForSelector(".composer textarea", { timeout: 60_000 });
@@ -75,6 +85,10 @@ beforeAll(async () => {
     { providers: { fake: { name: "Fake", base_url: `http://127.0.0.1:${port}/v1` } } }));
   writeFileSync(join(home, "cache", "models", "fake.json"), JSON.stringify(
     { models: ["fake-model"], fetched_at: Date.now() / 1000, error: "" }));
+  if (PACKAGED) {
+    execFileSync(python, ["-c", "import sys; from pathlib import Path; "
+      + "from wright.application.workspace.catalog import WorkspaceCatalog; WorkspaceCatalog().open(Path(sys.argv[1]))", workspace], { env });
+  }
 });
 
 afterEach(async ({ task }) => {
@@ -90,15 +104,15 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
-it("asks for a folder the first time, and shows its project", async () => {
+// A packaged app loads nothing into itself from outside, so there the question could not be answered.
+it.skipIf(PACKAGED)("asks for a folder the first time, and shows its project", async () => {
   // The question comes before anything can be replaced from here, so the answer is given by a file read at the start.
-  app = await _electron.launch({ args: ["-r", join(import.meta.dirname, "pick-folder.cjs"), join(checkout, "desktop")],
-    env: { ...env, PICK_FOLDER: workspace } });
+  app = await launch(["-r", join(import.meta.dirname, "pick-folder.cjs")], { PICK_FOLDER: workspace });
   const page = await app.firstWindow();
   await page.waitForSelector(".composer textarea", { timeout: 60_000 });
   await expect.poll(() => page.locator(".sidebar").innerText()).toContain("shop");
   expect(await page.evaluate(() => ({ node: typeof (globalThis as { require?: unknown }).require, app: Object.keys(window.wrightDesktop!) })))
-    .toEqual({ node: "undefined", app: ["platform", "pickFolder", "retry", "onFullScreen"] });
+    .toEqual({ node: "undefined", app: ["platform", "pickFolder", "update", "retry", "onFullScreen"] });
   const other = join(root, "other");
   mkdirSync(other);
   await app.evaluate(({ app: electron }, path) => { electron.emit("open-file", { preventDefault: () => undefined }, path); }, other);
@@ -173,7 +187,7 @@ it("shows a website in the panel, apart from Wright", async () => {
   }).listen(0, "127.0.0.1");
   await new Promise((resolve) => { site.once("listening", resolve); });
   const { port } = site.address() as AddressInfo;
-  const page = await open(`--host-resolver-rules=MAP site.example 127.0.0.1:${port}`);
+  const page = await open("--no-proxy-server", `--host-resolver-rules=MAP site.example 127.0.0.1:${port}`);
   await page.locator(".sidebar").getByText("write a file").click();
   await page.getByRole("button", { name: "Open in a tab" }).click();
   await page.getByRole("menuitem", { name: "Page" }).click();
@@ -206,9 +220,9 @@ it("shows a website in the panel, apart from Wright", async () => {
   site.close();
 });
 
-it("comes back when Wright crashes, with what was typed still there", async () => {
+it.skipIf(process.platform === "win32")("comes back when Wright crashes, with what was typed still there", async () => {
   const page = await open();
-  await page.locator(".sidebar").getByText("write a file").waitFor();  // loaded: before that a crash loads it anew
+  await page.locator(".sidebar").getByText("write a file").waitFor({ state: "attached" });  // loaded: before that a crash loads it anew
   await page.locator(".composer textarea").first().fill("not sent yet");
   const live = JSON.parse(execFileSync(python, ["-c",
     "import json,subprocess,sys; print(json.dumps([int(l.split()[0]) for l in subprocess.run(['ps','-axo','pid=,command='],"

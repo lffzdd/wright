@@ -4,6 +4,25 @@
 
 桌面 app 把 [Web 控制台](web-console.md)放进自己的窗口：双击就能用，不用先开终端。会话、设置和登录与网页、终端共用。
 
+## 安装
+
+从 [Releases](https://github.com/lffzdd/wright/releases) 下载对应的文件。里面已经带了运行 Wright 所需的一切，不用安装 Python。
+
+| 系统 | 文件 |
+|---|---|
+| macOS（Apple 芯片） | `Wright-…-mac-arm64.dmg` |
+| Windows 10 和 11（x64） | `Wright-…-win-x64.exe` |
+| Linux（x64） | `Wright-…-linux-x86_64.AppImage` 或 `…-linux-amd64.deb` |
+
+安装包没有签名时，系统第一次会拦下它：
+
+- **macOS**：打开一次，再到 **系统设置 → 隐私与安全性** 点 **仍要打开**。
+- **Windows**：在提示里点 **更多信息 → 仍要运行**。
+
+## 更新
+
+有新版本时，侧栏底部出现 **更新**，点它会打开 **设置 → 关于**。Windows 和 Linux 的 AppImage 在那里直接更新并重新打开。macOS 的安装包签名后也是这样，否则会打开下载页，下载后替换“应用程序”里的旧版。`.deb` 总是到下载页更新。
+
 ## 从源码构建
 
 需要 Node.js 22 以上版本。在仓库里运行：
@@ -17,6 +36,8 @@ cd desktop && npm ci && npm run app
 ```
 
 构建出的 app 在 `desktop/release/` 下，可以拖进“应用程序”。它使用这个仓库里的 Wright，所以仓库不能移走；拉取新代码后重新打开 app 即可。
+
+要打一个自带 Python 的安装包，运行 `npm run dist`。
 
 ## 打开项目
 

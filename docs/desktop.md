@@ -4,6 +4,25 @@
 
 The desktop app puts the [web console](web-console.md) in a window of its own. You double-click it, with no terminal to open first. Sessions, settings and sign-ins are shared with the browser and the terminal.
 
+## Install
+
+Download the file for your system from [Releases](https://github.com/lffzdd/wright/releases). It brings everything Wright needs, so you do not install Python.
+
+| System | File |
+|---|---|
+| macOS (Apple silicon) | `Wright-…-mac-arm64.dmg` |
+| Windows 10 and 11 (x64) | `Wright-…-win-x64.exe` |
+| Linux (x64) | `Wright-…-linux-x86_64.AppImage` or `…-linux-amd64.deb` |
+
+While the installers are not signed, the system stops them the first time:
+
+- **macOS**: open the app once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+- **Windows**: choose **More info → Run anyway**.
+
+## Update
+
+When there is a new version, **Update** appears at the bottom of the sidebar and leads to **Settings → About**. On Windows and with the AppImage on Linux, the app updates itself there and starts again. So does a signed app on macOS; an unsigned one opens the download page, and you replace the app in Applications. The `.deb` is always updated from the download page.
+
 ## Build it from source
 
 You need Node.js 22 or later. In the repository, run:
@@ -17,6 +36,8 @@ cd desktop && npm ci && npm run app
 ```
 
 The app is in `desktop/release/`, and you can move it to Applications. It uses the Wright of this repository, so the repository has to stay where it is. After you pull new code, open the app again.
+
+To build an installer that brings its own Python, run `npm run dist`.
 
 ## Open a project
 

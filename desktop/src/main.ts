@@ -11,7 +11,8 @@ import { wrightCommand } from "./runtime.js";
 import { Store } from "./store.js";
 import { setLanguage, text } from "./texts.js";
 import { TrayIcon } from "./tray.js";
-import { MainWindow } from "./window.js";
+import { downloadUpdate } from "./update.js";
+import { MainWindow, openOutside } from "./window.js";
 
 const SHORTCUT = "Control+Alt+W";
 const root = app.getAppPath();
@@ -115,6 +116,21 @@ function run(): void {
     menus();
   }
 
+  /** Installs the new version and starts it; otherwise shows the page to download it from. */
+  async function update(page: string): Promise<"restart" | "page"> {
+    const install = await downloadUpdate().catch(() => null);
+    if (!install) { openOutside(page); return "page"; }
+    leaving = "asking";
+    const goes = await settle().catch(() => true);
+    leaving = goes ? "ending" : null;
+    if (goes) {
+      attention.stop();
+      window.release();
+      install();
+    }
+    return "restart";
+  }
+
   /** Asks what to do with the work that would stop. False when the person stays. */
   async function settle(): Promise<boolean> {
     await attention.look();
@@ -158,6 +174,7 @@ function run(): void {
   });
 
   ipcMain.handle("pick-folder", () => pickFolder());
+  ipcMain.handle("update", (_event, page: string) => update(page));
   ipcMain.on("retry", () => { void start(); });
   app.on("second-instance", () => window.show());
   app.on("activate", () => window.show());

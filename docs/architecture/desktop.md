@@ -37,6 +37,31 @@
 
 本机页面仍走 `page_proxy.py`，因为“指给 Agent 看”需要在页面里加脚本。
 
+## 打包
+
+`npm run dist`（`scripts/package.mjs`）做三件事：打包外壳，用 `scripts/runtime.mjs` 准备 Python，再由 electron-builder 生成安装包。
+
+- **自带 Python。** `runtime/<架构>/python` 是 uv 下载的可移动 Python，按 `uv.lock` 装好依赖和 Wright。`runtime.json` 写着启动命令，`runtime.ts` 读它。换成别的语言写的后端时，只改这一步。
+- **字节码在打包时编译好**，运行时不往 app 里写文件，否则 macOS 的签名会失效。
+- **不支持 Intel Mac**，`cryptography` 已不提供对应的安装包。
+- `npm run app` 不带 Python，直接启动这个仓库里的 Wright，用来试外壳。
+
+`.github/workflows/desktop.yml` 在 macOS、Windows 和 Linux 上打包，并用打包后的 app 跑端到端测试。改到 `desktop/` 或依赖时运行；发布时由 `release.yml` 调用，把安装包加到 Release。
+
+## 签名
+
+没有证书也能打包，只是系统会提示来源不明。准备好证书后，在 GitHub 仓库的 Secrets 里填写，不用改代码：
+
+| 名称 | 内容 |
+|---|---|
+| `MAC_CERTIFICATE`、`MAC_CERTIFICATE_PASSWORD` | “Developer ID Application” 证书（.p12，base64）和密码 |
+| `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` | 公证用的账号 |
+| `WINDOWS_CERTIFICATE`、`WINDOWS_CERTIFICATE_PASSWORD` | Windows 代码签名证书（.pfx，base64）和密码 |
+
+## 更新
+
+版本检查仍由后端做（见[版本更新](updates-and-import.md)）。`Installation.in_app()` 认出自己在 app 里，于是不替换自己，由页面请外壳更新。外壳用 electron-updater 从 GitHub Release 下载，替换前同样先询问正在进行的工作。不能替换自己时（macOS 未签名、`.deb`、下载失败）打开下载页。
+
 ## 测试
 
-在 `desktop/` 下运行 `npm test`（不需要窗口）和 `npm run test:e2e`（真实的 app、真实的 Wright、脚本化的模型）。
+在 `desktop/` 下运行 `npm test`（不需要窗口）和 `npm run test:e2e`（真实的 app、真实的 Wright、脚本化的模型）。设置 `WRIGHT_DESKTOP_APP` 为打包后的程序，就用同样的测试检查安装包。
