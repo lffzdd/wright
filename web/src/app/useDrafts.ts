@@ -8,6 +8,8 @@ export type DraftPolicy = {
   interaction_mode: string; permission_mode: string; model?: string; effort?: ReasoningEffort;
   /** The blocks of the next session only. */
   blocks?: string[];
+  /** The work it starts as, which useWorks adds; unset for Wright as the settings make it. */
+  work?: string;
 };
 /** Where the composer keeps its text until the project is known. */
 export const LOCAL_DRAFT = "draft:local";

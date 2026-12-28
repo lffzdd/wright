@@ -1,15 +1,21 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ModelOverview } from "../../types";
+import type { ModelOverview, Work } from "../../types";
 import { emptyDraft } from "../composer/draft";
 import { WelcomePane } from "./WelcomePane";
+
+const work: Work = {
+  id: "wright", name: "Wright", description: "", icon: "cube", color: "gray", instructions: "", instruction_tokens: 0,
+  model: "", effort: "", blocks: null, starters: [{ title: "Explain this codebase", prompt: "Explain it" }],
+  builtin: true, changed: false,
+};
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("WelcomePane", () => {
   it("lets the model be picked before the session exists", () => {
     const onModel = vi.fn();
-    render(<WelcomePane draftKey="draft:p" draft={emptyDraft()} updateDraft={() => undefined} projectName="p"
+    render(<WelcomePane work={work} draftKey="draft:p" draft={emptyDraft()} updateDraft={() => undefined} projectName="p"
       railToggle={null} branchChip={null} git={false} workLabel="/p"
       composer={{ projectId: null, models: ["model-a", "model-b"], currentModel: "model-a", onModel,
         interactionMode: "agent", permissionMode: "default", onPolicy: async () => undefined,
@@ -20,7 +26,7 @@ describe("WelcomePane", () => {
   });
 
   const overview = { providers: [], models: [], config: { path: "", error: "" }, templates: [] } as unknown as ModelOverview;
-  const pane = (updateDraft: () => void, onManageModels: () => void, currentModel = "") => <WelcomePane
+  const pane = (updateDraft: () => void, onManageModels: () => void, currentModel = "") => <WelcomePane work={work}
     draftKey="draft:p" draft={{ ...emptyDraft(), phase: "rejected", reason: "No model" }} updateDraft={updateDraft}
     projectName="p" railToggle={null} branchChip={null} git={false} workLabel="/p"
     composer={{ projectId: null, models: [], currentModel, onModel: vi.fn(), modelOverview: overview, onManageModels,

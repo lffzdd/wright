@@ -33,8 +33,10 @@ export function SessionBlocksPill({ sessionId, moment, ...shared }: Shared & { s
 }
 
 /** The blocks of a conversation that does not exist yet: those of the settings until some are chosen. */
-export function DraftBlocksPill({ projectId, chosen, onChoose, settings, ...shared }: Shared & {
+export function DraftBlocksPill({ projectId, chosen, own, onChoose, settings, ...shared }: Shared & {
   projectId: string | null; chosen?: string[]; onChoose: (blocks?: string[]) => void; settings: unknown;
+  /** Those of the work it starts as. */
+  own?: string[];
 }) {
   const [view, setView] = useState<BlocksView | null>(null);
   useEffect(() => {
@@ -45,7 +47,8 @@ export function DraftBlocksPill({ projectId, chosen, onChoose, settings, ...shar
     return () => { current = false; };
   }, [projectId, settings]);
   if (!view?.blocks) return null;
-  const shown = chosen ? { ...view, on: chosen, preset: presetOf(view, chosen) } : view;
+  const on = chosen ?? own?.filter((id) => view.blocks.some((block) => block.id === id && !block.needs));
+  const shown = on ? { ...view, on, preset: presetOf(view, on) } : view;
   return <BlocksPill view={shown} own={Boolean(chosen)} fresh
     choose={(blocks) => onChoose(blocks ?? undefined)} {...shared} />;
 }

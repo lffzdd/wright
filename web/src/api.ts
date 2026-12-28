@@ -1,4 +1,5 @@
 import { blocksApi } from "./api/blocks";
+import { worksApi } from "./api/works";
 import { extensionsApi } from "./api/extensions";
 import { knowledgeApi } from "./api/knowledge";
 import { json, readFailure, settingsPath } from "./api/request";
@@ -53,6 +54,7 @@ function setFragment(params: URLSearchParams): void {
 export const api = {
   ...knowledgeApi,
   ...blocksApi,
+  ...worksApi,
   ...extensionsApi,
   configFile: (projectId: string | null, key: string) =>
     json<ConfigFileView>(`${settingsPath(projectId)}/files/${encodeURIComponent(key)}`),

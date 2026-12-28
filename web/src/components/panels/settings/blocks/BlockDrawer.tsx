@@ -10,8 +10,10 @@ import { ToolRow } from "./ToolRow";
 import type { BlocksState } from "./useBlocks";
 
 /** One block up close: its tools, and what each part of it costs. */
-export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openSection }: {
+export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openSection, note }: {
   id: string; blocks: BlocksState; on: boolean; disabled: boolean; onToggle: (id: string, on: boolean) => void;
+  /** Above the tools. */
+  note?: string;
   onClose: () => void; openSection: (section: SectionId) => void;
 }) {
   const tr = useT();
@@ -39,6 +41,7 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
   return <Drawer title={name} head={head} onClose={onClose} className="block-drawer" footer={footer || undefined}>
     <p>{tr(`web.block.${id}.about`)}</p>
     <h3>{tr("web.blocks.inside")}</h3>
+    {note && <p className="hint">{note}</p>}
     <ul className="tool-rows">
       {tools.map((tool) => <ToolRow key={tool.name} tool={tool} blocks={blocks} idle={isIdle(view, id)} />)}
       {prompt_tokens > 0 && <li className="tool-prompt"><span>{tr("web.blocks.in_prompt")}</span><span>{prompt_tokens.toLocaleString()}</span></li>}

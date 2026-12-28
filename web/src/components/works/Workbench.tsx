@@ -1,0 +1,117 @@
+import type { ReactNode } from "react";
+import type { useDrafts } from "../../app/useDrafts";
+import { DEFAULT_WORK, type Works } from "../../app/useWorks";
+import { useT } from "../../i18n";
+import type { Work, WorkPatch } from "../../types";
+import { buildComposerModelMenu, modelTriggerLeading } from "../composer/buildModelMenu";
+import { BlocksSection } from "../panels/settings/blocks/BlocksSection";
+import { useBlocks } from "../panels/settings/blocks/useBlocks";
+import type { SectionId } from "../panels/settings/entries";
+import type { Run } from "../panels/settings/useRuntimeSettings";
+import type { SideSettings } from "../side/sideContext";
+import { confirmDialog } from "../ui/dialogs";
+import { Icon } from "../ui/Icon";
+import { MenuButton, type MenuEntry } from "../ui/Menu";
+import { Select } from "../ui/Select";
+import { TryPane } from "./TryPane";
+import { InstructionsBrick, StartersEditor, WorkCard } from "./WorkCard";
+
+export type WorkbenchHost = {
+  works: Works;
+  drafts: ReturnType<typeof useDrafts>;
+  settings: SideSettings;
+  /** What new conversations answer with. */
+  defaultModel: string;
+  railToggle: ReactNode;
+  openSection: (section: SectionId) => void;
+  onStart: (id: string) => void;
+  onError: (error: unknown) => void;
+};
+
+/** Where a work is put together: what it is made of on the left, a conversation with it on the right. */
+export function Workbench({
+  works, drafts, settings, defaultModel, railToggle, openSection, onStart, onError,
+}: WorkbenchHost) {
+  const tr = useT();
+  const work = works.find(works.editing) ?? works.works[0];
+  const own = work.id !== DEFAULT_WORK;
+  const save = (values: WorkPatch) => { void works.save(work.id, values); };
+  const run: Run = async (task) => {
+    try { return await task(); } catch (error) { onError(error); return undefined; }
+  };
+  const inSettings = useBlocks(settings.projectId, run, () => undefined);
+  const { view } = inSettings;
+  // A work has its own set, whatever the settings say; what its bricks weigh is the same.
+  const blocks = own ? {
+    ...inSettings,
+    view: view && { ...view, on: work.blocks ?? view.on, preset: "", locked: undefined, work_tokens: work.instruction_tokens },
+    choose: async (on: string[]) => save({ blocks: on }),
+  } : inSettings;
+  const head = own && <>
+    <InstructionsBrick work={work} save={save} />
+    <ModelBrick work={work} settings={settings} onModel={(model) => save({ model })} />
+  </>;
+  return <main className="conversation workbench">
+    <header className="conversation-head topbar">
+      {railToggle}
+      <div className="task-heading crumbs"><h1>{tr("web.work.bench")}</h1></div>
+      {own && <span className="hint" role="status" data-tip={tr("web.work.autosave")}>
+        {tr(works.saving ? "web.work.saving" : "web.work.saved")}</span>}
+      <span className="spacer" />
+      <WorkMenu work={work} works={works} onGone={() => works.edit(DEFAULT_WORK)} />
+      <button type="button" className="button primary" onClick={() => onStart(work.id)}>{tr("web.work.use")}</button>
+    </header>
+    <div className="workbench-body">
+      <div className="work-build">
+        {own ? <WorkCard work={work} save={save} /> : <p className="hint">{tr("web.work.default_note")}</p>}
+        <BlocksSection blocks={blocks} openSection={openSection} head={head} looseOnly />
+        {own && <StartersEditor work={work} save={save} />}
+      </div>
+      <TryPane work={work} works={works} drafts={drafts} settings={settings} model={work.model || defaultModel} />
+    </div>
+  </main>;
+}
+
+function ModelBrick({ work, settings, onModel }: {
+  work: Work; settings: SideSettings; onModel: (model: string) => void;
+}) {
+  const tr = useT();
+  const follow = tr("web.work.model_follow");
+  const items: MenuEntry[] = [
+    { label: follow, checked: !work.model, onSelect: () => onModel("") },
+    ...buildComposerModelMenu(settings.models, work.model, settings.modelOverview, tr, onModel),
+  ];
+  return <Select className="select brick model-brick" ariaLabel={tr("web.block.model")} value={work.model || follow}
+    leading={modelTriggerLeading(settings.modelOverview, work.model) ?? <Icon name="sparkle" size={14} />} wide menuItems={items}
+    onChange={onModel} title={tr("web.block.model")} />;
+}
+
+function WorkMenu({ work, works, onGone }: { work: Work; works: Works; onGone: () => void }) {
+  const tr = useT();
+  const copy = async () => {
+    const { description, icon, color, instructions, model, effort, blocks, starters } = work;
+    const name = tr("web.work.copy_name", { name: work.name });
+    const made = await works.create({ name, description, icon, color, instructions, model, effort, blocks, starters });
+    if (made) works.edit(made.id);
+  };
+  const reset = async () => {
+    const title = `${tr("web.work.reset")}?`;
+    const message = tr("web.work.reset_help", { name: work.name });
+    if (await confirmDialog({ title, message, confirmLabel: tr("web.work.reset"), danger: true })) await works.remove(work.id);
+  };
+  const remove = async () => {
+    const title = tr("web.work.delete_title", { name: work.name });
+    const message = tr("web.work.delete_help");
+    if (!await confirmDialog({ title, message, confirmLabel: tr("web.work.delete"), danger: true })) return;
+    onGone();
+    await works.remove(work.id);
+  };
+  const items: MenuEntry[] = [
+    { label: tr("web.work.copy"), icon: <Icon name="copy" size={14} />, onSelect: () => { void copy(); } },
+    ...(work.changed && work.builtin ? [{ label: tr("web.work.reset"), icon: <Icon name="retry" size={14} />,
+      onSelect: () => { void reset(); } }] : []),
+    ...(work.builtin ? [] : [{ label: tr("web.work.delete"), icon: <Icon name="trash" size={14} />, danger: true,
+      onSelect: () => { void remove(); } }]),
+  ];
+  return <MenuButton label={tr("web.work.more")} items={items}><Icon name="dots" size={16} /></MenuButton>;
+}

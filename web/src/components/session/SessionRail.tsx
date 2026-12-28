@@ -5,9 +5,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { copyText } from "../../app/browser";
 import { resolvedShortcut } from "../../app/shortcuts";
 import { useT } from "../../i18n";
-import type { SessionSummary } from "../../types";
+import type { SessionSummary, Work } from "../../types";
 import { InlineRename } from "../ui/InlineRename";
 import { MenuButton, MenuPopover, rectOf, useContextMenu, type Anchor, type MenuEntry } from "../ui/Menu";
+import { WorkIcon } from "../works/WorkIcon";
 import { DATE_GROUPS, dateGroup, rowTime, sessionTitle, shortPath, type DateGroup } from "./session";
 
 // States that are still moving: they get a coloured dot and a word instead of a time.
@@ -85,8 +86,10 @@ function sessionMenu(session: SessionSummary, actions: RowActions, tr: ReturnTyp
   return items;
 }
 
-function SessionRow({ session, selected, renaming, actions, onSelect, onRenameSubmit, onRenameCancel }: {
+function SessionRow({ session, work, selected, renaming, actions, onSelect, onRenameSubmit, onRenameCancel }: {
   session: SessionSummary;
+  /** The work it runs as; its mark goes in front. */
+  work?: Work;
   selected: boolean;
   renaming: boolean;
   actions: RowActions;
@@ -111,15 +114,16 @@ function SessionRow({ session, selected, renaming, actions, onSelect, onRenameSu
   const branch = session.branch_name?.trim() || session.git_branch?.trim() || "";
   const time = rowTime(session.talked_at);
   const elsewhere = session.running_in;
+  const mark = <span className="sess-work"><WorkIcon work={work} /><StateMark state={state} pending={pending} /></span>;
   const hint = elsewhere ? `${title}\n${tr("web.sess.elsewhere_detail", { interface: elsewhere.interface, pid: elsewhere.pid })}` : title;
   return <div className={`session-entry${selected ? " selected" : ""}`} onContextMenu={renaming ? undefined : context.onContextMenu}>
     {renaming
       ? <div className="session-row renaming">
-        <StateMark state={state} pending={pending} />
+        {mark}
         <InlineRename value={title} label={tr("web.rename_prompt")} onSubmit={(next) => onRenameSubmit?.(next)} onCancel={() => onRenameCancel?.()} />
       </div>
       : <button ref={rowBtn} type="button" className={`session-row sess${selected ? " selected active" : ""}`} aria-current={selected ? "page" : undefined} onClick={onSelect} onDoubleClick={() => actions.onRenameStart?.(session)} title={hint}>
-        <StateMark state={state} pending={pending} />
+        {mark}
         <span className="s-main">
           <span className="session-title s-title">{title}</span>
           {(statusLabel || elsewhere || branch || time) && <span className="session-meta s-sub">
@@ -220,7 +224,7 @@ function ProjectSwitcher({
 
 export function SessionRail({
   sessions, selected, onSelect, onCreate, open, collapsed = false, children, nav, projectName, projectRoot, search,
-  newSessionShortcut,
+  newSessionShortcut, works, workOf,
   footer, connectionLatency = null, workspaces = [], onSelectWorkspace, onRegisterWorkspace, onUnregisterWorkspace,
   renaming = null, onRenameStart, onRenameSubmit, onRenameCancel, onCopyId, onArchive, onDelete, onClose, archived,
 }: {
@@ -233,6 +237,9 @@ export function SessionRail({
   /** Docked list folded away on wide screens; it slides out and leaves the tab order. */
   collapsed?: boolean;
   children?: ReactNode;
+  /** The works, above the conversations. */
+  works?: ReactNode;
+  workOf?: (session: SessionSummary) => Work | undefined;
   /** Fixed navigation pinned below the scrolling session list. */
   nav?: ReactNode;
   /** Shown in the switcher when no workspace registry is available. */
@@ -284,6 +291,7 @@ export function SessionRail({
   const row = (session: SessionSummary) => <SessionRow
     key={session.session_id}
     session={session}
+    work={workOf?.(session)}
     selected={selected === session.session_id}
     renaming={renaming === session.session_id}
     actions={actions}
@@ -312,6 +320,7 @@ export function SessionRail({
     </button>
     {search}
     <nav className="sidebar-scroll sb-list" aria-label={tr("web.recent_tasks")}>
+      {works}
       {DATE_GROUPS.filter((group) => groups.has(group)).map((group) => <section className="sb-section" key={group} aria-label={tr(`web.group.${group}`)}>
         <div className="sb-group">{tr(`web.group.${group}`)}</div>
         {groups.get(group)!.map(row)}

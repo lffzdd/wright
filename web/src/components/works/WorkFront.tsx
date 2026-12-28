@@ -1,0 +1,40 @@
+import { BookOpen, Bug, Compass, Lightning, SlidersHorizontal } from "@phosphor-icons/react";
+import { useT } from "../../i18n";
+import type { Work } from "../../types";
+import { BlockIcon } from "../panels/settings/blocks/BlockIcon";
+import { WorkIcon } from "./WorkIcon";
+
+const STARTER_ICONS = [Compass, Bug, BookOpen, Lightning];
+/** So many blocks are named; the rest are counted. */
+const NAMED = 5;
+
+/** What an empty conversation shows of the work that will answer: who it is, what it is made of, how to begin. */
+export function WorkFront({ work, projectName, onEdit }: { work: Work; projectName: string; onEdit?: () => void }) {
+  const tr = useT();
+  const blocks = work.blocks ?? [];
+  return <>
+    <WorkIcon work={work} size="large" />
+    <h1 className="welcome-title">{work.name}</h1>
+    <p className="hint">{work.description || tr("web.welcome_help", { name: projectName })}</p>
+    <button type="button" className="work-made-of" onClick={onEdit} disabled={!onEdit}
+      aria-label={tr("web.work.edit_named", { name: work.name })}>
+      {work.blocks === null && <span className="work-chip"><BlockIcon id="pill" size={13} />{tr("web.work.follows")}</span>}
+      {blocks.slice(0, NAMED).map((id) => <span key={id} className="work-chip">
+        <BlockIcon id={id} size={13} />{tr(`web.block.${id}`)}</span>)}
+      {blocks.length > NAMED && <span className="work-chip">+{blocks.length - NAMED}</span>}
+      {onEdit && <span className="work-chip act"><SlidersHorizontal size={13} />{tr("web.work.edit")}</span>}
+    </button>
+  </>;
+}
+
+export function WorkStarters({ work, onPick }: { work: Work; onPick: (prompt: string) => void }) {
+  if (!work.starters.length) return null;
+  return <div className="welcome-starters sugs">
+    {work.starters.map(({ title, prompt }, index) => {
+      const StarterIcon = STARTER_ICONS[index % STARTER_ICONS.length];
+      return <button type="button" key={`${title}-${index}`} className="welcome-starter sug" onClick={() => onPick(prompt)}>
+        <b><StarterIcon className="ic" size={15} aria-hidden="true" />{title}</b><span>{prompt}</span>
+      </button>;
+    })}
+  </div>;
+}

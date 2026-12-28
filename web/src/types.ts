@@ -13,7 +13,30 @@ export type FileReference = {
   external?: boolean;
 };
 
+/** An agent put together from blocks, with a name, to start conversations with. */
+export type Work = {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  instructions: string;
+  instruction_tokens: number;
+  /** Empty: the model new conversations use. */
+  model: string;
+  effort: string;
+  /** null follows the settings. */
+  blocks: string[] | null;
+  starters: Array<{ title: string; prompt: string }>;
+  /** Comes with Wright; `changed` when the person has a version of their own. */
+  builtin: boolean;
+  changed: boolean;
+};
+export type WorkPatch = Partial<Omit<Work, "id" | "builtin" | "changed" | "instruction_tokens">>;
+
 export type SessionSummary = {
+  /** The work it runs as; empty for Wright as the settings make it. */
+  work?: string;
   session_id: string;
   project_id?: string;
   project_root?: string;
@@ -722,6 +745,8 @@ export type BlocksView = {
   /** Comes along with the first of these blocks. */
   lookup: { tokens: number; blocks: string[] };
   project_tokens?: number;
+  /** On the workbench: the instructions of the work. */
+  work_tokens?: number;
   /** In the settings: which file decides, and the variable that does so before any file. */
   source?: string;
   locked?: string;

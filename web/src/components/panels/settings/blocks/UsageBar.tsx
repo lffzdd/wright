@@ -26,7 +26,7 @@ export function UsageBar({ view, next, lit, onPick, onPoint }: {
           className: `usage-part${now.has(id) ? "" : " coming"}${id === lit ? " lit" : ""}`,
         };
         // It belongs to no brick or card, so there is nothing to show for it.
-        if (id === LOOKUP) return <span key={id} {...shared} role="img" aria-label={text} />;
+        if (id === LOOKUP || id === "instructions") return <span key={id} {...shared} role="img" aria-label={text} />;
         return <button key={id} type="button" {...shared} aria-label={text} aria-pressed={id === lit}
           onClick={() => onPick(id)} onPointerEnter={() => onPoint(id)} onPointerLeave={() => onPoint("")} />;
       })}

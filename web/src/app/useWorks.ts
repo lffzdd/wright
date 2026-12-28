@@ -1,0 +1,88 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../api";
+import { useT } from "../i18n";
+import type { ReasoningEffort, SessionSummary, Work, WorkPatch } from "../types";
+import type { DraftPolicy } from "./useDrafts";
+
+/** Wright as the settings make it: the work that is there without any other. */
+export const DEFAULT_WORK = "wright";
+const LAST_WORK = "wright.work";
+const STARTERS = ["explain", "fix_test", "review", "tests"];
+
+function lastWork(): string {
+  try { return localStorage.getItem(LAST_WORK) || DEFAULT_WORK; } catch { return DEFAULT_WORK; }
+}
+
+/** The works, and the one a new conversation starts with: the one used last. */
+export function useWorks(booted: boolean, onError: (error: unknown) => void) {
+  const tr = useT();
+  const [saved, setSaved] = useState<Work[]>([]);
+  const [chosen, setChosen] = useState(lastWork);
+  /** The one on the workbench. */
+  const [editing, setEditing] = useState(DEFAULT_WORK);
+  const [saving, setSaving] = useState(0);
+  /** The conversation on the workbench, which the list leaves out. */
+  const [trial, setTrial] = useState("");
+  const reload = useCallback(async () => {
+    const answer = await api.works();
+    setSaved(Array.isArray(answer?.works) ? answer.works : []);
+  }, []);
+  // The ready-made ones come in the language of the interface, so another language asks again.
+  useEffect(() => { if (booted) reload().catch(() => undefined); }, [booted, reload, tr]);
+
+  const works = useMemo((): Work[] => [{
+    id: DEFAULT_WORK, name: tr("web.work.default"), description: tr("web.work.default_help"), icon: "cube", color: "gray",
+    instructions: "", instruction_tokens: 0, model: "", effort: "", blocks: null, builtin: true, changed: false,
+    starters: STARTERS.map((key) => ({
+      title: tr(`web.starter.${key}.title`), prompt: tr(`web.starter.${key}.prompt`),
+    })),
+  }, ...saved], [saved, tr]);
+  const find = (id?: string) => works.find((work) => work.id === (id || DEFAULT_WORK));
+  const current = find(chosen) ?? works[0];
+
+  const choose = (id: string) => {
+    setChosen(id);
+    try { localStorage.setItem(LAST_WORK, id); } catch { /* storage unavailable */ }
+  };
+  const put = (work: Work) => setSaved((now) => (
+    now.some(({ id }) => id === work.id) ? now.map((item) => item.id === work.id ? work : item) : [...now, work]
+  ));
+  return {
+    works, current, find, choose, reload, editing, edit: setEditing, saving: saving > 0, setTrial,
+    withoutTrial: (sessions: SessionSummary[]) => sessions.filter(({ session_id }) => session_id !== trial),
+    /** Which one the main area is about; empty while it is a conversation. */
+    shown: (page: string | null, session: string | null) => {
+      if (page === "workbench") return editing;
+      return page || session ? "" : current.id;
+    },
+    effort: (current.effort || undefined) as ReasoningEffort | undefined,
+    /** The drafts, with the work that a session made from them starts as. */
+    asDraft: <T extends { draftPolicy: DraftPolicy }>(drafts: T): T => ({
+      ...drafts, draftPolicy: { ...drafts.draftPolicy, work: current.id === DEFAULT_WORK ? undefined : current.id },
+    }),
+    /** Shows at once; what cannot be saved is taken back. */
+    save: async (id: string, values: WorkPatch) => {
+      setSaved((now) => now.map((work) => work.id === id ? { ...work, ...values } : work));
+      setSaving((count) => count + 1);
+      try {
+        put(await api.saveWork(id, values));
+      } catch (error) {
+        onError(error);
+        await reload().catch(() => undefined);
+      } finally {
+        setSaving((count) => count - 1);
+      }
+    },
+    create: async (values: WorkPatch): Promise<Work | null> => {
+      try {
+        const work = await api.newWork(values);
+        put(work);
+        return work;
+      } catch (error) { onError(error); return null; }
+    },
+    remove: async (id: string) => {
+      try { setSaved((await api.deleteWork(id)).works); } catch (error) { onError(error); }
+    },
+  };
+}
+export type Works = ReturnType<typeof useWorks>;

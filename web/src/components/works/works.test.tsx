@@ -1,0 +1,84 @@
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../../api";
+import type { DraftPolicy } from "../../app/useDrafts";
+import { useWorks } from "../../app/useWorks";
+import type { Work } from "../../types";
+import { InstructionsBrick, StartersEditor } from "./WorkCard";
+import { WorksNav } from "./WorksNav";
+
+const review: Work = {
+  id: "review", name: "Review", description: "Reads changes", icon: "review", color: "orange", instructions: "Be strict.",
+  instruction_tokens: 3, model: "", effort: "", blocks: ["plan"], starters: [{ title: "Diff", prompt: "Read the diff" }],
+  builtin: true, changed: false,
+};
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); localStorage.clear(); });
+
+describe("works", () => {
+  it("starts with the work used last, and with Wright once that is gone", async () => {
+    localStorage.setItem("wright.work", "review");
+    vi.spyOn(api, "works").mockResolvedValue({ works: [review] });
+    vi.spyOn(api, "deleteWork").mockResolvedValue({ works: [] });
+    const drafts: { draftPolicy: DraftPolicy } = { draftPolicy: { interaction_mode: "agent", permission_mode: "default" } };
+    const { result } = renderHook(() => useWorks(true, vi.fn()));
+    await waitFor(() => expect(result.current.current.id).toBe("review"));
+    expect(result.current.asDraft(drafts).draftPolicy.work).toBe("review");
+    await act(() => result.current.remove("review"));
+    expect(result.current.current.id).toBe("wright");
+    expect(result.current.asDraft(drafts).draftPolicy.work).toBeUndefined();
+  });
+
+  it("takes back a change that could not be saved", async () => {
+    vi.spyOn(api, "works").mockResolvedValue({ works: [review] });
+    vi.spyOn(api, "saveWork").mockRejectedValue(new Error("disk full"));
+    const onError = vi.fn();
+    const { result } = renderHook(() => useWorks(true, onError));
+    await waitFor(() => expect(result.current.works).toHaveLength(2));
+    await act(() => result.current.save("review", { blocks: [] }));
+    expect(onError).toHaveBeenCalledOnce();
+    expect(result.current.find("review")?.blocks).toEqual(["plan"]);
+    expect(result.current.saving).toBe(false);
+  });
+
+  it("begins a conversation with one click and opens the workbench with another", () => {
+    const onStart = vi.fn();
+    const onEdit = vi.fn();
+    render(<WorksNav works={[review]} current="review" onStart={onStart} onEdit={onEdit} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Review on the workbench" }));
+    expect(onStart).toHaveBeenCalledWith("review");
+    expect(onEdit).toHaveBeenCalledWith("review");
+  });
+
+  it("saves the instructions after a pause, and what is still waiting when the page goes away", () => {
+    vi.useFakeTimers();
+    const save = vi.fn();
+    const { unmount } = render(<InstructionsBrick work={review} save={save} />);
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "Be kind." } });
+    expect(save).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(save).toHaveBeenCalledExactlyOnceWith({ instructions: "Be kind." });
+    fireEvent.change(box, { target: { value: "Be brief." } });
+    unmount();
+    expect(save).toHaveBeenLastCalledWith({ instructions: "Be brief." });
+  });
+
+  it("keeps a half-written way to begin out of the file until it is whole", () => {
+    const save = vi.fn();
+    render(<StartersEditor work={review} save={save} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add one" }));
+    const type = (index: number, value: string) => {
+      const box = screen.getAllByRole("textbox")[index];
+      fireEvent.change(box, { target: { value } });
+      fireEvent.blur(box);
+    };
+    type(2, "Tests");
+    expect(save).not.toHaveBeenCalled();
+    type(3, "Write tests");
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      starters: [{ title: "Diff", prompt: "Read the diff" }, { title: "Tests", prompt: "Write tests" }],
+    });
+  });
+});

@@ -1,4 +1,4 @@
-import { Brain, Clock, MagnifyingGlass, PuzzlePiece, Warning, X } from "@phosphor-icons/react";
+import { MagnifyingGlass, Warning } from "@phosphor-icons/react";
 import { useState, type CSSProperties } from "react";
 import { CodeWrapContext } from "./components/code/codeWrap";
 import { useT } from "./i18n";
@@ -8,7 +8,7 @@ import { composerConnection, useTabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
 import { consoleSettings, useDocumentStyle } from "./app/consoleSettings";
 import {
-  Inspector, SchedulesPage, SearchDialog, SettingsPage, SkillsPage, usePartsAhead,
+  Inspector, SearchDialog, SettingsPage, usePartsAhead,
 } from "./app/parts";
 import { useAppearance } from "./app/useAppearance";
 import { useDefaultModel } from "./app/useDefaultModel";
@@ -27,22 +27,26 @@ import { useSessionActions } from "./app/useSessionActions";
 import { useSessionList } from "./app/useSessionList";
 import { useSessionStream } from "./app/useSessionStream";
 import { useSettingsDialog } from "./app/useSettingsDialog";
+import { composerText } from "./app/composerText";
 import { useToast } from "./app/useToast";
 import { useTurnCancel } from "./app/useTurnCancel";
 import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
-import { hasDraftContent, withFileReference, withRequest } from "./components/composer/draft";
-import type { Ask } from "./components/inspector/branch/BranchBar";
+import { useWorkActions } from "./app/useWorkActions";
+import { useWorks } from "./app/useWorks";
+import { WorksNav } from "./components/works/WorksNav";
+import { hasDraftContent, withFileReference } from "./components/composer/draft";
 import { effortOf } from "./components/composer/effort";
 import { SessionBlocksPill } from "./components/composer/BlocksPill";
 import { ComposerBars } from "./components/composer/ComposerBars";
 import { Composer } from "./components/composer/Composer";
-import { CapabilityTopbar } from "./components/panels/CapabilityTopbar";
+import { MainPage, type Page } from "./app/MainPage";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { SidebarResizeHandle } from "./components/session/SidebarResizeHandle";
 import type { SectionId } from "./components/panels/settings/entries";
 import { RailFooter } from "./components/session/RailFooter";
 import { ConversationHeader, RailToggle } from "./components/session/ConversationHeader";
+import { RailNav, type RailTarget } from "./components/session/RailNav";
 import { SessionBranch } from "./components/session/SessionBranch";
 import { WelcomePane } from "./components/session/WelcomePane";
 import { SessionTerminal } from "./components/terminal/SessionTerminal";
@@ -55,6 +59,7 @@ import { GoneNotice } from "./components/composer/GoneNotice";
 import { sessionTitle, titleOf } from "./components/session/session";
 import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
 import { DialogHost } from "./components/ui/dialogs";
+import { Toasts } from "./components/ui/Toasts";
 import { TooltipHost } from "./components/ui/TooltipHost";
 import { InteractionDock, Timeline } from "./components/timeline/Timeline";
 import { OpenEditorContext, OpenFileContext } from "./components/code/openFile";
@@ -62,8 +67,6 @@ import { SideChatScope } from "./components/side/SideChatScope";
 import { OpenSubagentContext } from "./components/timeline/subagentIndex";
 
 type Panel = null | "search";
-/** A capability screen that replaces the conversation in the main area. */
-type Page = null | "skills" | "schedules";
 /** Runs `close` when `open`; says whether it did, for the Escape chain. */
 const closeIf = (open: boolean, close: () => void) => {
   if (open) close();
@@ -84,7 +87,7 @@ export default function App() {
   } = layout;
   const appearance = useAppearance();
   const [panel, setPanel] = useState<Panel>(null);
-  const [page, setPage] = useState<Page>(null);
+  const [page, setPage] = useState<Page | null>(null);
   const [toast, setToast] = useToast();
   const settings = useSettingsDialog(() => setToast(tr("web.phone.only_there")));
   const openSettings = (section?: SectionId, trigger?: HTMLElement) => {
@@ -108,6 +111,7 @@ export default function App() {
   const { settingsView, runtimeSaved, savePreference } = preferences;
   const booted = useConsoleBoot({ preferences, workspaces, list, drafts, setProject, setFatal });
   const { sessions, selected, browsing, refreshSessions } = list;
+  const works = useWorks(booted, fail);
   usePartsAhead(booted, selected !== null);
   const ui = consoleSettings(settingsView);
   const defaultModel = useDefaultModel(project, settingsView);
@@ -135,12 +139,17 @@ export default function App() {
   );
   const { sidebarOpen, toggleRail, inspectorWidth, inspectorMax, setInspectorWidth, commitInspectorWidth } = review;
   const actions = useSessionActions({
-    list, workspaces, state, setState, epoch, drafts, setFatal, onRewound: markSubmitted,
+    list, workspaces, state, setState, epoch, drafts: works.asDraft(drafts), setFatal, onRewound: markSubmitted,
   });
   const cancelTurn = useTurnCancel(sendCommand);
 
   const openInEditor = useOpenInEditor(selected, state?.session.project_id, settingsView?.editors, setToast);
   const startDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
+
+  const newDraft = () => { startDraft(); list.remember(null); };
+  const workActions = useWorkActions({ works, clearChoices: drafts.chooseDraftPolicy,
+    start: () => { newDraft(); setRailOpen(false); },
+    showWorkbench: () => { setPage("workbench"); setRailOpen(false); } });
 
   useGlobalShortcuts({
     overrides: ui.shortcuts,
@@ -183,9 +192,8 @@ export default function App() {
   };
   const leaveWorkspace = () => { list.showDraft(); setState(null); focus.clearFileFocus(); };
 
-  const execution = state?.session.execution ?? state?.session.status;
-  const running = execution === "running" || execution === "waiting_for_input";
-  const directoryQueued = execution === "queued";
+  const execution = state?.session.execution ?? state?.session.status ?? "";
+  const running = ["running", "waiting_for_input"].includes(execution), directoryQueued = execution === "queued";
   const cardWaits = browsing === "live" && Boolean(state?.pending_interactions.length);
   const questionWaits = browsing === "live" && Boolean(state?.pending_interactions.some((item) => item.kind !== "permission"));
   const bgWaitingCount = sessions.filter((item) => item.session_id !== selected && item.pending_interactions).length;
@@ -194,7 +202,6 @@ export default function App() {
   const draft = drafts.draftFor(composerOwner);
   const selectedWorkspace = workspaces.workspaces.find((item) => item.project_id === workspaceId.current);
   const projectName = String(selectedWorkspace?.name ?? project?.name ?? tr("web.local"));
-  const launchProject = String(project?.project_id ?? "");
   // The same list Settings assigns roles from, so the two never disagree.
   const models = settingsView?.models?.role_choices
     ?? (Array.isArray(project?.models) ? project.models as string[] : []);
@@ -215,50 +222,43 @@ export default function App() {
     repo={project?.git} git={git} move={actions.move} onError={fail} />;
   const inspectorToggle = selected
     ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) } : undefined;
-  const navRow = (target: "memory" | Exclude<Page, null>, NavIcon: typeof Brain) => {
-    const count = capabilityCounts[target];
-    // Memory is a part of the settings; the others take the place of the conversation.
-    const open = () => { if (target === "memory") openSettings(target); else { setPage(target); setRailOpen(false); } };
-    return <button type="button" className={`nav-row${page === target ? " selected" : ""}`} aria-current={page === target ? "page" : undefined} onClick={open}><NavIcon size={14} />{tr(`web.${target}`)}{count !== null && count > 0 && <span className="nav-count">{count}</span>}</button>;
+  // Memory is a part of the settings; the others take the place of the conversation.
+  const openRow = (target: RailTarget) => {
+    if (target === "memory") openSettings(target); else { setPage(target); setRailOpen(false); }
   };
-  /** Puts text into the composer and focuses it; on narrow screens the inspector would cover it. */
-  const toComposer = (patch: Parameters<typeof updateDraft>[1]) => {
-    if (!selected) return;
-    updateDraft(selected, patch);
-    if (inspectorCompact) closeInspector();
-    focusComposer();
-  };
-  const appendPrompt: Ask = (text, document) => toComposer((current) => withRequest(current, text, document));
-  const setDraftCommand = (command: string) => toComposer((current) => ({ ...current, command }));
+  // On narrow screens the inspector covers the conversation.
+  const uncover = () => { if (inspectorCompact) closeInspector(); };
+  const { toComposer, appendPrompt, setDraftCommand } = composerText(selected, updateDraft, uncover);
   const showMessage = (target: Parameters<typeof focus.revealCall>[1]) => {
     if (!selected) return;
     focus.revealCall(selected, target);
-    // On narrow screens the inspector covers the conversation.
-    if (inspectorCompact) closeInspector();
+    uncover();
   };
   const terminalNode = selected && state && terminal.placement === "bottom" && terminal.open ? <SessionTerminal panel={terminal} state={state}
     projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt}
     onCommandEnd={git.refresh} /> : null;
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
     draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName} view={settingsView}
-    railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)} effort={drafts.draftPolicy.effort}
+    railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
+    effort={drafts.draftPolicy.effort ?? works.effort} work={works.current} onEditWork={workActions.onEditCurrent}
     workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
     composer={{
-      ...draftComposer(drafts, projectKey() || null, defaultModel, settingsView, openSettings, fail),
+      ...draftComposer(drafts, projectKey() || null, defaultModel, settingsView, openSettings, fail,
+        works.current, workActions.onEditCurrent),
       sendWithModifier: ui.sendWithModifier, models,
       submit: (commandId, prompt, attachmentIds, documentIds, references, quotes) =>
         actions.beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds, references, quotes),
     }} />;
+  const sideSettings = {
+    projectId: selectedProjectId || null, models, modelOverview: settingsView?.models,
+    sendWithModifier: ui.sendWithModifier, onManageModels: () => openSettings("models"), onViewChanges: () => showInspectorTab("changes"),
+  };
   return <div className="app-viewport" data-code-wrap={ui.codeWrap || undefined}
     style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}><CodeWrapContext value={ui.codeWrap}>
     <SideChatScope mainId={selected} live={browsing === "live" && Boolean(state)} drafts={drafts} toMain={toComposer}
-      showSide={(id) => showInspectorTab(`aside:${id}`)} showMain={() => { if (inspectorCompact) closeInspector(); }}
+      showSide={(id) => showInspectorTab(`aside:${id}`)} showMain={uncover}
       onFilesChanged={git.refreshNow} onError={fail} onMissing={() => setToast(tr("web.quote.missing"))}
-      settings={{
-        projectId: selectedProjectId || null, models, modelOverview: settingsView?.models,
-        sendWithModifier: ui.sendWithModifier, onManageModels: () => openSettings("models"),
-        onViewChanges: () => showInspectorTab("changes"),
-      }}>
+      settings={sideSettings}>
     <div className="workspace-grid" inert={settings.shown}
       data-inspector={!page && state && selected && inspectorOpen ? "open" : "closed"}
       data-sidebar={sidebarOpen ? "open" : "closed"}
@@ -271,8 +271,10 @@ export default function App() {
           settingsShortcut={resolvedShortcut("settings", ui.shortcuts)} onSettings={(trigger) => openSettings(undefined, trigger)}
           onTheme={() => savePreference({ theme: appearance.theme === "dark" ? "light" : "dark" }).catch(fail)}
           onUpdate={() => openSettings("about")} />}
-        sessions={sessions} selected={page ? null : selected} onSelect={selectSession}
-        onCreate={() => { startDraft(); list.remember(null); }}
+        works={<WorksNav works={works.works} current={works.shown(page, selected)} {...workActions} />}
+        workOf={(session) => works.find(session.work)} sessions={works.withoutTrial(sessions)}
+        selected={page ? null : selected} onSelect={selectSession}
+        onCreate={newDraft}
         open={railOpen} collapsed={!sidebarOpen && !compactViewport}
         connectionLatency={state?.connection === "reconnecting" ? null : serverLatency}
         workspaces={workspaces.workspaces}
@@ -291,16 +293,14 @@ export default function App() {
         archived={<ArchivedSessions
           projectId={selectedProjectId || undefined} changed={sessions} actions={actions} onError={fail} />}
         onClose={(session) => actions.closeSession(session).catch(fail)}
-        nav={<>{!phone && <>{navRow("memory", Brain)}{navRow("skills", PuzzlePiece)}</>}{navRow("schedules", Clock)}</>}
+        nav={<RailNav page={page} counts={capabilityCounts} phone={phone} onOpen={openRow} />}
       >{!workspaces.workspaces.length && <p className="empty-small">{tr("web.launch_project")}</p>}</SessionRail>
       {sidebarOpen && !compactViewport && <SidebarResizeHandle
         width={sidebarWidth} onWidthChange={setSidebarWidth} onCommit={commitSidebarWidth} />}
-      {page ? <main className="conversation capability-main">
-        <CapabilityTopbar railToggle={railToggle} sessionTitle={state ? headerTitle : undefined}
-          onBack={() => setPage(null)} />
-        {page === "skills" && <SkillsPage projectId={selectedProjectId || null} onChanged={refreshCounts} />}
-        {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} openSession={openSession} onChanged={refreshCounts} />}
-      </main> : <main className="conversation">
+      {page ? <MainPage page={page} railToggle={railToggle} sessionTitle={state ? headerTitle : undefined}
+        projectId={selectedProjectId || null} onBack={() => setPage(null)} onChanged={refreshCounts}
+        openSession={openSession} bench={{ works, drafts, settings: sideSettings, defaultModel,
+          openSection: openSettings, onStart: workActions.onStart, onError: fail }} /> : <main className="conversation">
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}
@@ -394,11 +394,10 @@ export default function App() {
     </SideChatScope>
     {railOpen && <button className="sidebar-backdrop" aria-label={tr("web.close_sessions")} onClick={() => setRailOpen(false)} />}
     {state && selected && inspectorOpen && narrowInspector && inspectorCompact && <button className="inspector-backdrop" aria-label={tr("web.close_inspector")} onClick={closeInspector} tabIndex={-1} />}
-    {fatal && project && <div className="toast" role="alert"><Warning size={16} /><span>{fatal}</span><button className="icon-button" onClick={() => setFatal("")} aria-label={tr("web.dismiss")}><X size={14} /></button></div>}
-    {toast && !fatal && <div className="toast" role="status"><span>{toast}</span></div>}
-    {panel === "search" && <SearchDialog sessionId={selected} projectId={state?.session.project_id || workspaceId.current || launchProject || null} previewFiles={!selected} close={() => setPanel(null)}
+    <Toasts error={project ? fatal : ""} done={toast} onDismiss={() => setFatal("")} />
+    {panel === "search" && <SearchDialog sessionId={selected} projectId={state?.session.project_id || workspaceId.current || String(project?.project_id ?? "") || null} previewFiles={!selected} close={() => setPanel(null)}
       openFile={(path) => { setPanel(null); openFileAt(path); }} openSession={openSession} openSettings={openSettings}
-      sessions={sessions} newSession={() => { setPanel(null); startDraft(); list.remember(null); }} />}
+      sessions={sessions} newSession={() => { setPanel(null); newDraft(); }} />}
     {settings.mounted && <SettingsPage key={settings.generation} theme={appearance.themeChoice} shown={settings.shown}
       onRuntimeSaved={runtimeSaved} onPermissionDefault={drafts.setDefaultPermission} liveMcp={liveMcp}
       save={savePreference} onConfigurationApplied={() => {

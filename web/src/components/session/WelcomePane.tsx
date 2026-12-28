@@ -1,4 +1,3 @@
-import { BookOpen, Bug, Compass, Lightning } from "@phosphor-icons/react";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { focusComposer } from "../../app/useWorkspaceLayout";
 import { useT } from "../../i18n";
@@ -10,15 +9,8 @@ import { useWorktreeSetup } from "../composer/useWorktreeSetup";
 import { WorktreeSetupApproval } from "../composer/WorktreeStart";
 import type { Draft } from "../composer/draft";
 import { draftEffort } from "../composer/effort";
-import type { ReasoningEffort, RuntimeSettingsView } from "../../types";
-import { LogoMark } from "../ui/chromeIcons";
-
-const STARTERS = [
-  ["explain", Compass],
-  ["fix_test", Bug],
-  ["review", BookOpen],
-  ["tests", Lightning],
-] as const;
+import type { ReasoningEffort, RuntimeSettingsView, Work } from "../../types";
+import { WorkFront, WorkStarters } from "../works/WorkFront";
 
 type ComposerProps = ComponentProps<typeof Composer>;
 
@@ -33,8 +25,12 @@ function ConnectModel({ onConnect }: { onConnect?: () => void }) {
 
 /** The new-session screen: starters, where the work runs, and the first prompt. Nothing is created until it is sent. */
 export function WelcomePane({
-  draftKey, draft, updateDraft, projectName, railToggle, branchChip, git, workLabel, composer, view, effort,
+  draftKey, draft, updateDraft, projectName, railToggle, branchChip, git, workLabel, composer, view, effort, work,
+  onEditWork,
 }: {
+  /** Who will answer. */
+  work: Work;
+  onEditWork?: () => void;
   draftKey: string;
   draft: Draft;
   updateDraft: ComposerProps["updateDraft"];
@@ -62,8 +58,8 @@ export function WelcomePane({
     }
     before.current = chosen;
   }, [chosen, draftKey, updateDraft]);
-  const applyStarter = (key: (typeof STARTERS)[number][0]) => {
-    updateDraft(draftKey, (current) => ({ ...current, prompt: tr(`web.starter.${key}.prompt`) }));
+  const applyStarter = (prompt: string) => {
+    updateDraft(draftKey, (current) => ({ ...current, prompt }));
     focusComposer();
   };
   return <>
@@ -74,18 +70,10 @@ export function WelcomePane({
       <div className="conversation-scroll">
         <div className="conversation-main">
           <div className="timeline welcome-pane empty">
-            <span className="welcome-mark logo" aria-hidden="true"><LogoMark size={24} /></span>
-            <h1 className="welcome-title">{tr("web.welcome_today")}</h1>
-            <p className="hint">{tr("web.welcome_help", { name: projectName })}</p>
+            <WorkFront work={work} projectName={projectName} onEdit={onEditWork} />
             {composer.modelOverview && !chosen && !composer.models?.length
               ? <ConnectModel onConnect={composer.onManageModels} />
-              : <div className="welcome-starters sugs">
-                {STARTERS.map(([key, StarterIcon]) => <button type="button" key={key} className="welcome-starter sug"
-                  onClick={() => applyStarter(key)}>
-                  <b><StarterIcon className="ic" size={15} aria-hidden="true" />{tr(`web.starter.${key}.title`)}</b>
-                  <span>{tr(`web.starter.${key}.help`)}</span>
-                </button>)}
-              </div>}
+              : <WorkStarters work={work} onPick={applyStarter} />}
             <EnvironmentChoice sessionId={draftKey} draft={draft} updateDraft={updateDraft}
               git={git} workLabel={workLabel} setup={setup} />
           </div>

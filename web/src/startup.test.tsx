@@ -276,7 +276,7 @@ describe("web startup", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /^New session/ })[0]);
     list();
     expect(await screen.findByText("Fix Redis leak")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "What do you want to build today?" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Wright" })).toBeTruthy();
     expect(read.some((path) => path.includes("/preview"))).toBe(false);
   });
 

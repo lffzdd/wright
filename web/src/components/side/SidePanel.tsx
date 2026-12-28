@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, type KeyboardEvent } from "react";
+import { useContext, useEffect, useRef, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { composerConnection } from "../../app/browser";
 import { useSideChat, type SideChat } from "../../app/useSideChat";
 import type { SideChats } from "../../app/useSideChats";
@@ -23,8 +23,13 @@ function Intro({ onAsk }: { onAsk: (text: string) => void }) {
   </div>;
 }
 
-function SideComposer({ chat, state, settings }: { chat: SideChat; state: ViewState; settings: SideSettings }) {
-  const tr = useT();
+/** What a small conversation needs; without `changeModel` the model is only named. */
+export type SmallChat = Omit<SideChat, "changeModel" | "changeEffort" | "open">
+  & Partial<Pick<SideChat, "changeModel" | "changeEffort">>;
+
+function SideComposer({ chat, state, settings, placeholder }: {
+  chat: SmallChat; state: ViewState; settings: SideSettings; placeholder: string;
+}) {
   const { session, context_breakdown: breakdown } = state;
   const running = ["running", "waiting_for_input", "queued"].includes(session.execution ?? "");
   const stop = async () => { await chat.cancelTurn(); };
@@ -40,7 +45,7 @@ function SideComposer({ chat, state, settings }: { chat: SideChat; state: ViewSt
       models={settings.models} currentModel={session.model ?? ""} modelOverview={settings.modelOverview}
       onManageModels={settings.onManageModels} onModel={chat.changeModel}
       effort={effortOf(session)} onEffort={chat.changeEffort}
-      placeholder={tr("web.aside.placeholder")}
+      placeholder={placeholder}
       context={typeof breakdown?.total === "number" && <ContextRing
         total={breakdown.calibrated_used ?? breakdown.used ?? breakdown.total} limit={breakdown.limit} />} />
   </div></div>;
@@ -77,28 +82,37 @@ function SideConversation({ sideId, active, takesFocus, focusRequest, chats, set
   useEffect(() => {
     if (active && takesFocus && ready) panel.current?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
   }, [active, takesFocus, ready, focusRequest]);
-  const error = chat.error && <p className="form-error" role="alert">{chat.error}</p>;
   if (!state) return <div className="aside-chat" ref={panel}>
-    {error || <p className="hint aside-opening" role="status">{tr("web.aside.opening")}</p>}
-    {error && <button type="button" className="text-button aside-opening" onClick={chat.open}>{tr("web.retry")}</button>}
+    {chat.error ? <p className="form-error" role="alert">{chat.error}</p>
+      : <p className="hint aside-opening" role="status">{tr("web.aside.opening")}</p>}
+    {chat.error && <button type="button" className="text-button aside-opening" onClick={chat.open}>{tr("web.retry")}</button>}
   </div>;
   const ask = (text: string) => { chat.submit(crypto.randomUUID(), text, []).catch(chat.fail); };
+  return <SmallConversation ref={panel} chat={chat} state={state} settings={settings} quoteScope="side"
+    placeholder={tr("web.aside.placeholder")} empty={<Intro onAsk={ask} />} />;
+}
+
+/** The messages and the box of a conversation that stands beside something else. */
+export function SmallConversation({ ref, chat, state, settings, placeholder, quoteScope, empty }: {
+  ref?: Ref<HTMLDivElement>;
+  chat: SmallChat; state: ViewState; settings: SideSettings; placeholder: string; quoteScope?: "side"; empty?: ReactNode;
+}) {
   // Pressed in here, the key that stops a turn means this one, not the main task.
   const onKeyDown = (event: KeyboardEvent) => {
     if (!(event.metaKey || event.ctrlKey) || event.key !== ".") return;
     event.preventDefault();
     chat.cancelTurn().catch(chat.fail);
   };
-  return <div className="aside-chat conversation" ref={panel} onKeyDown={onKeyDown}>
-    <Timeline key={state.session.session_id} state={state} quoteScope="side" followSeq={chat.sent}
-      empty={<Intro onAsk={ask} />} messageActions={chat.messageActions} onViewChanges={settings.onViewChanges}
+  return <div className="aside-chat conversation" ref={ref} onKeyDown={onKeyDown}>
+    <Timeline key={state.session.session_id} state={state} quoteScope={quoteScope} followSeq={chat.sent}
+      empty={empty} messageActions={chat.messageActions} onViewChanges={settings.onViewChanges}
       onSuggest={(text) => chat.updateDraft(state.session.session_id, (current) => ({ ...current, prompt: text }))}>
       {(jump) => <>
         {jump}
-        {error}
+        {chat.error && <p className="form-error" role="alert">{chat.error}</p>}
         <InteractionDock sessionId={state.session.session_id} root={state.session.execution_root}
           pending={state.pending_interactions} sendWithModifier={settings.sendWithModifier} respond={chat.respond} />
-        <SideComposer chat={chat} state={state} settings={settings} />
+        <SideComposer chat={chat} state={state} settings={settings} placeholder={placeholder} />
       </>}
     </Timeline>
   </div>;

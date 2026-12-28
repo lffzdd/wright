@@ -1,4 +1,4 @@
-import type { KeyboardEvent, PointerEvent, Ref } from "react";
+import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from "react";
 import { createPortal } from "react-dom";
 import type { CSSProperties } from "react";
 import { useT } from "../../../../i18n";
@@ -7,7 +7,9 @@ import { Brick } from "./Brick";
 import type { Drag } from "./useBrickDrag";
 
 /** The base plate. What stands on it is on; those with a lock always are. */
-export function BlockBoard({ view, on, drag, lit, fresh, disabled, ref, onGrab, onOpen, onPick, onRemove, onPoint }: {
+export function BlockBoard({ view, on, drag, lit, fresh, disabled, head, ref,
+  onGrab, onOpen, onPick, onRemove, onPoint,
+}: {
   view: BlocksView;
   on: string[];
   drag: Drag | null;
@@ -15,6 +17,8 @@ export function BlockBoard({ view, on, drag, lit, fresh, disabled, ref, onGrab, 
   /** The one that was just put on. */
   fresh: string;
   disabled: boolean;
+  /** In front of the bricks. */
+  head?: ReactNode;
   ref: Ref<HTMLDivElement>;
   onGrab: (id: string, event: PointerEvent) => void;
   /** The details of a brick with a lock, which has no card. */
@@ -48,6 +52,7 @@ export function BlockBoard({ view, on, drag, lit, fresh, disabled, ref, onGrab, 
   const place = drag?.at ?? others.length;
   return <div ref={ref} className={`brick-board${drag && drag.at !== null ? " over" : ""}`} role="group"
     aria-label={tr("web.blocks.board")}>
+    {head}
     <Brick id="basic" group="basic" tokens={view.basic.tokens} most={most} lit={lit === "basic"} locked onClick={() => onOpen("basic")} />
     {Boolean(view.project_tokens) && <Brick id="project" group="basic" tokens={view.project_tokens ?? 0} most={most}
       lit={lit === "project"} locked

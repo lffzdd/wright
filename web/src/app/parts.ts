@@ -10,7 +10,9 @@ export const SchedulesPage = onDemand(
 export const SearchDialog = onDemand(() => import("../components/panels/SearchDialog").then((part) => part.SearchDialog));
 export const SettingsPage = onDemand(() => import("../components/panels/SettingsPage").then((part) => part.SettingsPage));
 
-const PARTS = [Inspector, SettingsPage, SearchDialog, SkillsPage, SchedulesPage];
+export const Workbench = onDemand(() => import("../components/works/Workbench").then((part) => part.Workbench));
+
+const PARTS = [Workbench, Inspector, SettingsPage, SearchDialog, SkillsPage, SchedulesPage];
 
 /**
  * Fetches the parts once the page is usable and idle, so opening one later does

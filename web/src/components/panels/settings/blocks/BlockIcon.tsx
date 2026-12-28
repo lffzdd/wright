@@ -1,12 +1,13 @@
 import {
-  BookOpenText, Books, BookmarkSimple, Browser, ChatCircleDots, ClockClockwise, Cube, Files, GitPullRequest,
-  Globe, Image, ListChecks, NotePencil, Plug, Terminal, UsersThree, Wrench, type Icon,
+  BookOpenText, Books, BookmarkSimple, Browser, ChatCircleDots, Chats, ClockClockwise, Cube, Files, GitPullRequest,
+  Globe, Image, ListChecks, NotePencil, Plug, Sparkle, Terminal, UsersThree, Wrench, type Icon,
 } from "@phosphor-icons/react";
 
 const ICONS: Record<string, Icon> = {
   plan: ListChecks, files: Files, background: Terminal, git: GitPullRequest, memory: BookmarkSimple,
   skills: BookOpenText, knowledge: Books, agents: UsersThree, ask: ChatCircleDots, schedule: ClockClockwise,
-  web: Globe, browser: Browser, pill: Cube, images: Image, mcp: Plug, project: NotePencil,
+  web: Globe, browser: Browser, pill: Cube, images: Image, mcp: Plug,
+  project: NotePencil, instructions: Chats, model: Sparkle,
 };
 
 export function BlockIcon({ id, size = 16 }: { id: string; size?: number }) {
