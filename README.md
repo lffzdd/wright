@@ -50,6 +50,7 @@ Open **View model requests** under the reply to check which files the model saw.
 |---|---|
 | `wright` | Web console on `127.0.0.1` |
 | `wright "…"` | Web console, starting with this task |
+| [Desktop app](docs/desktop.md) | The web console in a window of its own |
 | `wright --ui tui` | Terminal UI |
 | `wright --ui cli` | Plain REPL |
 | `wright -p "…"` | [One task](docs/scripting.md), then exit. Also as a [GitHub Action](docs/github-action.md) |

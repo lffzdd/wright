@@ -1,0 +1,46 @@
+# Desktop app
+
+[User guide](README.md) · [中文](zh-CN/desktop.md)
+
+The desktop app puts the [web console](web-console.md) in a window of its own. You double-click it, with no terminal to open first. Sessions, settings and sign-ins are shared with the browser and the terminal.
+
+## Build it from source
+
+You need Node.js 22 or later. In the repository, run:
+
+```bash
+uv sync
+```
+
+```bash
+cd desktop && npm ci && npm run app
+```
+
+The app is in `desktop/release/`, and you can move it to Applications. It uses the Wright of this repository, so the repository has to stay where it is. After you pull new code, open the app again.
+
+## Open a project
+
+The first time, you choose the folder of a project. After that the app returns to the last one. For another project use **File → Open Folder**, or drop a folder on the icon.
+
+The app uses the environment of your terminal, so commands and API keys are the same as there.
+
+## Close the window or quit
+
+On macOS work goes on after you close the window, and the Dock icon brings it back. On Windows and Linux, closing the window quits the app.
+
+If sessions are still working when you quit, you are asked:
+
+- **Keep Working**: the app closes and the work goes on. You find it there the next time. See [keep working without a terminal](background.md). Not available on Windows.
+- **Stop and Quit**: what is being done stops. The conversation is saved.
+
+If Wright already [runs in the background](background.md), the app uses that one, and quitting the app does not affect it.
+
+## Notifications and the menu bar
+
+While the window is not in front, you get a notification when Wright needs an answer or has finished. Click it to open that session. The number on the Dock icon counts the sessions that wait for you. The icon in the menu bar lists the sessions that are working.
+
+`Ctrl+Option+W` (`Ctrl+Alt+W` on Windows and Linux) shows or hides the window from anywhere. Notifications and this shortcut are switched in the **Wright** menu on macOS and in the **File** menu elsewhere.
+
+## When it does not start
+
+The window shows what Wright said, with **Try again**. When Wright stops unexpectedly it is started again, and what you typed is still there. Only after several failures within 10 minutes does it stop and tell you.

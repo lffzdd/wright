@@ -14,6 +14,7 @@
 ## 在项目中工作
 
 - [Web 控制台与会话](web-console.md)
+- [桌面 app](desktop.md)
 - [用浏览器查看和操作页面](browser.md)
 - [生成和修改图片](images.md)
 - [语音输入](voice.md)

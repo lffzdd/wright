@@ -1,0 +1,29 @@
+{
+  "name": "wright-desktop",
+  "productName": "Wright",
+  "description": "Wright in a window of its own",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/main.mjs",
+  "scripts": {
+    "build": "tsc && node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "test": "vitest run",
+    "test:e2e": "npm run build && vitest run --config vitest.e2e.config.ts",
+    "app": "npm run build && node scripts/local-runtime.mjs && electron-builder --dir --publish never -c.mac.identity=-"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "playwright": "1.63.0",
+    "typescript": "5.9.2",
+    "vitest": "3.2.4"
+  },
+  "allowScripts": {
+    "electron@45.8.2": true,
+    "esbuild@0.28.2": true
+  }
+}

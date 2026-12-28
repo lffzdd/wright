@@ -1,0 +1,16 @@
+appId: dev.wright.desktop
+productName: Wright
+directories: { output: release, buildResources: assets }
+files: [dist/**, assets/**, package.json]
+extraResources: [{ from: runtime, to: . }]
+electronLanguages: [en, zh_CN, zh-CN]
+npmRebuild: false
+mac:
+  category: public.app-category.developer-tools
+  icon: assets/icon-mac.png
+  target: [dmg, zip]
+  extendInfo:
+    NSMicrophoneUsageDescription: Wright turns what you say into the text of a message.
+    # A folder can be dropped on the icon, and opened with Wright from the Finder.
+    CFBundleDocumentTypes:
+      - { CFBundleTypeName: Folder, CFBundleTypeRole: Viewer, LSHandlerRank: Alternate, LSItemContentTypes: [public.folder] }

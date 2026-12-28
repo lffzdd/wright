@@ -55,6 +55,7 @@ uv run python scripts/session_eval.py
 - Web 控制台访问、会话 worktree、MCP 图片产物、界面语言：[docs/architecture/web-console.md](docs/architecture/web-console.md)
 - 多个进程使用同一项目（会话拥有者、接入、接手、跨进程排队）：[docs/architecture/multi-process-sessions.md](docs/architecture/multi-process-sessions.md)
 - 手机访问（转接服务器、配对、加密、通知）：[docs/architecture/phone-access.md](docs/architecture/phone-access.md)
+- 桌面 app（Electron 外壳、打包）：[docs/architecture/desktop.md](docs/architecture/desktop.md)
 - 编辑器接入（ACP）：[docs/architecture/acp.md](docs/architecture/acp.md)
 - 版本更新和退回、从 Claude Code 和 Codex 导入：[docs/architecture/updates-and-import.md](docs/architecture/updates-and-import.md)
 - Windows 兼容和文件锁：[docs/architecture/windows.md](docs/architecture/windows.md)

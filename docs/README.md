@@ -14,6 +14,7 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 ## Work on a project
 
 - [Web console and sessions](web-console.md)
+- [Desktop app](desktop.md)
 - [Use pages in a browser](browser.md)
 - [Make and change images](images.md)
 - [Dictate instead of typing](voice.md)
