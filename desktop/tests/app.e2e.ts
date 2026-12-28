@@ -55,6 +55,8 @@ async function shot(page: Page, name: string): Promise<void> {
 /** Answers the question at the end the way a person would, and waits until the app is gone. */
 async function quit(button: string): Promise<string> {
   const running = app!;
+  let gone = false;
+  running.process().once("exit", () => { gone = true; });
   const asked = await running.evaluate(({ app: electron, dialog }, chosen) => new Promise<string>((resolve) => {
     dialog.showMessageBox = ((options: Electron.MessageBoxOptions) => {
       resolve(options.message);
@@ -64,7 +66,8 @@ async function quit(button: string): Promise<string> {
     electron.quit();
   }), button).catch(() => "");
   if (button !== "Cancel") {
-    if (running.process().exitCode === null) await running.waitForEvent("close", { timeout: 20_000 });
+    // Not its "close": Wright, when it goes on, may still hold the output of the app.
+    await expect.poll(() => gone, { timeout: 20_000 }).toBe(true);
     app = null;
   }
   return asked;
@@ -101,7 +104,7 @@ afterEach(async ({ task }) => {
 afterAll(() => {
   if (process.platform !== "win32") try { wright("background", "stop"); } catch { /* nothing runs */ }
   model.kill();
-  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  try { rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* Windows holds what just ended */ }
 });
 
 // A packaged app loads nothing into itself from outside, so there the question could not be answered.
@@ -159,13 +162,17 @@ it("tells of a question while the window is away, and leads to it", async () => 
   await page.keyboard.press("Alt+n");
   await send(page, "write a file");
   await page.locator(".approval-card").waitFor();
-  await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await app!.evaluate(({ BrowserWindow }) => {
+    const [shown] = BrowserWindow.getAllWindows();
+    if (process.platform === "linux") shown.hide();  // where closing it means to quit
+    else shown.close();
+  });
   const said = () => app!.evaluate(() => (globalThis as unknown as { said: { title: string; body: string }[] }).said);
   await expect.poll(said, { timeout: 20_000 }).toEqual([{ title: "write a file", body: "Needs your answer" }]);
   if (process.platform === "darwin") {
     expect(await app!.evaluate(({ app: electron }) => electron.dock!.getBadge())).toBe("1");
-    expect(await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(false);
   }
+  expect(await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(false);
   await app!.evaluate(() => { (globalThis as unknown as { last: Electron.Notification }).last.emit("click"); });
   await expect.poll(() => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(true);
   await shot(page, "waiting");

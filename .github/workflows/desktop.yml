@@ -75,11 +75,15 @@ jobs:
         if: always()
         with:
           name: Wright-${{ runner.os }}
-          path: |
-            desktop/release/Wright-*
-            desktop/shots/*.png
+          path: desktop/release/Wright-*
           retention-days: 5
           compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Screenshots-${{ runner.os }}
+          path: desktop/shots/*.png
+          retention-days: 5
       - name: Add to the release
         if: inputs.release
         env:

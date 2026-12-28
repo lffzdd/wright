@@ -1,4 +1,4 @@
-import { BrowserWindow, nativeTheme, screen, session, shell } from "electron";
+import { app, BrowserWindow, nativeTheme, screen, session, shell } from "electron";
 import { join } from "node:path";
 import type { StartError } from "./backend.js";
 import type { Bounds, Store } from "./store.js";
@@ -30,7 +30,7 @@ export class MainWindow {
   private address = "";
   private quitting = false;
 
-  constructor(private readonly store: Store, private readonly root: string, private readonly hides: () => boolean) {
+  constructor(private readonly store: Store, private readonly root: string) {
     const guard = session.defaultSession;
     const ours = (url: string) => this.address !== "" && originOf(url) === originOf(this.address);
     guard.setPermissionRequestHandler((_contents, permission, answer, details) => {
@@ -113,8 +113,10 @@ export class MainWindow {
     });
     window.on("close", (event) => {
       this.store.set({ bounds: window.getNormalBounds(), maximized: window.isMaximized() });
-      if (this.quitting || !this.hides()) return;
+      if (this.quitting) return;
       event.preventDefault();
+      // Many desktops of Linux show no icon to bring it back with. The question about running work needs the window.
+      if (process.platform === "linux") { app.quit(); return; }
       if (window.isFullScreen()) {
         window.once("leave-full-screen", () => window.hide());
         window.setFullScreen(false);

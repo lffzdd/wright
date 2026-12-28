@@ -179,7 +179,8 @@ function run(): void {
   app.on("second-instance", () => window.show());
   app.on("activate", () => window.show());
   app.on("open-file", (event, path) => { event.preventDefault(); dropped(path); });
-  app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+  // The window hides, or asks to quit before it closes.
+  app.on("window-all-closed", () => undefined);
   app.on("before-quit", (event) => {
     if (leaving === "ending") return;
     event.preventDefault();
@@ -196,7 +197,7 @@ function run(): void {
 
   void app.whenReady().then(() => {
     setLanguage(store.get("language") ?? app.getLocale());
-    window = new MainWindow(store, root, () => process.platform === "darwin");
+    window = new MainWindow(store, root);
     tray = new TrayIcon(root, {
       show: () => window.show(), open: (id) => window.openSession(id), quit: () => app.quit(),
     });

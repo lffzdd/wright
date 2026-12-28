@@ -47,7 +47,7 @@ The app uses the environment of your terminal, so commands and API keys are the 
 
 ## Close the window or quit
 
-On macOS work goes on after you close the window, and the Dock icon brings it back. On Windows and Linux, closing the window quits the app.
+Work goes on after you close the window. The Dock icon brings it back on macOS, and the icon in the notification area on Windows. On Linux, closing the window quits the app.
 
 If sessions are still working when you quit, you are asked:
 
