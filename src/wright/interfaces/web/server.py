@@ -30,6 +30,7 @@ from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import CALLBACK_PATH
 from ...domain.model.workspace.worktree import WorktreeError
 from ..background.console import ConsoleKeeper
+from ..background.desktop_line import DesktopLine
 from ..background.home import TerminalHome
 from ..background.join import running_console
 from ..background.resident import keep_schedules
@@ -37,6 +38,7 @@ from ..cli.startup import open_error_text
 from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, t
 from .auth import BootstrapAuth
+from .desktop_routes import create_desktop_router
 from .errors import error_detail
 from .local_page import FRAME_SOURCES, create_local_page_router
 from .page_proxy import PageProxies
@@ -113,6 +115,7 @@ def create_app(
         terminals, require, lambda registered_id: resolve_project_root(manager, registered_id)))
 
     app.include_router(create_local_page_router(require, pages))
+    app.include_router(create_desktop_router(require))
 
     @app.get(CALLBACK_PATH)
     def chatgpt_callback(request: Request) -> HTMLResponse:
@@ -224,7 +227,8 @@ def run_web(args: Any) -> None:
     load_env(project_root)
     home = TerminalHome(getattr(args, "launcher", None))
     keep = load_settings(project_root).session.keep_running and not args.no_session_persistence
-    if keep and home.can_leave and (url := running_console(args, project_root)):
+    desktop = getattr(args, "desktop", False)
+    if keep and (home.can_leave or desktop) and (url := running_console(args, project_root)):
         print(f"Wright Web: {url}\n{t('background.console_joined')}", flush=True)
         if not args.no_open:
             webbrowser.open(url)
@@ -281,6 +285,8 @@ def run_web(args: Any) -> None:
         print(t("background.console_hint"), flush=True)
         home.on_lost = lose_terminal
         home.watch()
+    if desktop:
+        DesktopLine(end=end, leave=lambda: (home.leave(), keeper.begin())).start()
     if hasattr(signal, "SIGTERM"):
         # uvicorn ends on it, then sends it again; what follows here has to run.
         signal.signal(signal.SIGTERM, lambda *_: None)
@@ -291,5 +297,6 @@ def run_web(args: Any) -> None:
         pass
     phones.close()
     keeper.close()
-    if keep and home.can_leave and not home.lost and manager.has_schedules() and keep_schedules(project_root):
-        print(t("background.schedules"))
+    if keep and (home.can_leave or desktop) and not home.lost and manager.has_schedules() and keep_schedules(project_root):
+        if not desktop:
+            print(t("background.schedules"))

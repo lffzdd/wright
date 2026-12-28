@@ -30,7 +30,9 @@ _OF_SESSION = ("model", "environment", "permission_mode", "execution_mode")
 
 def running_console(args: argparse.Namespace, project_root: Path) -> str:
     """The address of the page for this project and what was asked for; empty where a console has to be started."""
-    if any(getattr(args, name) != value for name, value in _OWN.items()) or args.resume == "":
+    # The desktop app always names a port, so that what the page keeps in the browser is found again.
+    own = {name: value for name, value in _OWN.items() if name != "web_port" or not getattr(args, "desktop", False)}
+    if any(getattr(args, name) != value for name, value in own.items()) or args.resume == "":
         return ""
     new = bool(args.task) and not args.resume and not args.continue_latest
     if not new and any(getattr(args, name) for name in _OF_SESSION):

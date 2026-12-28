@@ -71,7 +71,7 @@ def start(project_root: Path | None = None) -> HostRecord:
         if found is not None:
             _end(found)
         _wait_for_place()
-        process = _launch(project_root or _last_project())
+        process = _launch(project_root or last_project() or Path.home())
         until = time.monotonic() + _START_SECONDS
         while time.monotonic() < until and process.poll() is None:
             if (host := resident()) is not None:
@@ -191,7 +191,7 @@ def supervise(project_root: Path | None) -> int:
         only.acquire()
     except FileLockUnavailable:
         return 0  # one is enough
-    root = project_root or _last_project()
+    root = project_root or last_project() or Path.home()
     crashes: list[float] = []
     asked = False
     child: subprocess.Popen | None = None
@@ -223,14 +223,15 @@ def supervise(project_root: Path | None) -> int:
     return 0
 
 
-def _last_project() -> Path:
+def last_project() -> Path | None:
+    """The project that was used last, if there is one yet."""
     projects = WorkspaceCatalog().list_projects()
     known = [item for item in projects["projects"] if item["exists"]]  # type: ignore[index,union-attr]
     chosen = next((item for item in known if item["selected"]), known[0] if known else None)
-    return Path(str(chosen["root"])) if chosen else Path.home()
+    return Path(str(chosen["root"])) if chosen else None
 
 
 __all__ = [
-    "RESIDENT", "ResidentError", "console", "keep_schedules", "resident", "set_login_start", "start", "starts_at_login",
+    "RESIDENT", "ResidentError", "console", "keep_schedules", "last_project", "resident", "set_login_start", "start", "starts_at_login",
     "stop_all", "stop_host", "stop_resident", "supervise", "supported",
 ]

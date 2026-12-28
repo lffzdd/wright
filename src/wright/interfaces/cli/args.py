@@ -127,6 +127,8 @@ def parse_cli_args() -> argparse.Namespace:
         action="store_true",
         help=t("cli.help.no_open"),
     )
+    # Given by the desktop app, which holds the other end of the standard input.
+    parser.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--trust-project-mcp",
         action="store_true",
