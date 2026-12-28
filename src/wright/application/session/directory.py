@@ -61,6 +61,7 @@ from ..composition.runtime import (
     model_choices,
     shutdown_runtime,
 )
+from ..composition.saved_session import SavedRuntime, saved_runtime
 from ..composition.settings import load_settings, permission_defaults
 from ..composition.stores import (
     agent_worktrees,
@@ -896,25 +897,35 @@ class SessionDirectory:
         }
 
     def read_root(self, session_id: str) -> Path:
-        """Return a saved session's execution directory for read-only file access.
-
-        This does not start a runtime. The directory must still be the one Wright
-        would resume into: the project root for a local session, or a worktree
-        Wright created for this project. Anything else is refused, never replaced
-        with the current checkout.
-        """
-
+        """A session's execution directory for read-only file access; see ``_verified_context``."""
         with self._lock:
             opened = self._sessions.get(session_id)
         if opened is not None:
             return Path(opened.runtime.session_state.workspace_dir).resolve()
+        return self._verified_context(self._read_saved(session_id)).execution_root
+
+    def saved_session(self, session_id: str, *, files: bool = True) -> SavedRuntime:
+        """What can be read of a session that does not run. ``files`` is for what needs its directory."""
+        saved = self._read_saved(session_id)
+        return saved_runtime(saved, self.project_root, self._verified_context(saved) if files else None)
+
+    def _read_saved(self, session_id: str) -> Session:
         try:
             saved = self.checkpoints.load(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
-        saved_project = (saved.project_root or self.project_root).resolve()
-        if saved_project != self.project_root:
+        if (saved.project_root or self.project_root).resolve() != self.project_root:
             raise SessionDirectoryError("checkpoint belongs to a different project")
+        return saved
+
+    def _verified_context(self, saved: Session) -> ProjectContext:
+        """Where a saved session works.
+
+        The directory must still be the one Wright would resume into: the
+        project root for a local session, or a worktree Wright created for this
+        project. Anything else is refused, never replaced with the current checkout.
+        """
+        saved_project = (saved.project_root or self.project_root).resolve()
         try:
             context = ProjectContext(
                 project_root=saved_project,
@@ -937,7 +948,7 @@ class SessionDirectory:
                 SessionDirectoryError("execution directory is no longer available", kind="history_only"),
                 "error.session_directory_missing", path=context.execution_root,
             )
-        return context.execution_root
+        return context
 
     def fork(self, session_id: str, message_id: str | None = None) -> str:
         """Save a new session holding ``session_id``'s history up to the turn

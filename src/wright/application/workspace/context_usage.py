@@ -18,6 +18,7 @@ since is estimated.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -245,7 +246,8 @@ def classify_context(
     if not detail and len(turns) > MAX_TURNS:
         report["turns_omitted"] = len(turns) - MAX_TURNS
     limit = report["limit"]
-    if watermark is not None and isinstance(limit, int) and limit > 0:
+    # It is infinite where old tool output is never folded.
+    if watermark is not None and math.isfinite(watermark) and isinstance(limit, int) and limit > 0:
         # The compactor compares the request plus the reserve to the watermark.
         report["fold_at"] = max(0, int(limit * watermark) - reserve)
     if preview:

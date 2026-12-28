@@ -24,6 +24,7 @@ from ...core.logger import get_logger
 from ...core.paths import project_id
 from ...domain.model.workspace.worktree import ArchiveResult
 from ..interaction import InteractionBroker
+from ..saved_handle import SavedHandle
 from ..session_handle import RuntimeManagerError, SessionHandle, session_handle
 from ..session_operations import AttachedHandle, run_on_session, session_operations
 from ..skill_text import localized_skills
@@ -104,7 +105,7 @@ class RuntimeManager:
         return self.get(session_id).trust_mcp_server(name, approved)
 
     def skills(self, session_id: str) -> list[dict[str, Any]]:
-        return localized_skills(self.get(session_id).skills())
+        return localized_skills(self.reader(session_id, files=False).skills())
 
     def set_skill(self, session_id: str, skill_id: str, enabled: bool) -> list[dict[str, Any]]:
         return localized_skills(self.get(session_id).set_skill(skill_id, enabled))
@@ -279,6 +280,27 @@ class RuntimeManager:
                 return self._open_on(directory, environment=None, model=None, prompt=None, resume=session_id)
         return None
 
+    def reader(self, session_id: str, *, files: bool = True) -> SessionHandle | AttachedHandle | SavedHandle:
+        """A session to look at. One that does not run is read from what is saved of it, and stays closed."""
+        try:
+            return self.get(session_id)
+        except RuntimeManagerError as exc:
+            if exc.status_code != 404:
+                raise
+            missing = exc
+        for directory in self._read_directories():
+            try:
+                return SavedHandle(directory.saved_session(session_id, files=files))
+            except SessionDirectoryError as exc:
+                if exc.kind != "not_found":
+                    raise RuntimeManagerError(str(exc), status_code=409) from exc
+        raise missing
+
+    def _read_directories(self) -> list[SessionDirectory]:
+        with self._lock:
+            known = [self.directory, *getattr(self, "_directories", {}).values()]
+        return list(dict.fromkeys([self._ui_directory(), *known]))
+
     def session_file(self, session_id: str, kind: str, file_id: str) -> dict[str, Any]:
         """An image or a tool's file, also of a session that is only looked at and not open."""
         try:
@@ -288,9 +310,7 @@ class RuntimeManager:
                 raise
         else:
             return run_on_session(handle, kind, file_id)
-        with self._lock:
-            candidates = [self._ui_directory(), self.directory, *getattr(self, "_directories", {}).values()]
-        for directory in dict.fromkeys(candidates):
+        for directory in self._read_directories():
             try:
                 return directory.saved_file(session_id, kind, file_id)
             except SessionDirectoryError:

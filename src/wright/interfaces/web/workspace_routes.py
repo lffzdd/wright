@@ -559,7 +559,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     @router.get("/sessions/{session_id}/grants")
     def grants(session_id: str, request: Request) -> dict[str, Any]:
         require(request)
-        return run_on_session(_handle(manager, session_id), "grants")
+        return run_on_session(_reader(manager, session_id), "grants")
 
     @router.post("/sessions/{session_id}/grants")
     def create_grant(session_id: str, body: RuleBody, request: Request) -> dict[str, Any]:
@@ -612,7 +612,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         session_id: str, request: Request, scope: Literal["session", "turn"] = "session", patches: bool = False,
     ) -> dict[str, Any]:
         require(request)
-        handle = _handle(manager, session_id)
+        handle = _reader(manager, session_id)
         try:
             return run_on_session(handle, "turn_changes") if scope == "turn" else run_on_session(handle, "review", patches)
         except (ChangeJournalError, OSError) as exc:
@@ -624,7 +624,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     ) -> dict[str, Any]:
         require(request)
         try:
-            return run_on_session(_handle(manager, session_id), "turn_patch" if scope == "turn" else "review_patch", path)
+            return run_on_session(_reader(manager, session_id), "turn_patch" if scope == "turn" else "review_patch", path)
         except (ChangeJournalError, OSError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -797,6 +797,14 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
 def _handle(manager: RuntimeManager, session_id: str):
     try:
         return manager.get(session_id)
+    except RuntimeManagerError as exc:
+        raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
+
+
+def _reader(manager: RuntimeManager, session_id: str):
+    """The session to look at, open or only saved."""
+    try:
+        return manager.reader(session_id)
     except RuntimeManagerError as exc:
         raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 

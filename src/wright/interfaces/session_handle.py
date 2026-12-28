@@ -62,6 +62,48 @@ class RuntimeManagerError(RuntimeError):
         self.status_code = status_code
 
 
+def request_view(built: dict[str, Any], session: Any, *, raw: bool) -> dict[str, Any]:
+    """An assembled request in the layout of the full-request view."""
+    from ..application.workspace.context_usage import calibrate
+
+    result = _whole(calibrate(built["report"], getattr(session, "context_history", ())))
+    if raw:
+        result["request"] = {"messages": built["messages"], "tools": built["tools"]}
+    return result
+
+
+def recorded_view(stored: dict[str, Any] | None) -> dict[str, Any]:
+    """A logged request in the same layout, with what came back."""
+    from ..application.workspace.context_usage import calibrate
+
+    if stored is None:
+        raise RuntimeManagerError("no such request, or it is no longer kept", status_code=404)
+    report = stored["report"]
+    usage = (stored.get("response") or {}).get("usage") or {}
+    actual = usage.get("prompt_tokens")
+    if isinstance(actual, int) and actual > 0 and isinstance(report.get("used"), int):
+        # The provider counted this very request, so its count is the total.
+        report = calibrate(report, [{"estimated": report["used"], "actual": actual}])
+    return {
+        **_whole(report),
+        "request": {"messages": stored["messages"], "tools": stored["tools"]},
+        "meta": stored.get("meta"),
+        "response": stored.get("response"),
+    }
+
+
+def _whole(report: dict[str, Any]) -> dict[str, Any]:
+    from ..application.workspace.context_usage import context_detail
+
+    return {
+        **context_detail(report),
+        "used": report.get("used"),
+        "calibrated_used": report.get("calibrated_used"),
+        "limit": report.get("limit"),
+        "turns": report.get("turns", []),
+    }
+
+
 class SessionHandle:
     """Adapter over the shared session service.
 
@@ -430,25 +472,11 @@ class SessionHandle:
         Context tab shows. ``raw`` adds the messages and tools as they go on
         the wire, for copying.
         """
-        from ..application.workspace.context_usage import calibrate, context_detail
-
         agent = getattr(self.runtime, "agent", None)
         build = getattr(agent, "request_context", None)
         if not callable(build):
             raise RuntimeManagerError("context detail is unavailable", status_code=409)
-        built = build()
-        state = getattr(self.runtime, "session_state", None)
-        report = calibrate(built["report"], getattr(state, "context_history", ()))
-        result: dict[str, Any] = {
-            **context_detail(report),
-            "used": report.get("used"),
-            "calibrated_used": report.get("calibrated_used"),
-            "limit": report.get("limit"),
-            "turns": report.get("turns", []),
-        }
-        if raw:
-            result["request"] = {"messages": built["messages"], "tools": built["tools"]}
-        return result
+        return request_view(build(), getattr(self.runtime, "session_state", None), raw=raw)
 
     def turn_requests(self, ordinal: int) -> dict[str, Any]:
         """The logged model requests of one user turn, oldest first."""
@@ -459,29 +487,9 @@ class SessionHandle:
 
     def recorded_request(self, request_id: str) -> dict[str, Any]:
         """One logged request in the full-request layout, with what came back."""
-        from ..application.workspace.context_usage import calibrate, context_detail
-
         agent = getattr(self.runtime, "agent", None)
         read = getattr(agent, "recorded_request", None)
-        stored = read(request_id) if callable(read) else None
-        if stored is None:
-            raise RuntimeManagerError("no such request, or it is no longer kept", status_code=404)
-        report = stored["report"]
-        usage = (stored.get("response") or {}).get("usage") or {}
-        actual = usage.get("prompt_tokens")
-        if isinstance(actual, int) and actual > 0 and isinstance(report.get("used"), int):
-            # The provider counted this very request, so its count is the total.
-            report = calibrate(report, [{"estimated": report["used"], "actual": actual}])
-        return {
-            **context_detail(report),
-            "used": report.get("used"),
-            "calibrated_used": report.get("calibrated_used"),
-            "limit": report.get("limit"),
-            "turns": report.get("turns", []),
-            "request": {"messages": stored["messages"], "tools": stored["tools"]},
-            "meta": stored.get("meta"),
-            "response": stored.get("response"),
-        }
+        return recorded_view(read(request_id) if callable(read) else None)
 
     def summary(self) -> dict[str, Any]:
         summary = self.service.summary()

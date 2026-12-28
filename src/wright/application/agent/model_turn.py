@@ -42,9 +42,9 @@ from .context import (
     default_output_reserve,
     request_numbers,
     since_last_summary,
-    view_from_request,
 )
 from .goal_reminder import goal_reminder
+from .kept_requests import recorded_request
 from .parse import reply_was_cut, unwrap_calls
 from .prompt import AgentPromptManager
 from .reminders import PlacedReminder, place_reminders
@@ -441,20 +441,7 @@ class ModelTurnRunner:
 
     def recorded_request(self, request_id: str) -> dict | None:
         """A logged request whole, laid out like ``request_context``, plus its reply."""
-        from ..workspace.context_usage import classify_context
-
-        stored = self.request_log.read(request_id) if self.request_log is not None else None
-        if stored is None:
-            return None
-        view = view_from_request(stored)
-        report = classify_context(
-            view, watermark=stored.get("watermark"), limit=stored.get("context_limit"), detail=True,
-        )
-        meta = {key: stored.get(key) for key in ("id", "at", "model", "transport")}
-        return {
-            "report": report, "messages": list(view.messages), "tools": list(view.tools),
-            "meta": meta, "response": stored.get("response"),
-        }
+        return recorded_request(self.request_log, request_id)
 
     def _context_view(self):
         """The request in flight while one is out, else the next one; and whether it is that preview."""

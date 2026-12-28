@@ -225,6 +225,8 @@ def test_context_reports_where_folding_starts():
     view = SimpleNamespace(entries=(), tool_schema_tokens=0, output_reserve_tokens=1000, context_limit=10_000)
     assert classify_context(view, watermark=0.75)["fold_at"] == 6500
     assert "fold_at" not in classify_context(view)
+    # Where only summaries make room, nothing is ever folded.
+    assert "fold_at" not in classify_context(view, watermark=float("inf"))
 
 
 def test_calibration_anchors_the_total_on_the_last_provider_count():

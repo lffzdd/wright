@@ -39,9 +39,12 @@ class MergeRequest(BaseModel):
 
 def add_branch_routes(router: APIRouter, manager: Any, require: Callable[[Request], None]) -> None:
     def run(request: Request, session_id: str, name: str, /, *args: Any, **kwargs: Any) -> Any:
+        return on(manager.get, request, session_id, name, *args, **kwargs)
+
+    def on(find: Callable[[str], Any], request: Request, session_id: str, name: str, *args: Any, **kwargs: Any) -> Any:
         require(request)
         try:
-            return run_on_session(manager.get(session_id), name, *args, **kwargs)
+            return run_on_session(find(session_id), name, *args, **kwargs)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except (DiffError, ChangeBusyError, OSError) as exc:
@@ -49,7 +52,7 @@ def add_branch_routes(router: APIRouter, manager: Any, require: Callable[[Reques
 
     @router.get("/sessions/{session_id}/branch")
     def branch(session_id: str, request: Request) -> dict[str, Any]:
-        return run(request, session_id, "branch")
+        return on(manager.reader, request, session_id, "branch")
 
     @router.post("/sessions/{session_id}/branch/push")
     def push(session_id: str, body: CommitRequest, request: Request) -> dict[str, Any]:
@@ -76,7 +79,7 @@ def add_branch_routes(router: APIRouter, manager: Any, require: Callable[[Reques
 
     @router.get("/sessions/{session_id}/pull-request")
     def pull_request(session_id: str, request: Request) -> dict[str, Any]:
-        return run(request, session_id, "pull_request")
+        return on(manager.reader, request, session_id, "pull_request")
 
     @router.post("/sessions/{session_id}/pull-request")
     def open_pull_request(session_id: str, body: PullRequestRequest, request: Request) -> dict[str, Any]:

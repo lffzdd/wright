@@ -1,0 +1,80 @@
+"""Requests read again from the log of a session, whether it runs or not."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ...domain.gateway.request_log import RequestLog
+from ...domain.model.session import Session
+from ..workspace.context_usage import classify_context
+from .context import ContextBuilder, ContextCompactor, view_from_request
+from .reminders import PlacedReminder
+
+
+def recorded_request(log: RequestLog | None, request_id: str) -> dict[str, Any] | None:
+    """A logged request whole, laid out like ``ModelTurnRunner.request_context``, plus its reply."""
+    stored = log.read(request_id) if log is not None else None
+    if stored is None:
+        return None
+    view = view_from_request(stored)
+    report = classify_context(
+        view, watermark=stored.get("watermark"), limit=stored.get("context_limit"), detail=True,
+    )
+    meta = {key: stored.get(key) for key in ("id", "at", "model", "transport")}
+    return {
+        "report": report, "messages": list(view.messages), "tools": list(view.tools),
+        "meta": meta, "response": stored.get("response"),
+    }
+
+
+def saved_context(session: Session, log: RequestLog | None) -> dict[str, Any]:
+    """The context a session was left with, laid out like ``ModelTurnRunner.request_context``.
+
+    The last request it sent tells the system prompt, the tools and the reminders; the conversation is the saved
+    one, so what came back is in it too. ``kept`` is false when that request is no longer in the log: then only
+    the conversation is known.
+    """
+    stored = _last_request(session, log)
+    before = session.request_context_breakdown
+    system, reminders = _around_the_conversation(stored or {})
+    watermark = (stored or {}).get("watermark")
+    limit = (stored or {}).get("context_limit") or before.get("limit")
+    reserve = int(((stored or {}).get("numbers") or {}).get("output_reserve_tokens") or 0)
+    compactor = ContextCompactor(watermark) if watermark is not None else ContextCompactor(float("inf"))
+    view = ContextBuilder(compactor).build(
+        session.message_records, tools=(stored or {}).get("tools") or (), reminders=reminders, system_prompt=system,
+        context_limit=limit, output_reserve_tokens=reserve,
+    )
+    report = classify_context(view, watermark=watermark, limit=limit, detail=True)
+    return {
+        "report": report, "messages": list(view.messages), "tools": list(view.tools), "kept": stored is not None,
+    }
+
+
+def _last_request(session: Session, log: RequestLog | None) -> dict[str, Any] | None:
+    if log is None:
+        return None
+    for turn in reversed(session.turns):
+        request_id = turn.parsed.get("request_id") if isinstance(turn.parsed, dict) else None
+        if request_id:
+            return log.read(str(request_id))
+    return None
+
+
+def _around_the_conversation(stored: dict[str, Any]) -> tuple[str | None, list[PlacedReminder]]:
+    """The system prompt of a stored request, and its reminders after the messages they followed."""
+    system: str | None = None
+    reminders: list[PlacedReminder] = []
+    after = ""
+    for entry in stored.get("entries") or ():
+        message = entry.get("message") or {}
+        content = message.get("content")
+        if message.get("role") == "system":
+            system = content if isinstance(content, str) and system is None else system
+        elif entry.get("source") == "transient" and isinstance(content, str):
+            reminders.append(PlacedReminder(after, content))
+        after = str(entry.get("record_id") or after)
+    return system, reminders
+
+
+__all__ = ["recorded_request", "saved_context"]
