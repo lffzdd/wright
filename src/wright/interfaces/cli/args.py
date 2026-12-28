@@ -66,6 +66,7 @@ def parse_cli_args() -> argparse.Namespace:
         action="store_true",
         help=t("cli.help.continue"),
     )
+    parser.add_argument("--bg", action="store_true", help=t("cli.help.bg"))
     parser.add_argument("--attach", action="append", default=[], metavar="FILE", help=t("cli.help.attach"))
     parser.add_argument("--fork-session", action="store_true", help=t("cli.help.fork_session"))
     parser.add_argument(
@@ -172,6 +173,15 @@ def parse_cli_args() -> argparse.Namespace:
     return args
 
 
+def opens_interface(args: argparse.Namespace) -> bool:
+    """Whether a person will use what this starts in their terminal, rather than get an answer from it."""
+    once = (
+        args.doctor, args.sandbox_setup, args.sandbox_cleanup, args.sandbox_status,
+        args.chatgpt_login, args.chatgpt_logout, args.chatgpt_status, args.bg,
+    )
+    return args.prompt is None and args.ui in {"cli", "tui", "web"} and not any(once)
+
+
 def _settle_task(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Decide whether the task on the command line starts an interface or is the prompt of a single run."""
     if args.task is not None and args.prompt:
@@ -187,6 +197,8 @@ def _settle_task(parser: argparse.ArgumentParser, args: argparse.Namespace) -> N
         args.task = None
     if args.task is not None and args.ui in {"headless", "acp"}:
         parser.error(t("cli.task_interfaces", ui=args.ui))
+    if args.bg and (args.task is None or args.prompt is not None):
+        parser.error(t("cli.bg_needs_task"))
     if args.attach and args.task is None and args.prompt is None:
         parser.error(t("cli.attach_needs_task"))
 

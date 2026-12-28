@@ -13,10 +13,11 @@ from ...application.session.directory import SessionDirectory, SessionDirectoryE
 from ...application.session_runtime.errors import SessionServiceError
 from ...core.logger import drawn_terminal
 from ...core.true_paths import resolved
+from ..background.goodbye import end_interface
+from ..background.home import TerminalHome
 from ..first_message import first_message
 from ..i18n import error_text, t
 from ..interaction import InteractionHub
-from ..lost_terminal import end_with_terminal
 from ..rendering.attach import attach_renderer
 from ..rendering.notify import TurnNotifier
 from ..session_operations import session_operations
@@ -38,7 +39,8 @@ def _write_terminal(sequence: str) -> None:
 
 
 def run_console(args: argparse.Namespace) -> None:
-    end_with_terminal()
+    home = TerminalHome(getattr(args, "launcher", None))
+    home.watch()
     first = first_message(args)
     renderer = ConsoleRenderer()
     hub = InteractionHub()
@@ -58,8 +60,10 @@ def run_console(args: argparse.Namespace) -> None:
         ), workspace)
     except SessionDirectoryError as exc:
         raise SystemExit(open_error_text(exc, workspace)) from exc
+    settings = load_settings(workspace)
+    keep = settings.session.keep_running and not config.no_session_persistence
     if sys.stdout.isatty():
-        renderer.notifier = TurnNotifier(_write_terminal, load_settings(workspace).ui.terminal_notifications)
+        renderer.notifier = TurnNotifier(_write_terminal, settings.ui.terminal_notifications)
     joined = opened if opened.attached else None
     if joined is not None and config.model:
         try:
@@ -79,19 +83,23 @@ def run_console(args: argparse.Namespace) -> None:
         listener_id=listener_id,
         joined=joined,
         first=first,
+        home=home if keep else None,
     )
+    if keep:
+        home.on_lost = repl.lose_terminal
     preload_model_sdk(workspace, model=config.model, transport=config.transport)
+
+    def goodbye() -> str:
+        if still_running_elsewhere(directory, repl.service.session_id):
+            return t("session.left", session_id=repl.service.session_id)
+        return "" if config.no_session_persistence else session_saved_text(args, repl.service.session_id, "cli")
+
     try:
         # Piped output is read by a program or later; there the warnings stay.
         with drawn_terminal(full_screen=False) if sys.stdout.isatty() else nullcontext():
             repl.run()
     finally:
-        left_running = still_running_elsewhere(directory, repl.service.session_id)
-        directory.shutdown()
-    if left_running:
-        print(t("session.left", session_id=repl.service.session_id))
-    elif not config.no_session_persistence:
-        print(session_saved_text(args, repl.service.session_id, "cli"))
+        end_interface(directory, workspace, home, leave=repl.leaves_work, keep=keep, goodbye=goodbye)
 
 
 __all__ = ["run_console"]

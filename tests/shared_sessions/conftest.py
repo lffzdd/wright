@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -25,7 +28,38 @@ class Project(Setup):
     def stop(self) -> None:
         for item in reversed(self.started):
             item.stop()
+        for pid in self.background_pids():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
         super().stop()
+
+    def background_pids(self) -> list[int]:
+        """The processes that run without a terminal."""
+        found = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True).stdout
+        parents = dict(tuple(map(int, line.split())) for line in found.splitlines())
+        records = [json.loads(path.read_text()) for path in (self.root / "home").rglob("background/[!.]*.json")]
+        hosts = [record["pid"] for record in records if record["pid"] in parents]
+        # The one that restarts a console goes first, or there would be another console.
+        watchers = [parents[record["pid"]] for record in records if record["resident"] and parents.get(record["pid"], 1) != 1]
+        return [*watchers, *hosts]
+
+    def command(self, *arguments: str) -> tuple[int, str]:
+        done = subprocess.run(
+            [sys.executable, "-m", "wright.main", *arguments], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, env=self.env, cwd=self.workspace, timeout=TIMEOUT,
+        )
+        return done.returncode, done.stdout
+
+    def running(self) -> list[dict]:
+        code, output = self.command("background", "list", "--json")
+        assert code == 0, output
+        return json.loads(output)
+
+    def wait_until(self, condition, what: str) -> None:
+        deadline = time.monotonic() + TIMEOUT
+        while not condition():
+            assert time.monotonic() < deadline, what
+            time.sleep(0.1)
 
     def release(self, name: str) -> None:
         """Let a reply scripted with ``hold`` go on."""

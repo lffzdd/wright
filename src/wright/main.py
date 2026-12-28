@@ -9,7 +9,9 @@ from pathlib import Path
 
 from .common.errors import storage_failure
 from .core.paths import wright_home
-from .interfaces.cli.args import parse_cli_args
+from .interfaces.background.launcher import Launcher, can_launch, launch_and_wait
+from .interfaces.background.process import remember_environment
+from .interfaces.cli.args import opens_interface, parse_cli_args
 from .interfaces.i18n import activate_saved_locale, set_locale, t
 
 _CANNOT_STORE = frozenset({
@@ -34,6 +36,8 @@ def _within(name: str, home: Path) -> bool:
 
 
 def _run() -> None:
+    launcher = Launcher.take()
+    remember_environment()
     activate_saved_locale()
     if sys.argv[1:2] == ["plugin"]:
         from .interfaces.cli.plugins import run_plugin_command
@@ -55,6 +59,10 @@ def _run() -> None:
         from .interfaces.cli.worktrees import run_worktrees_command
 
         raise SystemExit(run_worktrees_command(sys.argv[2:]))
+    if sys.argv[1:2] == ["background"]:
+        from .interfaces.cli.background import run_background_command
+
+        raise SystemExit(run_background_command(sys.argv[2:]))
     if sys.argv[1:2] == ["hooks"]:
         from .interfaces.cli.hooks import run_hooks_command
 
@@ -62,6 +70,9 @@ def _run() -> None:
     args = parse_cli_args()
     if getattr(args, "interface_language", None):
         set_locale(args.interface_language, persist=True)
+    if launcher is None and opens_interface(args) and can_launch():
+        raise SystemExit(launch_and_wait())
+    args.launcher = launcher
     from .launch import launch
 
     launch(args)

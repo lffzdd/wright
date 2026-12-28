@@ -67,6 +67,10 @@ def launch(args: argparse.Namespace) -> None:
         from .interfaces.start_permissions import start_permissions
 
         args.start_permissions = start_permissions(args)
+    if args.bg:
+        from .interfaces.background.task import run_in_background
+
+        raise SystemExit(run_in_background(args))
     if args.ui == "web":
         try:
             from .interfaces.web.server import run_web

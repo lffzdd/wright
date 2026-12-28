@@ -11,6 +11,7 @@ from typing import Any
 from ...application.composition.runtime import WrightRuntime
 from ...application.composition.terminal_input import prompt_history
 from ...application.session.service import SessionService
+from ..background.home import TerminalHome
 from ..first_message import FirstMessage
 from ..i18n import t
 from .console_renderer import ConsoleRenderer
@@ -49,8 +50,12 @@ class Repl:
         listener_id: str | None = None,
         joined: Any = None,
         first: FirstMessage | None = None,
+        home: TerminalHome | None = None,
     ) -> None:
-        """``joined`` is the open session when another process runs it. ``first`` is sent at once."""
+        """``joined`` is the open session when another process runs it. ``first`` is sent at once.
+
+        With a ``home``, work can go on when the terminal is closed or left.
+        """
         self.rt = rt
         self.prompter = prompter
         self.renderer = renderer
@@ -60,6 +65,17 @@ class Repl:
         self.listener_id = listener_id
         self.joined = joined
         self.first = first
+        self.home = home
+        self._controller: CliInputController | None = None
+
+    @property
+    def leaves_work(self) -> bool:
+        """The person left, or the terminal went, and the work here goes on."""
+        return self._controller is not None and self._controller.leaving
+
+    def lose_terminal(self) -> None:
+        if self._controller is not None:
+            self._controller.lose_terminal()
 
     def run(self) -> None:
         rt = self.rt
@@ -94,7 +110,9 @@ class Repl:
             listener_id=getattr(self, "listener_id", None),
             past_prompts=prompt_history(session_state.project_root or session_state.workspace_dir),
             first=getattr(self, "first", None),
+            home=getattr(self, "home", None),
         )
+        self._controller = controller
         if joined is not None:
             controller.join(joined)
         controller.start()
@@ -111,7 +129,8 @@ class Repl:
                     if viewed.runner.join(timeout=0.1) and controller.service is viewed:
                         break
             self.service = controller.service
-            self.service.runner.join()
+            if not controller.leaving:
+                self.service.runner.join()
         finally:
-            if not self.service.closed:
+            if not controller.leaving and not self.service.closed:
                 self.service.close(wait_timeout=0)

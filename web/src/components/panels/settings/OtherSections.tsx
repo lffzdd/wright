@@ -6,6 +6,7 @@ import { Segmented, Switch } from "../capability";
 import { SettingsEnvRow, SettingsFileRow, type SettingsFile } from "./AdvancedDetails";
 import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
+import { BackgroundCard } from "./BackgroundCard";
 import { choiceLabel, SettingRow, TextSetting } from "./fields";
 import { KnowledgeSection } from "./KnowledgeSection";
 import { memoryByMeaning } from "./MemoryByMeaning";
@@ -36,6 +37,9 @@ export function generalEntries(ctx: SectionContext): Entry[] {
     }, "sessions"),
     ctx.row("ui.restore_session", {}, "sessions"),
     ctx.row("session.auto_title", {}, "sessions"),
+    ctx.row("session.keep_running", {}, "background"),
+    { id: "background", group: "background", terms: `${tr("web.background.running")} ${tr("web.background.at_login")}`,
+      node: <BackgroundCard run={ctx.run} /> },
     ctx.row("ui.notifications", {
       control: ({ label, stored, disabled, apply }) => <Switch label={label}
         checked={typeof stored === "boolean" ? stored : ctx.runtime.item("ui.notifications")?.value === true}

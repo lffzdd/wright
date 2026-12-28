@@ -64,6 +64,7 @@ _LEGACY = {
     "WRIGHT_UI_FILE_EDITOR": ("ui.file_editor", "zed", "zed"),
     "WRIGHT_UI_REDUCE_MOTION": ("ui.reduce_motion", "1", True),
     "WRIGHT_UI_SHORTCUTS": ("ui.shortcuts", "settings=Mod+KeyG", ("settings=Mod+KeyG",)),
+    "WRIGHT_SESSION_KEEP_RUNNING": ("session.keep_running", "false", False),
     "WRIGHT_SESSION_REPLY_LANGUAGE": ("session.reply_language", "en", "en"),
     "WRIGHT_LLM_MONTHLY_BUDGET": ("llm.monthly_budget", "50", 50),
     "WRIGHT_LLM_BUDGET_ALERT": ("llm.budget_alert", "0", False),

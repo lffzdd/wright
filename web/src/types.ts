@@ -923,6 +923,8 @@ export type McpServerRow = {
   /** The user's answer to a server the repository brings along. */
   approval?: "approved" | "rejected" | "unasked";
 };
+/** The console that runs without a terminal. */
+export type BackgroundView = { available: boolean; running: boolean; serves_this_page: boolean; at_login: boolean };
 /** Wright's extension in the browsers the user works in. */
 export type UserBrowserView = {
   available: boolean;
