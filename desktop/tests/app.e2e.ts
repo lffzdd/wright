@@ -126,7 +126,7 @@ it.skipIf(process.platform === "win32")("goes on without the app, and is found a
   const page = await open();
   script({ content: "Begun.", hold: "go" });
   await send(page, "a long question");
-  await page.getByText("Begun.").first().waitFor({ timeout: 12_000 });
+  await page.getByText("Begun.").first().waitFor();
   await expect.poll(() => app!.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.length)).toBeGreaterThan(3);
   expect(await quit("Cancel")).toContain("1 session");
   expect(await page.getByText("Begun.").first().isVisible()).toBe(true);
@@ -134,7 +134,7 @@ it.skipIf(process.platform === "win32")("goes on without the app, and is found a
   expect(JSON.parse(wright("background", "list", "--json"))).toMatchObject([{ state: "working", background: true }]);
 
   const again = await open();
-  await again.getByText("Begun.").first().waitFor({ timeout: 12_000 });
+  await again.getByText("Begun.").first().waitFor();
   writeFileSync(join(root, "go"), "");
   await expect.poll(() => JSON.parse(wright("background", "list", "--json")).filter(
     (item: { state: string }) => item.state === "working"), { timeout: 20_000 }).toEqual([]);
@@ -158,7 +158,7 @@ it("tells of a question while the window is away, and leads to it", async () => 
     { content: "Written.", finish_reason: "stop" });
   await page.keyboard.press("Alt+n");
   await send(page, "write a file");
-  await page.locator(".approval-card").waitFor({ timeout: 12_000 });
+  await page.locator(".approval-card").waitFor();
   await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   const said = () => app!.evaluate(() => (globalThis as unknown as { said: { title: string; body: string }[] }).said);
   await expect.poll(said, { timeout: 20_000 }).toEqual([{ title: "write a file", body: "Needs your answer" }]);
@@ -169,8 +169,15 @@ it("tells of a question while the window is away, and leads to it", async () => 
   await app!.evaluate(() => { (globalThis as unknown as { last: Electron.Notification }).last.emit("click"); });
   await expect.poll(() => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(true);
   await shot(page, "waiting");
+  // This copy cannot replace itself, so the person is shown where the new version is.
+  await app!.evaluate(({ shell }) => {
+    shell.openExternal = (url) => { Object.assign(globalThis, { opened: url }); return Promise.resolve(); };
+  });
+  const releases = "https://github.com/lffzdd/wright/releases/tag/v9.0.0";
+  expect(await page.evaluate((url) => (window.wrightDesktop!.update as (page: string) => Promise<string>)(url), releases)).toBe("page");
+  expect(await app!.evaluate(() => (globalThis as unknown as { opened: string }).opened)).toBe(releases);
   await page.locator(".approval-card button.primary").click();
-  await page.getByText("Written.").first().waitFor({ timeout: 12_000 });
+  await page.getByText("Written.").first().waitFor();
   expect(existsSync(join(workspace, "made.txt"))).toBe(true);
   await quit("Stop and Quit");
 });
@@ -188,8 +195,11 @@ it("shows a website in the panel, apart from Wright", async () => {
   await new Promise((resolve) => { site.once("listening", resolve); });
   const { port } = site.address() as AddressInfo;
   const page = await open("--no-proxy-server", `--host-resolver-rules=MAP site.example 127.0.0.1:${port}`);
-  await page.locator(".sidebar").getByText("write a file").click();
-  await page.getByRole("button", { name: "Open in a tab" }).click();
+  await page.getByText("Written.").first().waitFor();
+  const add = page.getByRole("button", { name: "Open in a tab" });
+  // A small screen has the panel folded.
+  if (!await add.isVisible()) await page.locator("[aria-controls=workspace-inspector]").click();
+  await add.click();
   await page.getByRole("menuitem", { name: "Page" }).click();
   const address = page.locator(".page-bar input");
   await address.fill("not an address");
@@ -232,7 +242,7 @@ it.skipIf(process.platform === "win32")("comes back when Wright crashes, with wh
   const before = new URL(page.url()).port;
   for (const pid of live) process.kill(pid, "SIGKILL");
   await page.waitForTimeout(6_000);
-  await page.locator(".rail-toggle").first().waitFor({ timeout: 12_000 });
+  await page.locator(".rail-toggle").first().waitFor();
   expect(new URL(page.url()).port).toBe(before);
   expect(await page.locator(".composer textarea").first().inputValue()).toBe("not sent yet");
   const answer = await page.evaluate(() => fetch("/api/v1/project").then((found) => found.status));
