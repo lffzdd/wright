@@ -8,9 +8,9 @@ import pytest
 
 from tests.responses import event, response
 from wright.application.composition.blocks import BlockSettings
-from wright.application.composition.settings import settings_service
 from wright.application.composition.runtime import assemble_runtime, shutdown_runtime
 from wright.application.composition.runtime_config import RuntimeConfig
+from wright.application.composition.settings import settings_service
 from wright.application.session.controls import ControlAction, apply_control
 from wright.application.session.service import SessionService
 from wright.domain.model.blocks import (
