@@ -12,6 +12,9 @@ import { commandAfter } from "../../protocol";
 import type { Attachment, ExecutionMode, FileReference, McpServerView, ReasoningEffort, ViewState } from "../../types";
 import type { Quote } from "../quote/quotes";
 import { AttachmentChips } from "./AttachmentChips";
+import { DictationButton, dictationKey, DictationStrip } from "./voice/Dictation";
+import { insertSpoken } from "./voice/insertSpoken";
+import { useDictation } from "./voice/useDictation";
 import { EnvironmentChoice } from "./EnvironmentChoice";
 import { emptyDraft, hasDraftContent, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
@@ -221,6 +224,17 @@ export function Composer({
     openFile();
     node?.focus();
   };
+  const voice = useDictation({ sessionId, projectId, insert: (text) => {
+    // Without the box, another session is in view by now: the words wait at the end of this one's draft.
+    const node = box.current;
+    updateDraft(sessionId, (item) => {
+      const end = item.prompt.length;
+      const said = insertSpoken(item.prompt, node?.selectionStart ?? end, node?.selectionEnd ?? end, text);
+      caretAfterPick.current = said.caret;
+      return { ...item, prompt: said.value };
+    });
+    node?.focus();
+  } });
   const offline = connection === "disconnected" || connection === "reconnecting" || connection === "closed";
   const composerMode = interactionMode === "agent" ? "auto" : interactionMode;
   const modelMenuItems = useMemo(
@@ -234,7 +248,7 @@ export function Composer({
   let placeholderKey = "web.message_placeholder";
   if (waitingQuestion) placeholderKey = "web.queue_while_question_placeholder";
   else if (running) placeholderKey = "web.queue_placeholder";
-  return <form ref={composerRef} className={`composer${dragOver ? " drag" : ""}${waitingQuestion ? " is-subdued" : ""}`} data-mode={composerMode} data-perm={permissionMode || "default"} data-drop={tr("web.drop_files")} onDragEnter={(event) => { event.preventDefault(); setDragOver(true); }} onDragOver={(event) => { event.preventDefault(); setDragOver(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); }} onDrop={(event) => { event.preventDefault(); setDragOver(false); if (event.dataTransfer.files?.length) upload(event.dataTransfer.files); }} onSubmit={(event) => { send(event).catch((reason) => updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: String(reason) }))); }}>
+  return <form ref={composerRef} className={`composer${dragOver ? " drag" : ""}${waitingQuestion ? " is-subdued" : ""}`} data-mode={composerMode} data-perm={permissionMode || "default"} data-drop={tr("web.drop_files")} onDragEnter={(event) => { event.preventDefault(); setDragOver(true); }} onDragOver={(event) => { event.preventDefault(); setDragOver(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); }} onDrop={(event) => { event.preventDefault(); setDragOver(false); if (event.dataTransfer.files?.length) upload(event.dataTransfer.files); }} onKeyDownCapture={(event) => { dictationKey(event, voice); }} onKeyUpCapture={(event) => { dictationKey(event, voice); }} onSubmit={(event) => { send(event).catch((reason) => updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: String(reason) }))); }}>
     <input ref={fileInput} className="file-input" type="file" multiple tabIndex={-1} aria-hidden="true" onChange={(event) => { if (event.target.files) upload(event.target.files); event.target.value = ""; }} />
     {open && menu && anchor && <MentionPopup
       menu={menu}
@@ -315,9 +329,11 @@ export function Composer({
         event.currentTarget.form?.requestSubmit();
       }
     }} />
+    <DictationStrip voice={voice} onSettings={onManageModels} />
     <div className="composer-actions cbar">
       <button type="button" className="icon-button" data-tip={tr("web.attach_file")} aria-label={tr("web.attach_file")} onClick={() => fileInput.current?.click()}><Paperclip size={15} /></button>
       <button type="button" className="icon-button composer-reference" data-tip={tr("web.reference_file")} aria-label={tr("web.reference_file")} onClick={insertAtMention}><At size={15} /></button>
+      <DictationButton voice={voice} />
       {onPolicy && <Select className={`select composer-pill pill select-mode mode mode-${interactionMode}`} ariaLabel={tr("web.interaction_mode")} title={`${tr(`web.mode_help.${interactionMode}`)} (${formatShortcut("Shift+Tab")})`} value={interactionMode} wide placement="above" menuHeader={tr("web.interaction_mode_menu_h")}
         onChange={(next) => onPolicy({ interaction_mode: next }).catch(
           (error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })),

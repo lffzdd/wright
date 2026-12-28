@@ -314,3 +314,23 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
   border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-card);
   color: var(--text-secondary); font-size: var(--text-sm);
 }
+
+/* ── .voice-strip ── */
+.composer-voice { touch-action: none; -webkit-user-select: none; user-select: none; }
+.composer .cbar > .composer-voice.on { background: var(--danger); color: var(--bg-main); }
+.voice-strip {
+  display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0 8px; padding: 4px 4px 4px 8px;
+  border-radius: 8px; background: var(--bg-hover); color: var(--text-2); font-size: var(--text-sm);
+}
+.voice-strip.starting { animation: voice-late 0s .6s both; }
+@keyframes voice-late { from { opacity: 0; } }
+.voice-strip > [role] { flex: 1; min-width: 0; }
+.voice-strip.failed > [role] { color: var(--danger); }
+.voice-time { font-variant-numeric: tabular-nums; color: var(--text); }
+.voice-levels { display: flex; align-items: center; gap: 2px; height: 18px; flex: 0 0 auto; }
+.voice-levels i {
+  width: 2px; height: calc(2px + 16px * var(--level, 0)); border-radius: 1px; background: var(--danger);
+}
+@container conversation (max-width: 420px) {
+  .voice-levels i:nth-child(-n+12) { display: none; }
+}

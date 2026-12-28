@@ -219,6 +219,12 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         description="Quality of generated images, for models that offer it. Higher is slower and costs more; "
                     "auto leaves it to the provider.",
     ),
+    # Not project_safe: recordings go to the provider.
+    SettingSpec(
+        "voice.model", "str", "", env=("WRIGHT_VOICE_MODEL",),
+        description="Speech recognition model (provider/model) for spoken input. Recordings are sent to its provider, "
+                    "with the project and branch name as hints where it takes any. Empty turns spoken input off.",
+    ),
     SettingSpec(
         "tools.web_search", "choice", "auto", env=("WRIGHT_SEARCH_PROVIDER",),
         choices=("auto", "tavily", "brave", "off"),
@@ -427,6 +433,11 @@ class ImagesSettings:
 
 
 @dataclass(frozen=True)
+class VoiceSettings:
+    model: str = ""
+
+
+@dataclass(frozen=True)
 class ToolsSettings:
     web_search: str = "auto"
     check_edits: bool = True
@@ -493,6 +504,7 @@ _SECTIONS: Mapping[str, type] = {
     "knowledge": KnowledgeSettings,
     "keys": KeysSettings,
     "images": ImagesSettings,
+    "voice": VoiceSettings,
     "tools": ToolsSettings,
     "mcp": McpSettings,
     "sandbox": SandboxSettings,
@@ -518,6 +530,7 @@ class WrightSettings:
     knowledge: KnowledgeSettings = field(default_factory=KnowledgeSettings)
     keys: KeysSettings = field(default_factory=KeysSettings)
     images: ImagesSettings = field(default_factory=ImagesSettings)
+    voice: VoiceSettings = field(default_factory=VoiceSettings)
     tools: ToolsSettings = field(default_factory=ToolsSettings)
     mcp: McpSettings = field(default_factory=McpSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
@@ -583,5 +596,6 @@ __all__ = [
     "SettingsError",
     "SkillsSettings",
     "ToolsSettings",
+    "VoiceSettings",
     "WrightSettings",
 ]

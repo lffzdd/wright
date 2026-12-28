@@ -29,7 +29,7 @@ export class ApiError extends Error {
 }
 
 /** The reason in an error answer. A common failure has a code, explained in the interface language. */
-async function readFailure(response: Response): Promise<{ message: string; latest?: Grants }> {
+export async function readFailure(response: Response): Promise<{ message: string; latest?: Grants }> {
   const { detail } = await response.json().catch(() => ({ detail: response.statusText }));
   const message = String(detail?.message ?? detail ?? response.statusText);
   return { message: present(detail?.code, detail?.params, message), latest: detail?.latest };

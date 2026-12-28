@@ -776,6 +776,7 @@ export type ModelOverview = {
   /** Knowledge-base models of ready providers, as provider/model. */
   embedding_models?: string[];
   image_models?: string[];
+  transcription_models?: string[];
   /** The image models that offer a choice of quality. */
   image_qualities?: Record<string, string[]>;
   rerank_models?: string[];

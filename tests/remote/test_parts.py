@@ -52,6 +52,7 @@ def test_a_changed_hello_is_refused(change):
     ("GET", "/api/v1/sessions"), ("GET", "/api/v1/sessions/a/snapshot?x=1"), ("POST", "/api/v1/sessions/a/turns"),
     ("POST", "/api/v1/workspaces/a/sessions"), ("DELETE", "/api/v1/sessions/a"), ("GET", "/api/v1/settings"),
     ("POST", "/api/v1/workspaces/a/schedules/b/pause"), ("POST", "/api/v1/sessions/a/grants/b/revoke"),
+    ("GET", "/api/v1/voice"), ("POST", "/api/v1/voice"),
 ])
 def test_what_a_phone_may_ask(method, address):
     assert remote_request_allowed(method, address)

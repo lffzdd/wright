@@ -12,11 +12,11 @@ from urllib.parse import unquote, urlsplit
 _SESSION = r"/sessions/[^/]+"
 _PROJECT = r"/workspaces/[^/]+"
 _READ = re.compile(
-    rf"(?:/(?:commands|health|preferences|project|references|sessions|settings|workspaces)|/runs/[^/]+|{_SESSION}(?:/.+)?"
+    rf"(?:/(?:commands|health|preferences|project|references|sessions|settings|voice|workspaces)|/runs/[^/]+|{_SESSION}(?:/.+)?"
     rf"|{_PROJECT}/(?:settings|(?:changes|file|git|references|schedules|search|sessions|skills|tree)(?:/.+)?))"
 )
 _WRITE = re.compile(
-    rf"(?:/sessions|/workspaces/select|{_SESSION}(?:/.+)?|{_PROJECT}/(?:sessions|schedules(?:/.+)?|runs/[^/]+/open))"
+    rf"(?:/sessions|/voice|/workspaces/select|{_SESSION}(?:/.+)?|{_PROJECT}/(?:sessions|schedules(?:/.+)?|runs/[^/]+/open))"
 )
 # On the computer's screen, or a decision about what may run there from now on.
 _NOT_FROM_AFAR = re.compile(rf"{_SESSION}/(?:file/open|hooks/trust|mcp/.+/trust)")
