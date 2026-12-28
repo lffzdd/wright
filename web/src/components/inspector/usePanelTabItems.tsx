@@ -11,6 +11,7 @@ import { splitPath, sumStats } from "./changeRows";
 import type { TabItem } from "./InspectorTabs";
 import { Stats } from "./PanelCards";
 import { shortPageUrl } from "./localPage";
+import { useVisits } from "./page/website";
 import { filePathOf, pageUrlOf, shellIdOf, sideIdOf, TAB_ICONS, type InspectorTab, type TabId } from "./panelTabs";
 import type { InspectorTabsState } from "./useInspectorTabs";
 
@@ -54,11 +55,16 @@ export function usePanelTabItems({
       onRename: side && ((title) => sides.rename(sideId, title)),
       onDelete: side && (() => { void sides.remove(sideId); }) };
   };
+  const visitOf = useVisits();
   const itemOf = (id: TabId): TabItem => {
     const path = filePathOf(id);
     if (path !== null) return { id, icon: "file", label: nameOf(path), title: path };
     const url = pageUrlOf(id);
-    if (url !== null) return { id, icon: "globe", label: shortPageUrl(url) || tr("web.tab.page"), title: url };
+    if (url !== null) {
+      const visit = visitOf(url);
+      const label = visit?.title || shortPageUrl(visit?.url ?? url) || tr("web.tab.page");
+      return { id, icon: "globe", label, title: visit?.url ?? url };
+    }
     const shellId = shellIdOf(id);
     if (shellId !== null) return shellItem(id, terminal?.shells.shells.find((item) => item.terminal_id === shellId));
     const sideId = sideIdOf(id);

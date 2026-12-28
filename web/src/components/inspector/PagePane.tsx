@@ -8,6 +8,8 @@ import { isImeComposing } from "../ui/keyboard";
 import { localPageUrl, shortPageUrl } from "./localPage";
 import { MarkCard } from "./page/MarkCard";
 import { PICK_SHORTCUT, usePagePicker } from "./page/usePagePicker";
+import { showsWebsites, websiteUrl } from "./page/website";
+import { WebsitePane } from "./page/WebsitePane";
 
 /** How often a server that does not answer yet is asked again. */
 const RETRY_MS = 1500;
@@ -74,11 +76,18 @@ function PageBody({ url, page, attempt, frame }: {
     sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" />;
 }
 
-/** A page served on this machine, beside the conversation. `ports` are the ones the session's commands listen on. */
-export function PagePane({ url, shown, ports, onOpen, takesFocus = true }: {
-  url: string; shown: boolean; ports: number[]; onOpen: (url: string) => void; takesFocus?: boolean;
-}) {
+type PageProps = { url: string; shown: boolean; ports: number[]; onOpen: (url: string) => void; takesFocus?: boolean };
+
+/** A page beside the conversation: one of this machine, and in the desktop app also a website. */
+export function PagePane(props: PageProps) {
+  if (showsWebsites() && websiteUrl(props.url)) return <WebsitePane opened={props.url} onOpen={props.onOpen} />;
+  return <LocalPagePane {...props} />;
+}
+
+/** A page served on this machine. `ports` are the ones the session's commands listen on. */
+function LocalPagePane({ url, shown, ports, onOpen, takesFocus = true }: PageProps) {
   const tr = useT();
+  const websites = showsWebsites();
   const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(shortPageUrl(url));
   const [wrong, setWrong] = useState(false);
@@ -92,7 +101,7 @@ export function PagePane({ url, shown, ports, onOpen, takesFocus = true }: {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!text.trim()) { setWrong(false); return; }
-    const next = localPageUrl(text);
+    const next = localPageUrl(text) ?? (websites ? websiteUrl(text) : null);
     setWrong(!next);
     if (!next) return;
     if (next === url) setAttempt((value) => value + 1);
@@ -130,7 +139,7 @@ export function PagePane({ url, shown, ports, onOpen, takesFocus = true }: {
           aria-label={outside} title={outside}><Icon name="external" size={15} /></a>
       </>}
     </form>
-    {wrong && <p className="form-error page-note" role="alert">{tr("web.page.not_local")}</p>}
+    {wrong && <p className="form-error page-note" role="alert">{tr(websites ? "web.page.no_address" : "web.page.not_local")}</p>}
     {url
       ? <div className="page-view">
         <PageBody url={url} page={page} attempt={attempt} frame={frame} />
@@ -141,7 +150,7 @@ export function PagePane({ url, shown, ports, onOpen, takesFocus = true }: {
           onSave={(note, send) => { void picker.save(note, send); }} />}
       </div>
       : <div className="page-note">
-        <p className="hint">{tr("web.page.intro")}</p>
+        <p className="hint">{tr(websites ? "web.page.intro_desktop" : "web.page.intro")}</p>
         {uniquePorts.map((port) => <button key={port} type="button" className="button"
           onClick={() => onOpen(`http://localhost:${port}/`)}>{`localhost:${port}`}</button>)}
       </div>}
