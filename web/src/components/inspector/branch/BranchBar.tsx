@@ -1,5 +1,6 @@
 import { CaretDown, GitBranch } from "@phosphor-icons/react";
 import { useState } from "react";
+import { useWake } from "../wake";
 import { api } from "../../../api";
 import { useT } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
@@ -27,6 +28,7 @@ export function BranchBar({ sessionId, worktree, busy, changed, onChanged, onAsk
   const tr = useT();
   const { state, pullRequest, error, reload, opened, forget, current } = useBranch(sessionId, busy, changed);
   const [dialog, setDialog] = useState<"publish" | "commit" | null>(null);
+  const wake = useWake();
   const [pending, setPending] = useState(false);
   const [note, setNote] = useState("");
   const [conflicts, setConflicts] = useState<string[]>([]);
@@ -39,6 +41,7 @@ export function BranchBar({ sessionId, worktree, busy, changed, onChanged, onAsk
   const run = async (work: () => Promise<string | void>, meanwhile = "") => {
     setPending(true); setNote(meanwhile); setConflicts([]);
     try {
+      await wake();
       const said = await work();
       if (current(sessionId)) setNote(said ?? "");
     } catch (reason) {
@@ -97,7 +100,7 @@ export function BranchBar({ sessionId, worktree, busy, changed, onChanged, onAsk
   });
   const resolveRemark = async (thread: string) => {
     forget(thread);
-    try { await branchApi.resolve(sessionId, thread); } catch (reason) {
+    try { await wake(); await branchApi.resolve(sessionId, thread); } catch (reason) {
       if (!current(sessionId)) return;
       setNote(reason instanceof Error ? reason.message : String(reason));
       reload();

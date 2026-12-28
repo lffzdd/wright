@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import { isPicture } from "../code/fileRef";
-import { normalizeRoot, projectRelative } from "./filesModel";
-
-type HistoryWorkspace = { sessionId: string; root: string; projectId: string };
+import { projectRelative } from "./filesModel";
 
 type SessionFiles = {
   root?: string | null;
@@ -15,32 +13,14 @@ type SessionFiles = {
 };
 
 /**
- * Reads the session's files. Files, tree and search always go through the
- * session, so a saved session reads its own execution directory (including a
- * worktree) without being resumed. Git status for a saved session has no
- * runtime, so it comes from the project's registered workspace, and only when
- * that workspace is the session's own root.
+ * Reads the session's files, and which of them changed. All of it goes through the session, so a saved
+ * session reads its own execution directory (including a worktree) without being resumed.
  */
 export function useWorkspaceFiles(
   sessionId: string, historyOnly: boolean, { root, ownerId, recoverable }: SessionFiles,
 ) {
   const tr = useT();
-  const [history, setHistory] = useState<HistoryWorkspace | null>(null);
-  const historyProjectId = history?.sessionId === sessionId && history.root === root ? history.projectId : null;
   const owner = historyOnly ? ownerId : undefined;
-  useEffect(() => {
-    let current = true;
-    setHistory(null);
-    if (historyOnly && root) {
-      api.workspaces().then((result) => {
-        if (!current) return;
-        const project = result.projects
-          .find((item) => item.exists !== false && normalizeRoot(item.root) === normalizeRoot(root));
-        if (project) setHistory({ sessionId, root, projectId: project.project_id });
-      }).catch(() => undefined);
-    }
-    return () => { current = false; };
-  }, [sessionId, historyOnly, root]);
 
   const readTree = useCallback((path: string) => api.tree(sessionId, path, owner), [sessionId, owner]);
   const readFile = useCallback((path: string, known?: string) => {
@@ -55,11 +35,7 @@ export function useWorkspaceFiles(
     const result = await api.search(sessionId, query, "file", owner);
     return result.results.filter((item): item is { path: string } => typeof item.path === "string");
   }, [sessionId, owner]);
-  const readChanges = useCallback(() => historyOnly && historyProjectId
-    ? api.workspaceChanges(historyProjectId)
-    : api.changes(sessionId), [sessionId, historyOnly, historyProjectId]);
+  const readChanges = useCallback(() => api.changes(sessionId), [sessionId]);
 
-  return {
-    historyProjectId, canReadFiles: !historyOnly || recoverable !== false, readTree, readFile, searchFiles, readChanges,
-  };
+  return { canReadFiles: !historyOnly || recoverable !== false, readTree, readFile, searchFiles, readChanges };
 }

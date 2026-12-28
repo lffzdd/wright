@@ -1,4 +1,4 @@
-import {
+import { useCallback,
   useEffect, useEffectEvent, useRef, useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
@@ -35,7 +35,7 @@ import { filePathOf, pageUrlOf, panelDomId, shellIdOf, sideIdOf, type InspectorT
 import { useInspectorTabs, type ShownTabs } from "./useInspectorTabs";
 import { useContextLoaders, useGrants, useUncommitted } from "./usePanelData";
 import { usePanelTabItems } from "./usePanelTabItems";
-import { useSessionResume } from "./useSessionResume";
+import { WakeContext } from "./wake";
 import { useWorkspaceFiles } from "./useWorkspaceFiles";
 
 export type { InspectorTab };
@@ -158,19 +158,18 @@ export function Inspector({
   }, [filePath, active, focusRequest]);
   const historyOnly = !state.session.active;
   const recoverable = state.session.recoverable !== false;
-  const resumeStatus = useSessionResume(
-    historyOnly && recoverable && [...tabs.open].some((id) => (id === "changes" || id === "permissions" || sideIdOf(id) !== null) && shows(id)), recoverable ? onResume : undefined);
-  const goneNote = recoverable ? null : <p className="empty-small">{tr("web.history_unavailable")}</p>;
-  const { historyProjectId, canReadFiles, readTree, readFile, searchFiles, readChanges } =
+  const wake = useCallback(async () => { if (historyOnly) await onResume?.(); }, [historyOnly, onResume]);
+  const goneNote = historyOnly && !recoverable
+    ? <p className="empty-small">{tr("web.history_unavailable")}</p> : null;
+  const { canReadFiles, readTree, readFile, searchFiles, readChanges } =
     useWorkspaceFiles(sessionId, historyOnly, {
       root: state.session.execution_root, ownerId: state.session.project_id, recoverable: state.session.recoverable,
     });
-  const loaders = useContextLoaders(sessionId);
+  const loaders = useContextLoaders(sessionId, wake);
   const files = useSessionFiles(state);
-  const { grants, setGrants, error: permissionsError } = useGrants(sessionId, state, shows("permissions"));
-  // A history session has no runtime; its project's git status still marks the tree.
+  const { grants, setGrants, error: permissionsError } = useGrants(sessionId, state, shows("permissions") && !goneNote);
   const [changes, setChanges] = useUncommitted({ sessionId, state, uncommitted, readChanges,
-    readable: !historyOnly || Boolean(historyProjectId),
+    readable: canReadFiles,
     watched: open && !shows("changes") && (shows("task") || shows("files")) });
   const execution = state.session.execution ?? state.session.status;
   const livePlan = state.session.active && state.connection === "connected"
@@ -282,7 +281,7 @@ export function Inspector({
     role={narrow ? "dialog" : undefined} aria-modal={narrow || undefined} aria-label={tr("web.inspector")}
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
-    <FileContext.Provider value={files}><div ref={panesRef} className="inspector-panes">
+    <WakeContext.Provider value={wake}><FileContext.Provider value={files}><div ref={panesRef} className="inspector-panes">
     {placed.map(({ group, rect }) => <InspectorTabs key={group.id} group={group.id} active={group.active} open={open}
       items={group.tabs.map(panes.itemOf)} idle={active !== group.active}
       style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: headOf(rect.y) }}
@@ -309,11 +308,9 @@ export function Inspector({
         openChanges={openChanges} showCall={showCall} onReference={onReference} />
     </div>}
     {kept.includes("changes") && <div {...pane("changes")}>
-      {historyOnly
-        ? resumeStatus ?? goneNote ?? <p className="hint">{tr("web.inspector_history_changes")}</p>
-        : <ChangesPanel sessionId={sessionId} state={state} onWorkingChanges={setChanges}
-          uncommitted={open && shows("changes") ? uncommitted : null} onChanged={onFilesChanged}
-          onFeedback={onFeedback} focus={changesFocus} onOpenFile={showFile} back={changesBack} />}
+      {goneNote ?? <ChangesPanel sessionId={sessionId} state={state} onWorkingChanges={setChanges}
+        uncommitted={open && shows("changes") ? uncommitted : null} onChanged={onFilesChanged}
+        onFeedback={onFeedback} focus={changesFocus} onOpenFile={showFile} back={changesBack} />}
     </div>}
     {kept.map((id) => {
       const path = filePathOf(id);
@@ -348,7 +345,7 @@ export function Inspector({
       <AgentTab shells={shells.shells} calls={calls} onShow={showCall} onFix={onFix} onRun={shells.run} />
     </div>}
     {kept.includes("permissions") && <div {...pane("permissions")}>
-      {historyOnly ? resumeStatus ?? goneNote ?? <p className="hint">{tr("web.inspector_history_permissions")}</p> : <>
+      {goneNote ?? <>
       {permissionsError && <p className="form-error" role="alert">{permissionsError}</p>}
       <PermissionsPanel sessionId={sessionId} grants={grants} update={setGrants}
         interactionMode={grants?.interaction_mode ?? state.session.interaction_mode ?? "agent"}
@@ -365,9 +362,8 @@ export function Inspector({
       const sideId = sideIdOf(id);
       if (sideId === null) return null;
       return <div key={id} {...pane(id, "inspector-body in-body aside-body")}>
-        {historyOnly ? resumeStatus ?? goneNote ?? <p className="hint">{tr("web.history_unavailable")}</p>
-          : <SidePanel sideId={sideId} active={open && shows(id)}
-            takesFocus={active === id && (tabs.touched || sides.focusRequest > 0)} focusRequest={sides.focusRequest} />}
+        {goneNote ?? <SidePanel sideId={sideId} active={open && shows(id)}
+          takesFocus={active === id && (tabs.touched || sides.focusRequest > 0)} focusRequest={sides.focusRequest} />}
       </div>;
     })}
     {kept.includes("context") && <div {...pane("context")}>
@@ -377,12 +373,11 @@ export function Inspector({
         onReconnectMcp={(name) => api.reconnectMcpServer(sessionId, name)}
         onTrustMcp={(name) => api.trustMcpServer(sessionId, name, true)}
         onShowCall={showCall} onShowMessage={showMessage} sessionId={sessionId}
-        loadDetail={historyOnly ? undefined : loaders.loadDetail}
-        loadRequest={historyOnly ? undefined : loaders.loadRequest}
-        loadSkills={historyOnly ? undefined : loaders.loadSkills} onToggleSkill={loaders.onToggleSkill} />
+        loadDetail={loaders.loadDetail} loadRequest={loaders.loadRequest}
+        loadSkills={loaders.loadSkills} onToggleSkill={loaders.onToggleSkill} />
     </div>}
     <PanelDocking panes={panesRef} layout={tabs.layout} onMove={tabs.move} onResize={tabs.resize} />
-    </div></FileContext.Provider>
+    </div></FileContext.Provider></WakeContext.Provider>
     </div>
   </aside>;
 }

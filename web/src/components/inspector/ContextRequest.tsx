@@ -60,6 +60,12 @@ const matches = (item: ContextItem, needle: string) =>
   [item.label, item.detail, item.content].some((value) => value?.toLowerCase().includes(needle));
 
 /** Every item of the next request, in the order it is sent, with a table of contents. */
+/** Where the shown request and its total come from. */
+function sourceOf(data: ContextRequest): string {
+  if (data.saved) return `web.context.request_saved.${data.saved}`;
+  return data.calibrated_used != null ? "web.context.request_calibrated" : "web.context.request_estimated";
+}
+
 export function ContextRequestDialog({
   load, memoryKey, focus, section: focusSection, label, onClose, conversation,
   title, extra, after, failedText, sourceText,
@@ -216,7 +222,7 @@ export function ContextRequestDialog({
         <h2 id="ctx-request-title">{title ?? tr("web.context.full_request")}</h2>
         {data ? <span className="ctx-legend-tokens" title={`${exact.format(headline)} tok`}>{formatTokens(headline)}{data.limit ? ` / ${formatTokens(data.limit)}` : ""}</span> : null}
         {data ? <span className="ctx-request-source">
-          {sourceText ?? tr(data.calibrated_used != null ? "web.context.request_calibrated" : "web.context.request_estimated")}
+          {sourceText ?? tr(sourceOf(data))}
         </span> : null}
         {extra}
         <label className="ctx-filter ctx-request-search">

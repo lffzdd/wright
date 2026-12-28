@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useWake } from "../wake";
 import { useT } from "../../../i18n";
 import { isImeComposing, trapTabKey, useRestoreFocus } from "../../ui/keyboard";
 import { branchApi } from "./branchApi";
@@ -14,14 +15,16 @@ export function CommitDialog({ sessionId, title, count, commit, close }: {
   close: () => void;
 }) {
   const tr = useT();
+  const wake = useWake();
   const box = useRef<HTMLFormElement>(null);
   useRestoreFocus();
   // Null until the person types or a message has been written: what they typed stays.
   const [message, setMessage] = useState<string | null>(null);
+  const ask = useEffectEvent(async () => { await wake(); return branchApi.message(sessionId); });
   useEffect(() => {
     let gone = false;
     const suggest = (text: string) => { if (!gone) setMessage((now) => now ?? text); };
-    branchApi.message(sessionId).then((value) => suggest(value.message)).catch(() => suggest(title));
+    ask().then((value) => suggest(value.message)).catch(() => suggest(title));
     return () => { gone = true; };
   }, [sessionId, title]);
   const send = () => { if (message?.trim()) commit(message.trim()); };

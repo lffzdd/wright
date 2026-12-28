@@ -15,6 +15,7 @@ import { undoQuestion } from "./undoQuestion";
 import { ChangeFeedbackForm } from "./ChangeFeedbackForm";
 import { BranchBar, type Ask } from "./branch/BranchBar";
 import { useReviewWalk } from "../review/useReviewWalk";
+import { useWake } from "./wake";
 import { CommitBar } from "./CommitBar";
 import { RowStats } from "./RowStats";
 import { layoutRows } from "./changeTree";
@@ -46,6 +47,7 @@ export function ChangesPanel({
   back?: { label: string; onClick: () => void };
 }) {
   const tr = useT();
+  const wake = useWake();
   const [view, setView] = useState<ChangeView>("git");
   const [actionPending, setActionPending] = useState(false);
   const [note, setNote] = useState("");
@@ -177,6 +179,7 @@ export function ChangesPanel({
     if (generation.current !== owner) return;
     setActionPending(true); setNote("");
     try {
+      await wake();
       const result = action === "undo"
         ? await api.reviewAction(sessionId, "revert", paths, revision)
         : await api.changeAction(sessionId, { action, scope: group as GitChangeScope, paths, expected_revision: revision, hunk, message: action === "commit" ? commitMessage.trim() : undefined, confirm: action === "discard" || action === "commit" });

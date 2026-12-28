@@ -31,9 +31,9 @@ export function useGrants(sessionId: string, state: ViewState, shown: boolean) {
   const [grants, setGrants] = useState<Grants | null>(null);
   const [error, setError] = useState("");
   const live = Boolean(state.session.active);
-  useEffect(() => { setGrants(null); setError(""); }, [sessionId, live]);
+  useEffect(() => { setGrants(null); setError(""); }, [sessionId]);
   useEffect(() => {
-    if (!shown || !live) return;
+    if (!shown) return;
     let current = true;
     setError("");
     api.grants(sessionId).then((result) => {
@@ -48,12 +48,14 @@ export function useGrants(sessionId: string, state: ViewState, shown: boolean) {
 }
 
 /** Where a session's skills and context details are read; stable per session, so each is fetched once. */
-export function useContextLoaders(sessionId: string) {
+export function useContextLoaders(sessionId: string, wake: () => Promise<unknown>) {
   const loadDetail = useCallback(
     (query: Parameters<typeof api.contextDetail>[1]) => api.contextDetail(sessionId, query), [sessionId]);
   const loadRequest = useCallback((raw?: boolean) => api.contextRequest(sessionId, raw), [sessionId]);
   const loadSkills = useCallback(() => api.skills(sessionId).then((result) => result.skills), [sessionId]);
-  const onToggleSkill = useCallback((id: string, enabled: boolean) =>
-    api.setSkill(sessionId, id, enabled).then((result) => result.skills), [sessionId]);
+  const onToggleSkill = useCallback(async (id: string, enabled: boolean) => {
+    await wake();
+    return (await api.setSkill(sessionId, id, enabled)).skills;
+  }, [sessionId, wake]);
   return { loadDetail, loadRequest, loadSkills, onToggleSkill };
 }

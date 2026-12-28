@@ -9,6 +9,7 @@ import { sessionTitle } from "../components/session/session";
 import type { MessageActions } from "../components/timeline/Timeline";
 import { confirmDialog } from "../components/ui/dialogs";
 import type { DraftPolicy, UpdateDraft } from "./useDrafts";
+import { withLocalFiles } from "./localFiles";
 import { useMessageRewrite } from "./useMessageRewrite";
 import type { useSessionList } from "./useSessionList";
 import type { useWorkspaces } from "./useWorkspaces";
@@ -96,23 +97,8 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
       }
       if (!sessionId) return "rejected";
       updateDraft(owner, (item) => ({ ...item, reason: tr("web.sending_message") }));
-      const imageIds = [...attachmentIds];
-      const docIds = [...documentIds];
-      const pictures = new Map<string, string>();
-      for (const file of current.localFiles ?? []) {
-        if (file.image) {
-          const record = await api.uploadAttachment(sessionId, file.file) as { id: string };
-          imageIds.push(record.id);
-          pictures.set(file.name, record.id);
-        } else {
-          const record = await api.uploadDocument(sessionId, file.file);
-          docIds.push(record.id);
-        }
-      }
-      const accepted = await api.submitTurn(sessionId, {
-        prompt, command_id: commandId, attachment_ids: imageIds, document_ids: docIds, references,
-        quotes: quotes.map((quote) => ({ ...quote, image: pictures.get(quote.image ?? "") ?? quote.image })),
-      });
+      const files = await withLocalFiles(sessionId, current.localFiles, { attachmentIds, documentIds, quotes });
+      const accepted = await api.submitTurn(sessionId, { prompt, command_id: commandId, references, ...files });
       if (projectKey() === surface && epoch.current === generation) list.showSession(sessionId, true);
       refreshLater();
       if (accepted && (accepted as { duplicate?: boolean }).duplicate !== true) drafts.resetDraft(owner);

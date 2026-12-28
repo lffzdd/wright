@@ -385,6 +385,8 @@ export type ContextRequest = {
   calibrated_used?: number | null;
   limit?: number | null;
   turns?: ContextTurn[];
+  /** Set for a session that does not run: put together from its last request, or from the conversation alone. */
+  saved?: "request" | "conversation";
   /** Only when asked for: the messages and tools as they go on the wire. */
   request?: { messages: unknown[]; tools: unknown[] };
 };

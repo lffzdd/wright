@@ -37,6 +37,10 @@ Under a message choose **Edit and resend**, or **Regenerate reply** under an ans
 
 Some files stay as they are, and the dialog says why: files that you or another program changed since, committed files, and binary or large files. Files that Git ignores and files outside the project are not restored. Saved memory stays.
 
+## Look at a saved session
+
+Opening a session from the sidebar only shows it. The conversation, the context details, the changes, the permissions and the side chats are read from what was saved. The session starts when you send a message, or change something: undo a change, commit, switch a permission, or ask in a side chat. The time in the list is when you last talked in it; looking at it, renaming it or changing its model does not move it.
+
 ## Switch interfaces
 
 Use `wright --ui tui --resume` for a terminal session picker or `wright --ui cli --resume SESSION_ID` for a known checkpoint. To get an ID, open the session's menu in the sidebar and choose **Copy session ID**. In the TUI, `/language zh-CN` and `/language en` change the saved interface language. Ask for replies in your preferred language separately.

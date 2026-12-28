@@ -180,7 +180,7 @@ it("takes a resolved comment away at once, and brings it back when GitHub refuse
   const resolve = vi.spyOn(branchApi, "resolve").mockReturnValue(new Promise((_done, fail) => { refuse = fail; }));
   click("Mark as resolved");
   expect(screen.queryByText("why?")).toBeNull();
-  expect(resolve).toHaveBeenCalledWith("s", "T1");
+  await waitFor(() => expect(resolve).toHaveBeenCalledWith("s", "T1"));
   refuse(new Error("not allowed"));
   expect(await screen.findByText("why?")).toBeTruthy();
   expect(screen.getByText("not allowed")).toBeTruthy();
