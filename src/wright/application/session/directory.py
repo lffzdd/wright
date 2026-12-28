@@ -836,8 +836,13 @@ class SessionDirectory:
     def preview(self, session_id: str) -> dict[str, Any]:
         """Read a checkpoint without starting a runtime or a worktree."""
 
+        main_id = main_session_id(session_id)
         try:
-            saved, saved_at = self.checkpoints.load_with_saved_at(session_id)
+            if main_id and not self.checkpoints.exists(session_id):
+                # A side conversation in which nothing was asked yet is not saved.
+                saved, saved_at = new_side_session(self.checkpoints.load(main_id), session_id), time.time()
+            else:
+                saved, saved_at = self.checkpoints.load_with_saved_at(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         saved_project = (saved.project_root or self.project_root).resolve()

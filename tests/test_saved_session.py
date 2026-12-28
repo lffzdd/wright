@@ -124,3 +124,13 @@ def test_without_the_last_request_the_conversation_is_still_there(manager, clien
 
 def test_a_session_nobody_knows_is_still_missing(client):
     assert client.get("/api/v1/sessions/nothere/grants").status_code == 404
+
+
+def test_a_side_conversation_is_shown_before_anything_was_asked_in_it(manager, client, talk):
+    manager.close(talk)
+    side = f"{talk}-side-0a1b2c3d"
+    shown = client.get(f"/api/v1/sessions/{side}/preview")
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["session"]["session_id"] == side
+    assert not manager.directory.checkpoints.exists(side)
+    assert manager.directory.active(side) is None and manager.directory.active(talk) is None

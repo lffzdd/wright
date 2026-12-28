@@ -57,7 +57,7 @@ def env(tmp_path: Path, monkeypatch, git_workspace_unrelated):
     )
     service.summary = lambda: {"execution": service.execution}
     handle = SimpleNamespace(runtime=runtime, service=service)
-    manager = SimpleNamespace(get=lambda _session_id: handle, shutdown=lambda: None)
+    manager = SimpleNamespace(get=lambda _session_id: handle, reader=lambda _session_id: handle, shutdown=lambda: None)
     app = create_app(manager, BootstrapAuth("test-bootstrap"), static_dir=tmp_path / "no-static")
     with TestClient(app) as client:
         result = client.post(
