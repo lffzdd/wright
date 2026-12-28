@@ -72,6 +72,17 @@ def suggested_rule(rule: PermissionRule, effect: str) -> str:
     return "" if parsed.unresolved else suggestion
 
 
+def wrights_rule(text: str, effect: str) -> str:
+    """A rule that another coding agent wrote, in the form that works here; empty when none says the same."""
+    try:
+        rule = PermissionRule.parse(text, effect=effect)
+    except (ValueError, TypeError):
+        return ""
+    if names_a_tool(rule):
+        return "" if rule.unresolved else text
+    return suggested_rule(rule, effect)
+
+
 def rule_for_run(text: str, effect: str) -> PermissionRule:
     """A rule written on the command line. Raises ValueError, with the likely meaning, for one that would do nothing."""
     rule = PermissionRule.parse(text, effect=effect)

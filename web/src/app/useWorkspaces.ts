@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { api } from "../api";
+import { confirmDialog } from "../components/ui/dialogs";
+import { useT } from "../i18n";
 
 export type WorkspaceRow = { project_id: string; name: string; root: string; selected?: boolean; exists?: boolean };
 type Registry = Awaited<ReturnType<typeof api.workspaces>>;
@@ -10,6 +12,7 @@ type Registry = Awaited<ReturnType<typeof api.workspaces>>;
  * without a project id.
  */
 export function useWorkspaces(onError: (message: string) => void) {
+  const tr = useT();
   const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([]);
   const workspaceId = useRef<string | null>(null);
   const launchId = useRef<string | null>(null);
@@ -43,21 +46,33 @@ export function useWorkspaces(onError: (message: string) => void) {
     selection.current.catch((error) => { if (workspaceId.current === projectId) onErrorRef.current(String(error)); });
   }, []);
 
-  /** Adds a folder, or with `cloneFrom` the repository that is fetched into it. */
-  const registerWorkspace = useCallback(async (path: string, cloneFrom?: string) => {
-    if (cloneFrom) await api.cloneWorkspace(cloneFrom, path);
-    else await api.registerWorkspace(path);
+  /** Reads the projects again; the one in use stays. */
+  const reload = useCallback(async () => {
     const registry = await api.workspaces();
     setWorkspaces(registry.projects.map((item) => ({ ...item, selected: item.project_id === workspaceId.current })));
   }, []);
 
-  const unregisterWorkspace = useCallback(async (projectId: string) => {
-    await api.unregisterWorkspace(projectId);
+  /** Adds a folder, or with `cloneFrom` the repository that is fetched into it. */
+  const registerWorkspace = useCallback(async (path: string, cloneFrom?: string) => {
+    if (cloneFrom) await api.cloneWorkspace(cloneFrom, path);
+    else await api.registerWorkspace(path);
+    await reload();
+  }, [reload]);
+
+  /** Asks first; false when the person kept it. */
+  const unregisterWorkspace = useCallback(async (workspace: Pick<WorkspaceRow, "project_id" | "name">) => {
+    const agreed = await confirmDialog({
+      title: tr("web.unregister_confirm", { name: workspace.name }), message: tr("web.unregister_help"),
+      confirmLabel: tr("web.unregister_workspace"), danger: true,
+    });
+    if (!agreed) return false;
+    await api.unregisterWorkspace(workspace.project_id);
     applyRegistry(await api.workspaces());
-  }, [applyRegistry]);
+    return true;
+  }, [applyRegistry, tr]);
 
   return {
-    workspaces, workspaceId, launchId, launchRoot, projectKey,
+    reload, workspaces, workspaceId, launchId, launchRoot, projectKey,
     setLaunchProject, applyRegistry, selectWorkspace, registerWorkspace, unregisterWorkspace,
   };
 }

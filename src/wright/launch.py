@@ -89,6 +89,11 @@ def launch(args: argparse.Namespace) -> None:
         except KeyboardInterrupt:
             return
         return
+    if args.ui == "cli" and sys.stdin.isatty():
+        from .application.composition.updates import newer_version
+
+        if newer := newer_version():
+            print(t("cli.update.notice", version=newer), file=sys.stderr)
     if args.ui == "acp":
         from .interfaces.acp import run_acp
 

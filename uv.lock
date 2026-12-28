@@ -2617,7 +2617,6 @@ wheels = [
 
 [[package]]
 name = "wright"
-version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
@@ -2643,6 +2642,7 @@ dependencies = [
     { name = "segno" },
     { name = "sounddevice" },
     { name = "textual" },
+    { name = "tomli", marker = "python_full_version < '3.11'" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "watchfiles" },
     { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -2693,6 +2693,7 @@ requires-dist = [
     { name = "segno", specifier = ">=1.6" },
     { name = "sounddevice", specifier = ">=0.5" },
     { name = "textual", specifier = ">=8.2.8" },
+    { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.35,<1" },
     { name = "watchfiles", specifier = ">=1" },
     { name = "websockets", specifier = ">=15" },

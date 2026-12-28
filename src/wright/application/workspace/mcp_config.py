@@ -107,6 +107,16 @@ class McpConfigService:
                 self._trust.decide(previous, None, None)
         return self.describe()
 
+    def add_entry(self, name: str, entry: Mapping[str, Any]) -> None:
+        """Take over a new entry of the user's as it is written. One of the same name stays."""
+        if not _NAME.match(name):
+            raise McpConfigError("Name may use letters, digits, '.', '_' and '-' (64 at most)")
+        if problem := mcp_entry_problem(entry):
+            raise McpConfigError(problem)
+        if name in self._servers("user"):
+            raise McpConfigError(f"A server named {name} already exists")
+        self.store.write_server("user", name, entry)
+
     def set_enabled(self, scope: McpScope, name: str, enabled: bool) -> dict[str, Any]:
         self._check_scope(scope)
         stored = self._servers(scope)

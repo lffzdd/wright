@@ -77,4 +77,14 @@ Name the file in your request, for example *“Plot the monthly totals in `sales
 
 ## Update or remove Wright
 
-Run `uv tool upgrade wright` to install the latest version, and `uv tool uninstall wright` to remove the command. Sessions, memories and settings stay in `~/.wright`. Delete that folder as well to remove them.
+```bash
+wright update
+```
+
+This installs the newest release, checks that it starts, and puts the old version back if it does not. `wright update --check` only shows what is new, and `wright update --back` returns to the version you had before. Restart Wright afterwards. The Web console does the same in **Settings → About**.
+
+Wright asks GitHub once a day whether there is a newer version and mentions it at the start. It never updates by itself. Turn the question off in **Settings → About**, or with `WRIGHT_UPDATE_CHECK=0`.
+
+After going back, an older version may not open sessions that the newer one saved. They stay on disk and open again once you update.
+
+`uv tool uninstall wright` removes the command. Sessions, memories and settings stay in `~/.wright`. Delete that folder as well to remove them.

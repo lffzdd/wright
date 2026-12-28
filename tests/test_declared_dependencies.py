@@ -11,6 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Offered by an extra or by the system, and looked for before it is used.
 OPTIONAL = {"playwright"}
+# Part of Python since 3.11; ``tomli`` stands in before.
+NEWER_PYTHON = {"tomllib"}
 
 
 def _imported() -> dict[str, str]:
@@ -61,7 +63,7 @@ def test_what_is_imported_is_declared():
     distributions = packages_distributions()
     missing = {
         module: place for module, place in _imported().items()
-        if module not in sys.stdlib_module_names and module not in OPTIONAL and module != "wright"
+        if module not in sys.stdlib_module_names and module not in OPTIONAL | NEWER_PYTHON and module != "wright"
         and not installed & {_name(name) for name in distributions.get(module, [module])}
     }
     assert missing == {}

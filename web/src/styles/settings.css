@@ -938,3 +938,28 @@ html.dark .swatch { --c: var(--cd); }
 /* Phones */
 .phone-pair { width: min(340px, calc(100vw - 32px)); }
 .phone-code { width: 100%; height: auto; border-radius: 8px; }
+
+/* ── a newer version ── */
+.about-found { display: flex; flex-direction: column; gap: 10px; }
+.about-actions { display: flex; gap: 8px; margin-left: auto; }
+.about-notes { max-height: 260px; overflow: auto; padding: 4px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 12.5px; }
+
+/* ── taking over from another coding agent ── */
+.import-dialog .plugin-dialog-body { gap: 2px; }
+.import-dialog .plugin-dialog-body > .hint, .import-left { margin-top: 10px; }
+.import-kind-head { display: flex; align-items: center; gap: 10px; min-height: 34px; }
+.import-kind-name { display: flex; flex: 1; align-items: center; gap: 8px; padding: 6px 0; border: 0; background: none; color: var(--text); cursor: pointer; }
+.import-kind-name b { font-weight: 500; }
+.import-kind-name svg { margin-left: auto; color: var(--text-3); transition: transform .15s; }
+.import-kind-name[aria-expanded="true"] svg { transform: rotate(90deg); }
+.import-kind ul { display: flex; flex-direction: column; margin: 0 0 8px; padding: 0 0 0 24px; list-style: none; }
+.import-kind label { display: flex; align-items: center; gap: 10px; min-height: 28px; cursor: pointer; }
+.import-title { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.import-kind label .hint { flex: 1 1 30%; min-width: 0; margin: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.import-kind input { flex: none; margin: 0; }
+.import-left summary { color: var(--text-2); cursor: pointer; }
+.import-left ul { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; padding: 0 0 0 16px; list-style: none; }
+.import-left li { display: flex; gap: 10px; color: var(--text-3); }
+.import-left li b { flex: 0 1 45%; min-width: 0; overflow: hidden; color: var(--text-2); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.import-left li span { flex: 1; }
+.import-safe { margin: 0 auto 0 0; }

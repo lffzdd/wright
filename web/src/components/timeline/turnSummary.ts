@@ -84,7 +84,7 @@ export function turnKeys(items: TimelineItem[]): string[] {
   return items.map((item) => {
     if (startsTurn(item)) current = item.turn_id || `after:${item.id}`;
     // A compaction marker or a command of the person sits between turns and belongs to none.
-    if (["compaction", "command", "moved"].includes(item.kind)) return "";
+    if (["compaction", "command", "moved", "imported"].includes(item.kind)) return "";
     return item.turn_id || current;
   });
 }

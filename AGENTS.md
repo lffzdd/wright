@@ -55,6 +55,7 @@ uv run python scripts/session_eval.py
 - 多个进程使用同一项目（会话拥有者、接入、接手、跨进程排队）：[docs/architecture/multi-process-sessions.md](docs/architecture/multi-process-sessions.md)
 - 手机访问（转接服务器、配对、加密、通知）：[docs/architecture/phone-access.md](docs/architecture/phone-access.md)
 - 编辑器接入（ACP）：[docs/architecture/acp.md](docs/architecture/acp.md)
+- 版本更新和退回、从 Claude Code 和 Codex 导入：[docs/architecture/updates-and-import.md](docs/architecture/updates-and-import.md)
 - Windows 兼容和文件锁：[docs/architecture/windows.md](docs/architecture/windows.md)
 
 ## 分层规则

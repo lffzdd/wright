@@ -7,6 +7,7 @@ import { SettingsEnvRow, SettingsFileRow, type SettingsFile } from "./AdvancedDe
 import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { BackgroundCard } from "./BackgroundCard";
+import { ImportCard } from "./ImportCard";
 import { PhonesCard } from "./PhonesCard";
 import { choiceLabel, SettingRow, TextSetting } from "./fields";
 import { KnowledgeSection } from "./KnowledgeSection";
@@ -43,6 +44,8 @@ export function generalEntries(ctx: SectionContext): Entry[] {
       node: <BackgroundCard run={ctx.run} /> },
     { id: "phones", group: "phones", terms: `${tr("web.phones.enabled")} ${tr("web.phones.relay")} ${tr("web.phones.pair")}`,
       node: <PhonesCard run={ctx.run} /> },
+    { id: "import", group: "import", terms: `${tr("web.settings.group.import")} Claude Code Codex`,
+      node: <ImportCard projectId={ctx.projectId} onImported={ctx.configurationApplied} /> },
     ctx.row("ui.notifications", {
       control: ({ label, stored, disabled, apply }) => <Switch label={label}
         checked={typeof stored === "boolean" ? stored : ctx.runtime.item("ui.notifications")?.value === true}

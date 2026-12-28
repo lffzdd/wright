@@ -95,9 +95,25 @@ class PermissionDefaults:
         return self.describe()
 
     def add_allow(self, resource: dict[str, Any], scope: str) -> dict[str, Any]:
+        return self._save_allow(self._allow_rule(resource, scope), scope)
+
+    def has_allow(self, resource: dict[str, Any], scope: str) -> bool:
+        """Whether such a rule is stored already. Raises PermissionDefaultsError for one that cannot be."""
+        rule = _bare(self._allow_rule(resource, scope))
+        try:
+            rule.validate_grant()
+            settings, _ = self.repository.read()
+        except (ValueError, TypeError, OSError) as exc:
+            raise PermissionDefaultsError(str(exc)) from exc
+        return any(_bare(stored) == rule for stored in settings.allow)
+
+    def has_restriction(self, text: str, effect: str) -> bool:
+        return any(row["effect"] == effect and row["text"] == text for row in self.describe()["rules"])
+
+    def _allow_rule(self, resource: dict[str, Any], scope: str) -> PermissionRule:
         self._check_scope(scope)
         if resource.get("kind") == "command":
-            return self._save_allow(self._command_allow(resource.get("command")), scope)
+            return self._command_allow(resource.get("command"))
         if resource.get("kind") == "network":
             host = resource.get("host")
             if not isinstance(host, str) or not host.strip():
@@ -106,13 +122,13 @@ class PermissionDefaults:
                 rule = PermissionRule.host_grant_from_text(host.strip())
             except ValueError as exc:
                 raise PermissionDefaultsError(str(exc)) from exc
-            return self._save_allow(rule, scope)
+            return rule
         if resource.get("kind") == "website":
             try:
                 rule = PermissionRule.website_grant(str(resource.get("host") or ""))
             except ValueError as exc:
                 raise PermissionDefaultsError(str(exc)) from exc
-            return self._save_allow(rule, scope)
+            return rule
         kind, raw = resource.get("kind"), resource.get("path")
         operations = resource.get("operations")
         if kind not in ("file", "directory") or not isinstance(raw, str) or not raw.strip():
@@ -140,7 +156,7 @@ class PermissionDefaults:
             )
         except (OSError, ValueError, RuntimeError) as exc:
             raise PermissionDefaultsError(str(exc)) from exc
-        return self._save_allow(rule, scope)
+        return rule
 
     def _command_allow(self, command: object) -> PermissionRule:
         if self.backend is None or not isinstance(command, str) or not command.strip():
@@ -197,6 +213,11 @@ class PermissionDefaults:
         except (ValueError, TypeError) as exc:
             # The file is left as it was: the repository validates before writing.
             raise PermissionDefaultsError(str(exc)) from exc
+
+
+def _bare(rule: PermissionRule) -> PermissionRule:
+    """What it allows, without where it came from."""
+    return replace(rule, id="", lifetime="user", source="", project_id="")
 
 
 def _row(rule: PermissionRule, effect: str) -> dict[str, Any]:

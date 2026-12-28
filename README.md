@@ -34,7 +34,9 @@ Requires Git, Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 uv tool install git+https://github.com/lffzdd/wright
 ```
 
-To upgrade later, run `uv tool upgrade wright`. See [Getting started](docs/getting-started.md#update-or-remove-wright) to remove it.
+To update later, run `wright update`. See [Getting started](docs/getting-started.md#update-or-remove-wright) to go back or remove it.
+
+Coming from Claude Code or Codex? `wright import` [takes over your settings and recent conversations](docs/import.md).
 
 Run `wright` from your project directory. In the Web console, open **Settings → Models**, add an API key and choose a model, or [sign in with ChatGPT](docs/models.md). To stay in the terminal, follow [these steps](docs/getting-started.md#work-only-in-the-terminal).
 

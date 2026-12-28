@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "wright"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A coding agent for the terminal."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -37,6 +37,7 @@ dependencies = [
     "pypdfium2>=5",
     "sounddevice>=0.5",
     "packaging>=23",
+    "tomli>=2; python_version < '3.11'",
     # macOS has a program of its own for its keychain.
     "keyring>=25; sys_platform != 'darwin'",
 ]
@@ -61,6 +62,9 @@ dev = [
 ]
 # Browser end-to-end tests (tests/e2e_web), opt-in with WRIGHT_E2E_WEB=1.
 e2e = ["playwright>=1.50"]
+
+[tool.hatch.version]
+path = "src/wright/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/wright"]

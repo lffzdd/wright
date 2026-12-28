@@ -1,16 +1,15 @@
 import { formatTokens } from "../../../numbers";
-import { LogoMark } from "../../ui/chromeIcons";
-import { Icon } from "../../ui/Icon";
 import { useEffect, useState, type CSSProperties } from "react";
 import { api } from "../../../api";
 import { getLocale, useT } from "../../../i18n";
 import type { ModelUsageView, ProviderStatus } from "../../../types";
-import { PanelNotice, noteOf, type Notice } from "../shared";
+import { noteOf } from "../shared";
 import { ConfigurationBundle } from "./ConfigurationBundle";
 import { present, type Entry, type SectionContext } from "./entries";
 import { TextSetting } from "./fields";
 import { cacheShare } from "../../ui/CacheRate";
 import { monthName } from "./monthName";
+import { ReleaseCard } from "./ReleaseCard";
 import { UsageByModel } from "./UsageByModel";
 
 export function usageEntries(ctx: SectionContext): Entry[] {
@@ -29,12 +28,13 @@ export function usageEntries(ctx: SectionContext): Entry[] {
 }
 
 export function aboutEntries(ctx: SectionContext): Entry[] {
-  return [
+  return present([
     { id: "release", terms: ctx.tr("web.settings.check_release"),
-      node: <ReleaseCheck app={ctx.runtime.view?.app} /> },
+      node: <ReleaseCard app={ctx.runtime.view?.app} /> },
+    ctx.row("updates.check", {}, "updates"),
     { id: "backup", terms: ctx.tr("web.settings.bundle"), group: "bundle",
       node: <ConfigurationBundle projectId={ctx.projectId} onApplied={ctx.configurationApplied} /> },
-  ];
+  ]);
 }
 
 function shortDay(day: string): string {
@@ -215,52 +215,4 @@ function ModelUsage({ budget, alert, providers }: {
     <p className="hint">{tr("web.settings.usage_coverage")} {coverage}</p>
     {totals.pending > 0 && <p className="hint">{tr("web.settings.usage_pending", { count: totals.pending })}</p>}
   </div>;
-}
-
-function ReleaseCheck({ app }: { app?: { version: string; platform: string } }) {
-  const tr = useT();
-  const [state, setState] = useState<Awaited<ReturnType<typeof api.release>> | null>(null);
-  const [notice, setNotice] = useState<Notice>({ tone: "idle", text: "" });
-  const check = async () => {
-    setNotice({ tone: "busy", text: tr("web.panel.loading") });
-    try {
-      setState(await api.release());
-      setNotice({ tone: "idle", text: "" });
-    } catch (error) {
-      setState(null);
-      setNotice(noteOf(error));
-    }
-  };
-  const version = state?.current ?? app?.version;
-  const meta = [version && `v${version}`, app?.platform].filter(Boolean).join(" · ");
-  return <>
-    <div className="settings-row srow about-card">
-      <span className="logo" aria-hidden="true"><LogoMark size={20} /></span>
-      <div className="row-txt">
-        <strong className="ab-name">Wright</strong>
-        <div className="ab-ver mono">
-          {meta && <span>{meta}</span>}
-          {meta && <span aria-hidden="true">·</span>}
-          <a className="ab-repo" href="https://github.com/lffzdd/wright" target="_blank" rel="noreferrer">
-            GitHub
-          </a>
-        </div>
-      </div>
-      <button type="button" className="button sbtn" onClick={() => void check()} disabled={notice.tone === "busy"}>
-        <Icon name="retry" size={14} />{tr("web.settings.check_release")}
-      </button>
-    </div>
-    <PanelNotice notice={notice} />
-    {state && <div className="about-release" role="status">
-      <span className={state.available ? "ab-update" : "hint"}>
-        {!state.latest ? tr("web.settings.no_release") : tr(
-          state.available ? "web.settings.release_available" : "web.settings.release_current_latest",
-          { version: state.latest },
-        )}
-      </span>
-      {state.url && <a className="text-button" href={state.url} target="_blank" rel="noreferrer">
-        {tr("web.settings.release_notes")} <Icon name="share" size={12} />
-      </a>}
-    </div>}
-  </>;
 }

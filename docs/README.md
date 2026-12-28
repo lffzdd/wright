@@ -27,6 +27,7 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 - [Skills](skills.md)
 - [Knowledge base](knowledge.md)
 - [Plugins](plugins.md)
+- [Import from Claude Code or Codex](import.md)
 - [Your own subagents](subagents.md)
 - [Use Wright in an editor](editors.md)
 - [Keep working until a goal is reached](goals.md)
