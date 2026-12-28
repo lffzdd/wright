@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
 from ..model.knowledge import KnowledgeHit
@@ -17,6 +18,15 @@ class KnowledgeProvider(Protocol):
 
 
 @runtime_checkable
+class SearchesSources(Protocol):
+    """A provider that can be kept to some of its sources, by their ``KnowledgeSource`` references."""
+
+    def only(self, sources: Sequence[str]) -> KnowledgeProvider:
+        """The same documents, searched in these sources alone."""
+        ...
+
+
+@runtime_checkable
 class ExplainsSearch(Protocol):
     """A provider that can say why its last search was narrower than configured."""
 
@@ -25,4 +35,4 @@ class ExplainsSearch(Protocol):
         ...
 
 
-__all__ = ["ExplainsSearch", "KnowledgeProvider"]
+__all__ = ["ExplainsSearch", "KnowledgeProvider", "SearchesSources"]

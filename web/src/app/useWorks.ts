@@ -46,7 +46,8 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
 
   const works = useMemo((): Work[] => [{
     id: DEFAULT_WORK, name: tr("web.work.default"), description: tr("web.work.default_help"), icon: "cube", color: "gray",
-    instructions: "", instruction_tokens: 0, model: "", effort: "", blocks: null, works: [], mention_tokens: 0, builtin: true, changed: false,
+    instructions: "", instruction_tokens: 0, model: "", effort: "", blocks: null, works: [], knowledge: [],
+    mention_tokens: 0, builtin: true, changed: false,
     starters: STARTERS.map((key) => ({
       title: tr(`web.starter.${key}.title`), prompt: tr(`web.starter.${key}.prompt`),
     })),

@@ -381,7 +381,7 @@ def launch_job_run(
     fitted = fitted_works(works, work)
     work_agents.fit(
         fitted,
-        lambda blocks: _durable_base_tools(base_tools if blocks is None else tools_of(every_tool or base_tools, blocks)),
+        lambda one: _durable_base_tools(base_tools if one.blocks is None else tools_of(every_tool or base_tools, one.blocks)),
     )
     child_tools = build_agent_tools(
         llm,

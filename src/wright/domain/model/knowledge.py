@@ -19,6 +19,11 @@ class KnowledgeError(DomainError):
     """A document, folder or page that cannot be added."""
 
 
+# Whose documents they are, in front of a source's id where someone refers to it.
+PROJECT_SCOPE = "project"
+EVERYWHERE_SCOPE = "everywhere"
+
+
 @dataclass(frozen=True)
 class KnowledgeSource:
     """A file, folder or web page to search, and whether it is there."""
@@ -114,9 +119,11 @@ def truncate_hits(
 
 
 __all__ = [
+    "EVERYWHERE_SCOPE",
     "MAX_HIT_CONTENT_CHARS",
     "MAX_SEARCH_OUTPUT_CHARS",
     "MAX_TOP_K",
+    "PROJECT_SCOPE",
     "KnowledgeChunk",
     "KnowledgeError",
     "KnowledgeHit",

@@ -29,6 +29,8 @@ export type Work = {
   blocks: string[] | null;
   /** Ids of the works fitted into it. */
   works: string[];
+  /** What its knowledge block looks in, as `project:` or `everywhere:` and the id of a source. None is all. */
+  knowledge: string[];
   /** What naming it costs the work it is fitted into. */
   mention_tokens: number;
   starters: Array<{ title: string; prompt: string }>;

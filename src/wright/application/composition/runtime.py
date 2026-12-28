@@ -899,9 +899,8 @@ def assemble_runtime(
     active_base_tools = shared_tools(
         config.mode, settings, workspace_dir, image_tool(project_root, _live_price_book(settings.llm)),
     )
-    knowledge_tools = optional_knowledge_tools(
-        settings.knowledge, project_root, enabled=True if config.with_rag else None, router=router,
-    )
+    # There whatever the settings say: a work can have the block all the same. Nothing is read before the first search.
+    knowledge_tools = optional_knowledge_tools(settings.knowledge, project_root, enabled=True, router=router)
 
     # defer_to_model 只推迟 MCP 工具的 schema 暴露，连接在 McpManager.start() 里已经开始。
     # 连得慢的服务器和之后的工具变化由 SessionTools 在两次模型请求之间补进来。

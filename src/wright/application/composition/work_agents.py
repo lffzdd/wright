@@ -12,8 +12,8 @@ from ...domain.model.tool_definition import Tool
 from ...domain.model.work import Work, WorkError
 from ...utils.token_counter import estimate_tokens
 
-# Gives the tools that are there with these blocks; None follows the settings.
-ToolsWith = Callable[[tuple[str, ...] | None], Sequence[Tool]]
+# Gives the tools that a work has.
+ToolsWith = Callable[[Work], Sequence[Tool]]
 
 
 class WorkAgents:
@@ -26,7 +26,7 @@ class WorkAgents:
     def __init__(self, files: IAgentDefinitions | None = None) -> None:
         self._files = files
         self._works: dict[str, Work] = {}
-        self._tools: ToolsWith = lambda blocks: ()
+        self._tools: ToolsWith = lambda work: ()
 
     def fit(self, works: Sequence[Work], tools: ToolsWith) -> None:
         """Works are named as the person named them; of two with one name the first counts."""
@@ -45,7 +45,7 @@ class WorkAgents:
             return self._files.get(name)
         return AgentDefinition(
             name=work.name, description=_described(work),
-            instructions=work.instructions, path=Path(), offered=tuple(self._tools(work.blocks)), model=work.model,
+            instructions=work.instructions, path=Path(), offered=tuple(self._tools(work)), model=work.model,
         )
 
 

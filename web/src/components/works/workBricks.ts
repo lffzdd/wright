@@ -5,8 +5,15 @@ import type { BlocksView, BlockView, Work } from "../../types";
 const PREFIX = "work:";
 export const isWork = (id: string) => id.startsWith(PREFIX);
 
+type WorkBricks = {
+  works: Work[];
+  open: (id: string) => void;
+  /** What the knowledge block of the work on the bench looks in. */
+  sources?: { chosen: string[]; choose: (ids: string[]) => void; projectId: string | null };
+};
+
 /** The other works, which stand among the blocks on the workbench. Elsewhere there are none. */
-export const WorkBricksContext = createContext<{ works: Work[]; open: (id: string) => void } | null>(null);
+export const WorkBricksContext = createContext<WorkBricks | null>(null);
 
 /** The work that a brick is; undefined for an ordinary block. */
 export function useBrickWork(id: string): { work: Work; open: () => void } | undefined {
@@ -22,7 +29,9 @@ export function useBrickWords(): (id: string) => { name: string; hint: string; a
   return (id) => {
     const work = id.startsWith(PREFIX) ? bricks?.works.find((item) => PREFIX + item.id === id) : undefined;
     if (work) return { name: work.name, hint: work.description, about: tr("web.work.fitted_about") };
-    return { name: tr(`web.block.${id}`), hint: tr(`web.block.${id}.hint`), about: tr(`web.block.${id}.about`) };
+    const count = id === "knowledge" ? bricks?.sources?.chosen.length : 0;
+    const hint = count ? tr("web.work.sources_count", { count }) : tr(`web.block.${id}.hint`);
+    return { name: tr(`web.block.${id}`), hint, about: tr(`web.block.${id}.about`) };
   };
 }
 

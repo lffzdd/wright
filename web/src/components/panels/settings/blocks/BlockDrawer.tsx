@@ -5,6 +5,7 @@ import { Drawer } from "../../../ui/Drawer";
 import { Icon } from "../../../ui/Icon";
 import type { SectionId } from "../entries";
 import { useBrickWords, useBrickWork } from "../../../works/workBricks";
+import { WorkSources } from "../../../works/WorkSources";
 import { BlockIcon } from "./BlockIcon";
 import { SETUP_SECTION } from "./setup";
 import { ToolRow } from "./ToolRow";
@@ -46,6 +47,7 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
   return <Drawer title={name} head={head} onClose={onClose} className="block-drawer" footer={footer || undefined}>
     {fitted && hint && <p>{hint}</p>}
     <p>{about}</p>
+    {id === "knowledge" && <WorkSources />}
     {!fitted && <><h3>{tr("web.blocks.inside")}</h3>
     {note && <p className="hint">{note}</p>}
     <ul className="tool-rows">

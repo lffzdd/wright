@@ -53,6 +53,9 @@ export function Workbench({
     view: board,
     choose: async (on: string[]) => save(fromBoard(board?.on ?? [], on)),
   } : inSettings;
+  const sources = {
+    chosen: work.knowledge, choose: (knowledge: string[]) => save({ knowledge }), projectId: settings.projectId,
+  };
   const head = own && <>
     <InstructionsBrick work={work} save={save} />
     <ModelBrick work={work} settings={settings} onModel={(model) => save({ model })} />
@@ -70,7 +73,7 @@ export function Workbench({
     <div className="workbench-body">
       <div className="work-build">
         {own ? <WorkCard work={work} save={save} /> : <p className="hint">{tr("web.work.default_note")}</p>}
-        <WorkBricksContext value={{ works: others, open: works.edit }}>
+        <WorkBricksContext value={{ works: others, open: works.edit, sources: own ? sources : undefined }}>
           <BlocksSection blocks={blocks} openSection={openSection} head={head} looseOnly />
         </WorkBricksContext>
         {own && <StartersEditor work={work} save={save} />}
@@ -100,9 +103,11 @@ function WorkMenu({ work, works, onGone, onError }: {
 }) {
   const tr = useT();
   const copy = async () => {
-    const { description, icon, color, instructions, model, effort, blocks, works: fitted, starters } = work;
+    const { description, icon, color, instructions, model, effort, blocks, works: fitted, knowledge, starters } = work;
     const name = tr("web.work.copy_name", { name: work.name });
-    const values = { name, description, icon, color, instructions, model, effort, blocks, works: fitted, starters };
+    const values = {
+      name, description, icon, color, instructions, model, effort, blocks, works: fitted, knowledge, starters,
+    };
     const made = await works.create(values);
     if (made) works.edit(made.id);
   };

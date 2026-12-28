@@ -31,6 +31,7 @@ BROWSER_OPEN = "browser_open"
 SUBMIT_RESULT = "submit_result"
 REPORT_FINDINGS = "report_findings"
 GENERATE_IMAGE = "generate_image"
+KNOWLEDGE_SEARCH = "knowledge_search"
 
 LEGACY_TOOL_NAMES: dict[str, str] = {
     "read_file": READ,
@@ -95,6 +96,7 @@ __all__ = [
     "FILE_CHANGE_TOOLS",
     "GENERATE_IMAGE",
     "GIT_PUSH",
+    "KNOWLEDGE_SEARCH",
     "LEGACY_TOOL_NAMES",
     "LIST",
     "NOTEBOOK_EDIT",

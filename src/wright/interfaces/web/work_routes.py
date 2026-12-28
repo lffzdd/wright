@@ -32,6 +32,7 @@ class WorkRequest(BaseModel):
     # null follows the settings.
     blocks: list[str] | None = Field(default=None, max_length=100)
     works: list[str] | None = Field(default=None, max_length=12)
+    knowledge: list[str] | None = Field(default=None, max_length=200)
     starters: list[StarterBody] | None = Field(default=None, max_length=6)
 
 

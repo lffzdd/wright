@@ -22,6 +22,7 @@ from ...domain.model.work import (
     MAX_WORK_ID_CHARS,
     MAX_WORK_INSTRUCTIONS_CHARS,
     MAX_WORK_NAME_CHARS,
+    MAX_WORK_SOURCES,
     MAX_WORKS,
     WORK_COLORS,
     WORK_ID_RE,
@@ -70,6 +71,9 @@ def parse_work(work_id: str, text: str) -> Work:
     fitted = values.get("works") or []
     if not (isinstance(fitted, list) and all(isinstance(item, str) for item in fitted)):
         raise WorkError("works must be a list of ids of other works")
+    knowledge = values.get("knowledge") or []
+    if not (isinstance(knowledge, list) and all(isinstance(item, str) for item in knowledge)):
+        raise WorkError("knowledge must be a list of sources")
     instructions = body.strip()
     if len(instructions) > MAX_WORK_INSTRUCTIONS_CHARS:
         raise WorkError(f"instructions must not exceed {MAX_WORK_INSTRUCTIONS_CHARS} characters (got {len(instructions)})")
@@ -80,6 +84,7 @@ def parse_work(work_id: str, text: str) -> Work:
         color=color if color in WORK_COLORS else "gray", instructions=instructions, model=_text(values, "model", 200),
         effort=_text(values, "effort", 20), blocks=None if blocks is None else expand(blocks),
         works=tuple(dict.fromkeys(item for item in fitted if item != work_id))[:MAX_FITTED_WORKS],
+        knowledge=tuple(dict.fromkeys(knowledge))[:MAX_WORK_SOURCES],
         starters=_starters(values.get("starters")),
     )
 
@@ -93,22 +98,28 @@ def write_work(work: Work) -> str:
         values["blocks"] = list(work.blocks)
     if work.works:
         values["works"] = list(work.works)
+    if work.knowledge:
+        values["knowledge"] = list(work.knowledge)
     if work.starters:
         values["starters"] = [{"title": item.title, "prompt": item.prompt} for item in work.starters]
     top = yaml.safe_dump(values, allow_unicode=True, sort_keys=False, width=1_000)
     return f"---\n{top}---\n\n{work.instructions.strip()}\n"
 
 
+def _without_own(work: Work) -> Work:
+    return replace(work, model="", effort="", knowledge=())
+
+
 def write_shared(work: Work, fitted: Sequence[Work] = ()) -> str:
     """One file to give to someone: the work, and in it the ones fitted into it that they do not have.
 
-    Models stay behind: which there are depends on whose computer it is.
+    Models and the choice of documents stay behind: which there are depends on whose computer it is.
     """
-    text = write_work(replace(work, model="", effort=""))
+    text = write_work(_without_own(work))
     if not fitted:
         return text
     values, body = parse_frontmatter(text)
-    values["includes"] = {item.id: write_work(replace(item, model="", effort="", works=())) for item in fitted}
+    values["includes"] = {item.id: write_work(_without_own(replace(item, works=()))) for item in fitted}
     top = yaml.safe_dump(values, allow_unicode=True, sort_keys=False, width=1_000)
     return f"---\n{top}---\n\n{body.strip()}\n"
 
@@ -119,7 +130,7 @@ def parse_shared(text: str) -> tuple[Work, tuple[Work, ...]]:
     if not isinstance(includes, Mapping) or not all(isinstance(item, str) for item in includes.values()):
         raise WorkError("includes must hold the text of other works")
     fitted = tuple(parse_work(str(name), item) for name, item in includes.items() if name in work.works)
-    return replace(work, model="", effort=""), tuple(replace(item, model="", effort="", works=()) for item in fitted)
+    return _without_own(work), tuple(_without_own(replace(item, works=())) for item in fitted)
 
 
 def _read(path: Path) -> Work:

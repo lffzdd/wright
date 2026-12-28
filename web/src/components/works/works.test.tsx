@@ -3,17 +3,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import type { DraftPolicy } from "../../app/useDrafts";
 import { useWorks } from "../../app/useWorks";
-import type { Work } from "../../types";
+import type { KnowledgeStatusView, Work } from "../../types";
 import { SharedWorkView } from "./SharedWorkView";
 import { InstructionsBrick, StartersEditor } from "./WorkCard";
-import { fromBoard } from "./workBricks";
+import { fromBoard, WorkBricksContext } from "./workBricks";
 import { WorkPicker } from "./WorkPicker";
 import { WorkSchedules } from "./WorkSchedules";
+import { WorkSources } from "./WorkSources";
 import { shortList, WorksNav } from "./WorksNav";
 
 const review: Work = {
   id: "review", name: "Review", description: "Reads changes", icon: "review", color: "orange", instructions: "Be strict.",
-  instruction_tokens: 3, model: "", effort: "", blocks: ["plan"], works: [], mention_tokens: 5, starters: [{ title: "Diff", prompt: "Read the diff" }],
+  instruction_tokens: 3, model: "", effort: "", blocks: ["plan"], works: [], knowledge: [], mention_tokens: 5, starters: [{ title: "Diff", prompt: "Read the diff" }],
   builtin: true, changed: false,
 };
 
@@ -138,4 +139,23 @@ it("lists the works used last when there are many, in their usual order", () => 
   expect(screen.queryByText("Work 8")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "3 more" }));
   expect(screen.getByText("Work 8")).toBeTruthy();
+});
+
+it("keeps a work to the documents picked for it", async () => {
+  const source = { id: "setting:docs", name: "docs", path: "/p/docs" };
+  const scope = { sources: [source], truncated: false, job: {} };
+  vi.spyOn(api, "knowledgeStatus").mockResolvedValue(
+    { project: scope, everywhere: { ...scope, sources: [] } } as unknown as KnowledgeStatusView);
+  const choose = vi.fn();
+  const shown = (chosen: string[]) => <WorkBricksContext value={{ works: [], open: vi.fn(), sources: { chosen, choose, projectId: "p" } }}>
+    <WorkSources /></WorkBricksContext>;
+  const { rerender } = render(shown([]));
+  const all = await screen.findByRole<HTMLInputElement>("checkbox", { name: /^All of them/ });
+  expect(all.checked).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: "docs" }));
+  expect(choose).toHaveBeenLastCalledWith(["project:setting:docs"]);
+  rerender(shown(["project:setting:docs", "project:path:/elsewhere"]));
+  expect(screen.getByText("1 more from other projects")).toBeTruthy();
+  fireEvent.click(all);
+  expect(choose).toHaveBeenLastCalledWith([]);
 });

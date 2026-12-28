@@ -17,6 +17,7 @@ from ...domain.model.work import (
     MAX_WORK_DESCRIPTION_CHARS,
     MAX_WORK_INSTRUCTIONS_CHARS,
     MAX_WORK_NAME_CHARS,
+    MAX_WORK_SOURCES,
     WORK_COLORS,
     Starter,
     Work,
@@ -40,7 +41,7 @@ def _view(work: Work) -> dict[str, Any]:
         "id": work.id, "name": work.name, "description": work.description, "icon": work.icon, "color": work.color,
         "instructions": work.instructions, "instruction_tokens": instruction_tokens(work),
         "model": work.model, "effort": work.effort, "blocks": None if work.blocks is None else list(work.blocks),
-        "works": list(work.works), "mention_tokens": mention_tokens(work),
+        "works": list(work.works), "knowledge": list(work.knowledge), "mention_tokens": mention_tokens(work),
         "starters": [{"title": item.title, "prompt": item.prompt} for item in work.starters],
         "builtin": work.builtin, "changed": work.changed,
     }
@@ -150,6 +151,7 @@ def _changed(work: Work, values: Mapping[str, Any]) -> Work:
             blocks = [*blocks, AGENTS]
         else:
             works = ()
+    knowledge = tuple(dict.fromkeys(str(item) for item in values.get("knowledge", work.knowledge) or ()))[:MAX_WORK_SOURCES]
     color = text("color", 20)
     name = text("name", MAX_WORK_NAME_CHARS)
     if not name:
@@ -158,7 +160,7 @@ def _changed(work: Work, values: Mapping[str, Any]) -> Work:
         id=work.id, name=name, description=text("description", MAX_WORK_DESCRIPTION_CHARS), icon=text("icon", 40) or "cube",
         color=color if color in WORK_COLORS else "gray", instructions=instructions, model=text("model", 200),
         effort=text("effort", 20), blocks=None if blocks is None else expand(blocks), works=works,
-        starters=starters,
+        knowledge=knowledge, starters=starters,
     )
 
 
