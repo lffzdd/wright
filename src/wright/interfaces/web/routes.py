@@ -57,6 +57,8 @@ class SessionRequest(BaseModel):
     interaction_mode: str | None = None
     permission_mode: str | None = None
     execution_mode: Literal["sandbox", "host"] | None = None
+    # On the workbench: in no list, and gone with the page.
+    trial: bool = False
 
 
 class LabelRequest(BaseModel):
@@ -261,6 +263,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
                 interaction_mode=body.interaction_mode,
                 permission_mode=body.permission_mode,
                 execution_mode=body.execution_mode,
+                trial=body.trial,
             )
             snapshot = handle.snapshot()
             if getattr(handle, "submit_error", None):

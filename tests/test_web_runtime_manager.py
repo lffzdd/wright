@@ -820,6 +820,23 @@ def test_open_session_listing_carries_when_it_was_last_talked_in(offline_manager
     assert row["talked_at"]
 
 
+def test_a_conversation_on_the_workbench_is_in_no_list_and_does_not_outlive_the_next_one(offline_manager):
+    manager, _ = offline_manager
+    trial = manager.create(prompt="try it", command_id="t1", trial=True)
+    _wait_completed(trial, "t1")
+    listed = [row["session_id"] for row in manager.list_sessions()]
+    assert trial.session_id not in listed
+    # As a process leaves it that stops while the page is open.
+    manager.close(trial.session_id)
+    checkpoints = manager.directory.checkpoints
+    assert checkpoints.trial_session_ids() == [trial.session_id]
+    assert not manager.list_sessions() and checkpoints.latest_session_id() is None
+
+    again = manager.create(prompt="try again", command_id="t2", trial=True)
+    _wait_completed(again, "t2")
+    assert checkpoints.trial_session_ids() == [again.session_id]
+
+
 def test_worktree_history_restores_its_original_directory_and_missing_tree_stays_read_only(offline_manager):
     import shutil
     import subprocess

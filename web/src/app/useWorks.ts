@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { useT } from "../i18n";
-import type { ReasoningEffort, SessionSummary, Work, WorkPatch } from "../types";
+import type { ReasoningEffort, Work, WorkPatch } from "../types";
 import type { DraftPolicy } from "./useDrafts";
 
 /** Wright as the settings make it: the work that is there without any other. */
@@ -35,8 +35,6 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
   /** The one on the workbench. */
   const [editing, setEditing] = useState(DEFAULT_WORK);
   const [saving, setSaving] = useState(0);
-  /** The conversation on the workbench, which the list leaves out. */
-  const [trial, setTrial] = useState("");
   const reload = useCallback(async () => {
     const answer = await api.works();
     setSaved(Array.isArray(answer?.works) ? answer.works : []);
@@ -70,8 +68,7 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
   return {
     /** Nothing was ever chosen in this browser. */
     first,
-    works, current, find, choose, reload, editing, edit: setEditing, saving: saving > 0, setTrial,
-    withoutTrial: (sessions: SessionSummary[]) => sessions.filter(({ session_id }) => session_id !== trial),
+    works, current, find, choose, reload, editing, edit: setEditing, saving: saving > 0,
     /** Which one the main area is about; empty while it is a conversation. */
     shown: (page: string | null, session: string | null) => {
       if (page === "workbench") return editing;

@@ -49,6 +49,7 @@ from ...domain.model.session.side import (
     is_side_session,
     main_session_id,
 )
+from ...domain.model.session.trial import is_trial_session
 from ...domain.model.settings import SettingsError
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.model.workspace.worktree import ArchiveResult, WorktreeError
@@ -118,6 +119,11 @@ class SessionDirectoryError(RuntimeError):
     def __init__(self, message: str, *, kind: str = "error") -> None:
         super().__init__(message)
         self.kind = kind
+
+
+def _listed(session_id: str) -> bool:
+    """Whether it stands in the list by itself."""
+    return not is_side_session(session_id) and not is_trial_session(session_id)
 
 
 def _already_open(session_id: str) -> SessionDirectoryError:
@@ -1180,18 +1186,31 @@ class SessionDirectory:
                     self._sessions.pop(session_id, None)
         return summary
 
+    def forget_trials(self) -> None:
+        """Delete the conversations on a workbench that nobody has open, which a stopped process could not."""
+        for session_id in self.checkpoints.trial_session_ids():
+            with self._lock:
+                if session_id in self._sessions:
+                    continue
+            if self.runs_elsewhere(session_id):
+                continue
+            try:
+                self.delete(session_id)
+            except SessionDirectoryError as exc:
+                logger.info("could not delete the trial conversation %s: %s", session_id, exc)
+
     def list_sessions(self, *, archived: bool = False) -> list[dict[str, Any]]:
         """Sessions for the main list, or with ``archived`` only the archived ones."""
         with self._lock:
             self._prune_closed_locked()
-            opened = {key: value for key, value in self._sessions.items() if not is_side_session(key)}
+            opened = {key: value for key, value in self._sessions.items() if _listed(key)}
         active = {}
         for key, value in opened.items():
             active[key] = {**value.service.summary(), "recoverable": True}
             if value.attached:
                 active[key]["running_in"] = _running_in(value.owner)
         for owner in self.links.owners():
-            if owner.session_id not in active and not is_side_session(owner.session_id) and self.checkpoints.exists(owner.session_id):
+            if owner.session_id not in active and _listed(owner.session_id) and self.checkpoints.exists(owner.session_id):
                 active[owner.session_id] = self._summary_elsewhere(owner)
         results = list(active.values())
         if archived:

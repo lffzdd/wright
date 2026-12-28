@@ -5,7 +5,7 @@ import type { useDrafts } from "../../app/useDrafts";
 import { useMessageRewrite } from "../../app/useMessageRewrite";
 import { useSessionStream } from "../../app/useSessionStream";
 import { useTurnCancel } from "../../app/useTurnCancel";
-import { DEFAULT_WORK, type Works } from "../../app/useWorks";
+import { DEFAULT_WORK } from "../../app/useWorks";
 import type { SessionSummary, Work } from "../../types";
 import type { SmallChat } from "../side/SidePanel";
 
@@ -14,9 +14,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const nothing = async () => NO_SESSIONS;
 
 /** The conversation on the workbench. It begins with the first message and is thrown away with the page. */
-export function useTryChat(work: Work, projectId: string | null, works: Works, drafts: ReturnType<typeof useDrafts>) {
+export function useTryChat(work: Work, projectId: string | null, drafts: ReturnType<typeof useDrafts>) {
   const { updateDraft, resetDraft } = drafts;
-  const { setTrial } = works;
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(0);
@@ -35,7 +34,6 @@ export function useTryChat(work: Work, projectId: string | null, works: Works, d
   const leave = () => {
     if (!sessionId) return;
     resetDraft(sessionId);
-    setTrial("");
     api.deleteSession(sessionId, projectId ?? undefined).catch(() => undefined);
   };
   const onLeave = useEffectEvent(leave);
@@ -59,11 +57,10 @@ export function useTryChat(work: Work, projectId: string | null, works: Works, d
     if (sessionId) return sessionId;
     const body = {
       ...(work.id === DEFAULT_WORK ? {} : { work: work.id }), client_request_id: crypto.randomUUID(),
-      interaction_mode: "agent", permission_mode: drafts.draftPolicy.permission_mode,
+      interaction_mode: "agent", permission_mode: drafts.draftPolicy.permission_mode, trial: true,
     };
     const { session } = await (projectId ? api.createInWorkspace(projectId, body) : api.create(body));
     began.current = model;
-    setTrial(session.session_id);
     return session.session_id;
   };
   const submit: SmallChat["submit"] = async (commandId, prompt, attachmentIds, documentIds, references, quotes) => {

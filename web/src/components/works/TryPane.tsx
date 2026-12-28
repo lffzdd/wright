@@ -1,6 +1,5 @@
 import { ArrowCounterClockwise } from "@phosphor-icons/react";
 import type { useDrafts } from "../../app/useDrafts";
-import type { Works } from "../../app/useWorks";
 import { useT } from "../../i18n";
 import type { Work } from "../../types";
 import { Composer } from "../composer/Composer";
@@ -10,13 +9,13 @@ import { WorkIcon } from "./WorkIcon";
 import { useTryChat } from "./useTryChat";
 
 /** Talk to the work while it is being put together. */
-export function TryPane({ work, works, drafts, settings, model }: {
-  work: Work; works: Works; drafts: ReturnType<typeof useDrafts>; settings: SideSettings;
+export function TryPane({ work, drafts, settings, model }: {
+  work: Work; drafts: ReturnType<typeof useDrafts>; settings: SideSettings;
   /** The one it would answer with. */
   model: string;
 }) {
   const tr = useT();
-  const { chat, owner, started, restart } = useTryChat(work, settings.projectId, works, drafts);
+  const { chat, owner, started, restart } = useTryChat(work, settings.projectId, drafts);
   const ask = (text: string) => { chat.submit(crypto.randomUUID(), text, []).catch(chat.fail); };
   return <section className="work-try" aria-label={tr("web.work.try")}>
     <header><h2>{tr("web.work.try")}</h2>

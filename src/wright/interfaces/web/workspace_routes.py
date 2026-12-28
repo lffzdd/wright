@@ -107,6 +107,8 @@ class WorkspaceSessionBody(BaseModel):
     interaction_mode: str | None = None
     permission_mode: str | None = None
     execution_mode: Literal["sandbox", "host"] | None = None
+    # On the workbench: in no list, and gone with the page.
+    trial: bool = False
 
 
 class PolicyBody(BaseModel):
@@ -315,6 +317,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
                 interaction_mode=body.interaction_mode,
                 permission_mode=body.permission_mode,
                 execution_mode=body.execution_mode,
+                trial=body.trial,
             )
             snapshot = handle.snapshot()
             if getattr(handle, "submit_error", None):

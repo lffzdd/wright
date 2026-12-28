@@ -22,6 +22,7 @@ from ...application.workspace.changes import DiffError
 from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import project_id
+from ...domain.model.session.trial import new_trial_session_id
 from ...domain.model.workspace.worktree import ArchiveResult
 from ..interaction import InteractionBroker
 from ..saved_handle import SavedHandle
@@ -131,6 +132,7 @@ class RuntimeManager:
         interaction_mode: str | None = None,
         permission_mode: str | None = None,
         execution_mode: str | None = None,
+        trial: bool = False,
     ) -> SessionHandle | AttachedHandle:
         return self._open_on(
             self.directory,
@@ -149,6 +151,7 @@ class RuntimeManager:
             interaction_mode=interaction_mode,
             permission_mode=permission_mode,
             execution_mode=execution_mode,
+            trial=trial,
         )
 
     def _open_on(self, directory: SessionDirectory, **fields: Any) -> SessionHandle | AttachedHandle:
@@ -200,8 +203,11 @@ class RuntimeManager:
         execution_mode: str | None = None,
         branch: str = "",
         work: str = "",
+        trial: bool = False,
     ) -> SessionHandle | AttachedHandle:
-        session_id = resume or uuid4().hex[:12]
+        if trial:
+            directory.forget_trials()
+        session_id = resume or (new_trial_session_id() if trial else uuid4().hex[:12])
         publisher = EventPublisher(
             project_id=project_id(directory.project_root), session_id=session_id,
         )

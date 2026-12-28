@@ -272,7 +272,7 @@ export default function App() {
           onTheme={() => savePreference({ theme: appearance.theme === "dark" ? "light" : "dark" }).catch(fail)}
           onUpdate={() => openSettings("about")} />}
         works={<WorksNav works={works.works} current={works.shown(page, selected)} {...workActions} />}
-        workOf={(session) => works.find(session.work)} sessions={works.withoutTrial(sessions)}
+        workOf={(session) => works.find(session.work)} sessions={sessions}
         selected={page ? null : selected} onSelect={selectSession}
         onCreate={newDraft}
         open={railOpen} collapsed={!sidebarOpen && !compactViewport}
