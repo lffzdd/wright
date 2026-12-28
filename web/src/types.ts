@@ -976,14 +976,22 @@ export type PluginRow = {
   name: string; version: string; description: string; enabled: boolean;
   source: string; commit: string; ref: string;
   skills: string[]; agents: string[]; mcp_servers: string[]; language_servers: string[];
+  /** Those of the skills that are commands. */
+  commands: string[];
   programs: string[]; unsupported_hooks: string[]; problems: string[];
 };
+/** How many of each kind a plugin has; kinds it has none of are left out. */
+export type PluginParts = Partial<Record<"skills" | "commands" | "agents" | "mcp_servers" | "language_servers" | "hooks", number>>;
 /** A plugin as a marketplace describes it. */
 export type MarketPlugin = {
   name: string; title: string; description: string; category: string; author: string; homepage: string;
   installs: number; installed: boolean;
   /** The kind of place it is in, when Wright cannot get it from there. */
   unavailable: string;
+  /** Null while it is not known. */
+  parts: PluginParts | null;
+  /** Where its code can be read; empty when that is not on GitHub. */
+  code: string;
 };
 export type Marketplace = {
   name: string; source: string; official: boolean;

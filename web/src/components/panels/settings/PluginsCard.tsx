@@ -6,12 +6,13 @@ import { Icon } from "../../ui/Icon";
 import { isImeComposing } from "../../ui/keyboard";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
-import { Switch, Tabs, Tag } from "../capability";
+import { Switch, Tabs } from "../capability";
 import { Field } from "../shared";
 import type { Entry, SectionContext } from "./entries";
-import { PluginDialog } from "./PluginDialog";
+import { PluginDrawer } from "./PluginDrawer";
 import { PluginMarket } from "./PluginMarket";
-import { limitsOf, partsOf, programText } from "./pluginText";
+import { LetterTile } from "./PluginTile";
+import { limitsOf, partsLine, partsOfRow } from "./pluginText";
 import type { PluginsState } from "./resources";
 import { usePluginInstall, type PluginInstall } from "./usePluginInstall";
 
@@ -45,27 +46,27 @@ export function PluginsCard({ plugins, onChanged }: { plugins: PluginsState; onC
   };
 
   return <div className="mcp-card">
-    <div className="mcp-toolbar">
-      <p className="hint">{tr("web.plugins.intro")}</p>
+    <div className="mcp-toolbar tabbed">
+      <Tabs<View> label={tr("web.settings.section.plugins")} value={view} onChange={setChosen} tabs={[
+        { value: "installed", label: tr("web.plugins.tab_installed"), count: rows.length },
+        { value: "market", label: tr("web.plugins.tab_market") },
+      ]} />
       <button type="button" className="button sbtn" disabled={adding} onClick={() => { install.say(""); setAdding(true); }}>
         <Icon name="plus" size={14} />{tr("web.plugins.add")}
       </button>
     </div>
     {adding && <AddForm install={install} close={() => { install.say(""); setAdding(false); }} done={() => setAdding(false)} />}
-    <Tabs<View> label={tr("web.settings.section.plugins")} value={view} onChange={setChosen} tabs={[
-      { value: "installed", label: tr("web.plugins.tab_installed"), count: rows.length },
-      { value: "market", label: tr("web.plugins.tab_market") },
-    ]} />
     <div className="mcp-copy-status" role="status">{install.notice}</div>
     {install.error && !install.shown && <p className="settings-problem" role="alert">{install.error}</p>}
     {view === "market" && <PluginMarket install={install} installed={rows.map((plugin) => plugin.name).join(" ")} />}
     {view === "installed" && rows.length > 0 && <ul className="mcp-settings-list">
       {rows.map((plugin) => <PluginItem key={plugin.name} plugin={plugin} busy={install.busy === plugin.name}
+        onOpen={() => install.open(plugin)}
         onToggle={(enabled) => { void plugins.toggle(plugin.name, enabled).then((ok) => { if (ok) onChanged(); }); }}
         onUpdate={() => { void install.update(plugin); }} onRemove={() => { void remove(plugin); }} />)}
     </ul>}
     {view === "installed" && !rows.length && <p className="rule-empty">{tr("web.plugins.none")}</p>}
-    {install.shown && <PluginDialog shown={install.shown} install={install} />}
+    {install.shown && <PluginDrawer shown={install.shown} install={install} />}
   </div>;
 }
 
@@ -105,8 +106,9 @@ function AddForm({ install, close, done }: { install: PluginInstall; close: () =
   </form>;
 }
 
-function PluginItem({ plugin, busy, onToggle, onUpdate, onRemove }: {
-  plugin: PluginRow; busy: boolean; onToggle: (enabled: boolean) => void; onUpdate: () => void; onRemove: () => void;
+function PluginItem({ plugin, busy, onOpen, onToggle, onUpdate, onRemove }: {
+  plugin: PluginRow; busy: boolean;
+  onOpen: () => void; onToggle: (enabled: boolean) => void; onUpdate: () => void; onRemove: () => void;
 }) {
   const tr = useT();
   const items: MenuEntry[] = [];
@@ -115,18 +117,18 @@ function PluginItem({ plugin, busy, onToggle, onUpdate, onRemove }: {
     label: tr("web.plugins.update"), icon: <Icon name="download" size={14} />, disabled: busy, onSelect: onUpdate,
   }, "separator");
   items.push({ label: tr("web.plugins.remove"), icon: <Icon name="trash" size={14} />, danger: true, onSelect: onRemove });
-  const lists: Array<readonly [string, readonly string[]]> = [...partsOf(plugin)];
-  if (plugin.programs.length) lists.push(["programs", plugin.programs.map((line) => programText(line, tr))]);
+  const parts = partsLine(partsOfRow(plugin), tr);
+  const limits = limitsOf(plugin, tr);
   return <li className={`mcp-server${plugin.enabled ? "" : " off"}`}>
     <div className="mcp-server-row">
-      <span className="mcp-server-icon" aria-hidden="true"><Icon name="box" size={15} /></span>
+      <LetterTile name={plugin.name} />
       <div className="mcp-server-main">
         <div className="mcp-server-title">
-          <code className="mcp-server-name">{plugin.name}</code>
-          {plugin.version && <Tag>{plugin.version}</Tag>}
+          <button type="button" className="plugin-market-name" onClick={onOpen}>{plugin.name}</button>
+          {limits.length > 0 && <span className="tag tag-warning" title={limits.join("\n")}>{tr("web.plugins.partly")}</span>}
         </div>
-        {plugin.description && <p className="hint">{plugin.description}</p>}
-        <code className="mcp-server-target" title={plugin.source}>{busy ? tr("web.plugins.installing") : plugin.source}</code>
+        {plugin.description && <p className="hint plugin-one-line" title={plugin.description}>{plugin.description}</p>}
+        <span className="hint">{busy ? tr("web.plugins.installing") : parts}</span>
       </div>
       <div className="mcp-server-actions">
         <Switch label={tr("web.plugins.toggle", { name: plugin.name })} checked={plugin.enabled} disabled={busy} onChange={onToggle} />
@@ -135,16 +137,6 @@ function PluginItem({ plugin, busy, onToggle, onUpdate, onRemove }: {
           <Icon name="dots" size={16} />
         </MenuButton>
       </div>
-    </div>
-    <div className="mcp-server-details">
-      <details className="plugin-details">
-        <summary>{tr("web.plugins.details")}</summary>
-        <dl>{lists.map(([key, values]) => <div key={key}>
-          <dt>{tr(`web.plugins.${key}`)}</dt>
-          {values.map((value) => <dd key={value}><code>{value}</code></dd>)}
-        </div>)}</dl>
-      </details>
-      {limitsOf(plugin, tr).map((line) => <span key={line} className="hint">{line}</span>)}
     </div>
   </li>;
 }

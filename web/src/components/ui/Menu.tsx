@@ -17,6 +17,8 @@ export type MenuAction = {
   end?: ReactNode;
   /** Set for single-choice menus; renders a radio item. */
   checked?: boolean;
+  /** Set for a switch. The menu stays open when it is used. */
+  on?: boolean;
 };
 
 export type MenuEntry = MenuAction | "separator" | { section: string };
@@ -132,9 +134,8 @@ export function MenuPopover({
       return <div className="menu-separator menu-sep" role="separator" key={`separator-${index}`} />;
     }
     if ("section" in item) return <div className="menu-h" key={`section-${index}-${item.section}`}>{item.section}</div>;
-    return <MenuItem key={`${index}-${item.label}`} item={item} end={item.end}
-      role={item.checked === undefined ? "menuitem" : "menuitemradio"}
-      onClick={() => { onClose(true); item.onSelect(); }} />;
+    return <MenuItem key={`${index}-${item.label}`} item={item} end={item.end} role={roleOf(item)}
+      onClick={() => { if (item.on === undefined) onClose(true); item.onSelect(); }} />;
   };
   const rows = [...found, ...whenNew && isNew ? [whenNew(typed)] : []].map(row);
   const scrolls = Boolean(footer || search || pinned);
@@ -166,10 +167,15 @@ export function MenuPopover({
   </div>, document.body);
 }
 
+function roleOf(item: MenuAction) {
+  if (item.on !== undefined) return "menuitemcheckbox";
+  return item.checked === undefined ? "menuitem" : "menuitemradio";
+}
+
 /** Shared option appearance for menus and selection panels. */
 export function MenuItem({ item, role, onClick, end }: {
   item: Omit<MenuAction, "onSelect">;
-  role?: "menuitem" | "menuitemradio";
+  role?: "menuitem" | "menuitemradio" | "menuitemcheckbox";
   onClick?: () => void;
   end?: ReactNode;
 }) {
@@ -180,9 +186,10 @@ export function MenuItem({ item, role, onClick, end }: {
       {item.hint && <small className="menu-hint">{item.hint}</small>}</span>
     {item.checked && <span className="menu-check mi-check"><Icon name="check" size={14} strokeWidth={2.2} /></span>}
     {end}
+    {item.on !== undefined && <span className="switch tgl sm menu-switch" aria-hidden="true" data-on={item.on || undefined}><span /></span>}
   </>;
   if (!onClick) return <div className={`${className} menu-item-static`}>{contents}</div>;
-  return <button type="button" role={role} aria-checked={item.checked} className={className}
+  return <button type="button" role={role} aria-checked={item.on ?? item.checked} className={className}
     disabled={item.disabled} onClick={onClick}>{contents}</button>;
 }
 

@@ -34,6 +34,15 @@ logger = get_logger(__name__)
 
 OFFICIAL_NAME = "claude-plugins-official"
 OFFICIAL_SOURCE = "anthropics/claude-plugins-official"
+# Names that people know. No other source may add a list under one of them.
+_WELL_KNOWN = {
+    OFFICIAL_NAME: OFFICIAL_SOURCE,
+    "claude-community": "anthropics/claude-plugins-community",
+    "knowledge-work-plugins": "anthropics/knowledge-work-plugins",
+    "openai-curated": "openai/plugins",
+    "trailofbits": "trailofbits/skills",
+    "superpowers-marketplace": "obra/superpowers-marketplace",
+}
 # How often each plugin was installed, published beside the list itself.
 _COUNTS_URL = f"https://raw.githubusercontent.com/{OFFICIAL_SOURCE}/refs/heads/stats/stats/plugin-installs.json"
 MAX_AGE_SECONDS = 24 * 3600
@@ -100,6 +109,7 @@ class MarketplaceStore:
             data["marketplaces"] = rows
         remove_tree(self._copies / name)
         remove_tree(self._counts_path(name))
+        remove_tree(self._parts_path(name))
 
     def refresh(self, name: str, older_than: float = 0) -> Marketplace:
         """Get the list again, unless it is newer than so many seconds."""
@@ -142,6 +152,22 @@ class MarketplaceStore:
         except (OSError, ValueError, TypeError, AttributeError):
             return {}
 
+    def known_parts(self, market: Marketplace) -> dict[str, Any]:
+        """What was found in the plugins of a list, by their names: ``{"stamp": …, "parts": …}``."""
+        try:
+            found = json.loads(self._parts_path(market.name).read_text(encoding="utf-8"))
+            return found if isinstance(found, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def keep_parts(self, market: Marketplace, found: Mapping[str, Any]) -> None:
+        """Remember what is in some plugins. It only saves work, so doing without it is fine."""
+        try:
+            with changing_json(self._parts_path(market.name)) as data:
+                data.update(found)
+        except (OSError, ValueError) as exc:
+            logger.info("what is in the plugins of %s was not saved: %s", market.name, exc)
+
     def _marketplace(self, name: str, row: Mapping[str, Any]) -> Marketplace:
         root = Path(row["source"]) if row.get("folder") else self._copies / name
         return Marketplace(name, row["source"], root, row.get("commit", ""), row.get("updated", 0))
@@ -170,8 +196,8 @@ class MarketplaceStore:
             copy = work / "repository"
             commit = download(url, "", copy)
             name = _name_of(copy, source)
-            if name == OFFICIAL_NAME and not same_repository(source, OFFICIAL_SOURCE):
-                raise PluginError(f"only {OFFICIAL_SOURCE} may be called {OFFICIAL_NAME}")
+            if name in _WELL_KNOWN and not same_repository(source, _WELL_KNOWN[name]):
+                raise PluginError(f"only {_WELL_KNOWN[name]} may be called {name}")
             remove_tree(copy / ".git")
             # A list that was renamed keeps the name it was added under.
             row = {"source": source, "commit": commit, "updated": time.time()}
@@ -181,6 +207,9 @@ class MarketplaceStore:
 
     def _counts_path(self, name: str) -> Path:
         return self._copies / f"{name}.installs.json"
+
+    def _parts_path(self, name: str) -> Path:
+        return self._copies / f"{name}.parts.json"
 
     def _load_counts(self, name: str) -> None:
         """Popularity only sorts the list, so doing without it is fine."""

@@ -50,6 +50,7 @@
 .menu.with-footer > :not(.menu-scroll) { flex: none; }
 .menu-pinned { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--border-subtle); }
 .menu-time { flex: none; margin-left: 12px; color: var(--text-3); font-size: 12px; }
+.menu-switch { flex: none; margin-left: 10px; }
 .effort-slider { margin: 5px -5px -5px; padding: 10px 14px 12px; border-top: 1px solid var(--border-subtle); }
 .effort-head { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 12px; color: var(--text-3); }
 .effort-head output { color: var(--text); font-weight: 500; }

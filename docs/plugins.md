@@ -2,11 +2,15 @@
 
 [简体中文](zh-CN/plugins.md)
 
-A plugin is a folder that brings skills, subagents, MCP servers, language servers and hooks along, installed in one step. Wright uses the layout of Claude Code plugins, so many of those work as they are.
+A plugin is a folder that brings skills, subagents, MCP servers, language servers and hooks along, installed in one step. Wright uses the layout of Claude Code plugins and also knows the one of Codex, so many of those work as they are.
 
 ## Find one
 
-In the web console, **Settings › Plugins › Marketplace** lists the plugins of Anthropic's official marketplace. Search them, choose a category, and install one with a click. Click a name to see what the plugin brings, what it runs, and which parts do not work in Wright. In a terminal:
+In the web console, open **Settings › Plugins › Discover**. It starts with featured and popular plugins. Search them, or show only those that bring skills, MCP servers, hooks and so on, and install one with a click. Click a name to see what the plugin brings, what it runs and which parts do not work in Wright, or to open its source code.
+
+The button at the top right chooses the marketplaces. Only Claude official is on at first; Claude community, Anthropic office work, Codex official, Trail of Bits and Superpowers are listed too. Anyone can submit to the community one, so look closely before you install.
+
+In a terminal:
 
 ```bash
 wright plugin search review
@@ -16,7 +20,7 @@ wright plugin search review
 wright plugin install code-review@claude-plugins-official
 ```
 
-The name alone is enough when only one marketplace has it. A marketplace is a repository or a folder with `.claude-plugin/marketplace.json`. Add others with **Add marketplace**, or:
+The name alone is enough when only one marketplace has it. A marketplace is a repository or a folder with `.claude-plugin/marketplace.json` or `.agents/plugins/marketplace.json` (Codex). Add others with **Add another marketplace**, or:
 
 ```bash
 wright plugin marketplace add OWNER/REPO
@@ -76,7 +80,7 @@ my-plugin/
   hooks/hooks.json              the format of Claude Code, or of Wright's hooks file
 ```
 
-Every part except `plugin.json` is optional. `.wright-plugin/plugin.json` works too and wins over the other. In skills, MCP servers, language servers and hooks, `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder and `${CLAUDE_PLUGIN_DATA}` a folder that survives updates; the same names with `WRIGHT_` work as well.
+Every part except `plugin.json` is optional. `.wright-plugin/plugin.json` works too and wins over the other; the `.codex-plugin/plugin.json` of Codex comes last. In skills, MCP servers, language servers and hooks, `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder and `${CLAUDE_PLUGIN_DATA}` a folder that survives updates; the same names with `WRIGHT_` work as well.
 
 Install your folder with `wright plugin install ./my-plugin`. It is used where it is, so each new session sees your changes.
 
@@ -88,4 +92,4 @@ Install your folder with `wright plugin install ./my-plugin`. It is used where i
 - On Windows, hooks run in Git Bash when Git for Windows is installed, otherwise in PowerShell.
 - A subagent's `model` such as `sonnet` is ignored; it uses the same model as other subagents. A subagent that limits itself with `disallowedTools` cannot be used.
 - Language servers check edits and answer questions about symbols, without network access and without write access to the project. Those that need `user_config` cannot be used, nor can `sourcekit-lsp` (Swift) on macOS. None run on Windows yet.
-- Output styles and status lines are ignored.
+- Output styles and status lines are ignored, and so are the ChatGPT connectors (`apps`) of Codex plugins.

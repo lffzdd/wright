@@ -1,6 +1,6 @@
 """Read a plugin's folder.
 
-Files written for Claude Code are read as well. Its skills and subagents are
+Files written for Claude Code and Codex are read as well. Their skills and subagents are
 less strict than Wright's own: names and descriptions may be missing, long or
 not quite YAML, and tools have other names. What can be understood is used; the
 rest is reported and leaves the other parts of the plugin alone.
@@ -50,9 +50,12 @@ from ...domain.model.skills import (
 from ...domain.model.tool_names import BUILTIN_TOOL_NAMES, canonical_tool_name
 from .frontmatter import FrontmatterError, parse_frontmatter
 
-MANIFESTS = (".wright-plugin/plugin.json", ".claude-plugin/plugin.json")
-MARKETPLACES = (".wright-plugin/marketplace.json", ".claude-plugin/marketplace.json")
-_MAX_JSON_BYTES = 1_000_000
+MANIFESTS = (".wright-plugin/plugin.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json")
+MARKETPLACES = (".wright-plugin/marketplace.json", ".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json")
+# The files a plugin is read from; its programs and pictures are not among them.
+READ_FROM = ("*.md", "*.json")
+# Room for a list of thousands of plugins.
+_MAX_JSON_BYTES = 10_000_000
 
 _TOOLS = {
     "Agent": "spawn_agent", "AskUserQuestion": "ask_user", "Bash": "shell", "BashOutput": "shell_output", "Edit": "edit",
@@ -72,7 +75,8 @@ _AGENT_KEYS = frozenset({
 # Parts of Claude Code plugins that Wright has nothing for: the manifest's key, the usual place, and what they are.
 _UNUSED_PARTS = (
     ("outputStyles", "output-styles", "output styles"), ("themes", "themes", "themes"), ("monitors", "monitors", "monitors"),
-    ("channels", None, "channels"), ("userConfig", None, "questions about settings (userConfig)"),
+    ("channels", None, "channels"), ("apps", None, "ChatGPT connectors (apps)"),
+    ("userConfig", None, "questions about settings (userConfig)"),
 )
 
 
@@ -422,4 +426,4 @@ def _children(folder: Path) -> list[Path]:
         return []
 
 
-__all__ = ["MARKETPLACES", "expand", "find_file", "lenient_frontmatter", "plugin_variables", "read_agent_files", "read_json", "read_manifest", "read_plugin"]
+__all__ = ["MARKETPLACES", "READ_FROM", "expand", "find_file", "lenient_frontmatter", "plugin_variables", "read_agent_files", "read_json", "read_manifest", "read_plugin"]

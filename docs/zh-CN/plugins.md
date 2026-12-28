@@ -2,11 +2,15 @@
 
 [English](../plugins.md)
 
-插件是一个文件夹，里面可以带技能、子 Agent、MCP 服务器、语言服务器和钩子，一次装好。Wright 采用 Claude Code 插件的目录结构，所以很多现成的插件可以直接用。
+插件是一个文件夹，里面可以带技能、子 Agent、MCP 服务器、语言服务器和钩子，一次装好。Wright 采用 Claude Code 插件的目录结构，也认识 Codex 插件的，所以很多现成的插件可以直接用。
 
 ## 查找插件
 
-在网页控制台里打开 **设置 › 插件 › 插件市场**，会列出 Anthropic 官方市场的插件。可以搜索、按分类看，点一下就能安装。点插件名称，能看到它包含什么、会运行什么，以及哪些部分在 Wright 里不能用。在终端里：
+在网页控制台里打开 **设置 › 插件 › 发现**。首页是精选和热门插件，可以搜索，也可以只看带 Skill、MCP、钩子等某一类内容的，点一下就能安装。点插件名称，能看到它包含什么、会运行什么、哪些部分在 Wright 里不能用，还可以打开它的源代码。
+
+右上角可以选择用哪些市场。默认只开 Claude 官方，另外列出了 Claude 社区、Anthropic 办公、Codex 官方、Trail of Bits 和 Superpowers。社区市场由任何人投稿，安装前先看清内容。
+
+在终端里：
 
 ```bash
 wright plugin search review
@@ -16,7 +20,7 @@ wright plugin search review
 wright plugin install code-review@claude-plugins-official
 ```
 
-只有一个市场有这个插件时，写名称就够了。市场是带有 `.claude-plugin/marketplace.json` 的仓库或文件夹。点 **添加市场** 可以添加别的，或者：
+只有一个市场有这个插件时，写名称就够了。市场是带有 `.claude-plugin/marketplace.json` 或 `.agents/plugins/marketplace.json`（Codex）的仓库或文件夹。点 **添加其他市场** 可以添加别的，或者：
 
 ```bash
 wright plugin marketplace add OWNER/REPO
@@ -76,7 +80,7 @@ my-plugin/
   hooks/hooks.json              Claude Code 的格式，或 Wright 钩子文件的格式
 ```
 
-除了 `plugin.json`，其余都可以不写。也可以用 `.wright-plugin/plugin.json`，两个都有时以它为准。在技能、MCP 服务器、语言服务器和钩子里，`${CLAUDE_PLUGIN_ROOT}` 表示插件所在的文件夹，`${CLAUDE_PLUGIN_DATA}` 表示更新后仍会保留的数据文件夹；把前缀换成 `WRIGHT_` 也可以。
+除了 `plugin.json`，其余都可以不写。也可以用 `.wright-plugin/plugin.json`，两个都有时以它为准；Codex 的 `.codex-plugin/plugin.json` 最后才看。在技能、MCP 服务器、语言服务器和钩子里，`${CLAUDE_PLUGIN_ROOT}` 表示插件所在的文件夹，`${CLAUDE_PLUGIN_DATA}` 表示更新后仍会保留的数据文件夹；把前缀换成 `WRIGHT_` 也可以。
 
 用 `wright plugin install ./my-plugin` 安装自己的文件夹。它会在原处使用，所以改动对每个新会话立即生效。
 
@@ -88,4 +92,4 @@ my-plugin/
 - 在 Windows 上，装了 Git for Windows 时用 Git Bash 运行钩子，否则用 PowerShell。
 - 子 Agent 里 `sonnet` 之类的 `model` 会被忽略，使用和其他子 Agent 相同的模型。用 `disallowedTools` 限制自己的子 Agent 不能使用。
 - 语言服务器用来检查修改和查找符号，不能联网，也不能改动项目。需要 `user_config` 的不能使用；macOS 上的 `sourcekit-lsp`（Swift）也不能使用。Windows 上暂时都不能用。
-- 输出风格和状态栏会被忽略。
+- 输出风格和状态栏会被忽略，Codex 插件里的 ChatGPT 连接器（`apps`）也是。

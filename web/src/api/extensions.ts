@@ -1,5 +1,5 @@
 import type {
-  Marketplace, McpConfigView, McpServerForm, PluginOutcome, PluginRow, SettingScope,
+  Marketplace, McpConfigView, McpServerForm, PluginOutcome, PluginParts, PluginRow, SettingScope,
 } from "../types";
 import { json, settingsPath } from "./request";
 
@@ -17,6 +17,9 @@ export const extensionsApi = {
     json<{ marketplaces: Marketplace[] }>(`/api/v1/settings/marketplaces/${encodeURIComponent(name)}/refresh`, { method: "POST" }),
   removeMarketplace: (name: string) =>
     json<{ marketplaces: Marketplace[] }>(`/api/v1/settings/marketplaces/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  /** What is in some plugins of a list; null for one that could not be reached. */
+  pluginParts: (market: string, names: string[]) => json<{ parts: Record<string, PluginParts | null> }>(
+    `/api/v1/settings/marketplaces/${encodeURIComponent(market)}/parts`, { method: "POST", body: JSON.stringify({ names }) }),
   updatePlugin: (name: string, agreed: string[]) =>
     json<PluginOutcome>(`/api/v1/settings/plugins/${encodeURIComponent(name)}/update`, { method: "POST", body: JSON.stringify({ agreed }) }),
   setPluginEnabled: (name: string, enabled: boolean) =>
