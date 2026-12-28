@@ -39,6 +39,7 @@ import { CapabilityTopbar } from "./components/panels/CapabilityTopbar";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { SidebarResizeHandle } from "./components/session/SidebarResizeHandle";
 import type { SectionId } from "./components/panels/settings/entries";
+import { RailFooter } from "./components/session/RailFooter";
 import { ConversationHeader, RailToggle } from "./components/session/ConversationHeader";
 import { SessionBranch } from "./components/session/SessionBranch";
 import { WelcomePane } from "./components/session/WelcomePane";
@@ -51,9 +52,8 @@ import { SessionRail } from "./components/session/SessionRail";
 import { GoneNotice } from "./components/composer/GoneNotice";
 import { sessionTitle, titleOf } from "./components/session/session";
 import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
-import { confirmDialog, DialogHost } from "./components/ui/dialogs";
+import { DialogHost } from "./components/ui/dialogs";
 import { TooltipHost } from "./components/ui/TooltipHost";
-import { Icon } from "./components/ui/Icon";
 import { InteractionDock, Timeline } from "./components/timeline/Timeline";
 import { OpenEditorContext, OpenFileContext } from "./components/code/openFile";
 import { SideChatScope } from "./components/side/SideChatScope";
@@ -266,24 +266,21 @@ export default function App() {
         projectName={projectName} projectRoot={String(selectedWorkspace?.root ?? project?.project_root ?? "")}
         search={<button type="button" className="search-trigger sb-search" onClick={() => setPanel("search")}><MagnifyingGlass size={14} className="ic" /><span>{tr("web.search_bar")}</span><kbd className="kbd">{resolvedShortcut("palette", ui.shortcuts)}</kbd></button>}
         newSessionShortcut={resolvedShortcut("newSession", ui.shortcuts)}
-        footer={<><button type="button" className="icon-button" data-tip={tr("web.theme")} aria-label={tr("web.theme")} onClick={() => savePreference({ theme: appearance.theme === "dark" ? "light" : "dark" }).catch(fail)}>{appearance.theme === "dark" ? <Icon name="sun" /> : <Icon name="moon" />}</button>
-          <button type="button" className="icon-button settings-trigger" aria-haspopup="dialog" aria-expanded={settings.shown} aria-label={tr("web.settings")} data-tip={`${tr("web.settings")} (${resolvedShortcut("settings", ui.shortcuts)})`} onClick={(event) => openSettings(undefined, event.currentTarget)}><Icon name="sliders" /></button>
-        </>}
+        footer={<RailFooter ready={booted} dark={appearance.theme === "dark"} settingsShown={settings.shown}
+          settingsShortcut={resolvedShortcut("settings", ui.shortcuts)} onSettings={(trigger) => openSettings(undefined, trigger)}
+          onTheme={() => savePreference({ theme: appearance.theme === "dark" ? "light" : "dark" }).catch(fail)}
+          onUpdate={() => openSettings("about")} />}
         sessions={sessions} selected={page ? null : selected} onSelect={selectSession}
         onCreate={() => { startDraft(); list.remember(null); }}
         open={railOpen} collapsed={!sidebarOpen && !compactViewport}
         connectionLatency={state?.connection === "reconnecting" ? null : serverLatency}
         workspaces={workspaces.workspaces}
         onSelectWorkspace={(projectId) => {
-          workspaces.selectWorkspace(projectId); leaveWorkspace(); setRailOpen(false);
-        }}
+          workspaces.selectWorkspace(projectId); leaveWorkspace(); setRailOpen(false); }}
         onRegisterWorkspace={phone ? undefined : () => setAddingWorkspace(true)}
         onUnregisterWorkspace={phone ? undefined : (target) => {
-          confirmDialog({ title: tr("web.unregister_confirm", { name: target.name }), message: tr("web.unregister_help"), confirmLabel: tr("web.unregister_workspace"), danger: true }).then(async (ok) => {
-            if (!ok) return;
-            await workspaces.unregisterWorkspace(target.project_id);
-            leaveWorkspace(); await refreshSessions();
-          }).catch(fail);
+          workspaces.unregisterWorkspace(target)
+            .then((gone) => { if (gone) leaveWorkspace(); return refreshSessions(); }).catch(fail);
         }}
         renaming={renaming} onRenameStart={(session) => setRenaming(session.session_id)}
         onRenameCancel={() => setRenaming(null)} onRenameSubmit={renameSession}
@@ -403,7 +400,10 @@ export default function App() {
       sessions={sessions} newSession={() => { setPanel(null); startDraft(); list.remember(null); }} />}
     {settings.mounted && <SettingsPage key={settings.generation} theme={appearance.themeChoice} shown={settings.shown}
       onRuntimeSaved={runtimeSaved} onPermissionDefault={drafts.setDefaultPermission} liveMcp={liveMcp}
-      onConfigurationApplied={() => preferences.refreshConfiguration(selectedProjectId || null)} save={savePreference}
+      save={savePreference} onConfigurationApplied={() => {
+        preferences.refreshConfiguration(selectedProjectId || null);
+        workspaces.reload().then(refreshSessions, fail);
+      }}
       thoughtStyle={appearance.thoughtStyle} turnSteps={appearance.turnSteps} inspectorOpen={inspectorOpen}
       onSection={settings.setSection} projectId={selectedProjectId || null} section={settings.section}
       onOpenMemory={(kind) => { settings.close(); setMemoryTab(kind); setPage("memory"); setRailOpen(false); }}

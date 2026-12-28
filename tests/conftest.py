@@ -37,6 +37,7 @@ def isolated_permission_state(the_environment_stays_as_it_was, tmp_path, monkeyp
     if os.name == "nt" and request.node.get_closest_marker("native_sandbox") and os.getenv("WRIGHT_SANDBOX_INTEGRATION") == "1":
         return
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "wright-state"))
+    monkeypatch.setenv("WRIGHT_UPDATE_CHECK", "0")
     monkeypatch.delenv("WRIGHT_PERMISSION_CONFIG", raising=False)
 
 

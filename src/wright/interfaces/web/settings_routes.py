@@ -38,11 +38,14 @@ from ...application.composition.settings import (
     usage_ledger,
 )
 from ...application.composition.stores import project_worktrees, worktree_setup
+from ...application.composition.updates import newer_version, updates
 from ...application.permission.defaults import PermissionDefaultsError
 from ...application.settings.config_files import ConfigFileError, UnknownConfigFile
-from ...application.settings.releases import ReleaseCheckError, check_release
+from ...application.settings.releases import ReleaseCheckError
+from ...application.settings.updates import UpdateError
 from ...application.workspace.mcp_config import McpConfigError
 from ...domain.gateway.chatgpt import ChatGPTAuthError
+from ...domain.gateway.installer import InstallError
 from ...domain.model.chatgpt import CALLBACK_PATH
 from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.settings import SettingsError
@@ -172,6 +175,16 @@ def _refused(exc: Exception, status: int = 400) -> HTTPException:
     return HTTPException(status_code=status, detail=error_detail(exc))
 
 
+def _replaced(change: Callable[[], str]) -> dict[str, str]:
+    """The version that was installed; empty when it ran already."""
+    try:
+        return {"version": change()}
+    except ReleaseCheckError as exc:
+        raise _refused(exc, 502) from exc
+    except (UpdateError, InstallError, OSError) as exc:
+        raise _refused(exc) from exc
+
+
 def add_settings_routes(
     router: APIRouter,
     require: Callable[[Request], None],
@@ -279,9 +292,21 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
     @router.get(f"{base}/release")
     def release(_: None = auth) -> dict[str, Any]:
         try:
-            return check_release()
+            return updates().check()
         except ReleaseCheckError as exc:
             raise _refused(exc, 502) from exc
+
+    @router.get(f"{base}/release/newer")
+    def newer_release(_: None = auth) -> dict[str, str]:
+        return {"version": newer_version()}
+
+    @router.post(f"{base}/release/install")
+    def install_release(_: None = auth) -> dict[str, str]:
+        return _replaced(updates().update)
+
+    @router.post(f"{base}/release/back")
+    def previous_release(_: None = auth) -> dict[str, str]:
+        return _replaced(updates().back)
 
     @router.get(f"{base}/usage")
     def model_usage(_: None = auth) -> dict[str, Any]:

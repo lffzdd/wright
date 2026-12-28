@@ -302,3 +302,5 @@ body.sidebar-resizing * { cursor: col-resize; }
 .sidebar .sb-archived-toggle svg { transition: transform .12s; }
 .sidebar .sb-archived-toggle svg.is-open { transform: rotate(90deg); }
 .sidebar .session-entry .session-actions.archived-actions { width: auto; display: flex; gap: 2px; }
+
+.update-pill { border-radius: 999px; }

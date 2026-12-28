@@ -77,4 +77,14 @@ uv tool install git+https://github.com/lffzdd/wright
 
 ## 更新或卸载 Wright
 
-运行 `uv tool upgrade wright` 升级到最新版本，运行 `uv tool uninstall wright` 卸载命令。会话、记忆和设置保存在 `~/.wright`，要一并清除就删掉这个目录。
+```bash
+wright update
+```
+
+它会安装最新的正式版本，并检查能不能启动；启动不了就自动装回旧版。`wright update --check` 只看有什么新内容，`wright update --back` 退回之前的版本。更新后要重启 Wright。Web 控制台的 **设置 → 关于** 里也能做这些。
+
+Wright 每天问一次 GitHub 有没有新版本，有就在启动时提示，不会自动更新。不想让它问，可以在 **设置 → 关于** 里关掉，或设置 `WRIGHT_UPDATE_CHECK=0`。
+
+退回旧版后，新版保存过的会话可能打不开。文件还在，更新回来就能继续用。
+
+运行 `uv tool uninstall wright` 卸载命令。会话、记忆和设置保存在 `~/.wright`，要一并清除就删掉这个目录。

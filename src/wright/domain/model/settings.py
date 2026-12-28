@@ -219,6 +219,8 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         description="Quality of generated images, for models that offer it. Higher is slower and costs more; "
                     "auto leaves it to the provider.",
     ),
+    SettingSpec("updates.check", "bool", True, env=("WRIGHT_UPDATE_CHECK",),
+                description="Look on GitHub once a day for a newer Wright and say when there is one. Nothing is installed by itself."),
     # Not project_safe: recordings go to the provider.
     SettingSpec(
         "voice.model", "str", "", env=("WRIGHT_VOICE_MODEL",),
@@ -433,6 +435,11 @@ class ImagesSettings:
 
 
 @dataclass(frozen=True)
+class UpdatesSettings:
+    check: bool = True
+
+
+@dataclass(frozen=True)
 class VoiceSettings:
     model: str = ""
 
@@ -505,6 +512,7 @@ _SECTIONS: Mapping[str, type] = {
     "keys": KeysSettings,
     "images": ImagesSettings,
     "voice": VoiceSettings,
+    "updates": UpdatesSettings,
     "tools": ToolsSettings,
     "mcp": McpSettings,
     "sandbox": SandboxSettings,
@@ -531,6 +539,7 @@ class WrightSettings:
     keys: KeysSettings = field(default_factory=KeysSettings)
     images: ImagesSettings = field(default_factory=ImagesSettings)
     voice: VoiceSettings = field(default_factory=VoiceSettings)
+    updates: UpdatesSettings = field(default_factory=UpdatesSettings)
     tools: ToolsSettings = field(default_factory=ToolsSettings)
     mcp: McpSettings = field(default_factory=McpSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)

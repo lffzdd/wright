@@ -162,6 +162,11 @@ def user_preferences_path() -> Path:
     return wright_home() / "preferences.json"
 
 
+def updates_path() -> Path:
+    """The last look for a newer version, and what installs the one before."""
+    return wright_home() / "updates.json"
+
+
 def user_settings_path() -> Path:
     """Typed runtime settings set by the person. See docs/architecture/settings.md."""
     return wright_home() / "settings.json"

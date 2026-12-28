@@ -41,14 +41,17 @@ class WelcomeRow(Static):
 
 
 class Welcome(Horizontal):
-    def __init__(self) -> None:
+    def __init__(self, newer: str = "") -> None:
         super().__init__(classes="welcome")
+        self._newer = newer
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="welcome-box"):
             yield Static(_LOGO, id="welcome-logo", markup=False)
             with Vertical(id="welcome-menu"):
                 yield Static(Content.assemble(("Wright", f"bold {TEXT}"), f"  {__version__}"))
+                if self._newer:
+                    yield Static(t("cli.update.notice", version=self._newer), markup=False)
                 yield Static(t("tui.welcome"), classes="welcome-head", markup=False)
                 for name in _PROMPTS:
                     yield WelcomeRow(t(f"tui.welcome.{name}"))

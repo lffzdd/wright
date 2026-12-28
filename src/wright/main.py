@@ -71,6 +71,10 @@ def _run() -> None:
         from .interfaces.cli.connect import run_connect_command
 
         raise SystemExit(run_connect_command(sys.argv[2:]))
+    if sys.argv[1:2] == ["update"]:
+        from .interfaces.cli.update import run_update_command
+
+        raise SystemExit(run_update_command(sys.argv[2:]))
     if sys.argv[1:2] == ["relay"]:
         from .interfaces.cli.remote import run_relay_command
 

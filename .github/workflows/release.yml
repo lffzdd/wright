@@ -1,0 +1,32 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 publishes that version: the wheel `wright update` installs, and its notes from CHANGELOG.md.
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Notes, and the same version everywhere
+        run: python3 scripts/release_notes.py "${GITHUB_REF_NAME#v}" > notes.md
+      - name: Build
+        run: uv build --wheel
+      - name: Try the wheel in a fresh environment
+        run: |
+          uv tool install dist/*.whl
+          test "$(wright --version)" = "wright ${GITHUB_REF_NAME#v}"
+          cd "$RUNNER_TEMP" && "$(uv tool dir)/wright/bin/python" -c "import wright.interfaces.web.server"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.whl --verify-tag --title "Wright ${GITHUB_REF_NAME#v}" --notes-file notes.md

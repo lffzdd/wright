@@ -30,6 +30,7 @@ from ...application.composition.terminal_input import (
     edit_text,
     prompt_history,
 )
+from ...application.composition.updates import newer_version
 from ...application.session.controls import (
     ControlAction,
     apply_control,
@@ -362,7 +363,7 @@ class WrightTUI(App):
         self.query_one("#composer", MultilineComposer).set_history([*others, *here])
         if not (history or active or queued or session.turns or self.rt.resumed or self._first):
             transcript.add_class("empty")
-            transcript.mount(Welcome())
+            transcript.mount(Welcome(newer_version()))
             return
         if history or active:
             for item in history:

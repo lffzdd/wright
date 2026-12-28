@@ -53,7 +53,7 @@ wright connect me@server
 ## 更新
 
 ```bash
-uv tool upgrade wright
+wright update
 wright background start
 ```
 

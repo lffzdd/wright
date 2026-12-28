@@ -53,7 +53,7 @@ The console comes back with the system and opens the sessions it was working on.
 ## Update
 
 ```bash
-uv tool upgrade wright
+wright update
 wright background start
 ```
 
