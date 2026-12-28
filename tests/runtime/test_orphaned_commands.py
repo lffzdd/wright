@@ -106,10 +106,13 @@ def test_the_watcher_works_in_every_shell_that_may_be_bin_sh(shell):
     if not os.path.exists(shell):
         pytest.skip(f"no {shell} here")
     running, finished = (
-        subprocess.Popen(["/bin/sh", "-c", "trap '' TERM; while :; do sleep 0.1; done"], start_new_session=True)
+        subprocess.Popen(["/bin/sh", "-c", "trap '' TERM; echo ready; while :; do sleep 0.1; done"],
+                         stdout=subprocess.PIPE, start_new_session=True)
         for _ in range(2)
     )
     try:
+        for process in (running, finished):
+            assert process.stdout.readline() == b"ready\n"
         watcher = subprocess.Popen([shell, "-c", WATCH], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         _, errors = watcher.communicate(f"+ {running.pid}\n+ {finished.pid}\n- {finished.pid}\n".encode(), timeout=10)
         assert errors == b""
@@ -120,3 +123,4 @@ def test_the_watcher_works_in_every_shell_that_may_be_bin_sh(shell):
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait()
+            process.stdout.close()
