@@ -32,6 +32,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     updateDraft: UpdateDraft;
     resetDraft: (owner: string) => void;
     draftPolicy: DraftPolicy;
+    chooseDraftPolicy: (body: Partial<DraftPolicy>) => void;
   };
   setFatal: (message: string) => void;
   onRewound?: () => void;
@@ -88,6 +89,10 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
         sessionId = created.session.session_id;
         bind(sessionId);
         if (drafts.draftPolicy.effort) await api.setEffort(sessionId, drafts.draftPolicy.effort);
+        if (drafts.draftPolicy.blocks) {
+          await api.setSessionBlocks(sessionId, drafts.draftPolicy.blocks);
+          drafts.chooseDraftPolicy({ blocks: undefined });
+        }
       }
       if (!sessionId) return "rejected";
       updateDraft(owner, (item) => ({ ...item, reason: tr("web.sending_message") }));

@@ -58,7 +58,7 @@ export function Composer({
   waitingQuestion = false, models = [], currentModel = "", modelOverview, interactionMode = "agent",
   permissionMode = "default", executionMode = "sandbox", onPermissionPanel, onModel, effort, onEffort,
   onManageModels, onPolicy, projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment,
-  git = false, workLabel = "", context, mcpServers, placeholder,
+  git = false, workLabel = "", blocks, context, mcpServers, placeholder,
 }: {
   sessionId: string;
   connection: ViewState["connection"];
@@ -91,6 +91,8 @@ export function Composer({
   deferUploads?: boolean;
   git?: boolean;
   workLabel?: string;
+  /** What the agent is put together from, beside the model. */
+  blocks?: ReactNode;
   /** Context usage meter, shown beside the mode and model it depends on. */
   context?: ReactNode;
   /** Said in the empty box in place of the usual words. */
@@ -354,6 +356,7 @@ export function Composer({
         placement="above" wide menuHeader={tr("web.model_menu_h")} menuItems={modelMenuItems} onChange={onModel}
         menuHeaderAction={onManageModels && { label: tr("web.settings.manage_models"), icon: <GearSix size={14} />, onSelect: onManageModels }}
         menuFooter={effort && onEffort && <EffortSlider effort={effort} pick={onEffort} />} />}
+      {blocks}
       {!onModel && currentModel && <span className="composer-model-static pill">{currentModel}</span>}
       <span className="spacer" />
       {context && <span className="ctx-btn">{context}</span>}
