@@ -12,7 +12,7 @@ const viewedKey = (project: string) => `wright.viewed.${project}`;
 export function restorableSession(items: SessionSummary[], project: string): SessionSummary | undefined {
   const remembered = project ? localStorage.getItem(viewedKey(project)) : null;
   const own = items.filter((item) => !item.project_id || item.project_id === project);
-  const latest = [...own].sort((left, right) => String(right.saved_at || "").localeCompare(String(left.saved_at || "")))[0];
+  const latest = [...own].sort((left, right) => String(right.talked_at || "").localeCompare(String(left.talked_at || "")))[0];
   return own.find((item) => item.session_id === remembered) ?? latest;
 }
 

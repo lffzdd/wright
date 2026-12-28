@@ -20,7 +20,7 @@ const state = {
   usage: {}, connection: "connected", timeline: [],
 } as unknown as ViewState;
 const side = (n: number, more: Partial<SideSummary> = {}): SideSummary => ({
-  session_id: `s-side-0000000${n}`, title: `Question ${n}`, saved_at: "2026-12-27T10:00:00+00:00", execution: "idle",
+  session_id: `s-side-0000000${n}`, title: `Question ${n}`, talked_at: "2026-12-27T10:00:00+00:00", execution: "idle",
   pending_interactions: 0, ...more,
 });
 const drafts = { draftFor: () => emptyDraft(), draftsRef: { current: {} }, updateDraft: vi.fn() };

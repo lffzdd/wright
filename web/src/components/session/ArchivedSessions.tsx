@@ -38,7 +38,7 @@ export function ArchivedSessions({ projectId, changed, actions, onError }: {
           <span className="recent-mark sdot" aria-hidden="true" />
           <span className="s-main">
             <span className="session-title s-title">{title}</span>
-            <span className="session-meta s-sub"><span className="st-label">{rowTime(session.saved_at)}</span></span>
+            <span className="session-meta s-sub"><span className="st-label">{rowTime(session.talked_at)}</span></span>
           </span>
         </button>
         <span className="session-actions s-more archived-actions">

@@ -52,7 +52,7 @@ export type SessionSummary = {
   recoverable?: boolean;
   /** Hidden from the main list; listed under Archived until restored or deleted. */
   archived?: boolean;
-  saved_at?: string;
+  talked_at?: string;
 };
 
 export type GoalAction = "pause" | "resume" | "clear";
@@ -580,7 +580,7 @@ export type SessionPanels = Omit<Snapshot, "history" | "timeline" | "active_turn
 
 /** A side conversation of a session, as the overview lists it. */
 export type SideSummary = {
-  session_id: string; title: string; saved_at: string; execution: string; pending_interactions: number;
+  session_id: string; title: string; talked_at: string; execution: string; pending_interactions: number;
 };
 export type BackgroundTask = {
   number: number; kind: "command" | "agent"; id: string; name: string; started_at: number | null; ports: number[];

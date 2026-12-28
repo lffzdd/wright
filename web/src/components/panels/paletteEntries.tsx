@@ -39,7 +39,7 @@ export function useOwnEntries({ query, sessions, current, openSession, openSetti
   const matches = (text: string) => text.toLowerCase().includes(wanted);
   const recent = sessions
     .filter((session) => (wanted ? matches(sessionTitle(session, tr)) : session.session_id !== current))
-    .sort((a, b) => (Date.parse(b.saved_at ?? "") || Infinity) - (Date.parse(a.saved_at ?? "") || Infinity))
+    .sort((a, b) => (Date.parse(b.talked_at ?? "") || Infinity) - (Date.parse(a.talked_at ?? "") || Infinity))
     .slice(0, wanted ? MATCHES_SHOWN : RECENT_SHOWN);
   const actions: PaletteEntry[] = [];
   const offer = (key: string, name: IconName, label: string, run?: () => void) => {
@@ -58,7 +58,7 @@ export function useOwnEntries({ query, sessions, current, openSession, openSetti
   const groups = [
     { title: tr("web.recent_tasks"), entries: openSession ? recent.map((session) => ({
       key: session.session_id, icon: icon("clock"), label: sessionTitle(session, tr),
-      detail: rowTime(session.saved_at), run: () => openSession(session.session_id),
+      detail: rowTime(session.talked_at), run: () => openSession(session.session_id),
     })) : [] },
     { title: tr("web.panel.actions"), entries: actions },
   ];

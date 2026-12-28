@@ -85,7 +85,7 @@ describe("workspace panels", () => {
     const openSession = vi.fn();
     const newSession = vi.fn();
     const session = (id: string, goal: string, minute: number) => ({
-      session_id: id, user_goal: goal, status: "closed", active: false, saved_at: `2026-12-25T10:0${minute}:00Z`,
+      session_id: id, user_goal: goal, status: "closed", active: false, talked_at: `2026-12-25T10:0${minute}:00Z`,
     });
     render(<SearchDialog sessionId="open" projectId="p" close={() => undefined} openFile={() => undefined}
       openSession={openSession} newSession={newSession}

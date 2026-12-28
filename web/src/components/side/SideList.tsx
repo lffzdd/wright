@@ -19,7 +19,7 @@ export function SideList({ sides, onOpen, onDelete }: {
   const statusOf = (side: SideSummary) => {
     if (side.pending_interactions) return tr("web.subagent.status.waiting");
     if (isBusy(side)) return tr("web.aside.thinking");
-    const saved = Date.parse(side.saved_at);
+    const saved = Date.parse(side.talked_at);
     return Number.isNaN(saved) ? "" : shortTime(saved / 1000);
   };
   return <ActivityCard icon="chat" label={tr("web.tab.aside")} count={sides.length} running={sides.filter(isBusy).length}>
