@@ -25,6 +25,15 @@ When something is not as you want it, say so in the conversation, such as "from 
 
 Something meant for once, such as "this one in English", gets no card. Who you are and what you want from every agent belongs in memory, which takes the **Memory** block. Wright itself has no instructions, so in its conversations such wishes go into memory too.
 
+## See whether a change made it worse
+
+While you try an agent on the workbench, point at the end of an answer and choose **Keep as a test question**. The question is kept, and a page **Test questions** appears on the right. After you change the instructions, the model or the blocks, choose **Ask again**: every question is asked again with the agent as it is now, and the answers before and after stand side by side, each with the tokens it took. You decide which is better. **Take the new one** makes it the answer that later ones are compared with.
+
+- Each question is asked by itself, without the conversation before it and without attachments. Up to three are asked at a time, and an agent can have 20.
+- Test questions only read. They change no files, run no commands and use no MCP tools. What the agent wanted to do and did not is written below its answer.
+- They use as many tokens as asking in earnest. The button says about how many.
+- They stay on this computer and are not part of an exported agent.
+
 ## Use several at once
 
 A work that cannot touch your files starts at any time. It does not wait for other conversations in the same directory, and they do not wait for it. That is every work without the blocks **Change files**, **Run commands**, **Push and review** and **Subagents**, such as the ready-made one that answers questions. With **MCP** it depends on the servers: remote ones make no difference, while one that runs on this computer may change files, so the work still waits.

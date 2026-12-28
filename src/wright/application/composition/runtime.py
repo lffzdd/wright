@@ -40,6 +40,7 @@ from ...domain.model.llm.pricing import PriceBook, PriceError, parse_price_entry
 from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, Session
 from ...domain.model.session.errors import CheckpointError
+from ...domain.model.session.trial import is_check_session
 from ...domain.model.settings import (
     REASONING_EFFORTS,
     LlmSettings,
@@ -924,7 +925,8 @@ def assemble_runtime(
         selector_llm=selector_llm,
         session_repository=checkpoint_store,
         turn_recall=settings.memory.recall,
-        auto_extract=settings.memory.auto_extract,
+        # Asking the same question again is nothing to remember.
+        auto_extract=settings.memory.auto_extract and not is_check_session(session_state.session_id),
         embedding_model=settings.memory.embedding_model,
         router=router,
     )

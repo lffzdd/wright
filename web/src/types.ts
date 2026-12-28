@@ -39,6 +39,27 @@ export type Work = {
   changed: boolean;
 };
 /** What a file with a work would bring: the work, those that come with it, and ids it names that are not there. */
+/** One answer to a test question, with what the work was made of when it gave it. */
+export type CheckAnswer = {
+  text: string;
+  made: Pick<Work, "instructions" | "works" | "knowledge" | "model" | "effort"> & { blocks: string[] };
+  /** The model that answered. */
+  model: string;
+  tokens: number | null;
+  seconds: number | null;
+  /** What it wanted to do and could not: a test question only reads. */
+  refused: Array<{ tool: string; subject: string }>;
+  project: string;
+};
+
+/** A question kept for a work: the answer that counts so far, and the newest one to compare with it. */
+export type WorkCheck = {
+  id: string; prompt: string; base: CheckAnswer | null; latest: CheckAnswer | null; error: string;
+  state: "" | "waiting" | "running";
+};
+
+export type WorkChecks = { checks: WorkCheck[]; made: CheckAnswer["made"] | null; project: string };
+
 export type SharedWork = { work: Work; includes: Work[]; missing: string[] };
 export type WorkPatch = Partial<Omit<Work, "id" | "builtin" | "changed" | "instruction_tokens" | "mention_tokens">>;
 /** What a model puts together from one sentence. */

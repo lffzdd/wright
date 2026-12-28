@@ -24,6 +24,7 @@ from ...domain.model.work import (
     WorkError,
 )
 from ...domain.prompt import LASTING_RULES, RULES_ALONE
+from ...infrastructure.storage.work_checks import FileWorkChecks
 from ...infrastructure.storage.works import FileWorks, parse_shared, write_shared
 from ...infrastructure.tools.work_tools import suggest_instructions_tool
 from ...utils.token_counter import estimate_tokens, estimate_tools_tokens
@@ -134,6 +135,8 @@ class WorkSettings:
 
     def delete(self, work_id: str) -> dict[str, Any]:
         self._works.delete(work_id)
+        if all(work.id != work_id for work in self._works.all()):
+            FileWorkChecks(user_works_dir() / "checks").delete(work_id)
         return self.describe()
 
 

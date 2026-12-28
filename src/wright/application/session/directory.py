@@ -49,7 +49,7 @@ from ...domain.model.session.side import (
     is_side_session,
     main_session_id,
 )
-from ...domain.model.session.trial import is_trial_session
+from ...domain.model.session.trial import is_check_session, is_trial_session
 from ...domain.model.settings import SettingsError
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.model.workspace.worktree import ArchiveResult, WorktreeError
@@ -124,6 +124,11 @@ class SessionDirectoryError(RuntimeError):
 def _listed(session_id: str) -> bool:
     """Whether it stands in the list by itself."""
     return not is_side_session(session_id) and not is_trial_session(session_id)
+
+
+def _takes_place(session_id: str) -> bool:
+    """Side conversations and questions asked again on the workbench are short, and close no other session."""
+    return not is_side_session(session_id) and not is_check_session(session_id)
 
 
 def _already_open(session_id: str) -> SessionDirectoryError:
@@ -239,9 +244,9 @@ class SessionDirectory:
                 self._sessions.pop(key, None)
 
     def _running_here_locked(self) -> list[OpenSession | AttachedSession]:
-        """The sessions that take up capacity. One that runs elsewhere does not, nor does a side conversation."""
+        """The sessions that take up capacity. One that runs elsewhere does not, nor what is short."""
         return [
-            opened for key, opened in self._sessions.items() if not opened.attached and not is_side_session(key)
+            opened for key, opened in self._sessions.items() if not opened.attached and _takes_place(key)
         ]
 
     def _open_sides_locked(self, session_id: str) -> list[str]:
@@ -579,7 +584,7 @@ class SessionDirectory:
         """
         created_worktree = False
         context: ProjectContext | None = None
-        needs_place = attached is None and not is_side_session(session_id)
+        needs_place = attached is None and _takes_place(session_id)
         if needs_place:
             self._make_room()
         with self._lock:

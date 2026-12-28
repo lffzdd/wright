@@ -20,6 +20,7 @@ from ...domain.model.command import STOPPED_BY_USER
 from ...domain.model.session.goal import GoalError, parse_goal_command
 from ...domain.model.session.quotes import with_quotes
 from ...domain.model.session.side import is_side_session
+from ...domain.model.session.trial import is_check_session
 from ...domain.model.session.user_command import typed_command
 from ..composition.job_runner import launch_job_run, run_leaves_files_alone
 from ..composition.runtime import WrightRuntime
@@ -486,7 +487,8 @@ def _run_turn(
     first_message = len(session_state.message_records)
     turn_id = f"{session_state.session_id}:{first_message}"
     # Such work runs at the same time as whatever has the directory.
-    beside = is_side_session(session_state.session_id) or _goes_beside(rt)
+    session_id = session_state.session_id
+    beside = is_side_session(session_id) or is_check_session(session_id) or _goes_beside(rt)
     coordinator = None if beside else getattr(rt, "directory_coordinator", None)
     lease = None
     token = None

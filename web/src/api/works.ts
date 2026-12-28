@@ -1,5 +1,10 @@
-import type { SharedWork, Work, WorkDraft, WorkPatch } from "../types";
+import type { SharedWork, Work, WorkChecks, WorkDraft, WorkPatch } from "../types";
 import { json } from "./request";
+
+/** The test questions of a work, or one thing to do with them. Each answers with how they are then. */
+const checks = (work: string, projectId: string | null, action = "", init?: RequestInit) => json<WorkChecks>(
+  `/api/v1/works/${encodeURIComponent(work)}/checks${action}?project_id=${encodeURIComponent(projectId ?? "")}`, init,
+);
 
 /** The agents someone put together from blocks, as part of `api`. */
 export const worksApi = {
@@ -20,6 +25,21 @@ export const worksApi = {
   readSharedWork: (text: string) => json<SharedWork>("/api/v1/works/read", { method: "POST", body: JSON.stringify({ text }) }),
   importWork: (text: string) => json<{ works: Work[]; id: string }>(
     "/api/v1/works/import", { method: "POST", body: JSON.stringify({ text }) },
+  ),
+  workChecks: (work: string, projectId: string | null) => checks(work, projectId),
+  keepCheck: (work: string, projectId: string | null, kept: {
+    prompt: string; session_id: string; answer: string; tokens?: number;
+  }) => checks(work, projectId, "", { method: "POST", body: JSON.stringify(kept) }),
+  /** Without ids all of them. */
+  runChecks: (work: string, projectId: string | null, ids: string[] = []) => checks(work, projectId, "/run", {
+    method: "POST", body: JSON.stringify({ project_id: projectId ?? "", ids }),
+  }),
+  stopChecks: (work: string, projectId: string | null) => checks(work, projectId, "/stop", { method: "POST" }),
+  acceptCheck: (work: string, projectId: string | null, id: string) => (
+    checks(work, projectId, `/${id}/accept`, { method: "POST" })
+  ),
+  removeCheck: (work: string, projectId: string | null, id: string) => (
+    checks(work, projectId, `/${id}`, { method: "DELETE" })
   ),
   setSessionWork: (id: string, work: string) => json<Record<string, unknown>>(
     `/api/v1/sessions/${id}/work`, { method: "PUT", body: JSON.stringify({ work }) },

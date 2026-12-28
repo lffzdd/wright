@@ -6,7 +6,7 @@ import { useMessageRewrite } from "../../app/useMessageRewrite";
 import { useSessionStream } from "../../app/useSessionStream";
 import { useTurnCancel } from "../../app/useTurnCancel";
 import { DEFAULT_WORK } from "../../app/useWorks";
-import type { SessionSummary, Work } from "../../types";
+import type { SessionSummary, ViewState, Work } from "../../types";
 import type { SmallChat } from "../side/SidePanel";
 
 const NO_SESSIONS: SessionSummary[] = [];
@@ -14,7 +14,11 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const nothing = async () => NO_SESSIONS;
 
 /** The conversation on the workbench. It begins with the first message and is thrown away with the page. */
-export function useTryChat(work: Work, projectId: string | null, drafts: ReturnType<typeof useDrafts>) {
+export function useTryChat(
+  work: Work, projectId: string | null, drafts: ReturnType<typeof useDrafts>,
+  /** Offers to keep the question of a reply. */
+  keep?: (replyId: string, state: ViewState) => void,
+) {
   const { updateDraft, resetDraft } = drafts;
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -79,8 +83,9 @@ export function useTryChat(work: Work, projectId: string | null, drafts: ReturnT
   const rewrite = useMessageRewrite({
     state, ensureLive: async (id) => id, onRewound: () => setSent((count) => count + 1), fail,
   });
+  const messageActions = state ? { ...rewrite, keep: keep && ((id: string) => keep(id, state)) } : undefined;
   const chat: SmallChat = {
-    state, error, sent, preview: false, messageActions: state ? rewrite : undefined, updateDraft, cancelTurn, fail,
+    state, error, sent, preview: false, messageActions, updateDraft, cancelTurn, fail,
     draft: drafts.draftFor(sessionId ?? owner), respond: stream.respondToInteraction, cancelQueued: stream.cancelQueued,
     submit,
   };

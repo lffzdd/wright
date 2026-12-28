@@ -1,10 +1,14 @@
 import { ArrowCounterClockwise } from "@phosphor-icons/react";
+import { useState } from "react";
 import type { useDrafts } from "../../app/useDrafts";
 import { useT } from "../../i18n";
 import type { Work } from "../../types";
 import { Composer } from "../composer/Composer";
 import type { SideSettings } from "../side/sideContext";
+import { SegmentedControl } from "../ui/SegmentedControl";
 import { SmallConversation } from "../side/SidePanel";
+import { ChecksView } from "./ChecksView";
+import { useWorkChecks } from "./useWorkChecks";
 import { WorkIcon } from "./WorkIcon";
 import { useTryChat } from "./useTryChat";
 
@@ -15,14 +19,22 @@ export function TryPane({ work, drafts, settings, model }: {
   model: string;
 }) {
   const tr = useT();
-  const { chat, owner, started, restart } = useTryChat(work, settings.projectId, drafts);
+  const [shown, setShown] = useState<"talk" | "checks">("talk");
+  const checks = useWorkChecks(work, settings.projectId);
+  const { chat, owner, started, restart } = useTryChat(work, settings.projectId, drafts, checks.keep);
+  const count = checks.view?.checks.length ?? 0;
+  const asking = shown === "checks" && count > 0;
   const ask = (text: string) => { chat.submit(crypto.randomUUID(), text, []).catch(chat.fail); };
   return <section className="work-try" aria-label={tr("web.work.try")}>
-    <header><h2>{tr("web.work.try")}</h2>
-      {started && <button type="button" className="text-button" onClick={restart}>
+    <header>{count > 0 ? <SegmentedControl value={asking ? "checks" : "talk"} ariaLabel={tr("web.work.try")} onChange={setShown}
+      options={[
+        { value: "talk", label: tr("web.work.try") }, { value: "checks", label: tr("web.check.tab", { count }) },
+      ]} /> : <h2>{tr("web.work.try")}</h2>}
+      {!asking && started && <button type="button" className="text-button" onClick={restart}>
         <ArrowCounterClockwise size={13} />{tr("web.work.try_again")}</button>}
     </header>
-    {chat.state
+    {asking && checks.view && <ChecksView checks={checks} view={checks.view} work={work} />}
+    {!asking && (chat.state
       ? <SmallConversation chat={chat} state={chat.state} settings={settings} placeholder={tr("web.work.try_placeholder")} />
       : <div className="aside-chat conversation">
         <div className="work-try-empty">
@@ -38,6 +50,7 @@ export function TryPane({ work, drafts, settings, model }: {
             cancel={async () => undefined} running={started} models={settings.models} currentModel={model}
             modelOverview={settings.modelOverview} placeholder={tr("web.work.try_placeholder")} />
         </div></div>
-      </div>}
+      </div>)}
+    {!asking && checks.error && <p className="form-error" role="alert">{checks.error}</p>}
   </section>;
 }

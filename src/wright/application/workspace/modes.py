@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...domain.model.session.authorization import InteractionMode
+from ...domain.model.session.trial import is_check_session
 from ...domain.policy.permission.limits import ASK_OPERATIONS, PLAN_OPERATIONS
 
 ASK_TOOLS = frozenset({
@@ -44,6 +45,8 @@ PLAN_TOOLS = ASK_TOOLS | frozenset({
     "update_plan",
 })
 
+# A question asked again on the workbench: what only reads, as a work would use it in earnest.
+CHECK_TOOLS = ASK_TOOLS | frozenset({"load_skill"})
 
 
 def interaction_mode_of(session: object | None) -> InteractionMode:
@@ -75,10 +78,16 @@ def ceiling_for(session: object | None) -> InteractionMode:
     return "agent"
 
 
+def _checking(session: object | None) -> bool:
+    return is_check_session(str(getattr(session, "session_id", "")))
+
+
 def tool_visible(name: str, session: object | None) -> bool:
     ceiling = ceiling_for(session)
     if ceiling == "agent":
         return True
+    if _checking(session):
+        return name in CHECK_TOOLS
     if ceiling == "ask":
         return name in ASK_TOOLS
     return name in PLAN_TOOLS
@@ -107,7 +116,8 @@ _MODE_ADVICE = {
 def mode_notice(session: object | None) -> str | None:
     """Request-tail notice while a restricted mode is active."""
     ceiling = ceiling_for(session)
-    if ceiling == "agent":
+    if ceiling == "agent" or _checking(session):
+        # A check shows how the work answers in earnest, so the model learns of the limit only where it meets it.
         return None
     return (
         f"<interaction-mode>{ceiling}. {_MODE_SUMMARY[ceiling]} {_MODE_ADVICE[ceiling]}</interaction-mode>"
@@ -123,6 +133,11 @@ def mode_blocked_message(name: str, session: object | None) -> str:
     ceiling = ceiling_for(session)
     if ceiling == "agent":
         return f"{name} is not allowed in this mode"
+    if _checking(session):
+        return (
+            f"{name} was not run: this is a test question, in which nothing may be changed. Do not try it another way. "
+            "Finish your answer, and say in one short sentence what you would have done here."
+        )
     otherwise = "leave it as a step of the plan" if ceiling == "plan" else "ask the user to switch to agent mode"
     return (
         f"{name} is not available in {ceiling} mode. {_MODE_SUMMARY[ceiling]} "

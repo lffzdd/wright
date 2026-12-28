@@ -543,6 +543,10 @@ class RuntimeManager:
                 directories[registered_id] = found
             return found
 
+    def sessions_of(self, registered_id: str) -> SessionDirectory:
+        """The sessions of a project; of the one the page has open without an id."""
+        return self._directory_for(registered_id) if registered_id else self._ui_directory()
+
     def _ui_directory(self) -> SessionDirectory:
         selected = self.workspaces().get("selected_project_id")
         if isinstance(selected, str) and selected:

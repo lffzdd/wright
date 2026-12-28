@@ -135,3 +135,25 @@
   .work-build { flex: none; overflow: visible; }
   .work-try { flex: none; height: 70vh; border-top: 1px solid var(--border); border-left: 0; }
 }
+
+/* ── test questions: the answers before and after a change ── */
+/* Two answers need the room; a narrow page has them below each other. */
+.work-try:has(> .checks) { flex-basis: 50%; }
+.work-build:has(+ .work-try > .checks) { flex-basis: 50%; }
+.checks { container: checks / inline-size; flex: 1; min-height: 0; padding: 4px 16px 24px; overflow: auto; }
+.checks-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.checks > ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.check-card { padding: 12px 14px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev); }
+.check-card > header { display: flex; align-items: flex-start; gap: 8px; }
+.check-card > header > p { flex: 1; min-width: 0; margin: 3px 0 0; font-weight: 500; overflow-wrap: anywhere; }
+.check-card > header > :is(.hint, .text-button) { flex: none; margin-top: 4px; }
+.check-changes { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.checks > .check-changes { margin: 0 0 12px; }
+.check-answers { display: grid; gap: 10px; margin-top: 10px; }
+.check-answers > section { min-width: 0; padding: 8px 12px 10px; border-radius: 8px; background: var(--bg-hover); }
+.check-answers h3 { display: flex; justify-content: space-between; margin: 0 0 4px; color: var(--text-2); font-size: var(--text-sm); font-weight: 500; }
+.check-text { max-height: 320px; overflow: auto; font-size: var(--text-md); }
+.check-text :is(p, ul, ol):first-child { margin-top: 0; }
+.check-text :is(p, ul, ol):last-child { margin-bottom: 0; }
+.check-answers .hint { margin: 6px 0 0; }
+@container checks (min-width: 440px) { .check-answers.two { grid-template-columns: 1fr 1fr; } }
