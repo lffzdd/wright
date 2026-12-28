@@ -29,6 +29,11 @@ export type SubagentInfo = {
   error_params?: Record<string, string>;
   /** The final answer: kept with the session, so saved sessions have it too. */
   result: string;
+  /** How often it was started: it can go on after it has ended. */
+  rounds: number;
+  /** Its own directory while it holds changes that are not merged; "" otherwise. */
+  worktree: string;
+  changed_files: string[];
   /** Text the child streamed in this view. */
   content: string;
   tools: ToolState[];
@@ -62,6 +67,7 @@ export function subagentIndex(
       total_tokens: numberOr(item.total_tokens, null), error: item.error ?? "", result: item.result ?? "",
       error_code: item.error_code ?? "", error_params: item.error_params ?? {},
       prompt_tokens: numberOr(item.prompt_tokens, null), cache_read_tokens: numberOr(item.cache_read_tokens, null),
+      rounds: item.rounds ?? 1, worktree: item.worktree ?? "", changed_files: item.changed_files ?? [],
       content: "", tools: [], live: false,
     });
   }
@@ -85,7 +91,8 @@ function mergeLive(base: SubagentInfo | undefined, agent: AgentView): SubagentIn
     steps: numberOr(agent.steps, base?.steps ?? null),
     step_budget: numberOr(agent.step_budget, base?.step_budget ?? null),
     started_at: numberOr(agent.started_at, base?.started_at ?? null),
-    ended_at: numberOr(agent.ended_at, base?.ended_at ?? null),
+    // One that goes on has an earlier end in its summary.
+    ended_at: agent.status === "running" ? null : numberOr(agent.ended_at, base?.ended_at ?? null),
     total_tokens: numberOr(agent.total_tokens, base?.total_tokens ?? null),
     prompt_tokens: numberOr(agent.prompt_tokens, base?.prompt_tokens ?? null),
     cache_read_tokens: numberOr(agent.cache_read_tokens, base?.cache_read_tokens ?? null),
@@ -94,6 +101,9 @@ function mergeLive(base: SubagentInfo | undefined, agent: AgentView): SubagentIn
     error_code: agent.error_code || base?.error_code || "",
     error_params: agent.error_code ? agent.error_params : base?.error_params,
     result: agent.result || base?.result || "",
+    rounds: agent.rounds ?? base?.rounds ?? 1,
+    worktree: agent.worktree ?? base?.worktree ?? "",
+    changed_files: agent.changed_files ?? base?.changed_files ?? [],
     content: agent.content || "",
     tools: agent.tools ?? [],
     notes: agent.notes,

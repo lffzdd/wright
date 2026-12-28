@@ -30,7 +30,7 @@ uv tool install git+https://github.com/lffzdd/wright
 
 界面语言跟随系统，用 `/language en` 或 `/language zh-CN` 更改。
 
-输入 `/` 查看命令，输入 `@` 引用文件，用 `/help` 查看按键。`Esc` 或 `Ctrl+X` 停止当前回合。`Ctrl+C` 清空输入或停止回合，连按两次退出。回合进行中发送的消息会排队，`/cancel` 列出它们和编号，`/cancel 2` 移除 2 号。`/tasks` 列出在后台运行的命令和子 Agent，`/tasks stop 1` 停止 1 号。
+输入 `/` 查看命令，输入 `@` 引用文件，用 `/help` 查看按键。`Esc` 或 `Ctrl+X` 停止当前回合。`Ctrl+C` 清空输入或停止回合，连按两次退出。回合进行中发送的消息会排队，`/cancel` 列出它们和编号，`/cancel 2` 移除 2 号。`/tasks` 列出在后台运行的命令和子 Agent，`/tasks stop 1` 停止 1 号，`/tasks tell 1 顺便看看测试` 给 1 号子 Agent 追加要求。
 
 要给 Wright 看截图，复制后按 `Ctrl+V`（Windows 上用 `Alt+V`），或者把图片文件拖进终端。消息里会出现 `[Image #1]`，删掉它就不发送这张图。通过 SSH 使用时读不到你的剪贴板，请把图片存到那台电脑上，再用 `/attach 路径`。
 

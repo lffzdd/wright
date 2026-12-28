@@ -17,6 +17,7 @@ from ...application.session_runtime.events import (
     notice_display,
 )
 from ...application.workspace.references import shown_words
+from ...core.logger import get_logger
 from ...domain.model.tool import ToolCall, ToolResult
 from ..i18n import failure_text, format_issues, present, queue_text, t
 from .activity import wake_text
@@ -24,6 +25,8 @@ from .agents import AgentProgress
 from .contracts import TURN_FAILED, Renderer, is_own_command
 from .goal import goal_change
 from .tool import call_line
+
+logger = get_logger(__name__)
 
 
 class RendererEventSubscriber:
@@ -56,8 +59,13 @@ class RendererEventSubscriber:
 
     def __call__(self, event: UiEventEnvelope) -> None:
         with self._gate:
-            if not self._stopped:
+            if self._stopped:
+                return
+            try:
                 self._project(event)
+            except OSError:
+                # A window that was closed takes nothing any more. That must not end the turn it showed.
+                logger.debug("an event could not be drawn", exc_info=True)
 
     def _project(self, event: UiEventEnvelope) -> None:
         payload = event.payload
@@ -156,7 +164,8 @@ class RendererEventSubscriber:
         elif event.type == "system.checkpoint_error":
             self.renderer.on_checkpoint_error(str(payload.get("error", "")))
         elif event.type == "task.updated":
-            self.renderer.on_agent_event(self._agents.reported(payload))
+            if not self._agents.merged(payload):
+                self.renderer.on_agent_event(self._agents.reported(payload))
         elif event.type == "session.status_changed":
             if model_turn_started(payload):
                 self.renderer.on_turn_begin()
@@ -231,7 +240,8 @@ class RendererEventSubscriber:
                 t("agent.child.verification", prefix=prefix, detail=format_issues(payload.get("issues")))
             )
         elif event.type == "task.updated":
-            self.renderer.on_agent_event(self._agents.reported(payload))
+            if not self._agents.merged(payload):
+                self.renderer.on_agent_event(self._agents.reported(payload))
 
     def _render_history(self, payload: dict[str, Any]) -> None:
         render = getattr(self.renderer, "render_session_history", None)

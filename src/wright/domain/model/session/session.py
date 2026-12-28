@@ -42,6 +42,7 @@ from .records import (
     VerificationRecord,
 )
 from .run import TERMINAL_RUN_STATUSES, RunRecord, RunStatus, new_run_id
+from .transcript import DelegatedTranscript
 from .user_text import request_title, user_words
 
 # Label every interactive session starts with until the user names it.
@@ -100,6 +101,8 @@ class Session:
     # Whose record of file changes a subagent writes to: the root session, and
     # the call there that started this branch of subagents. None for a root.
     changes_owner: tuple[str, str] | None = None
+    # False for a subagent in a directory of its own: its changes are recorded when they are merged.
+    records_changes: bool = True
     # Durable commit markers make a completed user turn idempotent across
     # crashes.  Status is presentation state; this ledger is the replay guard.
     committed_turn_ids: list[str] = field(default_factory=list)
@@ -227,6 +230,19 @@ class Session:
         self.base_commit = context.base_commit
         self.base_branch = context.base_branch
         self.branch_name = context.branch_name
+
+    def take_up(self, transcript: DelegatedTranscript) -> None:
+        """Go on from what an earlier session of the same work holds. Only for one that is still empty."""
+        if self.message_records:
+            raise ValueError("a session with messages cannot take up another")
+        self.message_records = deepcopy(transcript.message_records)
+        self.tool_executions = dict(transcript.tool_executions)
+        self.turns = list(transcript.turns)
+        self.step_count = max((turn.step for turn in self.turns), default=0)
+        self.message_id_counter = max((int(record.id.rpartition("_")[2]) for record in self.message_records), default=0)
+        self.context_tokens = sum(estimate_message_tokens(for_model(record.message)) for record in self.message_records)
+        cwd = Path(transcript.cwd) if transcript.cwd else self.workspace_dir
+        self.set_cwd(cwd if cwd.is_dir() else self.workspace_dir)
 
     def register_command(self, record: CommandRecord) -> None:
         """Store command metadata. The command runtime owns process handles."""

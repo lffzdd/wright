@@ -1,8 +1,9 @@
-"""Messages the user sends while a turn runs.
+"""Messages that reach an agent while it works.
 
-The session service owns the queue. Between model requests, after a batch of
-tool results is recorded, the root agent takes the queued text messages and
-adds them to this turn's context, so the next request already sees them.
+The session service owns the queue of the user's messages to the root agent, the
+control plane that of a subagent. Between model requests, after a batch of tool
+results is recorded, the agent takes the queued text messages and adds them to
+this turn's context, so the next request already sees them.
 """
 
 from __future__ import annotations
@@ -33,8 +34,8 @@ def deliver_interjections(
     run_events: AgentRunEvents,
     checkpoint: Callable[[], None],
 ) -> int:
-    """Add waiting user messages to the running root turn. Returns how many."""
-    if inbox is None or session.agent_task_id is not None:
+    """Add waiting messages to the running turn. Returns how many."""
+    if inbox is None:
         return 0
     try:
         items = inbox.take_interjections()
@@ -50,7 +51,10 @@ def deliver_interjections(
         prompt = str(item.get("prompt", ""))
         quotes = list(item.get("quotes") or [])
         quoted = {"quotes": quotes} if quotes else {}
-        decision = run_events.emit("user_prompt_submit", {"prompt": prompt, "attachments": [], **quoted})
+        # Hooks see what the user tells the main agent; a subagent's task does not pass them either.
+        decision = run_events.emit(
+            "user_prompt_submit", {"prompt": prompt, "attachments": [], **quoted},
+        ) if session.agent_task_id is None else None
         if decision is not None and decision.decision == "deny":
             inbox.interjection_rejected(
                 command_id, decision.reason or "A lifecycle hook rejected the message",

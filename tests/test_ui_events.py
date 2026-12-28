@@ -1,3 +1,4 @@
+import errno
 import threading
 import time
 
@@ -219,3 +220,30 @@ def test_terminal_transcript_notes_a_message_delivered_mid_turn(monkeypatch):
     publisher.publish("turn.interjected", {"command_id": "c2", "prompt": "skip B\nand do C", "message_index": 4})
 
     assert notices == ["Delivered to the running turn: skip B and do C"]
+
+
+def test_a_terminal_that_is_gone_does_not_stop_the_work():
+    """Closed while something is drawn, it refuses the rest. The turn goes on for whoever comes back."""
+    class Gone:
+        def on_content_delta(self, _piece):
+            raise OSError(errno.EIO, "Input/output error")
+
+    publisher = EventPublisher(project_id="p", session_id="s")
+    publisher.add_listener(RendererEventSubscriber(Gone()))
+    heard = []
+    publisher.add_listener(heard.append)
+
+    publisher.publish("content.delta", {"piece": "half"})
+
+    assert [event.type for event in heard] == ["content.delta"]
+
+
+def test_a_merge_does_not_say_again_that_the_subagent_ended():
+    drawn = []
+    sink = type("Sink", (), {"on_agent_event": lambda self, event: drawn.append((event["status"], event["rounds"]))})()
+    publisher = EventPublisher(project_id="p", session_id="s")
+    publisher.add_listener(RendererEventSubscriber(sink))
+    report = {"type": "agent_task", "task_id": "a1", "status": "completed", "rounds": 1, "worktree": "/w"}
+    for changes in ({}, {"worktree": ""}, {"status": "running", "rounds": 2}, {"rounds": 2}):
+        publisher.publish("task.updated", {**report, **changes})
+    assert drawn == [("completed", 1), ("running", 2), ("completed", 2)]

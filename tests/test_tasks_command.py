@@ -104,6 +104,27 @@ def test_a_number_that_is_not_there_stops_nothing():
     assert service.stopped == ("a1",)
 
 
+def test_a_running_subagent_is_told_more():
+    class Service:
+        told = ()
+
+        def background_tasks(self):
+            row = {"started_at": None, "ports": []}
+            return [{"number": 1, "kind": "command", "id": "c1", "name": "sleep 60", **row},
+                    {"number": 2, "kind": "agent", "id": "a1", "name": "Map the routes", **row}]
+
+        def message_subagent(self, task_id, text):
+            self.told = (*self.told, (task_id, text))
+
+    service = Service()
+    assert "/tasks tell NUMBER" in _run(service, "/tasks")[1]
+    assert "Map the routes" in _run(service, "/tasks tell 2 look at  the tests")[1]
+    assert service.told == (("a1", "look at  the tests"),)
+    for line in ("/tasks tell 1 hi", "/tasks tell 2", "/tasks tell 9 hi"):
+        with pytest.raises(ValueError, match="/tasks tell NUMBER"):
+            _run(service, line)
+
+
 def test_ports_are_shown_as_addresses():
     set_locale("en")
     task = {"number": 1, "kind": "command", "id": "c", "name": "npm run dev", "started_at": time.time() - 65, "ports": [5173]}

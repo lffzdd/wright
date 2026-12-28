@@ -132,7 +132,7 @@ running ──成功──→ completed
 ## 后台 Agent
 
 - Root 可以在 `spawn_agent` 中设置 `run_in_background=true`，调用会立即返回
-  `agent_task_id`，不占住当前 ReAct 轮。这个 id 标识一次委派，不是可复用的 Agent 实例。
+  `agent_task_id`，不占住当前 ReAct 轮。这个 id 标识一次委派，它结束后接着做时仍是同一个 id。
 - 后台 worker 只运行隔离的子 Session；只有 REPL 主线程能重新调用 root
   `Agent.run`，因此不会并发改写 root transcript。
 - 任务进入终态后，worker 只投递内部 `TASK_DONE`；REPL 主线程通过 `TaskService`
@@ -142,6 +142,38 @@ running ──成功──→ completed
 - 若 root 收口时仍有后台 Agent，Episodic/Semantic Memory 会延迟到当前 turn 的最后一个
   后台任务完成并被吸收后再写入，避免把 `running` 状态固化成永久 episode。
 - 主会话退出时会向所有在途任务传播取消，等待短暂宽限期后关闭 executor。
+
+## 追加要求
+
+`message_agent`（主 Agent）和 `SessionService.message_subagent`（用户，`POST /sessions/{id}/agents/{task_id}/message`、
+网页详情底部、`/tasks tell`）走同一段代码 `application/agent/subagent.py`，只对主 Agent 直接派出的子 Agent 有效。
+
+- 正在运行：消息放进控制面的收件箱，子 Agent 在两步之间读取。它写完回答后再取一次，取空的同时停止接收
+  （`take_messages(last=True)`），所以消息要么被读到，要么走“已经结束”这条路，不会丢在中间。
+- 已经结束（包括失败、取消、用完步数）：`AgentControlPlane.reopen_task` 重新打开同一个任务，`rounds` 加一，新的子会话从保留的
+  `DelegatedTranscript` 接着跑，先补上被打断的工具调用。步数和 token 只算进当前 user turn 的预算，早先的记在
+  `earlier_steps` / `earlier_tokens`。记录随会话保存，重启后也能接着做；只保留最近 `TRANSCRIPTS_KEPT` 个。
+- 自定义子 Agent 按原来的定义重新取工具和模型，定义已不在就报错，不换成普通子 Agent。模型变了时去掉消息里的 `provider_state`。
+- 用户直接追加的内容记在 `user_messages`，结束通知里带给主 Agent。通知按 `round` 去重，每次结束都会通知。
+- 在主 Agent 的回合之外接着做时，用 `DirectoryExecutionCoordinator.join` 和本会话共用目录，其他会话占用时等待。
+- 起步和接着做是同一个 `ChildRun`（`child_run.py`）。
+
+## 独立目录
+
+`spawn_agent(isolation="worktree")` 只在 Git 项目里可用。`domain/gateway/agent_worktrees.py` 是接口，实现在
+`infrastructure/workspace/agent_worktrees.py`。
+
+- 起点是当时目录里的全部内容（没提交的也算，忽略的不算），存成一个只有子 Agent 分支才有的提交，主目录的暂存区不变。
+  目录在 `~/.wright/worktrees/<项目>/<会话>-<任务>`，分支 `wright/<会话>-<任务>`；`.worktreeinclude` 和用户批准过的准备命令
+  与会话 worktree 相同。
+- 子 Agent 的会话不记改动（`Session.records_changes`），也不占用主目录。结束时记下改了哪些文件；没有改动就删除目录。
+- 合并（`merge_agent`，或 `POST /sessions/{id}/agents/{task_id}/merge`）逐个文件比较三份内容：起点、子 Agent 的、主目录现在的。
+  只有子 Agent 改过的直接采用，两边都改过的用 `git merge-file`。结果作为本次调用的改动记进会话，可以回退；不暂存、不提交。
+- 有冲突时，界面上的合并不改任何文件，只返回冲突列表。`merge_agent` 在文件里写入两个版本的标记，并告诉模型先解决；删除与修改冲突、
+  二进制文件保留主目录的版本，子 Agent 的版本留在分支上。
+- 写入前再核对一次主目录，期间有人改了同样的文件就放弃，什么都不写。
+- 临时索引必须保留原索引的修改时间，否则 Git 会把刚好同一时刻、大小不变的修改当成没有修改。
+- 删除会话时收回目录；没合并的改动提交到它的分支上保留。
 
 ## 谁拿到哪些工具
 

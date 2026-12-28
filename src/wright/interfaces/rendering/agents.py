@@ -25,6 +25,11 @@ class AgentProgress:
         self._latest[task_id] = event
         return event
 
+    def merged(self, payload: Mapping[str, Any]) -> bool:
+        """Whether this only says that its changes came in, after its end was shown."""
+        known = self._latest.get(str(payload.get("task_id") or ""), {})
+        return known.get("status") in ENDED and all(payload.get(key) == known.get(key) for key in ("status", "rounds"))
+
     def calls(self, task_id: str, doing: str) -> dict[str, Any] | None:
         """The agent's entry with the call it just began; None for an agent that was never reported."""
         known = self._latest.get(task_id)

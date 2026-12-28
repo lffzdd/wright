@@ -25,6 +25,7 @@ from ...infrastructure.persistence.session.repository import FileSessionReposito
 from ...infrastructure.storage.artifacts import ArtifactStore
 from ...infrastructure.storage.attachments import AttachmentStore
 from ...infrastructure.storage.skills import FileSkillStore
+from ...infrastructure.workspace.agent_worktrees import GitAgentWorktrees
 from ...infrastructure.workspace.worktrees import WorktreeManager
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..workspace.documents import delete_documents
@@ -86,6 +87,18 @@ def project_worktrees(project_root: Path) -> WorktreeManager:
 
 def worktree_setup(project_root: Path) -> WorktreeSetup:
     return WorktreeSetup(project_root)
+
+
+def agent_worktrees(project_root: Path) -> GitAgentWorktrees | None:
+    """Makes directories of their own for subagents, in a Git project."""
+    if not WorktreeManager(project_root).is_git:
+        return None
+
+    def setup() -> tuple[str, str]:
+        found = WorktreeSetup(project_root)
+        return found.command, found.status
+
+    return GitAgentWorktrees(project_root, setup)
 
 
 def skill_store() -> ISkillStore:

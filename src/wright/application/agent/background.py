@@ -66,7 +66,9 @@ class AgentBackgroundRuntime:
                     self.event_queue.put((event_name, payload))
             finally:
                 with self._lock:
-                    self._futures.pop(task_id, None)
+                    # The agent may have been told to go on already, in a worker of its own.
+                    if self._futures.get(task_id) is completed:
+                        del self._futures[task_id]
 
         future.add_done_callback(done)
 

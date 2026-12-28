@@ -56,7 +56,7 @@ _CATEGORIES: tuple[tuple[str, str], ...] = (
 )
 # Categories whose items are also summed per tool name.
 _BY_TOOL = frozenset({"tool_calls", "tool_output", "mcp_output", "subagent_output"})
-_SUBAGENT_TOOLS = frozenset({"spawn_agent", "wait_agent", "get_agent", "get_agent_tree", "cancel_agent"})
+_SUBAGENT_TOOLS = frozenset({"spawn_agent", "wait_agent", "get_agent", "get_agent_tree", "cancel_agent", "message_agent", "merge_agent"})
 # Same flat charge per image as ``estimate_message_tokens``.
 _IMAGE_TOKENS = 1024
 # Requests kept for the Context tab's trend line.

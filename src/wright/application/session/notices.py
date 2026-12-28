@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from ...domain.model.agent import AgentControlError
 from ...domain.model.session import BACKGROUND_NOTICE_SOURCE, Session
 from ...domain.model.tool_names import SHELL
 from ..execution.agent_operations import agent_completion_notice
@@ -32,6 +33,7 @@ def end_already_read(session: Session, identifier: str) -> bool:
     Read from the history, not from a flag: a wait that was cancelled, or a
     result that a rewind removed, never reached the model.
     """
+    round_ = _round_of(session, identifier)
     for record in reversed(session.message_records):
         content = record.message.get("content")
         noticed = record.source in {WAKE_SOURCE, BACKGROUND_NOTICE_SOURCE}
@@ -46,9 +48,18 @@ def end_already_read(session: Session, identifier: str) -> bool:
             isinstance(data, dict)
             and (noticed or data.get("terminal") is True)
             and identifier in (data.get("command_id"), data.get("agent_task_id"))
+            # An agent that went on after it had ended ends once more.
+            and (data.get("round") or 1) >= round_
         ):
             return True
     return False
+
+
+def _round_of(session: Session, identifier: str) -> int:
+    try:
+        return session.control_plane.get(identifier).rounds
+    except (AgentControlError, AttributeError):
+        return 1
 
 
 def _background_commands(session: Session) -> dict[str, str]:

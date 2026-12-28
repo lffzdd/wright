@@ -105,7 +105,7 @@ class CliInputController:
         self.finished.set()
         self.interrupt_main_prompt()
 
-    def _terminal_lost(self) -> bool:
+    def terminal_lost(self) -> bool:
         """Also just before anybody said so: the input ends first."""
         if self._home is not None and self._home.lost:
             self.leaving = True
@@ -243,7 +243,7 @@ class CliInputController:
                 result = "deny"
         except Exception:  # 必须结束这次请求，否则 Agent 线程会挂
             result = None if request.kind == "ask_user" else "deny"
-        if self._terminal_lost():
+        if self.terminal_lost():
             return  # the end of the terminal is no answer
         respond = getattr(self._service, "respond_interaction", None)
         if not callable(respond):
@@ -552,7 +552,7 @@ class CliInputController:
                         self.fulfill(request)
                         continue
                 value = self._take_first() if self._first is not None else self.read_main_input(queueing=self._working)
-                if self._terminal_lost():
+                if self.terminal_lost():
                     return
                 if value is PROMPT_INTERRUPTED:
                     continue

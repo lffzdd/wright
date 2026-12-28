@@ -30,7 +30,7 @@ If you later ask Wright to run tests, check the command and directory before app
 
 The interface follows the language of your system. `/language en` or `/language zh-CN` changes it.
 
-Type `/` for the commands, `@` to include a file and `/help` for the keys. `esc` or `ctrl+x` stops the current turn. `ctrl+c` clears the message or stops the turn, and pressing it twice quits. Messages you send during a turn wait in a queue. `/cancel` lists them with a number, and `/cancel 2` removes number 2. `/tasks` lists the commands and subagents running in the background, and `/tasks stop 1` stops number 1.
+Type `/` for the commands, `@` to include a file and `/help` for the keys. `esc` or `ctrl+x` stops the current turn. `ctrl+c` clears the message or stops the turn, and pressing it twice quits. Messages you send during a turn wait in a queue. `/cancel` lists them with a number, and `/cancel 2` removes number 2. `/tasks` lists the commands and subagents running in the background, and `/tasks stop 1` stops number 1. `/tasks tell 1 also check the tests` tells subagent number 1 more.
 
 To show Wright a screenshot, copy it and press `ctrl+v` (`alt+v` on Windows), or drop image files into the terminal. `[Image #1]` appears in your message; delete it to leave the image out. Over SSH the clipboard is out of reach, so save the image on that computer and use `/attach PATH`.
 

@@ -647,7 +647,8 @@ it("names the subagent that asks, falling back to its id", () => {
     choices: [{ id: "allow_once", label: "Once", scope: "", persistence: "" }] };
   const index = new Map([["task-1", { task_id: "task-1", parent_id: "", tool_call_id: "c", depth: 1, status: "running",
     task: "Run the backend tests", title: "", steps: 0, step_budget: 20, started_at: null, ended_at: null, total_tokens: 0, cost_usd: null,
-    prompt_tokens: null, cache_read_tokens: null, error: "", result: "", content: "", tools: [], live: true }]]);
+    prompt_tokens: null, cache_read_tokens: null, error: "", result: "",
+    rounds: 1, worktree: "", changed_files: [], content: "", tools: [], live: true }]]);
   const { unmount } = render(<SubagentContext.Provider value={{ index, scope: null }}>
     <InteractionCard sessionId="s" interaction={ask} respond={vi.fn()} />
   </SubagentContext.Provider>);

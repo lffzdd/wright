@@ -438,3 +438,21 @@ def test_the_console_ends_or_goes_back_after_switching(terminal, directory, monk
         terminal.lines.put("/close")
     main.join(8)
     assert not main.is_alive()
+
+
+def test_the_console_goes_on_without_its_window_when_reading_from_it_fails_first(terminal, monkeypatch):
+    first = terminal.opened
+    controller = terminal.controller
+    repl = Repl(first.runtime, prompter=terminal, renderer=terminal.renderer, service=first.service)
+    monkeypatch.setattr("wright.interfaces.cli.repl.CliInputController", lambda **_kwargs: controller)
+    # The reading thread died, and nobody has said yet that the window is gone; only the system knows.
+    monkeypatch.setattr(controller, "start", controller.finished.set)
+    monkeypatch.setattr(controller, "_home", type("Home", (), {"lost": True})())
+    first.runtime.agent_idle.clear()
+
+    main = threading.Thread(target=repl.run, daemon=True)
+    main.start()
+    main.join(8)
+
+    assert not main.is_alive()  # it does not wait here for the work, which goes on
+    assert repl.leaves_work and not first.service.closed

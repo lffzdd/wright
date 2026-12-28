@@ -20,9 +20,12 @@ import { usePinnedScroll } from "../timeline/usePinnedScroll";
 import { useSubagentTimeline } from "../timeline/useSubagentTimeline";
 import { useNow } from "../ui/useNow";
 import { RequestHistoryDialog } from "./RequestHistoryDialog";
+import { SubagentChanges, SubagentMessage } from "./SubagentActions";
 
 type StepsProps = {
   agent: SubagentInfo; items: TimelineItem[] | null; failed: boolean; onOpen: (taskId: string) => void;
+  /** Just told, and not in its record yet. */
+  told: string[];
 };
 
 /** What supports the answer, in a grey block that opens on a click. `preview` shows while it is folded. */
@@ -100,7 +103,7 @@ function MoreBlock({ agent, sessionId, requestIds }: {
 }
 
 /** Everything about one subagent in the order it happened: its task, its steps, its answer; the rest is folded. */
-export function SubagentDetail({ state, agent, index, onOpen, back, onShow }: {
+export function SubagentDetail({ state, agent, index, onOpen, back, onShow, onAsk }: {
   state: ViewState;
   agent: SubagentInfo;
   index: Map<string, SubagentInfo>;
@@ -110,10 +113,16 @@ export function SubagentDetail({ state, agent, index, onOpen, back, onShow }: {
   back?: { label: string; onClick: () => void };
   /** Scrolls the conversation to a subagent's row. */
   onShow?: (callId: string, agentTaskId: string) => void;
+  /** Puts a request into the composer. */
+  onAsk?: (text: string) => void;
 }) {
   const tr = useT();
-  const { data, failed } = useSubagentTimeline(agent, true);
+  const [sent, setSent] = useState<string[]>([]);
+  // It reads what it is told between two steps, so its record has it once it went on.
+  const { data, failed } = useSubagentTimeline(agent, true, sent.length ? agent.steps ?? 0 : 0);
   const { session_id: sessionId, active } = state.session;
+  const recorded = (data?.items ?? []).filter((item) => item.kind === "text" && item.role === "user");
+  const told = sent.filter((text) => !recorded.some((item) => item.text?.includes(text)));
   const parent = index.get(agent.parent_id);
   const card = subagentCard(index, agent);
   const answer = subagentAnswer(agent);
@@ -145,20 +154,25 @@ export function SubagentDetail({ state, agent, index, onOpen, back, onShow }: {
       {reason && <p className="subagent-reason">{reason}</p>}
     </header>
     {agent.task && <TaskBlock task={agent.task} />}
-    <StepsBlock agent={agent} items={data?.items ?? null} failed={failed} onOpen={onOpen} />
+    <StepsBlock agent={agent} items={data?.items ?? null} failed={failed} onOpen={onOpen} told={told} />
     {answer && <section className="subagent-answer-section">
       <h4>{tr("web.subagent.answer")}</h4>
       <div className="subagent-answer markdown-body"><MarkdownContent content={answer} /></div>
     </section>}
+    <SubagentChanges agent={agent} sessionId={sessionId} onAsk={onAsk}
+      canMerge={Boolean(active) && agent.status !== "running"} />
     <MoreBlock agent={agent} sessionId={sessionId} requestIds={active ? data?.requests ?? [] : []} />
+    {active && !agent.parent_id && <SubagentMessage agent={agent} sessionId={sessionId}
+      onSent={(text) => setSent((before) => [...before, text])} />}
   </div>;
 }
 
 /** The details of `taskId`, or `children` (the overview) when none is open or it is gone. */
-export function SubagentPanel({ state, taskId, onOpen, back, onShow, children }: {
+export function SubagentPanel({ state, taskId, onOpen, back, onShow, onAsk, children }: {
   state: ViewState; taskId: string | null; children: ReactNode;
   onOpen: (taskId: string | null) => void; back?: { label: string; onClick: () => void };
   onShow?: (callId: string, agentTaskId: string) => void;
+  onAsk?: (text: string) => void;
 }) {
   const view = useSubagentView(state);
   const files = useSessionFiles(state);
@@ -166,6 +180,6 @@ export function SubagentPanel({ state, taskId, onOpen, back, onShow, children }:
   if (!agent) return <>{children}</>;
   return <FileContext.Provider value={files}><SubagentContext.Provider value={view}>
     <SubagentDetail key={agent.task_id} state={state} agent={agent} index={view.index}
-      onOpen={onOpen} back={back} onShow={onShow} />
+      onOpen={onOpen} back={back} onShow={onShow} onAsk={onAsk} />
   </SubagentContext.Provider></FileContext.Provider>;
 }

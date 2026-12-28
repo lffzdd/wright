@@ -91,3 +91,80 @@ describe("a subagent's details", () => {
     expect(screen.getByText("overview")).toBeTruthy();
   });
 });
+
+describe("telling a subagent more", () => {
+  const told = { id: "c:told", kind: "text", role: "user", text: "And the tests?" } as TimelineItem;
+
+  it("sends what was typed and shows it among the steps until its record has it", async () => {
+    const load = vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items, requests: [] });
+    const send = vi.spyOn(api, "messageSubagent").mockResolvedValue({ task_id: "task-1", status: "running" });
+    const { container, rerender } = render(panel(view(true, [saved])));
+    const box = screen.getByRole("textbox", { name: "Tell this subagent more" });
+    fireEvent.change(box, { target: { value: "  And the tests? " } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(send).toHaveBeenCalledWith("session", "task-1", "And the tests?"));
+    await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(""));
+
+    load.mockResolvedValue({ task_id: "task-1", items: [...items, told], requests: [] });
+    rerender(panel(view(true, [{ ...saved, status: "running", rounds: 2 }])));
+    await waitFor(() => expect(container.querySelectorAll(".subagent-told")).toHaveLength(1));
+    // The answer of the round before is one of its steps now.
+    await waitFor(() => expect(container.querySelector(".subagent-steps")?.textContent).toContain("Routes are fine."));
+    expect(container.querySelectorAll(".subagent-told")).toHaveLength(1);
+  });
+
+  it("keeps the text and says why when it could not be sent", async () => {
+    vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items, requests: [] });
+    vi.spyOn(api, "messageSubagent").mockRejectedValue(new Error("It is no longer kept"));
+    render(panel(view(true, [saved])));
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "more" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("It is no longer kept");
+    expect(box.value).toBe("more");
+  });
+
+  it("is only for the session's own subagents, while the session is open", () => {
+    vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items, requests: [] });
+    const { rerender } = render(panel(view(false, [saved])));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    rerender(panel(view(true, [saved, { ...saved, task_id: "task-2", parent_id: "task-1" }]), vi.fn(), "task-2"));
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
+describe("what a subagent changed in its own directory", () => {
+  const apart = { ...saved, worktree: "/w/one", changed_files: ["a.py", "b.py"] };
+
+  it("is merged on a click", async () => {
+    vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items, requests: [] });
+    const merge = vi.spyOn(api, "mergeSubagent")
+      .mockResolvedValue({ task_id: "task-1", applied: true, merged_files: ["a.py", "b.py"], conflicts: [] });
+    const { rerender } = render(panel(view(true, [apart])));
+    expect(screen.getByRole("heading", { name: "2 changed files, not in the project yet" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+    await waitFor(() => expect(merge).toHaveBeenCalledWith("session", "task-1"));
+    rerender(panel(view(true, [saved])));
+    expect(screen.queryByText(/not in the project yet/)).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Merged into the project: 2 files.");
+  });
+
+  it("names the files in conflict and hands the merge to the agent", async () => {
+    vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items, requests: [] });
+    vi.spyOn(api, "mergeSubagent").mockResolvedValue({ task_id: "task-1", applied: false, merged_files: [],
+      conflicts: [{ file: "b.py", kind: "both_changed", marked: false }] });
+    const onAsk = vi.fn();
+    const { container } = render(<SubagentPanel state={view(true, [apart])} taskId="task-1" onOpen={vi.fn()} onAsk={onAsk}>
+      <p>overview</p></SubagentPanel>);
+    fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Have Wright merge it" }));
+    expect(onAsk.mock.calls[0][0]).toContain("task-1");
+    expect(container.querySelector(".subagent-changes li")?.textContent).toBe("b.pyChanged here too");
+  });
+
+  it("waits until the subagent has ended", () => {
+    vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items, requests: [] });
+    render(panel(view(true, [{ ...apart, status: "running" }])));
+    expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
+  });
+});

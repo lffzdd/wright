@@ -359,6 +359,9 @@ class DisplayFold:
             "error": str(payload.get("error") or ""),
             "error_code": str(payload.get("error_code") or ""),
             "error_params": dict(payload.get("error_params") or {}),
+            "rounds": payload.get("rounds") or 1,
+            "worktree": str(payload.get("worktree") or ""),
+            "changed_files": list(payload.get("changed_files") or []),
         })
 
     def _apply_agent(self, event: UiEventEnvelope, task_id: str, depth: int) -> None:

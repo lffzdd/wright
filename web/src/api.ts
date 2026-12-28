@@ -10,7 +10,7 @@ import type {
   SecretsView,
   SessionPanels, SessionSummary, SideSummary,
   SettingScope, SkillFileRow, SkillFileView,
-  SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
+  SkillSwitchesView, Snapshot, SubagentMerge, SubagentTimeline, UserTerminal, UserTerminalsView,
   GoalAction, SessionGoal,
 } from "./types";
 import { present } from "./i18n";
@@ -336,6 +336,11 @@ export const api = {
     sessionRead(sessionId, `agents/${encodeURIComponent(taskId)}/timeline`, projectId)),
   cancelSubagent: (sessionId: string, taskId: string) => json<{ task_id: string; status: string }>(
     `/api/v1/sessions/${sessionId}/agents/${encodeURIComponent(taskId)}/cancel`, { method: "POST" }),
+  messageSubagent: (sessionId: string, taskId: string, text: string) => json<{ task_id: string; status: string }>(
+    `/api/v1/sessions/${sessionId}/agents/${encodeURIComponent(taskId)}/message`,
+    { method: "POST", body: JSON.stringify({ text }) }),
+  mergeSubagent: (sessionId: string, taskId: string) => json<SubagentMerge>(
+    `/api/v1/sessions/${sessionId}/agents/${encodeURIComponent(taskId)}/merge`, { method: "POST" }),
   changeGoal: (sessionId: string, action: GoalAction) => json<{ goal: SessionGoal | null }>(
     `/api/v1/sessions/${sessionId}/goal/${action}`, { method: "POST" }),
   stopBackground: (sessionId: string, taskId: string) => json<{ stopped: boolean }>(

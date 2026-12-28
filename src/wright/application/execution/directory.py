@@ -271,6 +271,20 @@ class DirectoryExecutionCoordinator:
                 session_id=session_id, parent_lease_id=parent_lease_id, label=label,
             )
 
+    def join(
+        self, execution_root: Path | str, *, beside: str, kind: str, holder_id: str, session_id: str, label: str,
+        cancel: threading.Event | None = None,
+    ) -> DirectoryLease:
+        """Work in a directory together with the session ``beside`` while that one has it, or in line like anyone."""
+        root = _normalize(execution_root)
+        with self._lock:
+            held = next((lease for lease in self._holders.get(root, {}).values() if lease.session_id == beside), None)
+            if held is not None:
+                return self._grant_locked(
+                    root, kind=kind, holder_id=holder_id, session_id=session_id, parent_lease_id=held.lease_id, label=label,
+                )
+        return self.acquire(root, kind=kind, holder_id=holder_id, session_id=session_id, label=label, cancel=cancel)
+
     def release(self, lease_id: str) -> None:
         grant: tuple[_Waiter, DirectoryLease] | None = None
         with self._lock:

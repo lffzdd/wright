@@ -96,7 +96,14 @@ def agent_completion_notice(control, agent_task_id: str) -> dict | None:
         "returncode": None,
         "cancel_requested": record.cancel_requested,
         "cancel_reason": record.cancel_reason[:500],
+        "round": record.rounds,
     }
+    if record.user_messages:
+        body["told_by_user"] = list(record.user_messages)
+        body["note"] = "The user told this agent directly what is in told_by_user. Take it into account."
+    if record.worktree:
+        body["worktree"] = {"path": record.worktree, "changed_files": record.changed_files[:50]}
+        body["next"] = "Its changes are only in its own worktree. merge_agent brings them into your directory."
     return {
         "type": "task_notification",
         "follow_up": (

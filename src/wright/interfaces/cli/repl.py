@@ -129,8 +129,10 @@ class Repl:
                     if viewed.runner.join(timeout=0.1) and controller.service is viewed:
                         break
             self.service = controller.service
-            if not controller.leaving:
+            # Asked of the terminal itself: reading from a closed one can fail before anybody says it is gone.
+            if not controller.terminal_lost():
                 self.service.runner.join()
         finally:
-            if not controller.leaving and not self.service.closed:
+            # Also when drawing failed because the window is gone: its work goes on.
+            if not controller.terminal_lost() and not self.service.closed:
                 self.service.close(wait_timeout=0)

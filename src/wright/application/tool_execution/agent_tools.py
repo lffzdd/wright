@@ -1,7 +1,7 @@
 """Root-only tools for one delegated agent execution.
 
-``agent_task_id`` identifies that delegation. It is not a reusable Agent
-instance. State stays on the Agent control plane.
+``agent_task_id`` identifies that delegation, also when it goes on after it
+had ended. State stays on the Agent control plane.
 """
 
 from __future__ import annotations
@@ -18,6 +18,12 @@ from ...domain.model.execution import (
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_runtime import ToolRuntime
+
+_FILES_SHOWN = 50
+NOT_MERGED = (
+    "Its changes are only in its own worktree so far. Look at them there if you need to, "
+    "and use merge_agent to bring them into your directory."
+)
 
 
 def agent_execution_view(record: AgentTaskRecord) -> dict[str, Any]:
@@ -43,6 +49,16 @@ def agent_execution_view(record: AgentTaskRecord) -> dict[str, Any]:
         "cancel_requested": record.cancel_requested,
         "cancel_reason": record.cancel_reason,
     }
+    if record.rounds > 1:
+        view["round"] = record.rounds
+    if record.user_messages:
+        view["told_by_user"] = list(record.user_messages)
+    if record.worktree:
+        view["worktree"] = {"path": record.worktree, "branch": record.branch, "changed_files": record.changed_files[:_FILES_SHOWN]}
+        if len(record.changed_files) > _FILES_SHOWN:
+            view["worktree"]["changed_files_total"] = len(record.changed_files)
+        if terminal:
+            view["message"] = NOT_MERGED
     if record.cancel_requested and not terminal:
         view["message"] = (
             "Cancellation was requested. The delegation has not stopped yet."
@@ -158,18 +174,11 @@ def _describe_cancel(arguments: dict[str, Any]) -> ToolAccess:
     )
 
 
+AGENT_ID = {"type": "string", "minLength": 1, "description": "Identifier of the agent, as spawn_agent returned it."}
+
 _ID = {
     "type": "object",
-    "properties": {
-        "agent_task_id": {
-            "type": "string",
-            "minLength": 1,
-            "description": (
-                "Identifier of one delegated execution returned by spawn_agent. "
-                "It is not a reusable Agent instance."
-            ),
-        }
-    },
+    "properties": {"agent_task_id": AGENT_ID},
     "required": ["agent_task_id"],
     "additionalProperties": False,
 }
@@ -204,7 +213,7 @@ wait_agent_tool = Tool(
     parameters={
         "type": "object",
         "properties": {
-            "agent_task_id": _ID["properties"]["agent_task_id"],
+            "agent_task_id": AGENT_ID,
             "timeout": {
                 "type": "number",
                 "minimum": 0,
@@ -234,7 +243,7 @@ cancel_agent_tool = Tool(
     parameters={
         "type": "object",
         "properties": {
-            "agent_task_id": _ID["properties"]["agent_task_id"],
+            "agent_task_id": AGENT_ID,
             "reason": {"type": "string", "maxLength": 1_000},
         },
         "required": ["agent_task_id"],

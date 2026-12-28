@@ -31,6 +31,7 @@ from ....domain.model.session import (
 )
 from ....domain.model.session.errors import CheckpointError
 from ....domain.model.session.goal import Goal
+from ....domain.model.session.interrupted import recover_interrupted_tool_calls
 from ....domain.model.session.quotes import clean_quotes
 from ....domain.model.session.run import RunRecord
 from ....domain.model.session.session import DEFAULT_MAX_STEPS
@@ -38,7 +39,6 @@ from ....domain.model.tool import ArtifactRef, ToolCall, ToolResult
 from ....domain.model.tool_names import canonical_tool_name
 from ...storage.attachments import AttachmentError, AttachmentRecord
 from .links import validate_session_links
-from .recovery import recover_interrupted_tool_calls
 
 CHECKPOINT_VERSION = 8
 # The default saved with every session before it was raised.
@@ -173,6 +173,7 @@ def _serialize_transcript(source: Any) -> dict[str, Any]:
             call_id: _serialize_execution(execution) for call_id, execution in copy.tool_executions.items()
         },
         "turns": [_serialize_turn(turn) for turn in copy.turns],
+        "cwd": copy.cwd,
     }
 
 
@@ -186,6 +187,7 @@ def _restore_transcripts(control_plane: AgentControlPlane, value: Any) -> None:
             message_records=_deserialize_messages(item.get("message_records", [])),
             tool_executions=_deserialize_executions(item.get("tool_executions", {})),
             turns=_deserialize_turns(item.get("turns", [])),
+            cwd=str(item.get("cwd") or ""),
         )
         # A child cut off by a restart never finished its calls; they did not run on.
         for execution in transcript.tool_executions.values():

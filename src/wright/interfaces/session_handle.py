@@ -7,6 +7,7 @@ web package.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from ..application.session.history_projection import project_history, seed_ids
 from ..application.session.service import SessionService, SessionServiceError
 from ..application.session_runtime.attachments import public_attachment
 from ..application.session_runtime.tool_projection import tool_phase
+from ..common.errors import coded, error_display
 from ..core.logger import get_logger
 from ..core.paths import project_id
 from ..domain.model.attachment import AttachmentError, AttachmentRecord
@@ -253,6 +255,21 @@ class SessionHandle:
             return self.service.cancel_subagent(task_id)
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc), status_code=404) from exc
+
+    def message_subagent(self, task_id: str, text: str) -> dict[str, Any]:
+        return self._on_subagent(self.service.message_subagent, task_id, text)
+
+    def merge_subagent(self, task_id: str, mark_conflicts: bool = False) -> dict[str, Any]:
+        return self._on_subagent(self.service.merge_subagent, task_id, mark_conflicts=mark_conflicts)
+
+    @staticmethod
+    def _on_subagent(action: Callable[..., dict[str, Any]], *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            return action(*args, **kwargs)
+        except SessionServiceError as exc:
+            code, params = error_display(exc)
+            error = RuntimeManagerError(str(exc), status_code=409)
+            raise (coded(error, code, **params) if code else error) from exc
 
     def stop_background(self, task_id: str) -> dict[str, Any]:
         return self.service.stop_background(task_id)

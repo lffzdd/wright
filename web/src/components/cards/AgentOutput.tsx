@@ -5,7 +5,7 @@ import { Expandable, RawData } from "./StructuredOutput";
 import { failureText } from "./values";
 
 /** Tools that start or look at a subagent; each returns the same view of it. */
-export const AGENT_TOOLS = new Set(["spawn_agent", "get_agent", "wait_agent", "cancel_agent"]);
+export const AGENT_TOOLS = new Set(["spawn_agent", "get_agent", "wait_agent", "cancel_agent", "message_agent", "merge_agent"]);
 
 const STATUSES = new Set(["running", "completed", "failed", "cancelled", "timed_out", "rejected"]);
 
@@ -35,6 +35,12 @@ function useFields(record: AgentRecord): Array<[string, string]> {
   if (tokens) fields.push([tr("web.agent_output.tokens"), tr("web.subagent.tokens", { count: formatTokens(tokens) })]);
   const depth = count(record.depth);
   if (depth && depth > 1) fields.push([tr("web.agent_output.depth"), String(depth)]);
+  const files = (value: unknown) => (Array.isArray(value) ? value : [])
+    .map((item) => (typeof item === "string" ? item : text((item as { file?: unknown } | null)?.file))).filter(Boolean);
+  const merged = files(record.merged_files);
+  const conflicts = files(record.conflicts);
+  if (merged.length) fields.push([tr("web.agent_output.merged"), merged.join(", ")]);
+  if (conflicts.length) fields.push([tr("web.agent_output.conflicts"), conflicts.join(", ")]);
   fields.push([tr("web.agent_output.id"), record.agent_task_id]);
   return fields;
 }
