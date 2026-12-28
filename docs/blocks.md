@@ -51,6 +51,8 @@ In the terminal and in an editor:
 
 Subagents and scheduled runs start from the same blocks.
 
+When something you ask for needs a block that is missing, the agent says which one, and a card appears in the conversation. **Put it on and go on** gives it to this conversation, and the agent continues. If the conversation runs as a work, you can also **Add to “name” for good**. In a trial on the workbench it always goes into the work. The terminal and editors show the `/blocks` command to type instead. Putting on a block never loosens the permissions.
+
 ## By file
 
 ```json

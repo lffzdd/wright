@@ -754,6 +754,8 @@ export type BlocksView = {
   basic: { tokens: number; prompt_tokens: number; tools: BlockTool[] };
   /** Comes along with the first of these blocks. */
   lookup: { tokens: number; blocks: string[] };
+  /** The tool that says which block is missing. It is there while one of these is. */
+  offer?: { tokens: number; blocks: string[] };
   project_tokens?: number;
   /** On the workbench: the instructions of the work. */
   work_tokens?: number;

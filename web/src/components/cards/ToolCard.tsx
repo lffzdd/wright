@@ -8,6 +8,7 @@ import { browserSubject, isBrowserTool } from "./BrowserOutput";
 import { PlanToolCard, planCardPayload, planRejection } from "./PlanCard";
 import { findingsOf } from "../review/findings";
 import { ReviewCard } from "../review/ReviewCard";
+import { BlockOffer, suggestedBlocks } from "./BlockOffer";
 import { StatusGlyph, cardStatus } from "./toolHead";
 import { QuestionRecord } from "./QuestionRecord";
 import { compactToolBody, directoryEntryCount, looksLikeTestFailure, matchCount, searchMatches, webHits } from "./ToolBodies";
@@ -309,6 +310,10 @@ export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, ent
   if (tool.name === "ask_user") {
     return <QuestionRecord key={item.id} args={tool.arguments} data={tool.data} phase={item.phase} enter={enter} />;
   }
+  const offered = item.phase === "failed" ? null : suggestedBlocks(tool.name, tool.arguments);
+  if (offered) {
+    return <BlockOffer key={item.id} ids={offered} callId={tool.call_id} sessionId={sessionId} enter={enter} />;
+  }
   const data = tool.data && typeof tool.data === "object" ? tool.data as Record<string, unknown> : null;
   const findings = item.phase === "failed" ? null : findingsOf(tool.display);
   if (findings) {
@@ -328,6 +333,10 @@ export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: b
   if (tool.name === "ask_user") {
     const { call_id: key, arguments: args, data, phase } = tool;
     return <QuestionRecord key={key} args={args} data={data} phase={phase} enter={enter} />;
+  }
+  const offered = tool.phase === "failed" ? null : suggestedBlocks(tool.name, tool.arguments);
+  if (offered) {
+    return <BlockOffer key={tool.call_id} ids={offered} callId={tool.call_id} sessionId={sessionId} enter={enter} />;
   }
   const findings = tool.phase === "failed" ? null : findingsOf(tool.display);
   if (findings) {

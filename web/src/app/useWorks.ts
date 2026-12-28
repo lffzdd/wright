@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { useT } from "../i18n";
 import type { ReasoningEffort, Work, WorkPatch } from "../types";
@@ -79,15 +79,17 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
     asDraft: <T extends { draftPolicy: DraftPolicy }>(drafts: T): T => ({
       ...drafts, draftPolicy: { ...drafts.draftPolicy, work: current.id === DEFAULT_WORK ? undefined : current.id },
     }),
-    /** Shows at once; what cannot be saved is taken back. */
-    save: async (id: string, values: WorkPatch) => {
+    /** Shows at once; what cannot be saved is taken back. Says whether it was saved. */
+    save: async (id: string, values: WorkPatch): Promise<boolean> => {
       setSaved((now) => now.map((work) => work.id === id ? { ...work, ...values } : work));
       setSaving((count) => count + 1);
       try {
         put(await api.saveWork(id, values));
+        return true;
       } catch (error) {
         onError(error);
         await reload().catch(() => undefined);
+        return false;
       } finally {
         setSaving((count) => count - 1);
       }
@@ -111,3 +113,6 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
   };
 }
 export type Works = ReturnType<typeof useWorks>;
+
+/** The works, for what stands deep inside a conversation. */
+export const WorksContext = createContext<Pick<Works, "find" | "save"> | null>(null);

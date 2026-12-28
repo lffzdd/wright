@@ -18,6 +18,8 @@ export type MessageActions = {
   /** Quotes a reply of the side conversation in the main one. */
   toMain?: (reply: string, id: string) => void;
   modelSettings?: () => void;
+  /** Opens a conversation that is only shown; returns the id to work with. */
+  wake?: (sessionId: string) => Promise<string>;
 };
 
 export const persisted = (id: string) => /^msg_\d+$/.test(id);

@@ -88,6 +88,9 @@ export function isQuestionStep(step: Step): boolean {
 const isReviewStep = (step: Step) => step.phase !== "failed"
   && findingsOf(step.item?.result?.display ?? step.tool?.display) !== null;
 
+/** What is missing is for the person to put on. */
+const isOfferStep = (step: Step) => step.name === "suggest_blocks" && step.phase !== "failed";
+
 /**
  * Steps that stand on their own instead of folding into a group: questions
  * are decisions, and edits are the result the person came for, so their diff
@@ -95,7 +98,7 @@ const isReviewStep = (step: Step) => step.phase !== "failed"
  * failed changed nothing: the model tried again, so it is part of the way.
  */
 export function isStandaloneStep(step: Step): boolean {
-  if (isQuestionStep(step) || isReviewStep(step)) return true;
+  if (isQuestionStep(step) || isReviewStep(step) || isOfferStep(step)) return true;
   if (step.kind !== "tool" || toolCategory(step.name, step.toolKind) !== "edits") return false;
   return step.phase !== "failed" || Boolean(refusalOf(step.phase, step.item?.result?.data ?? step.tool?.data));
 }

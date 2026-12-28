@@ -34,9 +34,10 @@ from wright.infrastructure.persistence.session.codec import (
     _serialize_session,
 )
 from wright.interfaces.commands import control_text, fixed_tokens
+from wright.interfaces.rendering.tool import outcome
 
 BASIC = {"read", "write", "edit", "shell", "grep"}
-ALWAYS = {"tool_search", "call_tool", "submit_result"}
+ALWAYS = {"tool_search", "call_tool", "submit_result", "suggest_blocks"}
 
 
 def test_every_tool_is_in_one_block_or_always_there():
@@ -101,7 +102,14 @@ def opened(project):
 
 
 def _names(runtime):
-    return {schema["name"] for schema in runtime.agent.tool_schemas}
+    """Without the tool that says which block is missing."""
+    return {schema["name"] for schema in runtime.agent.tool_schemas} - {"suggest_blocks"}
+
+
+def _suggested(runtime):
+    """The blocks the agent may say it lacks."""
+    tool = next((schema for schema in runtime.agent.tool_schemas if schema["name"] == "suggest_blocks"), None)
+    return set(tool["parameters"]["properties"]["blocks"]["items"]["enum"]) if tool else set()
 
 
 def _fixed(service):
@@ -153,6 +161,41 @@ def test_an_agent_without_files_and_commands_says_nothing_of_them(project, opene
     assert apply_control(service, ControlAction("blocks", "plan"))["on"] == [*BASICS, "plan"]
     assert apply_control(service, ControlAction("blocks", "bare plan"))["on"] == ["plan"]
     assert _deserialize_session(_serialize_session(runtime.session_state)).blocks == ["plan"]
+
+
+def test_an_agent_can_say_which_block_it_lacks(project, opened):
+    _, settings = project
+    runtime = opened()
+    # With everything on there is nothing to say, and it costs nothing. What is not set up is not named either.
+    assert _suggested(runtime) == set()
+    service = SessionService(runtime)
+    service.set_blocks(["read", "agents"])
+    assert {"edit", "shell", "web", "memory"} <= _suggested(runtime)
+    assert not {"read", "plan", "agents", "images", "mcp", "knowledge"} & _suggested(runtime)
+    # Subagents have nobody to say it to, nor has a run that nobody watches.
+    assert "suggest_blocks" not in {tool.name for tool in runtime.assembled_base_tools}
+    settings(tools={"blocks": ["bare"]})
+    alone = assemble_runtime(RuntimeConfig(workspace=project[0]), start_automation=False, single_run=True)
+    try:
+        assert _suggested(alone) == set()
+    finally:
+        shutdown_runtime(alone)
+
+    calls = iter([
+        response(calls=[{"name": "suggest_blocks", "arguments": {"blocks": ["edit"]}}]), response(content="I cannot change files."),
+    ])
+
+    class Model:
+        context_limit = 128_000
+
+        def __call__(self, messages, *, tools):
+            yield event(next(calls))
+
+    runtime.agent.llm = runtime.agent._model_turn.llm = Model()
+    assert runtime.agent.run("change it") == "I cannot change files."
+    # It only says so: the block is not on until the user puts it on.
+    assert "edit" not in _names(runtime)
+    assert "/blocks +edit" in outcome("suggest_blocks", {"suggested": ["edit"]}).summary
 
 
 def test_a_block_that_is_not_set_up_costs_nothing(project, opened):
@@ -225,9 +268,9 @@ def test_a_turn_keeps_the_blocks_it_began_with(opened):
 
     runtime.agent.llm = runtime.agent._model_turn.llm = Model()
     assert runtime.agent.run("look") == "done"
-    assert offered[0] == offered[1] > BASIC
+    assert offered[0] == offered[1] > BASIC and "suggest_blocks" not in offered[0]
     assert runtime.agent.run("again") == "done"
-    assert offered[2] == BASIC
+    assert offered[2] == BASIC | {"suggest_blocks"}
 
 
 def test_plan_mode_brings_the_plan(opened):

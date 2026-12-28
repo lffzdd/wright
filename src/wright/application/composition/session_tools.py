@@ -12,6 +12,7 @@ from ...domain.model.agent.profile import AgentProfile
 from ...domain.model.blocks import (
     AGENTS,
     BACKGROUND,
+    BLOCK_IDS,
     EDITING,
     KNOWLEDGE,
     MCP,
@@ -32,6 +33,7 @@ from ...domain.model.tool_names import (
     SPAWN_AGENT,
 )
 from ...domain.model.work import Work, WorkError, from_snapshot
+from ...infrastructure.tools.block_tools import suggest_blocks_tool
 from ...infrastructure.tools.command import foreground_shell_tool
 from ...infrastructure.tools.knowledge import knowledge_tool_for
 from ...infrastructure.tools.mcp_client import McpManager
@@ -40,7 +42,7 @@ from ..agent import prepare_model_tools
 from ..agent.components import PreparedTools
 from ..agent.subagent import with_agents
 from ..workspace.modes import ceiling_for
-from .block_costs import RenderPrompt, describe_blocks
+from .block_costs import RenderPrompt, describe_blocks, needs_of
 from .work_agents import WorkAgents, fitted_works, instructions_with
 
 
@@ -94,8 +96,9 @@ class SessionTools:
     def __init__(
         self, manager: McpManager, session: Session, *, base: list[Tool], tools: list[Tool],
         slot: int, disabled: Collection[str], blocks: Sequence[str] = ("all",), works: IWorks | None = None,
-        agents: WorkAgents | None = None,
+        agents: WorkAgents | None = None, suggests: bool = False,
     ) -> None:
+        """``suggests``: somebody is there who can put on a block that the agent says it lacks."""
         self.manager = manager
         self._session = session
         self._everything = (list(base), list(tools))
@@ -107,6 +110,7 @@ class SessionTools:
         self.works = works
         self._work = self._current_work()
         self._agents = agents
+        self._suggests = suggests
         self._fitted: tuple[Work, ...] = ()
         self._fit_works()
         self._render: RenderPrompt = lambda prepared: ""
@@ -192,7 +196,19 @@ class SessionTools:
             _seen[self._session.project_root] = of_servers
         for everything, offered in zip(self._everything, self._offered, strict=True):
             offered[:] = tools_of(everything, self._active, self._work.knowledge if self._work else ())
-        return prepare_blocks(self._session, self._everything[1], self._active, self._work, self._fitted)
+        tools = self._everything[1]
+        if self._suggests and (offer := suggest_blocks_tool(self._missing())):
+            tools = [*tools, offer]
+        return prepare_blocks(self._session, tools, self._active, self._work, self._fitted)
+
+    def _unasked(self) -> set[str]:
+        """Off until someone asks for it, so going without it is still having everything."""
+        return {KNOWLEDGE} - {*self._default, *self.blocks}
+
+    def _missing(self) -> list[str]:
+        """The blocks that could be on and are not."""
+        off = set(BLOCK_IDS) - self._active - self._unasked()
+        return [name for name in BLOCK_IDS if name in off and not needs_of(name, self._everything[1])]
 
     def describe_with(self, render: RenderPrompt, instructions: Callable[[], str]) -> None:
         """``instructions``: the project's own, which are in every request too."""
@@ -200,9 +216,9 @@ class SessionTools:
 
     def describe(self) -> dict[str, Any]:
         """The blocks with what each costs, and which are on."""
-        # Off until someone asks for it, so going without it is still having everything.
-        unasked = {KNOWLEDGE} - {*self._default, *self.blocks}
-        view = describe_blocks(self._everything[1], self._render, self.blocks, prepare=prepare_blocks, left_out=unasked)
+        view = describe_blocks(
+            self._everything[1], self._render, self.blocks, prepare=prepare_blocks, left_out=self._unasked(),
+        )
         return {
             **view, "project_tokens": estimate_tokens(self._instructions()), "own": self._session.blocks is not None,
         }

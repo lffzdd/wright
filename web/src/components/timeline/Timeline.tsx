@@ -13,6 +13,7 @@ import { useEntrance, useStickyScroll } from "./timelineHooks";
 import { useRevealCall } from "./useRevealCall";
 import { Transcript } from "./Transcript";
 import { dropMessageEdit } from "../cards/messageEdit";
+import { OfferContext, openOffer } from "./offer";
 import type { MessageActions } from "./TurnBlock";
 import { useStableActions, useStableHandler } from "./stable";
 import { RequestHistoryDialog } from "../inspector/RequestHistoryDialog";
@@ -137,10 +138,15 @@ export function Timeline({
   const lastReview = latestReview(state)?.callId;
   const reviewActions = useMemo(() => ({ view: viewChanges, ask, latest: lastReview }),
     [viewChanges, ask, lastReview]);
+  const offer = {
+    open: openOffer(state), running: Boolean(state.active_turn) || state.session.execution === "running",
+    work: state.session.work, wake: messageActions?.wake,
+  };
   const fileMeta = useSessionFiles(state);
   const subagents = useSubagentView(state);
   return <FileContext.Provider value={fileMeta}><SubagentContext.Provider value={subagents}>
   <RevealCallContext.Provider value={reveal}><ReviewActionsContext.Provider value={reviewActions}>
+  <OfferContext value={offer}>
   <div className="conversation-stage" ref={stageRef} data-compact={outlineCompact ? "true" : undefined}>
     <div
       className="conversation-stream"
@@ -189,5 +195,6 @@ export function Timeline({
     </div>
     </div>
     </div>
-  </div></ReviewActionsContext.Provider></RevealCallContext.Provider></SubagentContext.Provider></FileContext.Provider>;
+  </div></OfferContext>
+  </ReviewActionsContext.Provider></RevealCallContext.Provider></SubagentContext.Provider></FileContext.Provider>;
 }

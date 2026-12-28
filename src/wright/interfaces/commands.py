@@ -235,7 +235,8 @@ def fixed_tokens(view: dict[str, Any]) -> int:
     """What the blocks that are on, and the basics, add to every request."""
     on = set(view["on"])
     lookup = view["lookup"]["tokens"] if on & set(view["lookup"]["blocks"]) else 0
-    return view["basic"]["tokens"] + view["project_tokens"] + lookup + sum(row["tokens"] for row in view["blocks"] if row["id"] in on)
+    offer = view["offer"]["tokens"] if set(view["offer"]["blocks"]) - on else 0
+    return view["basic"]["tokens"] + view["project_tokens"] + lookup + offer + sum(row["tokens"] for row in view["blocks"] if row["id"] in on)
 
 
 def project_hooks_text(view: dict[str, Any], *, commands: str = "/hooks") -> str:

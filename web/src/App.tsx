@@ -33,7 +33,7 @@ import { useTurnCancel } from "./app/useTurnCancel";
 import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
 import { useWorkActions } from "./app/useWorkActions";
-import { useWorks } from "./app/useWorks";
+import { useWorks, WorksContext } from "./app/useWorks";
 import { WorksNav } from "./components/works/WorksNav";
 import { hasDraftContent, withFileReference } from "./components/composer/draft";
 import { effortOf } from "./components/composer/effort";
@@ -254,7 +254,7 @@ export default function App() {
     sendWithModifier: ui.sendWithModifier, onManageModels: () => openSettings("models"), onViewChanges: () => showInspectorTab("changes"),
   };
   return <div className="app-viewport" data-code-wrap={ui.codeWrap || undefined}
-    style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}><CodeWrapContext value={ui.codeWrap}>
+    style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}><CodeWrapContext value={ui.codeWrap}><WorksContext value={works}>
     <SideChatScope mainId={selected} live={browsing === "live" && Boolean(state)} drafts={drafts} toMain={toComposer}
       showSide={(id) => showInspectorTab(`aside:${id}`)} showMain={uncover}
       onFilesChanged={git.refreshNow} onError={fail} onMissing={() => setToast(tr("web.quote.missing"))}
@@ -411,5 +411,5 @@ export default function App() {
     {addingWorkspace && <AddWorkspaceDialog close={() => setAddingWorkspace(false)}
       register={async (path, url) => { await workspaces.registerWorkspace(path, url); await refreshSessions(); }} />}
     <DialogHost /><TooltipHost />
-  </CodeWrapContext></div>;
+  </WorksContext></CodeWrapContext></div>;
 }

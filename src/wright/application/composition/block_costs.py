@@ -21,6 +21,7 @@ from ...domain.model.blocks import (
 )
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import SHELL
+from ...infrastructure.tools.block_tools import WORTH_SUGGESTING, suggest_blocks_tool
 from ...utils.token_counter import estimate_tokens, estimate_tools_tokens
 from ..agent.components import PreparedTools
 from ..tool_execution.tool_search import DISCOVERY_TOOL_NAMES
@@ -63,7 +64,7 @@ def describe_blocks(
         listed = tools_in(block.id)
         rows.append({
             "id": block.id, "group": block.group, "switch": block.switch, "tools": listed, "prompt_tokens": prompt,
-            "tokens": prompt + sum(item["tokens"] for item in listed), "needs": _needs(block.id, tools),
+            "tokens": prompt + sum(item["tokens"] for item in listed), "needs": needs_of(block.id, tools),
         })
     basic = tools_in("")
     # Without background commands the shell describes itself more briefly; the block that adds them pays for the rest.
@@ -78,12 +79,20 @@ def describe_blocks(
             background["tokens"] += longer
             background["prompt_tokens"] += longer
     unusable = {row["id"] for row in rows if row["needs"]}
+    offered = [name for name in WORTH_SUGGESTING if name not in unusable and (name in chosen or name not in left_out)]
+    offer = suggest_blocks_tool(offered)
     return {
         "blocks": rows,
         "on": [name for name in chosen if name not in unusable],
         "preset": preset_of(chosen, unusable={*unusable, *left_out}),
         "presets": {name: list(ids) for name, ids in PRESETS.items()},
         "basic": {"tools": basic, "prompt_tokens": steps[0], "tokens": steps[0] + sum(item["tokens"] for item in basic)},
+        # The tool that says which block is missing is there while one of these is.
+        "offer": {
+            "tokens": estimate_tools_tokens(
+                [{"name": offer.name, "description": offer.description, "parameters": offer.parameters}]) if offer else 0,
+            "blocks": offered,
+        },
         # tool_search and call_tool come along with the first block that has rarely used tools.
         "lookup": {
             "tokens": sum(cost.get(name, 0) for name in DISCOVERY_TOOL_NAMES),
@@ -92,7 +101,7 @@ def describe_blocks(
     }
 
 
-def _needs(block_id: str, tools: Sequence[Tool]) -> str:
+def needs_of(block_id: str, tools: Sequence[Tool]) -> str:
     """What has to be set up before the block does anything: ``model``, ``server`` or ``setup``."""
     own = [tool for tool in tools if block_of(tool.name) == block_id]
     if block_id == MCP:
@@ -102,4 +111,4 @@ def _needs(block_id: str, tools: Sequence[Tool]) -> str:
     return "" if own or block_id == SKILLS else "setup"
 
 
-__all__ = ["RenderPrompt", "describe_blocks"]
+__all__ = ["RenderPrompt", "describe_blocks", "needs_of"]
