@@ -95,6 +95,8 @@ def test_a_work_fitted_into_another_is_a_subagent_with_its_own_blocks(opened):  
 
     service.set_work(lead["id"])
     assert "- 查资料: Looks things up" in _spawn(runtime).description and "web_fetch" not in _names(runtime)
+    told = runtime.session_tools.prepared.profile.work_instructions
+    assert "- 查资料: Looks things up" in told and "spawn_agent" in told
     definition = runtime.session_tools._agents.get("查资料")
     names = {tool.name for tool in definition.offered}
     assert "web_fetch" in names and "spawn_agent" not in names and "glob" not in names

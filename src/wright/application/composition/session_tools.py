@@ -9,7 +9,15 @@ from typing import Any
 
 from ...domain.gateway.works import IWorks
 from ...domain.model.agent.profile import AgentProfile
-from ...domain.model.blocks import BACKGROUND, MCP, MEMORY, PLAN, block_of, expand
+from ...domain.model.blocks import (
+    AGENTS,
+    BACKGROUND,
+    MCP,
+    MEMORY,
+    PLAN,
+    block_of,
+    expand,
+)
 from ...domain.model.mcp import MCP_TOOL_PREFIX
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
@@ -23,7 +31,7 @@ from ..agent.components import PreparedTools
 from ..agent.subagent import with_agents
 from ..workspace.modes import ceiling_for
 from .block_costs import RenderPrompt, describe_blocks
-from .work_agents import WorkAgents, fitted_works
+from .work_agents import WorkAgents, fitted_works, instructions_with
 
 
 def tools_of(tools: Sequence[Tool], blocks: Collection[str]) -> list[Tool]:
@@ -39,10 +47,12 @@ def tools_of(tools: Sequence[Tool], blocks: Collection[str]) -> list[Tool]:
 
 def prepare_blocks(
     session: Any, tools: Sequence[Tool], blocks: Collection[str], work: Work | None = None,
+    fitted: Sequence[Work] = (),
 ) -> PreparedTools:
     profile = AgentProfile(
         "root", allow_interaction=True, allow_background_tasks=BACKGROUND in blocks, allow_delegation=True,
-        work_name=work.name if work else "", work_instructions=work.instructions if work else "",
+        work_name=work.name if work else "",
+        work_instructions=instructions_with(work, fitted if AGENTS in blocks else ()),
     )
     prepared = prepare_model_tools(session, tools_of(tools, blocks), profile)
     return replace(prepared, memory=MEMORY in blocks)
@@ -162,7 +172,7 @@ class SessionTools:
             _seen[self._session.project_root] = of_servers
         for everything, offered in zip(self._everything, self._offered, strict=True):
             offered[:] = tools_of(everything, self._active)
-        return prepare_blocks(self._session, self._everything[1], self._active, self._work)
+        return prepare_blocks(self._session, self._everything[1], self._active, self._work, self._fitted)
 
     def describe_with(self, render: RenderPrompt, instructions: Callable[[], str]) -> None:
         """``instructions``: the project's own, which are in every request too."""

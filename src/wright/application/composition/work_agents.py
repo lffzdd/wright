@@ -10,6 +10,7 @@ from ...domain.gateway.works import IWorks
 from ...domain.model.agent.definition import AgentDefinition, AgentEntry
 from ...domain.model.tool_definition import Tool
 from ...domain.model.work import Work, WorkError
+from ...utils.token_counter import estimate_tokens
 
 # Gives the tools that are there with these blocks; None follows the settings.
 ToolsWith = Callable[[tuple[str, ...] | None], Sequence[Tool]]
@@ -43,7 +44,7 @@ class WorkAgents:
                 raise ValueError(f"no such agent: {name}")
             return self._files.get(name)
         return AgentDefinition(
-            name=work.name, description=work.description or " ".join(work.instructions.split())[:200],
+            name=work.name, description=_described(work),
             instructions=work.instructions, path=Path(), offered=tuple(self._tools(work.blocks)), model=work.model,
         )
 
@@ -59,4 +60,38 @@ def fitted_works(works: IWorks | None, work: Work | None) -> tuple[Work, ...]:
     return tuple(found)
 
 
-__all__ = ["WorkAgents", "fitted_works"]
+_THERE_ARE = "The user put these agents here to do their kind of work for you:"
+_WHEN = (
+    "When the request, or a part of it, is that kind of work, start the one it belongs to with spawn_agent, its name "
+    "as agent, instead of doing that part yourself, also when it is small. Do the rest yourself, and look at what "
+    "comes back before you pass it on."
+)
+
+
+def instruction_tokens(work: Work) -> int:
+    """What its instructions cost in every request, without the lines that name the works fitted into it."""
+    text = "\n".join(filter(None, (work.instructions.strip(), *((_THERE_ARE, _WHEN) if work.works else ()))))
+    return estimate_tokens(text) if text else 0
+
+
+def mention_tokens(work: Work) -> int:
+    """What naming it costs the work it is fitted into: once in the instructions, once in ``spawn_agent``."""
+    return 2 * estimate_tokens(f"- {work.name}: {_described(work)}")
+
+
+def instructions_with(work: Work | None, fitted: Sequence[Work]) -> str:
+    """What the main agent is told: the work's own instructions, and when to call on those fitted into it.
+
+    The list in ``spawn_agent`` alone is not enough: a model then does everything itself unless one is named.
+    """
+    if work is None or not fitted:
+        return work.instructions if work is not None else ""
+    lines = [_THERE_ARE, *(f"- {item.name}: {_described(item)}" for item in fitted), _WHEN]
+    return "\n\n".join(filter(None, (work.instructions.strip(), "\n".join(lines))))
+
+
+def _described(work: Work) -> str:
+    return work.description or " ".join(work.instructions.split())[:200]
+
+
+__all__ = ["WorkAgents", "fitted_works", "instruction_tokens", "instructions_with", "mention_tokens"]

@@ -23,8 +23,7 @@ from ...domain.model.work import (
     WorkError,
 )
 from ...infrastructure.storage.works import FileWorks, parse_shared, write_shared
-from ...utils.token_counter import estimate_tokens
-from .work_agents import fitted_works
+from .work_agents import fitted_works, instruction_tokens, mention_tokens
 
 _ORDER = ("coding", "ask", "review", "writing")
 
@@ -39,9 +38,9 @@ def works_store(language: str = "") -> FileWorks:
 def _view(work: Work) -> dict[str, Any]:
     return {
         "id": work.id, "name": work.name, "description": work.description, "icon": work.icon, "color": work.color,
-        "instructions": work.instructions, "instruction_tokens": estimate_tokens(work.instructions) if work.instructions else 0,
+        "instructions": work.instructions, "instruction_tokens": instruction_tokens(work),
         "model": work.model, "effort": work.effort, "blocks": None if work.blocks is None else list(work.blocks),
-        "works": list(work.works), "mention_tokens": estimate_tokens(f"- {work.name}: {work.description}"),
+        "works": list(work.works), "mention_tokens": mention_tokens(work),
         "starters": [{"title": item.title, "prompt": item.prompt} for item in work.starters],
         "builtin": work.builtin, "changed": work.changed,
     }

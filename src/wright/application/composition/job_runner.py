@@ -56,7 +56,7 @@ from .memory_assembly import unattended_egress_guard
 from .session_tools import tools_of
 from .settings import command_limits, load_settings
 from .stores import run_conversations
-from .work_agents import WorkAgents, fitted_works
+from .work_agents import WorkAgents, fitted_works, instructions_with
 from .works import works_store
 
 logger = get_logger(__name__)
@@ -378,8 +378,9 @@ def launch_job_run(
         return root_journal.child(agent_task_id, parent_agent_task_id)
 
     work_agents = WorkAgents()
+    fitted = fitted_works(works, work)
     work_agents.fit(
-        fitted_works(works, work),
+        fitted,
         lambda blocks: _durable_base_tools(base_tools if blocks is None else tools_of(every_tool or base_tools, blocks)),
     )
     child_tools = build_agent_tools(
@@ -468,7 +469,7 @@ def launch_job_run(
         max_steps=record.step_budget,
         allow_delegation=max_depth > 1,
         work_name=work.name if work else "",
-        work_instructions=work.instructions if work else "",
+        work_instructions=instructions_with(work, fitted if max_depth > 1 else ()),
     )
     durable_prepared = prepare_model_tools(child_session, child_tools, durable_profile)
     ensure_system_prompt(
