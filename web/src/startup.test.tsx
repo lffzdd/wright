@@ -76,6 +76,8 @@ describe("web startup", () => {
     await waitFor(() => expect(create).toBeTruthy());
     answer!(jsonResponse({ project_id: "p", name: "demo", project_root: "/tmp/demo" }));
     await screen.findByText("No conversations yet.");
+    // Not an empty box that hides what is on its way.
+    expect((screen.getByRole("textbox", { name: /instruct|message/i }) as HTMLTextAreaElement).value).toBe("at once");
     create!(jsonResponse({ session: { session_id: "early", active: true } }));
     await waitFor(() => expect(Object.values({ ...localStorage })).toContain("early"));
     expect(screen.queryByText(/What do you want to build/)).toBeNull();

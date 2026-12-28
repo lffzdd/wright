@@ -118,12 +118,12 @@ export function useDrafts() {
     [updateDraft],
   );
 
-  /** What was typed before the project was known goes on as that project's draft. */
+  /** What was typed, or is being sent, before the project was known goes on as that project's draft. */
   const adoptLocalDraft = useCallback((owner: string) => {
     if (owner !== LOCAL_DRAFT && !draftsRef.current[owner]) adopted.current = owner;
     setDrafts((current) => {
       const { [LOCAL_DRAFT]: typed, ...rest } = current;
-      if (!typed || typed.phase !== "idle" || owner === LOCAL_DRAFT || rest[owner]) return current;
+      if (!typed || owner === LOCAL_DRAFT || rest[owner]) return current;
       return { ...rest, [owner]: typed };
     });
   }, []);
