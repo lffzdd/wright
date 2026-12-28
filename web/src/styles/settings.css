@@ -298,11 +298,27 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .knowledge-foot { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; }
 .knowledge-foot > .hint { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .knowledge-foot > button { flex: none; font-size: 12.5px; }
-.knowledge-methods > .settings-panel { margin-top: 11px; }
-/* A switch, and under it the model it works with. */
-.feature-model-choice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 12px; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--bg-sub); }
-.feature-model-choice > .hint { flex: 1; min-width: 160px; margin: 0; font-size: 12.5px; }
-.feature-model > .role-warn { margin: 0 0 12px; }
+/* Something that works with a model of its own: a switch, and the model once it is on. */
+.feature-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-card); }
+.feature-card.off { border: 1px dashed var(--border-strong); background: none; }
+.feature-card-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.feature-card-head > svg { flex: none; color: var(--accent); }
+.feature-card.off .feature-card-head > svg { color: var(--text-3); }
+.feature-card-head > h4 { flex: 1; min-width: 0; margin: 0; font-size: 13.5px; font-weight: 500; }
+.feature-card.off h4 { color: var(--text-2); }
+.feature-card > :is(p:not(.role-warn), small) { margin: 0; color: var(--text-3); font-size: 12.5px; line-height: 1.5; }
+.feature-card > .model-role-picker { width: 100%; margin-top: 6px; }
+.settings-entry > .feature-card { margin: 8px 0; }
+.knowledge-methods { container-type: inline-size; }
+.knowledge-flow { display: grid; grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr); gap: 12px; margin-top: 11px; padding: 14px; border-radius: 14px; background: var(--bg-sub); }
+.knowledge-step { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.knowledge-step-name { color: var(--text-2); font-size: 12.5px; }
+.knowledge-step:last-child > .feature-card { margin-block: auto; }
+.knowledge-flow-arrow { align-self: center; color: var(--text-3); }
+@container (max-width: 540px) {
+  .knowledge-flow { grid-template-columns: minmax(0, 1fr); }
+  .knowledge-flow-arrow { justify-self: center; transform: rotate(90deg); }
+}
 .knowledge-try form { display: flex; gap: 8px; margin-top: 11px; }
 .settings .knowledge-try input { flex: 1; min-width: 0; }
 .knowledge-files > .search-box { margin-bottom: 12px; }

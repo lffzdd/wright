@@ -1,3 +1,4 @@
+import { Graph } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { formatShortcut } from "../../../app/shortcuts";
 import { getLocale } from "../../../i18n";
@@ -205,7 +206,8 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
       ctx.row("memory.recall", { showHint: false }, "memory"),
       ctx.searching ? kindModelEntry(ctx, "memory.embedding_model", "memory") : {
         id: "memory.embedding_model", terms: "",
-        node: <FeatureModel ctx={ctx} setting="memory.embedding_model" words="web.memory.by_meaning" />,
+        node: <FeatureModel ctx={ctx} setting="memory.embedding_model" words="web.memory.by_meaning"
+          icon={<Graph size={18} aria-hidden="true" />} />,
       },
       // A search finds this one in Models.
       !ctx.searching && modelRoleEntry(ctx, "llm.memory_model", "memory"),

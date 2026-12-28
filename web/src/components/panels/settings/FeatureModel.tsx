@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useT } from "../../../i18n";
 import { Icon } from "../../ui/Icon";
 import { Switch } from "../capability";
@@ -13,11 +14,11 @@ function keepLast(key: string, value: string) {
 }
 
 /**
- * Something Wright does only with a model of its own: a switch, and once it is on, which model.
+ * A card for something Wright does only with a model of its own: a switch, and once it is on, which model.
  * The setting behind both is the model; off is none. `words` are its name, hint, and who gets the text.
  */
-export function FeatureModel({ ctx, setting, words, problem }: {
-  ctx: SectionContext; setting: string; words: string; problem?: string;
+export function FeatureModel({ ctx, setting, words, icon, problem }: {
+  ctx: SectionContext; setting: string; words: string; icon: ReactNode; problem?: string;
 }) {
   const tr = useT();
   const item = ctx.runtime.item(setting);
@@ -34,22 +35,21 @@ export function FeatureModel({ ctx, setting, words, problem }: {
   const id = value.split("/")[0];
   const provider = ctx.runtime.view?.models?.providers.find((one) => one.id === id)?.name ?? id;
   const wrong = value && (modelProblem(ctx, value) ?? problem);
-  // Once it is on, the line beside the model names who gets the text.
+  // Once it is on, the line under the model names who gets the text.
   const hint = value ? tr(`${words}_hint`) : `${tr(`${words}_hint`)}${tr(`${words}_when_on`)}`;
-  return <div className="feature-model" data-setting={setting}>
-    <div className="settings-row srow">
-      <div className="runtime-meta row-txt"><span className="settings-label row-t">{tr(words)}</span>
-        <p className="hint">{hint}</p></div>
-      <div className="row-ctl">{value || first
+  return <div className={`feature-card${value ? "" : " off"}`} data-setting={setting}>
+    <div className="feature-card-head">{icon}<h4>{tr(words)}</h4>
+      {value || first
         ? <Switch label={tr(words)} checked={Boolean(value)} disabled={item.env_override} onChange={toggle} />
         : <button type="button" className="text-button" onClick={() => ctx.openSection("models", "providers")}>
-          {tr("web.models.add_first")}</button>}</div>
+          {tr("web.models.add_first")}</button>}
     </div>
-    {value && <div className="feature-model-choice">
-      <p className="hint">{tr(`${words}_goes`, { provider })}</p>
+    <p>{hint}</p>
+    {value && <>
       <KindModelPicker ctx={ctx} setting={setting} label={tr(`web.setting.${setting}`)} value={value}
         disabled={item.env_override} apply={save} />
-    </div>}
+      <small>{tr(`${words}_goes`, { provider })}</small>
+    </>}
     {wrong && <p className="role-warn" role="note"><Icon name="alert" size={12} />{wrong}</p>}
   </div>;
 }

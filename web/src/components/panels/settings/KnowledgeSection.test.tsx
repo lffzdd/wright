@@ -160,7 +160,7 @@ describe("KnowledgeSection", () => {
   });
 
   it("tries a search and shows how each passage was found", async () => {
-    const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue({ mode: "hybrid", reranked: false, note: "", hits: [
+    const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue({ mode: "hybrid", reranked: true, note: "", hits: [
       { content: "[page 3]\nRefunds take three days.", score: 1, source: "upload:rules.pdf", line: null, page: 3, chunk_index: 0, chunk_total: 1, methods: ["keyword", "vector"] },
     ] });
     show();
@@ -171,6 +171,7 @@ describe("KnowledgeSection", () => {
     expect(document.querySelector("mark")?.textContent).toBe("Refunds");
     const hit = within(screen.getByText("rules.pdf · page 3").closest("li")!);
     expect(hit.getByText("Vectors")).toBeTruthy();
+    expect(screen.getByText("Put in order by the rerank model.")).toBeTruthy();
     expect(screen.queryByText(/\[page 3\]/)).toBeNull();
   });
 });
