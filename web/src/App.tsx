@@ -73,7 +73,7 @@ export default function App() {
   const phone = onPhone();
   const [project, setProject] = useState<Record<string, unknown> | null>(null);
   const [fatal, setFatal] = useState("");
-  const fail = (error: unknown) => setFatal(String(error));
+  const fail = (error: unknown) => setFatal(error instanceof Error ? error.message : String(error));
   const layout = useWorkspaceLayout();
   const {
     railOpen, setRailOpen, sidebarWidth, setSidebarWidth, commitSidebarWidth, inspectorOpen, inspectorView,
@@ -209,7 +209,8 @@ export default function App() {
     shortcut={resolvedShortcut("sidebar", ui.shortcuts)} onToggle={toggleRail} />;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
-  const branchChip = <SessionBranch session={state?.session} repo={project?.git} git={git} move={actions.move} />;
+  const branchChip = <SessionBranch session={state?.session} projectId={selectedProjectId || null}
+    repo={project?.git} git={git} move={actions.move} onError={fail} />;
   const inspectorToggle = selected
     ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) } : undefined;
   const navRow = (target: "memory" | Exclude<Page, null>, NavIcon: typeof Brain) => {

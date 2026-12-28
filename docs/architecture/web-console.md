@@ -118,6 +118,9 @@ Vite 会把产物写进 `src/wright/interfaces/web/static`，也就是 `wright` 
 - 关闭会话会保存 checkpoint、停止它的运行时，但保留执行目录。
 - 历史预览中的文件引用、目录浏览、文件搜索和读取使用原会话执行目录，不启动 Agent，也不占用活跃会话名额。
   展示的是该目录下文件的当前内容，不是消息生成时的快照。原 worktree 已删除或无法验证时，不回退到项目当前检出。
+- 顶部的分支菜单可以切换或新建项目目录的分支（`POST …/workspaces/{id}/branch`，`SessionDirectory.switch_branch`）。
+  切换时占用该目录，有回合在里面运行就拒绝。未提交的改动交给 `git switch` 带走，会被覆盖时 Git 拒绝，什么都不变；从不使用 `--force` 或 `--merge`。
+  worktree 里的会话不能切换，因为它的目录和 `wright/<session>` 分支是一对。
 - 会话可以在当前检出和 worktree 之间移动（`POST …/sessions/{id}/move`，`SessionDirectory.move`）。分支跟着会话走，两边不能同时检出它：
   - 移动时同时持有两个目录的执行权，拿不到就拒绝，不排队。会话先关闭，换目录后重新打开；旧的事件流断开，页面重连到新的。
   - 未提交的改动先存成快照提交，保留在 `refs/wright/moved/<session>`，然后才动文件（`infrastructure/workspace/handoff.py`）。中途失败会逐步撤销。

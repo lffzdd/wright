@@ -858,6 +858,15 @@ export type PermissionDefaultsView = {
   read_only_commands?: boolean;
 };
 
+/** A branch of the project, as its checkout can switch to it. */
+export type BranchView = {
+  name: string; remote: boolean; current: boolean;
+  /** Seconds since 1970 of its last commit. */
+  used_at: number | null;
+  /** Another directory that has it checked out, so that this one cannot; empty without one. */
+  elsewhere: string;
+};
+
 /** Documents of the open project, or of all of them. */
 export type KnowledgeWhere = "project" | "everywhere";
 export type KnowledgeSourceView = {
@@ -1035,7 +1044,7 @@ export type WorktreeSetupView = {
   /** The first of the files that would be copied now. */
   files: string[];
   files_total: number;
-  branches: { name: string; remote: boolean; current: boolean }[];
+  branches: BranchView[];
 };
 
 export type HooksView = {

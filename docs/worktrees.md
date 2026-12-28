@@ -24,12 +24,18 @@ The commands run in the new worktree, outside the sandbox. Their output opens th
 
 Commands that come with a repository need your approval first, and again when they change. In a terminal, `wright worktrees` shows them, and `wright worktrees trust` or `wright worktrees distrust` answers.
 
+## Switch branches
+
+Click the branch name at the top to find, switch or create a branch. The project directory changes to it, for every session that works there. Uncommitted changes go along; if they conflict, nothing is switched. While a session is working in the directory, you have to wait for it.
+
+A session in an isolated worktree keeps to its own branch and cannot switch this way.
+
 ## Move a session
 
 Click the branch name at the top of an idle session:
 
-- **Move to an isolated worktree** frees the project directory. The session goes on in its own directory and branch, with the uncommitted changes unless you leave them behind. The project directory returns to the branch it was on.
-- **Move to this checkout** switches the project directory to the session's branch and brings its uncommitted changes, so you can try them there. The project directory must have no uncommitted changes of its own.
+- **Go on in a directory of its own** frees the project directory. The session goes on in its own directory and branch, with the uncommitted changes unless you leave them behind. The project directory returns to the branch it was on.
+- **Move back to the project directory** switches the project directory to the session's branch and brings its uncommitted changes, so you can try them there. The project directory must have no uncommitted changes of its own.
 
 The conversation continues, and moving back uses the same worktree. Ignored files such as `.env` stay where they are. If a move is not possible, Wright says why and leaves both directories as they were.
 

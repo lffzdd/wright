@@ -1375,6 +1375,18 @@ class SessionDirectory:
             with self._lock:
                 self._unprepared.add(session_id)
 
+    def branches(self) -> list[dict[str, object]]:
+        """The branches of the project, for choosing what its checkout has."""
+        return self.worktrees.branches()
+
+    def switch_branch(self, branch: str, *, create: bool = False) -> str:
+        """Change the branch of the project checkout. Every session that works there goes on with it."""
+        with self._holding("", self.project_root):
+            try:
+                return self.worktrees.switch(branch, create=create)
+            except WorktreeError as exc:
+                raise SessionDirectoryError(str(exc), kind="conflict") from exc
+
     @contextmanager
     def _holding(self, session_id: str, *roots: Path) -> Iterator[None]:
         """Keep everybody from working in these directories; refuses when somebody does."""
@@ -1386,7 +1398,7 @@ class SessionDirectory:
                 try:
                     leases.append(self.coordinator.acquire(
                         root, kind="move", holder_id=f"move:{session_id}", session_id=session_id,
-                        label=f"session {session_id}", cancel=at_once,
+                        label=f"session {session_id}" if session_id else "a change of branch", cancel=at_once,
                     ))
                 except DirectoryWaitCancelled as exc:
                     raise coded(

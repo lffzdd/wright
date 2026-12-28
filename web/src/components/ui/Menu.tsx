@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { placeMenu, type MenuPlacement } from "./menuPosition";
 
-type MenuAction = {
+export type MenuAction = {
   label: string;
   onSelect: () => void;
   icon?: ReactNode;
@@ -28,7 +28,7 @@ export type Anchor = { left: number; right: number; top: number; bottom: number 
 /** A small floating menu positioned next to an anchor rect or a pointer position. */
 export function MenuPopover({
   anchor, anchorRef, items, onClose, label, header, headerAction, footer,
-  align = "end", placement = "auto", wide = false, className = "", matchWidth = false, search,
+  align = "end", placement = "auto", wide = false, className = "", matchWidth = false, search, whenNew, pinned,
 }: {
   anchor: Anchor;
   /** Trigger element to exclude from outside-click dismissal so clicking it toggles cleanly. */
@@ -48,6 +48,10 @@ export function MenuPopover({
   className?: string;
   /** A field above the items that narrows them by name; this is what it says while empty. */
   search?: string;
+  /** Offered at the end when what was typed is not the name of an item. */
+  whenNew?: (typed: string) => MenuEntry;
+  /** Stay in view below the items, and are not narrowed. */
+  pinned?: MenuEntry[];
   /** Use the anchor as a minimum width, or match its width exactly. */
   matchWidth?: boolean | "exact";
 }) {
@@ -121,7 +125,9 @@ export function MenuPopover({
   const found = wanted
     ? items.filter((item) => item !== "separator" && "label" in item && item.label.toLowerCase().includes(wanted))
     : items;
-  const rows = found.map((item, index) => {
+  const typed = query.trim();
+  const isNew = typed && !items.some((item) => item !== "separator" && "label" in item && item.label === typed);
+  const row = (item: MenuEntry, index: number) => {
     if (item === "separator") {
       return <div className="menu-separator menu-sep" role="separator" key={`separator-${index}`} />;
     }
@@ -129,10 +135,12 @@ export function MenuPopover({
     return <MenuItem key={`${index}-${item.label}`} item={item} end={item.end}
       role={item.checked === undefined ? "menuitem" : "menuitemradio"}
       onClick={() => { onClose(true); item.onSelect(); }} />;
-  });
+  };
+  const rows = [...found, ...whenNew && isNew ? [whenNew(typed)] : []].map(row);
+  const scrolls = Boolean(footer || search || pinned);
   return createPortal(<div
     ref={ref}
-    className={`menu-popover menu${wide ? " wide" : ""}${shown ? " show" : ""}${footer || search ? " with-footer" : ""}${className ? ` ${className}` : ""}`}
+    className={`menu-popover menu${wide ? " wide" : ""}${shown ? " show" : ""}${scrolls ? " with-footer" : ""}${className ? ` ${className}` : ""}`}
     data-placement={placement}
     data-match-width={matchWidth === "exact" ? "exact" : undefined}
     role="menu"
@@ -152,7 +160,8 @@ export function MenuPopover({
         onClick={() => { onClose(true); headerAction.onSelect(); }}>{headerAction.icon}</button></div>}
     {search && <label className="menu-search"><Icon name="search" size={14} />
       <input type="search" value={query} aria-label={search} placeholder={search} onChange={(event) => setQuery(event.target.value)} /></label>}
-    {footer || search ? <div className="menu-scroll">{rows}</div> : rows}
+    {scrolls ? <div className="menu-scroll">{rows}</div> : rows}
+    {pinned && <div className="menu-pinned">{pinned.map(row)}</div>}
     {footer}
   </div>, document.body);
 }
@@ -185,7 +194,7 @@ export function rectOf(element: Element): Anchor {
 /** A trigger button that opens a {@link MenuPopover}. */
 export function MenuButton({
   label, items, children, className = "icon-button", align = "end", wide = false, matchWidth = false, title, tip,
-  tipPos, header, disabled, search,
+  tipPos, header, disabled, search, whenNew, pinned, onOpen,
 }: {
   label: string;
   items: MenuEntry[] | (() => MenuEntry[]);
@@ -200,6 +209,9 @@ export function MenuButton({
   header?: string;
   disabled?: boolean;
   search?: string;
+  whenNew?: (typed: string) => MenuEntry;
+  pinned?: MenuEntry[];
+  onOpen?: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
@@ -222,12 +234,13 @@ export function MenuButton({
       onClick={(event) => {
         event.stopPropagation();
         const rect = rectOf(event.currentTarget);
+        if (!anchor) onOpen?.();
         setAnchor((current) => current ? null : rect);
       }}
     >{children}</button>
     {anchor && <MenuPopover anchor={anchor} anchorRef={trigger} items={typeof items === "function" ? items() : items}
       onClose={close} label={label} align={align} wide={wide} matchWidth={matchWidth}
-      header={header} search={search} />}
+      header={header} search={search} whenNew={whenNew} pinned={pinned} />}
   </>;
 }
 

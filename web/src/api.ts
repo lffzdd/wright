@@ -2,6 +2,7 @@ import { extensionsApi } from "./api/extensions";
 import { knowledgeApi } from "./api/knowledge";
 import { json, readFailure, settingsPath } from "./api/request";
 import type {
+  BranchView,
   ChatGPTLogin, ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView,
   ChangeActionResult, ChangePatch, ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope,
   GitStatus, Grants, HookRun, HooksView, ModelUsageView, PermissionDefaultsView, BackgroundView, PhoneInvitation,
@@ -209,6 +210,10 @@ export const api = {
   unregisterWorkspace: (projectId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}`, { method: "DELETE" }),
   /** Branch and uncommitted-file count of a session's own directory; never opens the session. */
   sessionGit: (sessionId: string, projectId?: string) => json<GitStatus>(sessionRead(sessionId, "git", projectId)),
+  branches: (projectId: string) => json<{ branches: BranchView[] }>(`/api/v1/workspaces/${projectId}/branches`),
+  switchBranch: (projectId: string, branch: string, create: boolean) => json<{ branch: string }>(
+    `/api/v1/workspaces/${projectId}/branch`, { method: "POST", body: JSON.stringify({ branch, create }) },
+  ),
   workspaceGit: (projectId: string) => json<GitStatus>(`/api/v1/workspaces/${projectId}/git`),
   /** Read-only git status of a registered project, for sessions whose runtime is not running. */
   workspaceChanges: (projectId: string) => json<ChangesSummary>(`/api/v1/workspaces/${projectId}/changes`),

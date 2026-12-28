@@ -10,10 +10,9 @@ from ...core.git import git_command, head_branch
 from ...core.paths import project_id, wright_home
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.model.workspace.worktree import ArchiveResult, WorktreeError
+from .branches import list_branches, switch_branch
 from .handoff import to_checkout, to_worktree
 from .worktree_files import copy_included
-
-MAX_BRANCHES = 200
 
 
 def _git(root: Path, *args: str, check: bool = True) -> str:
@@ -47,20 +46,11 @@ class WorktreeManager:
         """Branches a worktree can start from, the most recently used first and the current one before them."""
         if not self.is_git:
             return []
-        current = head_branch(self.project_root)
-        listed = _git(
-            self.project_root, "for-each-ref", "--sort=-committerdate", f"--count={MAX_BRANCHES}",
-            "--format=%(refname)%09%(symref)", "refs/heads", "refs/remotes", check=False,
-        )
-        found: list[dict[str, object]] = []
-        for line in listed.splitlines():
-            ref, _, points_to = line.partition("\t")
-            if points_to:  # origin/HEAD, which names another branch of the list
-                continue
-            remote = ref.startswith("refs/remotes/")
-            name = ref.removeprefix("refs/remotes/" if remote else "refs/heads/")
-            found.append({"name": name, "remote": remote, "current": not remote and name == current})
-        return sorted(found, key=lambda item: not item["current"])
+        return list_branches(self.project_root)
+
+    def switch(self, branch: str, *, create: bool = False) -> str:
+        """Change the branch of the project checkout, with what is not committed there."""
+        return switch_branch(self.project_root, branch, create=create)
 
     def _start(self, branch: str) -> str:
         for namespace in ("refs/heads", "refs/remotes"):

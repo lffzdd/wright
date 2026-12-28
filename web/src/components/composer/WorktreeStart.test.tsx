@@ -12,7 +12,7 @@ import { WorktreeSetupApproval } from "./WorktreeStart";
 beforeEach(() => setLocale("en"));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const branch = (name: string, current = false) => ({ name, current, remote: false });
+const branch = (name: string, current = false) => ({ name, current, remote: false, used_at: null, elsewhere: "" });
 const setupOf = (patch: Partial<WorktreeSetupView> = {}): WorktreeSetupView => ({
   status: "none", file: "", commands: [], problem: "", patterns: [], files: [], files_total: 0,
   branches: [branch("main", true), branch("release")], ...patch,
