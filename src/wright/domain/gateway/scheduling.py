@@ -73,6 +73,7 @@ class JobCatalog(Protocol):
         recovery_policy: str | None = None,
         max_retries: int | None = None,
         retry_delay_seconds: float | None = None,
+        work: str | None = None,
     ) -> JobChange: ...
 
     def pause_job(self, job_id: str) -> JobChange: ...

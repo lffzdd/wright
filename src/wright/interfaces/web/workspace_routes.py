@@ -214,6 +214,8 @@ class ScheduleBody(BaseModel):
     recovery_policy: str | None = None
     max_retries: int | None = None
     retry_delay_seconds: float | None = None
+    # The work that does it; empty for Wright as the settings make it.
+    work: str | None = Field(default=None, max_length=64)
     confirm: bool = False
 
 

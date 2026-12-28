@@ -169,6 +169,7 @@ class _AutomationsMixin(_StoreBase):
         recovery_policy: str | None = None,
         max_retries: int | None = None,
         retry_delay_seconds: float | None = None,
+        work: str | None = None,
         now: float | None = None,
     ) -> JobChange:
         now = time.time() if now is None else float(now)
@@ -188,6 +189,9 @@ class _AutomationsMixin(_StoreBase):
                 if retry_delay_seconds is None
                 else retry_delay_seconds,
             )
+            run_config = {key: value for key, value in current.run_config.items() if key != "work" or work is None}
+            if work:
+                run_config["work"] = work
             next_run = current.next_run_at
             if trigger is not None and current.status == "active":
                 next_run = initial_next_run(next_trigger, now)
@@ -195,11 +199,12 @@ class _AutomationsMixin(_StoreBase):
                 """UPDATE automations
                    SET name = ?, prompt = ?, trigger_type = ?, trigger_json = ?,
                        recovery_policy = ?, max_retries = ?, retry_delay_seconds = ?,
-                       next_run_at = ?, updated_at = ?
+                       next_run_at = ?, run_config_json = ?, updated_at = ?
                    WHERE id = ? AND status IN ('active', 'paused')""",
                 (
                     next_name, next_prompt, next_trigger.type, _dump(next_trigger.to_dict()),
-                    next_policy, int(next_retries), float(next_delay), next_run, now,
+                    next_policy, int(next_retries), float(next_delay), next_run,
+                    _dump(_safe_run_config(run_config)), now,
                     job_id,
                 ),
             )

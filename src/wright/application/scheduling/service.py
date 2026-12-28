@@ -105,7 +105,9 @@ class SchedulingService:
         recovery_policy: str | None = None,
         max_retries: int | None = None,
         retry_delay_seconds: float | None = None,
+        work: str | None = None,
     ) -> JobChange:
+        """``work``: the id of the work its runs are done as; empty for Wright as the settings make it."""
         self._identity.require(job_id, "schedule")
         result = self._catalog.update_job(
             job_id,
@@ -115,6 +117,7 @@ class SchedulingService:
             recovery_policy=recovery_policy,
             max_retries=max_retries,
             retry_delay_seconds=retry_delay_seconds,
+            work=work,
         )
         self._wake(result.changed)
         return result

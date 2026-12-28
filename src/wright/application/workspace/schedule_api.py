@@ -49,6 +49,7 @@ def list_runs(open_store: OpenStore, project_root: Path, schedule_id: str) -> li
 def create_schedule(
     open_store: OpenStore, project_root: Path, *, name: str, prompt: str, trigger: dict[str, Any],
     recovery_policy: str | None = None, max_retries: int | None = None, retry_delay_seconds: float | None = None,
+    work: str | None = None,
 ) -> dict[str, Any]:
     with _service(open_store, project_root) as service:
         return service.create_job(
@@ -58,6 +59,7 @@ def create_schedule(
             recovery_policy=recovery_policy or "manual",
             max_retries=max_retries or 0,
             retry_delay_seconds=30 if retry_delay_seconds is None else retry_delay_seconds,
+            run_config={"work": work} if work else None,
         ).to_dict()
 
 
@@ -91,6 +93,7 @@ def project_action(
                 recovery_policy=fields.get("recovery_policy"),
                 max_retries=fields.get("max_retries"),
                 retry_delay_seconds=fields.get("retry_delay_seconds"),
+                work=fields.get("work"),
             ).job.to_dict()
         raise ScheduleApiError("unsupported schedule action")
 

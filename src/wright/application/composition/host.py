@@ -83,6 +83,7 @@ class ApplicationHost:
         store: AutonomyStore,
         llm: LLMClient,
         base_tools: Sequence[Tool],
+        every_tool: Sequence[Tool] | None = None,
         permission_service: PermissionService,
         mcp_configs: Sequence[McpServerConfig] = (),
         artifact_store: ArtifactStore | None = None,
@@ -94,6 +95,8 @@ class ApplicationHost:
         self.store = store
         self.llm = copy(llm)
         self.base_tools = tuple(base_tools)
+        # Those of all blocks, for a run that is done by a work with blocks of its own.
+        self.every_tool = tuple(base_tools if every_tool is None else every_tool)
         # Durable work must never borrow the Session's MCP manager: closing a
         # browser session tears that manager down while this host may live on.
         # It connects at the first durable run, so a project without one does
@@ -346,6 +349,7 @@ class ApplicationHost:
     ) -> None:
         store = self._stores[scheduler.session_id]
         try:
+            mcp_tools = self.mcp_manager.start()
             launch_job_run(
                 run_id=run_id,
                 execution=store,
@@ -353,7 +357,8 @@ class ApplicationHost:
                 control_plane=self.control_plane,
                 scheduler=scheduler,
                 llm=self.llm,
-                base_tools=(*self.base_tools, *self.mcp_manager.start()),
+                base_tools=(*self.base_tools, *mcp_tools),
+                every_tool=(*self.every_tool, *mcp_tools),
                 permission_service=self.permission_service,
                 background_runtime=self.background,
                 services=replace(

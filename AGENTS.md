@@ -48,6 +48,7 @@ uv run python scripts/session_eval.py
 - 工具调用协议：[docs/architecture/native-tool-calling.md](docs/architecture/native-tool-calling.md)
 - 子 Agent 和多 Agent：[docs/architecture/multiagent-control-plane.md](docs/architecture/multiagent-control-plane.md)
 - Agent 和 Shell 任务的统一控制入口：[docs/architecture/unified-task-runtime.md](docs/architecture/unified-task-runtime.md)
+- 作品（拼好并存下来的 Agent）和工作台：[docs/architecture/works.md](docs/architecture/works.md)
 - 定时任务和调度：[docs/architecture/long-running-autonomy.md](docs/architecture/long-running-autonomy.md)
 - 长期记忆和出口检查：[docs/architecture/memory.md](docs/architecture/memory.md)。接续记忆系统工作时，先看 [记忆路线图与下一步](BACKLOG.md#记忆)，并对照当前代码和工作区改动核实进度。
 - Skills 和知识检索：[docs/architecture/skills-and-knowledge.md](docs/architecture/skills-and-knowledge.md)

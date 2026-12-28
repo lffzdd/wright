@@ -971,6 +971,7 @@ def assemble_runtime(
             # Host builds its own MCP wrappers and never retains tools bound
             # to the Session-owned manager above.
             base_tools=tools_of([*active_base_tools, *knowledge_tools], blocks),
+            every_tool=[*active_base_tools, *knowledge_tools],
             permission_service=permissions,
             mcp_configs=mcp_configs,
             artifact_store=artifact_store,

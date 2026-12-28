@@ -26,6 +26,7 @@ from ...domain.model.llm.model_errors import resolve_transport
 from ...domain.model.scheduling import JobRun
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
+from ...domain.model.work import WorkError
 from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ..agent import (
     Agent,
@@ -52,8 +53,11 @@ from ..session_runtime.publisher import open_session_events
 from ..tool_execution.capabilities import assemble_tool_capabilities
 from .auto_review import auto_reviewer
 from .memory_assembly import unattended_egress_guard
+from .session_tools import tools_of
 from .settings import command_limits, load_settings
 from .stores import run_conversations
+from .work_agents import WorkAgents, fitted_works
+from .works import works_store
 
 logger = get_logger(__name__)
 
@@ -262,6 +266,7 @@ def launch_job_run(
     scheduler: JobScheduler,
     llm: ILLMProvider,
     base_tools: Sequence[Tool],
+    every_tool: Sequence[Tool] | None = None,
     permission_service,
     background_runtime: AgentBackgroundRuntime,
     lifecycle: Any = None,
@@ -275,6 +280,7 @@ def launch_job_run(
 
     The worker runs in the shared background pool. Callers must not wait.
     A directory lease passed in stays held until that worker finishes.
+    ``every_tool`` are those of all blocks: a work that does the run picks its own.
     ``execution`` is only the run log for this launch, not the job catalog.
     """
 
@@ -290,6 +296,17 @@ def launch_job_run(
     if configured_steps is not None:
         max_steps = int(configured_steps)
     execution.start_run(run_id, owner_id=scheduler.host_id)
+    works, work = works_store(), None
+    if work_id := str(run.run_config.get("work") or ""):
+        try:
+            work = works.get(work_id)
+        except WorkError as exc:
+            # Not done by another in its place, which may have tools this one goes without.
+            scheduler.finish_run(run_id, status="failed", error=f"work unavailable: {exc}")
+            release_directory()
+            return None
+        if work.blocks is not None:
+            base_tools = tools_of(base_tools if every_tool is None else every_tool, work.blocks)
     root_turn_id = _durable_root_turn_id(run_id)
     execution.set_run_root_turn(run_id, root_turn_id)
 
@@ -300,11 +317,13 @@ def launch_job_run(
     # must retain their own selection.  Retargeting a copy gives it its own
     # SDK client when the model belongs to another provider.
     try:
-        run_llm = client_for_model(llm, str(run.run_config.get("model") or ""))
+        run_llm = client_for_model(llm, str(run.run_config.get("model") or (work.model if work else "")))
     except ValueError as exc:
         scheduler.finish_run(run_id, status="failed", error=f"model unavailable: {exc}")
         release_directory()
         return None
+    if work is not None and work.effort:
+        run_llm.reasoning_effort = work.effort
     configured_transport = run.run_config.get("transport")
     if configured_transport:
         route = getattr(run_llm, "route", None)
@@ -358,6 +377,11 @@ def launch_job_run(
     def child_journal_factory(agent_task_id: str, parent_agent_task_id: str):
         return root_journal.child(agent_task_id, parent_agent_task_id)
 
+    work_agents = WorkAgents()
+    work_agents.fit(
+        fitted_works(works, work),
+        lambda blocks: _durable_base_tools(base_tools if blocks is None else tools_of(every_tool or base_tools, blocks)),
+    )
     child_tools = build_agent_tools(
         llm,
         _durable_base_tools(base_tools),
@@ -367,6 +391,7 @@ def launch_job_run(
         permission_workflow=permission_workflow,
         enable_scheduling=False,
         permission_service=permission_service,
+        definitions=work_agents,
     )
     inherited_mode = root_session.execution_mode if root_session is not None else "sandbox"
     child_session = Session.create(
@@ -377,6 +402,8 @@ def launch_job_run(
         session_id=run_id,
     )
     child_session.project_root = root_session.project_root if root_session is not None else workspace_dir
+    child_session.work = None if work is None else work.snapshot()
+    child_session.reasoning_effort = (work.effort if work else "") or child_session.reasoning_effort
     # Whoever continues the conversation goes on with the model that had it.
     child_session.model_name = getattr(run_llm, "model", None)
     child_session.llm_transport = getattr(run_llm, "transport_name", None)
@@ -440,6 +467,8 @@ def launch_job_run(
         "durable",
         max_steps=record.step_budget,
         allow_delegation=max_depth > 1,
+        work_name=work.name if work else "",
+        work_instructions=work.instructions if work else "",
     )
     durable_prepared = prepare_model_tools(child_session, child_tools, durable_profile)
     ensure_system_prompt(

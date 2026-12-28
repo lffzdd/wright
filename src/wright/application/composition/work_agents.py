@@ -22,7 +22,7 @@ class WorkAgents:
     sandbox are those of the conversation, as for every subagent.
     """
 
-    def __init__(self, files: IAgentDefinitions) -> None:
+    def __init__(self, files: IAgentDefinitions | None = None) -> None:
         self._files = files
         self._works: dict[str, Work] = {}
         self._tools: ToolsWith = lambda blocks: ()
@@ -34,11 +34,13 @@ class WorkAgents:
 
     def entries(self) -> list[AgentEntry]:
         fitted = [AgentEntry(name, Path(), self.get(name)) for name in reversed(self._works)]
-        return [*fitted, *(entry for entry in self._files.entries() if entry.name not in self._works)]
+        return [*fitted, *(entry for entry in (self._files.entries() if self._files else ()) if entry.name not in self._works)]
 
     def get(self, name: str) -> AgentDefinition:
         work = self._works.get(name)
         if work is None:
+            if self._files is None:
+                raise ValueError(f"no such agent: {name}")
             return self._files.get(name)
         return AgentDefinition(
             name=work.name, description=work.description or " ".join(work.instructions.split())[:200],

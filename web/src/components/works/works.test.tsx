@@ -6,6 +6,7 @@ import { useWorks } from "../../app/useWorks";
 import type { Work } from "../../types";
 import { InstructionsBrick, StartersEditor } from "./WorkCard";
 import { fromBoard } from "./workBricks";
+import { WorkSchedules } from "./WorkSchedules";
 import { WorksNav } from "./WorksNav";
 
 const review: Work = {
@@ -88,4 +89,21 @@ it("puts works on and takes them off together with the block they need", () => {
   expect(fromBoard(["plan"], ["plan", "work:review"])).toEqual({ blocks: ["plan", "agents"], works: ["review"] });
   expect(fromBoard(["agents", "work:review"], ["work:review"])).toEqual({ blocks: [], works: [] });
   expect(fromBoard(["agents", "work:review"], ["agents"])).toEqual({ blocks: ["agents"], works: [] });
+});
+
+it("lists when a work starts by itself, and adds a time for it", async () => {
+  const every = { type: "interval", every_seconds: 3600 };
+  vi.spyOn(api, "projectSchedules").mockResolvedValue([
+    { id: "a", name: "Friday", status: "active", trigger: every, run_config: { work: "review" } },
+    { id: "b", name: "Other", status: "active", trigger: every, run_config: {} },
+  ]);
+  const create = vi.spyOn(api, "createSchedule").mockResolvedValue({});
+  render(<WorkSchedules work={review} projectId="p" onError={vi.fn()} />);
+  expect(await screen.findByText("Friday")).toBeTruthy();
+  expect(screen.queryByText("Other")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add a time" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Daily" } });
+  fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Review it" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+  await waitFor(() => expect(create).toHaveBeenCalledWith("p", expect.objectContaining({ name: "Daily", work: "review" })));
 });

@@ -48,6 +48,16 @@ class CapabilityAssembly:
     egress_guard: Any = None
 
 
+def _as_its_work(create_job: Callable[..., Any], session: Session | None) -> Callable[..., Any]:
+    """What a conversation schedules is done by the work it runs as."""
+    def create(**values: Any) -> Any:
+        work = str(((session.work if session is not None else None) or {}).get("id") or "")
+        if work:
+            values["run_config"] = {"work": work, **(values.get("run_config") or {})}
+        return create_job(**values)
+    return create
+
+
 def assemble_tool_capabilities(
     session: Session | None,
     services: RuntimeServices | None,
@@ -116,7 +126,7 @@ def assemble_tool_capabilities(
             store, store, identity, services.job_scheduler
         )
         scheduling = SchedulingOperations(
-            create_job=service.create_job,
+            create_job=_as_its_work(service.create_job, session),
             get_job=service.get_job,
             list_jobs=service.list_jobs,
             pause_job=service.pause_job,

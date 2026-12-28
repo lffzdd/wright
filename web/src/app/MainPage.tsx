@@ -17,6 +17,7 @@ export function MainPage({ page, railToggle, sessionTitle, projectId, onBack, on
   return <main className="conversation capability-main">
     <CapabilityTopbar railToggle={railToggle} sessionTitle={sessionTitle} onBack={onBack} />
     {page === "skills" && <SkillsPage projectId={projectId} onChanged={onChanged} />}
-    {page === "schedules" && <SchedulesPage projectId={projectId} openSession={openSession} onChanged={onChanged} />}
+    {page === "schedules" && <SchedulesPage projectId={projectId} works={bench.works.works}
+      openSession={openSession} onChanged={onChanged} />}
   </main>;
 }

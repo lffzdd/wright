@@ -36,6 +36,7 @@ def _fake_runtime(session_id, root):
             authorization=SessionAuthorization(session_id),
             status="running",
             user_goal="test",
+            work=None,
             model_name="model",
             environment="worktree",
             execution_mode="sandbox",

@@ -15,6 +15,7 @@ import { MenuButton, type MenuEntry } from "../ui/Menu";
 import { Select } from "../ui/Select";
 import { TryPane } from "./TryPane";
 import { boardOf, fromBoard, WorkBricksContext } from "./workBricks";
+import { WorkSchedules } from "./WorkSchedules";
 import { InstructionsBrick, StartersEditor, WorkCard } from "./WorkCard";
 
 export type WorkbenchHost = {
@@ -71,6 +72,7 @@ export function Workbench({
           <BlocksSection blocks={blocks} openSection={openSection} head={head} looseOnly />
         </WorkBricksContext>
         {own && <StartersEditor work={work} save={save} />}
+        {own && <WorkSchedules work={work} projectId={settings.projectId} onError={onError} />}
       </div>
       <TryPane work={work} works={works} drafts={drafts} settings={settings} model={work.model || defaultModel} />
     </div>

@@ -735,6 +735,7 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
                 scheduler=job_scheduler,
                 llm=rt.llm,
                 base_tools=rt.assembled_base_tools,
+                every_tool=getattr(getattr(rt, "session_tools", None), "every_base_tool", None),
                 permission_service=rt.permissions,
                 background_runtime=background_runtime,
                 lifecycle=rt.lifecycle,

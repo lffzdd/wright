@@ -700,6 +700,26 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：有 Windows 机器可以调试，或有人反映 `-p` 在 Windows 上迟迟不退出时
 - 相关：`src/wright/infrastructure/runtime/listeners.py`、`windows_process.py` 的 `listens`
 
+## 作品
+
+### 作品目前只在网页里能选能拼
+- 现状：终端界面、`-p` 和 ACP 打开已有会话时按它的作品工作，但不能选作品，也没有 `/work`
+- 为什么没做：先把网页上的产品做顺
+- 什么时候做：网页的入口和工作台定下来之后
+- 相关：`src/wright/application/session/service.py` 的 `set_work`
+
+### 知识库不能按作品分
+- 现状：“知识库”积木只有装或不装，装上后查的是项目里全部资料
+- 为什么没做：要先给资料分组，再让作品选组
+- 什么时候做：有人需要两个作品查不同资料时
+- 相关：`src/wright/domain/model/work.py`
+
+### 作品不能导出、导入或分享
+- 现状：作品是一个 Markdown 文件，可以手动复制到别人的 `~/.wright/works/`，界面里没有入口
+- 为什么没做：导入别人的作品要先让用户看清它有哪些积木和说明
+- 什么时候做：下一步产品工作
+- 相关：`src/wright/infrastructure/storage/works.py`
+
 ## 启动速度
 
 ### `-p` 的首个请求要等 openai SDK 导入约 0.65 秒

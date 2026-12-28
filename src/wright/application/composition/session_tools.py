@@ -91,6 +91,11 @@ class SessionTools:
         return [replace(tool, defer_to_model=True) for tool in tools]
 
     @property
+    def every_base_tool(self) -> list[Tool]:
+        """What a scheduled run can draw on when it is done by a work with blocks of its own."""
+        return list(self._everything[0])
+
+    @property
     def blocks(self) -> tuple[str, ...]:
         """The session's own set, that of its work, or the one from the settings it was opened with."""
         if self._session.blocks is not None:

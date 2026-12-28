@@ -92,11 +92,11 @@
 .search-results .cv-body { padding: 3px 0; }
 
 /* ── .cap-page ── */
-.cap-page textarea, .cap-page input:not([type="checkbox"]), .cap-page .field-select {
+:is(.cap-page, .work-schedules) textarea, :is(.cap-page, .work-schedules) input:not([type="checkbox"]), :is(.cap-page, .work-schedules) .field-select {
   width: 100%; border: 1px solid var(--border-subtle); background: var(--bg-main); color: var(--text-primary);
   border-radius: var(--radius-md); padding: 7px 9px; font: inherit; font-size: var(--text-md);
 }
-.cap-page textarea:focus, .cap-page input:focus, .cap-page .field-select[aria-expanded="true"] { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
+:is(.cap-page, .work-schedules) textarea:focus, :is(.cap-page, .work-schedules) input:focus, :is(.cap-page, .work-schedules) .field-select[aria-expanded="true"] { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
 
 /* ── .cap-notice ── */
 .cap-notice.error { background: color-mix(in srgb, var(--danger) 8%, transparent); }
