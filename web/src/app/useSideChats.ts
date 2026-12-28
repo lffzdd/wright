@@ -40,13 +40,16 @@ export function useSideChats({
   /** The one looked at last, kept up to date by the panel; a quote goes there. */
   const current = useRef<string | null>(null);
   const shown = useRef(mainId);
+  const latest = useRef(0);
   useEffect(() => { shown.current = mainId; }, [mainId]);
   const load = useCallback(async () => {
     const main = shown.current;
     if (!main) return;
+    const request = ++latest.current;
     const { sides } = await api.sides(main).catch(() => ({ sides: null }));
-    // One that could not be read leaves what is known.
-    if (sides && shown.current === main) setListed({ main, sides });
+    // One that could not be read leaves what is known. So does an answer that a later question overtook:
+    // it may still have a side chat that was deleted since.
+    if (sides && shown.current === main && request === latest.current) setListed({ main, sides });
   }, []);
   useEffect(() => { void load(); }, [mainId, load]);
   const sides = listed?.main === mainId ? listed.sides : NONE;

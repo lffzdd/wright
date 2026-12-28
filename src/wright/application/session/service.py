@@ -1524,6 +1524,16 @@ class SessionService:
         goal_goes_on = self._goal_going() and goal.code != "usage_limit"
         return self._is_idle() and not goal_goes_on and not self.unfinished_commands()
 
+    def goes_on(self) -> bool:
+        """Whether the session still has something to do when nobody looks at it.
+
+        Unlike ``is_finished`` this counts a loop and a goal that waits for its limit. A server the
+        agent started does not count, and ends with the session.
+        """
+        loops = getattr(self.runtime.services, "loop_registry", None)
+        looping = loops is not None and self.runner.state in {"new", "running"} and bool(loops.list_loops())
+        return looping or self._goal_going() or not self.is_finished()
+
     def _goal_going(self) -> bool:
         goal = getattr(self.runtime.session_state, "goal", None)
         return goal is not None and goal.going and self.runner.state in {"new", "running"}

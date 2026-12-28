@@ -719,19 +719,42 @@ class SessionDirectory:
         elif setup.status == "unasked":
             opened.service.unapproved_setup = list(setup.commands)
 
+    def working_sessions(self) -> list[dict[str, str]]:
+        """The sessions run here that are not done: a turn, a question, a goal, a loop, or something in the background."""
+        with self._lock:
+            opened = [(key, value) for key, value in self._sessions.items() if not value.attached]
+        return [
+            {"project_root": str(self.project_root), "session_id": key} for key, value in opened if value.service.goes_on()
+        ]
+
+    def keeps_working(self, seconds: float = 1.0) -> bool:
+        """Whether something goes on here, other than a turn that is just ending."""
+        until = time.monotonic() + seconds
+        while self.working_sessions():
+            if time.monotonic() >= until:
+                return True
+            time.sleep(0.05)
+        return False
+
+    def has_schedules(self) -> bool:
+        """Whether something of this project is planned that needs a running Wright."""
+        return bool(self._scheduled_directories())
+
+    def _scheduled_directories(self) -> list[Path]:
+        if not task_db_path(self.project_root).exists():
+            return []
+        store = open_autonomy_store(self.project_root, PROJECT_SOURCE)
+        try:
+            return store.directories_with_work()
+        finally:
+            store.close()
+
     def run_schedules(self) -> None:
         """Have the schedules of this project run here, also while none of its sessions is open.
 
         Does nothing for a directory that already has a host, or no work for one.
         """
-        if not task_db_path(self.project_root).exists():
-            return
-        store = open_autonomy_store(self.project_root, PROJECT_SOURCE)
-        try:
-            roots = store.directories_with_work()
-        finally:
-            store.close()
-        for root in roots:
+        for root in self._scheduled_directories():
             if root.is_dir():
                 self._host_without_session(root)
 

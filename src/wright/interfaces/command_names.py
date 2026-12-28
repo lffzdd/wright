@@ -69,7 +69,8 @@ def session_commands() -> tuple[SlashCommand, ...]:
 
 def terminal_commands() -> tuple[SlashCommand, ...]:
     """Those of a session, and what only a terminal can ask for."""
-    return (*session_commands(), SlashCommand("/connect", t("tui.command.connect"), "/connect"))
+    return (*session_commands(), SlashCommand("/connect", t("tui.command.connect"), "/connect"),
+            SlashCommand("/background", t("tui.command.background"), "/background"))
 
 
 def unknown_session_command(text: str, service: Any) -> str:

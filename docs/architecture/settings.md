@@ -91,7 +91,8 @@ and `shortcuts`. `file_editor` picks the code editor that Web opens files in; `a
 See `.env.example` for their environment overrides. `ui.terminal_notifications`
 (`auto`, `bell` or `off`) is for the CLI and TUI: how they call you when a turn ends or waits
 for you while the terminal is not in view. User-only
-`session.reply_language` selects automatic, English or Simplified Chinese.
+`session.reply_language` selects automatic, English or Simplified Chinese. `session.keep_running` lets
+unfinished work, the web console and schedules go on after their terminal is closed (macOS and Linux).
 
 `llm.output_limit` sets a per-request output ceiling (zero uses the provider
 default). `llm.monthly_budget` enables a user-wide monthly list-price ceiling

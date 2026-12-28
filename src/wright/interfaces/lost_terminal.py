@@ -17,10 +17,21 @@ from collections.abc import Callable
 _CHECK_SECONDS = 2.0
 
 
-def _gone(fd: int) -> bool:
+def terminal_gone(fd: int) -> bool:
     poll = select.poll()
     poll.register(fd, select.POLLOUT)  # macOS reports a hang-up only beside an event that was asked for
     return any(happened & (select.POLLHUP | select.POLLNVAL) for _fd, happened in poll.poll(0))
+
+
+def terminal_descriptor() -> int | None:
+    """The terminal this process reads from. None where there is none, or on Windows."""
+    if not hasattr(select, "poll") or sys.stdin is None:
+        return None
+    try:
+        fd = sys.stdin.fileno()
+    except (OSError, ValueError):
+        return None
+    return fd if os.isatty(fd) else None
 
 
 def _end() -> None:
@@ -31,17 +42,12 @@ def _end() -> None:
 
 def end_with_terminal(end: Callable[[], None] = _end) -> threading.Thread | None:
     """Watch the terminal this process reads from. Nothing to do where there is none, or on Windows."""
-    if not hasattr(select, "poll") or sys.stdin is None:
-        return None
-    try:
-        fd = sys.stdin.fileno()
-    except (OSError, ValueError):
-        return None
-    if not os.isatty(fd):
+    fd = terminal_descriptor()
+    if fd is None:
         return None
 
     def watch() -> None:
-        while not _gone(fd):
+        while not terminal_gone(fd):
             time.sleep(_CHECK_SECONDS)
         end()
 
@@ -50,4 +56,4 @@ def end_with_terminal(end: Callable[[], None] = _end) -> threading.Thread | None
     return thread
 
 
-__all__ = ["end_with_terminal"]
+__all__ = ["end_with_terminal", "terminal_descriptor", "terminal_gone"]

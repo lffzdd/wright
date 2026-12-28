@@ -273,6 +273,8 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec("ui.reduce_motion", "bool", False, env=("WRIGHT_UI_REDUCE_MOTION",), description="Reduce animation in the Web console."),
     SettingSpec("session.reply_language", "choice", "auto", env=("WRIGHT_SESSION_REPLY_LANGUAGE",), choices=("auto", "en", "zh-CN"),
                 description="Preferred language for Agent replies."),
+    SettingSpec("session.keep_running", "bool", True, env=("WRIGHT_SESSION_KEEP_RUNNING",),
+                description="Go on with unfinished work, the Web console and schedules after the terminal is closed."),
     SettingSpec("llm.monthly_budget", "int", 0, env=("WRIGHT_LLM_MONTHLY_BUDGET",), minimum=0, fail_closed=True,
                 description="Global monthly model budget in USD. Zero disables the cap."),
     SettingSpec("llm.budget_alert", "bool", True, env=("WRIGHT_LLM_BUDGET_ALERT",), description="Show a reminder at 80 percent of the configured budget."),
@@ -356,6 +358,7 @@ class LlmSettings:
 class SessionSettings:
     auto_title: bool = True
     reply_language: str = "auto"
+    keep_running: bool = True
 
 
 @dataclass(frozen=True)

@@ -28,6 +28,7 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 - [Your own subagents](subagents.md)
 - [Use Wright in an editor](editors.md)
 - [Keep working until a goal is reached](goals.md)
+- [Keep working without a terminal](background.md)
 - [Run from a script](scripting.md)
 - [Run in GitHub Actions](github-action.md)
 - [Scheduled tasks](schedules.md)

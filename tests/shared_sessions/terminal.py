@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import os
 import pty
 import re
+import select
+import signal
 import struct
 import subprocess
 import sys
@@ -126,6 +129,7 @@ class Terminal:
         )
         os.close(slave)
         self._master = master
+        self._pid = 0
         self._screen = Screen()
         self._changed = threading.Condition()
         self._reader = threading.Thread(target=self._read, daemon=True)
@@ -135,8 +139,11 @@ class Terminal:
         rest, undecoded = "", b""
         while True:
             try:
+                # macOS does not close a terminal while something reads from it.
+                while not select.select([self._master], [], [], 0.1)[0]:
+                    pass
                 data = os.read(self._master, 65536)
-            except OSError:
+            except (OSError, ValueError):
                 data = b""
             if not data:
                 return
@@ -149,8 +156,9 @@ class Terminal:
                 rest = self._screen.feed(rest + text)
                 position = f"\x1b[{self._screen.row + 1};{self._screen.column + 1}R".encode()
                 self._changed.notify_all()
-            if "\x1b[6n" in text:  # prompt_toolkit asks where the cursor is
-                self.type(position.decode())
+            if "\x1b[6n" in text and self._master >= 0:  # prompt_toolkit asks where the cursor is
+                with contextlib.suppress(OSError):  # the window closes just now
+                    self.type(position.decode())
 
     @property
     def screen(self) -> str:
@@ -198,15 +206,37 @@ class Terminal:
     def shows(self, text: str) -> bool:
         return _squeeze(text) in _squeeze(self.output)
 
+    @property
+    def pid(self) -> int:
+        """Of Wright itself. The process the shell started only waits for it."""
+        if self._pid == 0:
+            deadline = time.monotonic() + TIMEOUT
+            while not (found := subprocess.run(["pgrep", "-P", str(self.process.pid)], capture_output=True, text=True).stdout.split()):
+                assert time.monotonic() < deadline and self.process.poll() is None, self.output
+                time.sleep(0.05)
+            self._pid = int(found[0])
+        return self._pid
+
+    def signal(self, number: int) -> None:
+        os.kill(self.pid, number)
+
     def kill(self) -> None:
-        self.process.kill()
+        self.signal(signal.SIGKILL)
+        self.process.wait(10)
+
+    def close_window(self) -> None:
+        """As a terminal program does: the screen goes, and with it the signal to the shell's job."""
+        assert self.pid
+        master, self._master = self._master, -1
+        os.close(master)
         self.process.wait(10)
 
     def stop(self) -> None:
         if self.process.poll() is None:
             self.kill()
         self._reader.join(2)
-        os.close(self._master)
+        if self._master >= 0:
+            os.close(self._master)
 
 
 def _squeeze(text: str) -> str:

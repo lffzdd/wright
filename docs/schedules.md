@@ -6,7 +6,7 @@
 
 1. Choose the project in the sidebar. Go to **Schedules → New schedule**. No session has to be open.
 2. Enter a name, choose when it runs, such as every hour, and a prompt such as *“Read README.md and summarize any unresolved TODOs. Do not change files.”*
-3. Choose **Create schedule**. Keep Wright running. Each run is a new conversation and can use billable model calls.
+3. Choose **Create schedule**. Each run is a new conversation and can use billable model calls.
 4. Choose **Run now** in the menu of the schedule to try it at once. **History** in the same menu shows what each run answered; **Open conversation** there opens a finished run as a session that you can read and continue (the latest 200 runs of a project are kept). Turn off the schedule switch to pause the example.
 
 ![New schedule form with a one-hour interval and a read-only review prompt](assets/guides/schedules.en.png)
@@ -15,7 +15,7 @@ An interval counts elapsed time. To run at 9:00 every morning, or on some weekda
 
 ## Run without a browser
 
-A schedule belongs to its project, whichever session created it. It runs while a Wright is open there: the terminal, or the Web console, which runs the schedules of every project in its list. When several Wrights are open in the same directory, one of them runs the schedules, and another takes over within seconds when it exits. A run that came due while no Wright was open starts once when one opens. Editors and `wright -p` do not run schedules.
+A schedule belongs to its project, whichever session created it. It runs while a Wright is open there: the terminal, or the Web console, which runs the schedules of every project in its list. When several Wrights are open in the same directory, one of them runs the schedules, and another takes over within seconds when it exits. On macOS and Linux, Wright [goes on in the background](background.md) for them when you close the last one. A run that came due while no Wright was running starts once when one starts. Editors and `wright -p` do not run schedules.
 
 To use a dedicated foreground process, replace `DIR` with the project folder.
 

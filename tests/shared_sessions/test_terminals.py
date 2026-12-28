@@ -88,7 +88,7 @@ def test_a_session_open_in_two_terminals(project, owner_ui, guest_ui):
     project.script({"content": "The owner is still here."})
     owner.send("anybody there")
     owner.wait_for("The owner is still here.")
-    assert project.owner(session)["pid"] == owner.process.pid
+    assert project.owner(session)["pid"] == owner.pid
 
 
 @pytest.mark.parametrize("ui", ["cli", "tui"])
@@ -104,7 +104,7 @@ def test_the_remaining_terminal_continues_after_a_kill(project, ui):
     owner.kill()
     guest.wait_for(MOVED)
     guest.wait_for("What it had written so far is kept")
-    assert project.wait_for_owner(session, guest.process.pid)["interface"] == ui
+    assert project.wait_for_owner(session, guest.pid)["interface"] == ui
 
     project.script({"content": "The survivor answers."})
     guest.send("please go on")
@@ -129,7 +129,7 @@ def test_the_remaining_terminal_continues_after_the_owner_leaves(project, ui):
     guest.wait_for(JOINED)
     leave(owner)
     guest.wait_for(MOVED)
-    project.wait_for_owner(session, guest.process.pid)
+    project.wait_for_owner(session, guest.pid)
     project.script({"content": "The guest carries on."})
     guest.send("next")
     guest.wait_for("The guest carries on.")
@@ -201,7 +201,7 @@ def test_a_waiting_turn_can_be_cancelled_and_a_killed_process_frees_the_director
     second.type("\x03")
     second.wait_for("Your instruction")
     second.send("once more")
-    first.process.send_signal(signal.SIGKILL)
+    first.signal(signal.SIGKILL)
     second.wait_for("Second has its answer.")
     assert not any("for the second" in str(item["messages"][-1]) for item in project.model_requests())
 
@@ -216,10 +216,10 @@ def test_ctrl_c_while_no_prompt_is_open_stops_the_work_and_not_the_session(proje
     )
     terminal.send("the long one")
     terminal.wait_for("Busy with it")
-    terminal.process.send_signal(signal.SIGINT)
+    terminal.signal(signal.SIGINT)
     terminal.wait_for("Your instruction", after="Busy with it")
     # With nothing left to stop it does nothing.
-    terminal.process.send_signal(signal.SIGINT)
+    terminal.signal(signal.SIGINT)
     terminal.send("and now")
     terminal.wait_for("Still here.")
 

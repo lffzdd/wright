@@ -386,6 +386,33 @@ class RuntimeManager:
         for directory in directories:
             directory.shutdown(deadline=deadline)
 
+    def working_sessions(self) -> list[dict[str, str]]:
+        """The sessions this console runs that are not done."""
+        with self._lock:
+            directories = {id(item): item for item in (self.directory, *getattr(self, "_directories", {}).values())}
+        return [item for directory in directories.values() for item in directory.working_sessions()]
+
+    def resume_interrupted(self, sessions: list[dict[str, str]]) -> None:
+        """Open what another process was working on when it was cut off: its goal, loop and queue then go on."""
+        def reopen() -> None:
+            for item in sessions:
+                try:
+                    project = self.register_workspace(item["project_root"])
+                    self.create_in_workspace(
+                        str(project["project_id"]), resume=item["session_id"], environment=None, model=None, prompt=None,
+                    )
+                except Exception as exc:
+                    logger.warning("session %s could not be continued: %s", item["session_id"], exc)
+
+        threading.Thread(target=reopen, name="wright-resume", daemon=True).start()
+
+    def has_schedules(self) -> bool:
+        """Whether something is planned in any listed project."""
+        for item in self.workspaces()["projects"]:
+            if item.get("exists") is not False and self._directory_for(str(item["project_id"])).has_schedules():
+                return True
+        return False
+
     def run_schedules(self, registered_id: str | None = None) -> None:
         """Run the schedules of one listed project, or of all, in the background: starting a host takes a moment."""
         def start() -> None:

@@ -10,7 +10,7 @@ uv tool install git+https://github.com/lffzdd/wright
 
 ## Run your first task
 
-1. Open a terminal in the project you want to work on. Run `wright`. Keep this terminal open while using the local Web console.
+1. Open a terminal in the project you want to work on. Run `wright`. You can close this terminal later: the console [goes on in the background](background.md).
 2. Select **Connect a model**, or open **Settings → Models**, and add a provider key. Your first provider also sets the main model, which you can change under **Model assignment**. For ChatGPT or a custom server, see [Models](models.md).
 
    ![Expand DeepSeek in Settings → Models, enter the API key and select Save and verify](assets/guides/getting-started.en.png)

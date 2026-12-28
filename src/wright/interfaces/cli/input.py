@@ -23,6 +23,7 @@ from ...application.session_runtime.errors import SessionServiceError
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.workspace.worktree import WorktreeError
+from ..background.home import TerminalHome
 from ..command_names import terminal_commands, unknown_session_command
 from ..commands import control_text, help_text, other_sessions, waiting_text
 from ..first_message import FirstMessage
@@ -62,7 +63,11 @@ class CliInputController:
         listener_id: str | None = None,
         past_prompts: PromptHistory | None = None,
         first: FirstMessage | None = None,
+        home: TerminalHome | None = None,
     ) -> None:
+        self._home = home
+        # Left with work that goes on: the sessions stay open.
+        self.leaving = False
         self._first = first
         self._past_prompts = past_prompts
         self._service = service
@@ -93,6 +98,45 @@ class CliInputController:
     def service(self) -> Any:
         """The session in view."""
         return self._service
+
+    def lose_terminal(self) -> None:
+        """Nobody types here any more. What is asked now waits for whoever joins the session."""
+        self.leaving = True
+        self.finished.set()
+        self.interrupt_main_prompt()
+
+    def _terminal_lost(self) -> bool:
+        """Also just before anybody said so: the input ends first."""
+        if self._home is not None and self._home.lost:
+            self.leaving = True
+        return self.leaving
+
+    def _may_leave(self) -> bool:
+        """Asked to end: whether to do so. With work going on the person says what becomes of it."""
+        directory = self._directory
+        if self._home is None or not self._home.can_leave or self._prompter is None or directory is None or not directory.keeps_working():
+            return True
+        keep, stop = t("background.ask.keep"), t("background.ask.stop")
+        answer = self._prompter.collect_user({"question": t("background.ask"), "options": (keep, stop, t("background.ask.cancel"))})
+        self.leaving = answer == keep
+        return self.leaving or answer == stop
+
+    def _go_to_background(self) -> bool:
+        """Whether the terminal is left now."""
+        directory, said = self._directory, ""
+        if directory is not None and directory.runs_elsewhere(self._service.session_id):
+            self.leaving = bool(directory.working_sessions())
+            return True
+        if self._home is None or not self._home.can_leave or directory is None:
+            said = t("background.unsupported")
+        elif not directory.working_sessions():
+            said = t("background.nothing")
+        else:
+            self.leaving = True
+            return True
+        if self._renderer is not None:
+            self._renderer.on_system_notice(said)
+        return False
 
     def join(self, opened: Any) -> None:
         """Draw a session that another process runs, with the turn it is working on, and follow it."""
@@ -199,6 +243,8 @@ class CliInputController:
                 result = "deny"
         except Exception:  # 必须结束这次请求，否则 Agent 线程会挂
             result = None if request.kind == "ask_user" else "deny"
+        if self._terminal_lost():
+            return  # the end of the terminal is no answer
         respond = getattr(self._service, "respond_interaction", None)
         if not callable(respond):
             raise TypeError("interaction answers must go through the session service")
@@ -506,9 +552,19 @@ class CliInputController:
                         self.fulfill(request)
                         continue
                 value = self._take_first() if self._first is not None else self.read_main_input(queueing=self._working)
+                if self._terminal_lost():
+                    return
                 if value is PROMPT_INTERRUPTED:
                     continue
+                if value in {"/background", "/bg"}:
+                    if self._go_to_background():
+                        return
+                    continue
                 if value is None or value in {"/exit", "/quit"}:
+                    if not self._may_leave():
+                        continue
+                    if self.leaving:
+                        return
                     if hasattr(self._service, "close"):
                         self._service.close(wait_timeout=0)
                     else:

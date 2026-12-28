@@ -4,6 +4,7 @@ import type {
   ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HookRun, HooksView,
   KnowledgeSearchView, KnowledgeStatusView, KnowledgeWhere,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView,
+  BackgroundView,
   Marketplace, PluginOutcome, PluginRow, ProjectHooksView, UserBrowserView, WorktreeSetupView, ProviderForm,
   ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
   SessionPanels, SessionSummary, SideSummary,
@@ -178,6 +179,9 @@ export const api = {
   removePermissionRule: (projectId: string | null, scope: string, id: string) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions/rules/${encodeURIComponent(scope)}/${encodeURIComponent(id)}`, { method: "DELETE" }),
   skillSwitches: (projectId: string | null) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills`),
   setSkillSwitch: (projectId: string | null, id: string, enabled: boolean) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
+  background: () => json<BackgroundView>("/api/v1/settings/background"),
+  changeBackground: (body: { running?: boolean; at_login?: boolean }) =>
+    json<BackgroundView>("/api/v1/settings/background", { method: "PUT", body: JSON.stringify(body) }),
   userBrowser: () => json<UserBrowserView>("/api/v1/settings/browser"),
   setUpUserBrowser: () => json<UserBrowserView>("/api/v1/settings/browser", { method: "POST" }),
   removeUserBrowser: () => json<UserBrowserView>("/api/v1/settings/browser", { method: "DELETE" }),

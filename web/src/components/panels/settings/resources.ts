@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
 import type {
+  BackgroundView,
   HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, PluginRow, ProjectHooksView, SettingScope,
   SkillSwitchesView, UserBrowserView,
 } from "../../../types";
@@ -108,6 +109,14 @@ export function usePlugins(run: Run) {
   };
 }
 export type PluginsState = ReturnType<typeof usePlugins>;
+
+export function useBackground(run: Run) {
+  const resource = useResource<BackgroundView>(() => api.background(), "background", run);
+  return {
+    ...resource,
+    change: (body: { running?: boolean; at_login?: boolean }) => resource.apply(() => api.changeBackground(body)),
+  };
+}
 
 export function useUserBrowser(run: Run) {
   const resource = useResource<UserBrowserView>(() => api.userBrowser(), "user-browser", run);

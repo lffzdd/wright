@@ -249,7 +249,7 @@ describe("SettingsPage rows", () => {
     page("ws");
     openSection("Models");
     const model = await screen.findByRole("button", { name: "Main model" });
-    expect(calls[0].url).toBe("/api/v1/workspaces/ws/settings");
+    expect(calls.find((call) => call.url.endsWith("/settings"))?.url).toBe("/api/v1/workspaces/ws/settings");
 
     fireEvent.click(model);
     fireEvent.click(screen.getByRole("menuitem", { name: /Set for this project only/ }));
@@ -266,7 +266,7 @@ describe("SettingsPage rows", () => {
     page();
     openSection("Tools");
     await screen.findByRole("button", { name: "Search provider" });
-    expect(calls[0].url).toBe("/api/v1/settings");
+    expect(calls.find((call) => call.url.endsWith("/settings"))?.url).toBe("/api/v1/settings");
     // Without a project nothing can be set for one.
     expect(screen.queryByRole("menuitem", { name: /this project only/ })).toBeNull();
 

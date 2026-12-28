@@ -89,6 +89,10 @@ class UserTerminals:
     def unavailable_reason(self) -> str | None:
         return self._launcher.unavailable_reason()
 
+    def any_open(self) -> bool:
+        with self._lock:
+            return bool(self._terminals)
+
     def list(self, project_root: Path) -> list[dict[str, Any]]:
         root = project_root.resolve()
         with self._lock:

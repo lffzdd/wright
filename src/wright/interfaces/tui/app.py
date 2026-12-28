@@ -55,6 +55,8 @@ from ...core.true_paths import resolved
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.gateway.runtime_types import EditorUnavailable
 from ...domain.model.mcp import MCP_TOOL_PREFIX
+from ..background.goodbye import end_interface
+from ..background.home import TerminalHome
 from ..cli.first_model import connect_provider_beside_a_loop, open_with_model
 from ..cli.resume_select import choose_resume_session
 from ..cli.startup import (
@@ -68,7 +70,6 @@ from ..commands import control_text, mode_name, other_sessions, waiting_text
 from ..first_message import FirstMessage, first_message
 from ..i18n import effort_options, error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
-from ..lost_terminal import end_with_terminal
 from ..rendering.activity import plan_progress, usage_line, wake_text
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
@@ -197,13 +198,20 @@ class WrightTUI(App):
         listener_id: str | None = None,
         joined: Any = None,
         first: FirstMessage | None = None,
+        can_leave: bool = False,
     ) -> None:
-        """``joined`` is the open session when another process runs it. ``first`` is sent at once."""
+        """``joined`` is the open session when another process runs it. ``first`` is sent at once.
+
+        ``can_leave`` says whether this process can go on without the terminal.
+        """
         super().__init__()
         self.ansi_theme_dark = ANSI_COLORS
         wrap_rich_text()
         wrap_textual_input()
         self._first = first
+        self._can_leave = can_leave
+        # The person left and wants the work here to go on.
+        self.leaves_work = False
         self.rt = rt
         self.directory = directory
         self._listener_id = listener_id
@@ -765,6 +773,9 @@ class WrightTUI(App):
         if action is not None and action.name == "exit":
             self._request_quit()
             return
+        if action is not None and action.name == "background":
+            self._go_to_background()
+            return
         if action is not None and action.name == "model":
             if action.argument:
                 self._set_model(action.argument)
@@ -1229,6 +1240,43 @@ class WrightTUI(App):
         suggestions.update(Content("\n").join([Content("\n".join(lines)), Content.styled(f"  {place}", GRAY) + key_line(t("tui.slash_hint"))]))
 
     def _request_quit(self) -> None:
+        if self._can_leave and self._working_here():
+            self.run_worker(self._ask_about_work(), group="session-control", exclusive=True, exit_on_error=False)
+            return
+        self._quit()
+
+    def _working_here(self) -> bool:
+        return self.directory is not None and bool(self.directory.working_sessions())
+
+    async def _ask_about_work(self) -> None:
+        """Work goes on in the background, ends, or the person stays."""
+        if not await asyncio.to_thread(self.directory.keeps_working):
+            self._quit()
+            return
+        answer = await self.push_screen_wait(PickModal("/exit", t("background.ask"), [
+            ("keep", t("background.ask.keep"), t("background.ask.keep_hint")),
+            ("stop", t("background.ask.stop"), t("background.ask.stop_hint")),
+            ("cancel", t("background.ask.cancel"), ""),
+        ], ""))
+        if answer in {"keep", "stop"}:
+            self.leaves_work = answer == "keep"
+            self._quit()
+
+    def _go_to_background(self) -> None:
+        if self._joined_elsewhere():
+            self._quit()  # it runs in another process, whatever happens here
+        elif not self._can_leave:
+            self.renderer.on_system_notice(t("background.unsupported"))
+        elif not self._working_here():
+            self.renderer.on_system_notice(t("background.nothing"))
+        else:
+            self.leaves_work = True
+            self._quit()
+
+    def _joined_elsewhere(self) -> bool:
+        return self.directory is not None and self.service is not None and self.directory.runs_elsewhere(self.service.session_id)
+
+    def _quit(self) -> None:
         if self.directory is None and self.service is not None:
             self.service.close(wait_timeout=0)
         self.exit()
@@ -1567,7 +1615,8 @@ def _message_text(item: dict[str, Any]) -> str:
 
 
 def run_tui(args: Any) -> None:
-    end_with_terminal()
+    home = TerminalHome(getattr(args, "launcher", None))
+    home.watch()
     require_interactive_tty()
     from ...application.session.directory import SessionDirectory, SessionDirectoryError
 
@@ -1610,6 +1659,8 @@ def run_tui(args: Any) -> None:
     listener_id = None if joined is not None else attach_renderer(
         opened.publisher, renderer, session=opened.runtime.session_state, reload=renderer.request_redraw,
     )
+    settings = load_settings(workspace)
+    keep = settings.session.keep_running and not getattr(args, "no_session_persistence", False)
     app = WrightTUI(
         opened.runtime,
         renderer=renderer,
@@ -1618,18 +1669,25 @@ def run_tui(args: Any) -> None:
         listener_id=listener_id,
         joined=joined,
         first=first,
+        can_leave=keep and home.can_leave,
     )
-    app.notify_with(load_settings(workspace).ui.terminal_notifications)
+    app.notify_with(settings.ui.terminal_notifications)
     preload_model_sdk(
         workspace, model=getattr(args, "model", None), transport=getattr(args, "transport", None),
     )
+
+    def goodbye() -> str:
+        session_id = app.rt.session_state.session_id
+        if still_running_elsewhere(directory, session_id):
+            return t("session.left", session_id=session_id)
+        if app.rt.session_state.message_records and not getattr(args, "no_session_persistence", False):
+            return session_saved_text(args, session_id, "tui")
+        return ""
+
+    if keep:
+        home.on_lost = lambda: app.call_from_thread(app.exit)
     try:
         with drawn_terminal(full_screen=True):
             app.run()
     finally:
-        left_running = still_running_elsewhere(directory, app.rt.session_state.session_id)
-        directory.shutdown()
-    if left_running:
-        print(t("session.left", session_id=app.rt.session_state.session_id))
-    elif app.rt.session_state.message_records and not getattr(args, "no_session_persistence", False):
-        print(session_saved_text(args, app.rt.session_state.session_id, "tui"))
+        end_interface(directory, workspace, home, leave=app.leaves_work, keep=keep, goodbye=goodbye)

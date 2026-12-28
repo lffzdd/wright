@@ -54,6 +54,8 @@ _IMMEDIATE = {
     "/clear": "new",
     "/rename": "rename",
     "/resume": "resume",
+    "/background": "background",
+    "/bg": "background",
     "/exit": "exit",
     "/quit": "exit",
 }

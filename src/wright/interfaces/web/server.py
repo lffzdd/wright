@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import signal
 import socket
 import sys
 import webbrowser
@@ -15,16 +16,24 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ...application.command.user_terminals import UserTerminals
-from ...application.composition.settings import chatgpt_service, model_directory
+from ...application.composition.settings import (
+    chatgpt_service,
+    load_settings,
+    model_directory,
+)
 from ...application.composition.terminals import user_terminals
 from ...application.session.directory import SessionDirectoryError
 from ...core.true_paths import resolved
 from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import CALLBACK_PATH
 from ...domain.model.workspace.worktree import WorktreeError
+from ..background.console import ConsoleKeeper
+from ..background.home import TerminalHome
+from ..background.join import running_console
+from ..background.resident import keep_schedules
 from ..cli.startup import open_error_text
 from ..first_message import FirstMessage, first_message
-from ..i18n import error_text
+from ..i18n import error_text, t
 from .auth import BootstrapAuth
 from .errors import error_detail
 from .local_page import FRAME_SOURCES, create_local_page_router
@@ -210,6 +219,13 @@ def run_web(args: Any) -> None:
 
     project_root = resolved(args.workspace or Path.cwd())
     load_env(project_root)
+    home = TerminalHome(getattr(args, "launcher", None))
+    keep = load_settings(project_root).session.keep_running and not args.no_session_persistence
+    if keep and home.can_leave and (url := running_console(args, project_root)):
+        print(f"Wright Web: {url}\n{t('background.console_joined')}", flush=True)
+        if not args.no_open:
+            webbrowser.open(url)
+        return
     first = first_message(args)
     listener = _listen(args.web_port)
     manager = RuntimeManager(
@@ -218,8 +234,9 @@ def run_web(args: Any) -> None:
         base_args=args,
     )
     auth = BootstrapAuth(port=listener.getsockname()[1])
+    terminals = user_terminals()
     server = uvicorn.Server(uvicorn.Config(
-        create_app(manager, auth),
+        create_app(manager, auth, terminals=terminals),
         # Request access lines would bury the URL and real warnings.
         log_level="warning",
     ))
@@ -236,8 +253,33 @@ def run_web(args: Any) -> None:
     manager.run_schedules()
     if not args.no_open:
         webbrowser.open(url)
+
+    def end() -> None:
+        server.should_exit = True
+
+    keeper = ConsoleKeeper(
+        manager, project_root, f"http://127.0.0.1:{listener.getsockname()[1]}/#bootstrap={auth.bootstrap_token}",
+        in_use=lambda: bool(server.server_state.connections) or terminals.any_open(), end=end,
+    )
+
+    def lose_terminal() -> None:
+        home.unwound()
+        keeper.begin()
+
+    if keeper.resident:
+        keeper.begin()
+    elif keep and home.can_leave:
+        print(t("background.console_hint"), flush=True)
+        home.on_lost = lose_terminal
+        home.watch()
+    if hasattr(signal, "SIGTERM"):
+        # uvicorn ends on it, then sends it again; what follows here has to run.
+        signal.signal(signal.SIGTERM, lambda *_: None)
     try:
         server.run(sockets=[listener])
     except KeyboardInterrupt:
         # uvicorn has shut down cleanly and re-raised the signal it caught.
         pass
+    keeper.close()
+    if keep and home.can_leave and not home.lost and manager.has_schedules() and keep_schedules(project_root):
+        print(t("background.schedules"))
