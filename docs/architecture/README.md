@@ -23,6 +23,7 @@
 ## Configuration and data · 配置与数据
 
 - [Settings](settings.md)
+- [能力积木](blocks.md)
 - [权限与原生 Shell 隔离](permissions.md)
 - [长期记忆](memory.md)
 - [Skills 与知识检索](skills-and-knowledge.md)
