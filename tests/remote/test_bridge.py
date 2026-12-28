@@ -110,8 +110,9 @@ def test_a_repeated_first_message_pairs_nobody(computer):
     copy = connect(f"{relay.replace('http', 'ws')}/relay/phone/{phone.channel}", origin=relay, proxy=None).__enter__()  # type: ignore[arg-type]
     copy.send(phone.hello)
     copy.recv(5)
-    copy.send(b"\0" * 40)
+    # The computer hangs up right after its refusal, perhaps before this is sent.
     with pytest.raises(ConnectionClosed):
+        copy.send(b"\0" * 40)
         copy.recv(5)
     assert computer.store.devices() == []
 
