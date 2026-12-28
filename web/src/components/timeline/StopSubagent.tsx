@@ -7,13 +7,16 @@ import { useSubagentScope, type SubagentInfo } from "./subagentIndex";
 export function StopSubagents({ agents, all = false }: { agents: SubagentInfo[]; all?: boolean }) {
   const tr = useT();
   const scope = useSubagentScope();
-  const [asked, setAsked] = useState(false);
+  const [askedFor, setAskedFor] = useState("");
   const running = agents.filter((agent) => agent.status === "running");
   if (!running.length || !scope?.open) return null;
+  // One that was stopped can go on, and be stopped again.
+  const these = running.map((agent) => `${agent.task_id}:${agent.rounds}`).join();
+  const asked = askedFor === these;
   const stop = () => {
-    setAsked(true);
+    setAskedFor(these);
     Promise.all(running.map((agent) => api.cancelSubagent(scope.sessionId, agent.task_id)))
-      .catch(() => setAsked(false));
+      .catch(() => setAskedFor(""));
   };
   const label = all ? "web.subagent.stop_all" : "web.stop";
   return <button type="button" className="text-button subagent-stop" disabled={asked} onClick={stop}>

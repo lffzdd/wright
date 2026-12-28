@@ -164,7 +164,8 @@ class RendererEventSubscriber:
         elif event.type == "system.checkpoint_error":
             self.renderer.on_checkpoint_error(str(payload.get("error", "")))
         elif event.type == "task.updated":
-            self.renderer.on_agent_event(self._agents.reported(payload))
+            if not self._agents.merged(payload):
+                self.renderer.on_agent_event(self._agents.reported(payload))
         elif event.type == "session.status_changed":
             if model_turn_started(payload):
                 self.renderer.on_turn_begin()
@@ -239,7 +240,8 @@ class RendererEventSubscriber:
                 t("agent.child.verification", prefix=prefix, detail=format_issues(payload.get("issues")))
             )
         elif event.type == "task.updated":
-            self.renderer.on_agent_event(self._agents.reported(payload))
+            if not self._agents.merged(payload):
+                self.renderer.on_agent_event(self._agents.reported(payload))
 
     def _render_history(self, payload: dict[str, Any]) -> None:
         render = getattr(self.renderer, "render_session_history", None)

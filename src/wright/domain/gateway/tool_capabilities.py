@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from .agent_worktrees import AgentWorktrees
 from .tool_ports import LoopOperations
 
 
@@ -103,6 +105,22 @@ class DelegationOperations:
     read_instructions: Callable[[Any], str] | None = None
     # Display only: what a delegation did (its live session, then a copy of its records).
     attach_transcript: Callable[[str, Any], None] | None = None
+    # The session that delegates, and its directory, project and current folder.
+    session_id: str = ""
+    place: Callable[[], tuple[Path, Path, Path]] | None = None
+    # A delegation that ended can go on, and a running one can be told more.
+    get: Callable[[str], Any] | None = None
+    transcript: Callable[[str], Any] | None = None
+    reopen_task: Callable[..., Any] | None = None
+    send_message: Callable[..., bool] | None = None
+    note_user_message: Callable[[str, str], None] | None = None
+    take_messages: Callable[..., list[str]] = lambda task_id, last=False: []
+    message_waiting: Callable[[str], bool] = lambda task_id: False
+    stop_listening: Callable[[str], int] = lambda task_id: 0
+    cancel_event: Callable[[str], Any] | None = None
+    # Directories of their own; None where there is no Git project.
+    worktrees: AgentWorktrees | None = None
+    set_worktree: Callable[..., Any] | None = None
     # A subagent's shell commands keep to the limits of its parent.
     command_limits: CommandLimits = CommandLimits()
 

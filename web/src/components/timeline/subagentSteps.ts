@@ -6,7 +6,9 @@ import type { SubagentInfo } from "./subagentIndex";
 export type SubagentStep =
   | { kind: "tool"; id: string; name: string; phase?: string; args?: Record<string, unknown>;
     item?: TimelineItem; tool?: ToolState }
-  | { kind: "text"; id: string; text: string };
+  | { kind: "text"; id: string; text: string }
+  /** Something it was told after it had started. */
+  | { kind: "told"; id: string; text: string };
 
 const UNFINISHED = new Set(["planned", "awaiting_approval", "running"]);
 const TOOL_KINDS = new Set(["tool", "shell", "edit"]);
@@ -32,7 +34,12 @@ export function listSubagentSteps(agent: SubagentInfo, items: TimelineItem[] | n
   const streamed = new Map(agent.tools.map((tool) => [tool.call_id, tool]));
   const shown = new Set<string>();
   const steps: SubagentStep[] = [];
+  const task = items?.find((item) => item.kind === "text" && item.role === "user");
   for (const item of items ?? []) {
+    if (item.kind === "text" && item.role === "user") {
+      if (item !== task && item.text) steps.push({ kind: "told", id: item.id, text: item.text });
+      continue;
+    }
     if (TOOL_KINDS.has(item.kind)) {
       const step = fromItem(item, streamed);
       shown.add(step.id);

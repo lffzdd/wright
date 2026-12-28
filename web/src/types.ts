@@ -178,6 +178,11 @@ export type AgentView = {
   result?: string;
   parent_id?: string;
   cost_usd?: number | null;
+  /** How often it was started: more than once when it was told to go on after it had ended. */
+  rounds?: number;
+  /** Its own directory while there are changes in it that nobody merged; "" when it has none. */
+  worktree?: string;
+  changed_files?: string[];
   request_usage?: {
     prompt_tokens: number | null;
     completion_tokens: number | null;
@@ -601,7 +606,7 @@ export type Snapshot = {
     steps_used?: number; step_budget?: number; total_tokens?: number | null;
     prompt_tokens?: number | null; cache_read_tokens?: number | null;
     error?: string; error_code?: string; error_params?: Record<string, string>;
-    result?: string; cost_usd?: number | null;
+    result?: string; cost_usd?: number | null; rounds?: number; worktree?: string; changed_files?: string[];
   }>;
   /** What runs besides the conversation; subagents are listed here too. */
   background_tasks?: BackgroundTask[];
@@ -1111,6 +1116,12 @@ export type ModelUsageView = {
 
 /** Where the conversation should scroll: an exact row, else the turn's prompt. */
 /** What one subagent did, laid out like the session's timeline, and the ids of its model requests. */
+/** What a merge of a subagent's directory did. With conflicts nothing was changed. */
+export type SubagentMerge = {
+  task_id: string; applied: boolean; merged_files: string[];
+  conflicts: { file: string; kind: "both_changed" | "deleted_here" | "deleted_there"; marked: boolean }[];
+};
+
 export type SubagentTimeline = { task_id: string; items: TimelineItem[]; requests: string[] };
 
 /** Something to show in the conversation; `agentTaskId` opens that subagent's card under its spawn call. */

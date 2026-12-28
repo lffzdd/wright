@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from ...core.logger import get_logger
 from ...domain.model.session.user_command import (
@@ -17,6 +17,7 @@ from ...domain.model.session.user_command import (
     UserCommand,
     new_user_command_id,
 )
+from ..command.own_shell import OwnShell
 
 if TYPE_CHECKING:
     from ..composition.runtime import WrightRuntime
@@ -27,28 +28,6 @@ logger = get_logger(__name__)
 _NO_TIMEOUT = 10 * 365 * 24 * 3600
 # Live output beyond this is not sent to the windows; the result still has the beginning and the end.
 _LIVE_CHARS = 200_000
-
-
-class _OwnShell:
-    """What ``CommandExecution`` needs of an execution, without a grant: the person needs none."""
-
-    grant = None
-
-    def __init__(self, backend: Any, session: Any) -> None:
-        self._backend = backend
-        self._session = session
-        # In a worktree, where the files that Git does not track are. Cursor gives its commands the first name.
-        main = str(session.project_root) if session.environment == "worktree" else ""
-        self._environment = {"ROOT_WORKTREE_PATH": main, "WRIGHT_PROJECT_ROOT": main} if main else {}
-
-    def cwd(self):
-        return self._backend.resolve_path(str(self._session.get_cwd()))
-
-    def display_path(self, path) -> str:
-        return self._backend.display_path(path)
-
-    def start_shell(self, command: str, **_options):
-        return self._backend.start_own_shell(command, cwd=self.cwd(), environment=self._environment)
 
 
 class _Live:
@@ -74,7 +53,7 @@ def run_user_command(rt: WrightRuntime, command: str, command_id: str) -> None:
     started = time.monotonic()
     try:
         outcome = rt.runtime_resources.commands.execute(
-            execution=_OwnShell(rt.agent.executor.backend, session),
+            execution=OwnShell(rt.agent.executor.backend, session),
             command=command,
             timeout=_NO_TIMEOUT,
             run_in_background=False,

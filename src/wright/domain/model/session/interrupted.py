@@ -1,4 +1,4 @@
-"""Interrupted tool-call recovery for a resumed session.
+"""Interrupted tool-call recovery for a session that goes on: one that was resumed, or a subagent.
 
 Runs only after link validation and Session construction. It records an
 unknown outcome; it does not replay the tool.
@@ -6,9 +6,9 @@ unknown outcome; it does not replay the tool.
 
 from __future__ import annotations
 
-from ....domain.model.session import Session
-from ....domain.model.tool import ToolResult
-from ....domain.protocol import build_tool_results_messages
+from ...protocol import build_tool_results_messages
+from ..tool import ToolResult
+from .session import Session
 
 
 def recover_interrupted_tool_calls(session: Session) -> None:

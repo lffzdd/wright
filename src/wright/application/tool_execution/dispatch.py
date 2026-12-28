@@ -36,7 +36,7 @@ from ...domain.model.tool import (
     ToolResult,
 )
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import SPAWN_AGENT
+from ...domain.model.tool_names import AGENT_WORK_TOOLS, SPAWN_AGENT
 from ...domain.model.tool_runtime import (
     LastRequest,
     ToolCancelledError,
@@ -175,7 +175,7 @@ class ToolDispatchService:
             lifecycle=lifecycle,
             earlier_file_calls=self._earlier_file_calls,
         )
-        if session is not None and getattr(session, "workspace_dir", None):
+        if session is not None and getattr(session, "workspace_dir", None) and getattr(session, "records_changes", True):
             from ..workspace.journal import SessionChangeJournal
 
             self.runtime = replace(
@@ -276,7 +276,7 @@ class ToolDispatchService:
                 mode_blocked_message(tool.name, self.session),
                 data={"reason_code": "permission.ask_denied"},
             )
-        if tool.name == SPAWN_AGENT and self.session is not None and is_side_session(self.session.session_id):
+        if tool.name in AGENT_WORK_TOOLS and self.session is not None and is_side_session(self.session.session_id):
             return tool_call, ToolResult.fail(
                 "Subagents are not available in a side conversation. Look it up yourself.",
                 code="error.side_no_subagents",

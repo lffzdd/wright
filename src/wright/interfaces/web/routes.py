@@ -15,7 +15,7 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ...application.workspace.change_lock import ChangeBusyError
 from ...application.workspace.changes import ChangeConflict
@@ -105,6 +105,10 @@ class TurnRequest(BaseModel):
     document_ids: list[str] = []
     references: list[dict[str, Any]] = []
     quotes: list[dict[str, Any]] = []
+
+
+class AgentMessageRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
 
 
 class PreferenceRequest(BaseModel):
@@ -277,6 +281,24 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         _require_auth(request, auth)
         try:
             return manager.get(session_id).cancel_subagent(task_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/agents/{task_id}/message")
+    def message_subagent(session_id: str, task_id: str, body: AgentMessageRequest, request: Request) -> dict[str, Any]:
+        """Tell one subagent something directly. One that has ended goes on with what it knows."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).message_subagent(task_id, body.text)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/agents/{task_id}/merge")
+    def merge_subagent(session_id: str, task_id: str, request: Request) -> dict[str, Any]:
+        """Bring the changes of a subagent's own directory into the session's. A conflict changes nothing and is reported."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).merge_subagent(task_id)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 

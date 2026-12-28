@@ -1,6 +1,7 @@
 """User messages sent while a turn runs are delivered at the next tool boundary."""
 
 from tests.responses import event, response
+from wright.application.agent import build_agent_tools
 from wright.application.composition.agent_factory import create_agent
 from wright.application.lifecycle import HookRegistration, LifecycleManager
 from wright.application.workspace.timeline import project_timeline
@@ -102,16 +103,20 @@ def test_prompt_hook_can_reject_an_interjection_without_ending_the_turn(tmp_path
     assert "print the secret" not in _user_texts(llm.requests[1])
 
 
-def test_subagents_never_take_interjections(tmp_path):
-    llm = ScriptLLM([_plan_call(), response(content="done", calls=[])])
+def test_a_message_for_the_main_agent_does_not_reach_its_subagent(tmp_path):
+    llm = ScriptLLM([
+        response(calls=[{"name": "spawn_agent", "arguments": {"task": "child work"}}]),
+        _plan_call(), response(content="child done", calls=[]), response(content="done", calls=[]),
+    ])
     session = Session.create("goal", tmp_path)
-    session.agent_task_id = "child-task"
-    agent = create_agent(llm, [update_plan_tool], session)
-    inbox = Inbox([{"command_id": "c2", "prompt": "for the root"}])
-    agent.interjection_inbox = inbox
+    agent = create_agent(llm, build_agent_tools(llm, [update_plan_tool], render_subagents=False), session)
+    # It is there while the subagent runs, inside the first step of the main agent.
+    agent.interjection_inbox = Inbox([{"command_id": "c2", "prompt": "for the root"}])
 
-    agent.run("child work")
-    assert inbox.taken == 0
+    assert agent.run("work") == "done"
+
+    assert not any("for the root" in _user_texts(request) for request in llm.requests[1:3])
+    assert "for the root" in _user_texts(llm.requests[3])
 
 
 def test_timeline_shows_interjections_without_shifting_run_outcomes(tmp_path):
@@ -133,19 +138,17 @@ def test_timeline_shows_interjections_without_shifting_run_outcomes(tmp_path):
     assert items.index(status) == items.index(users[2]) - 1
 
 
-def test_waiting_tools_hear_about_messages_for_the_root_agent_only(tmp_path):
+def test_waiting_tools_hear_about_messages_for_their_agent(tmp_path):
     heard = []
     tool = Tool(
         "wait", "", {"type": "object", "properties": {}},
         lambda args, runtime: heard.append(runtime.user_message_waiting()) or ToolResult.success("ok"),
         access_descriptor=lambda args: ToolAccess.internal_read(reason="test"),
     )
-    for child in ("", "child-task"):
+    for inbox in (Inbox([{"command_id": "c2", "prompt": "stop, wrong branch"}]), None):
         llm = ScriptLLM([response(calls=[{"name": "wait"}]), response(content="done", calls=[])])
-        session = Session.create("goal", tmp_path)
-        session.agent_task_id = child or None
-        agent = create_agent(llm, [tool], session)
-        agent.interjection_inbox = Inbox([{"command_id": "c2", "prompt": "stop, wrong branch"}])
+        agent = create_agent(llm, [tool], Session.create("goal", tmp_path))
+        agent.interjection_inbox = inbox
         assert agent.run("work") == "done"
-        assert ("stop, wrong branch" in _user_texts(llm.requests[1])) is (not child)
+        assert ("stop, wrong branch" in _user_texts(llm.requests[1])) is (inbox is not None)
     assert heard == [True, False]

@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +23,8 @@ from ...domain.model.llm.model_errors import (
 )
 from ...domain.model.session import BACKGROUND_NOTICE_SOURCE, Session
 from ...domain.model.session.quotes import shown_quote
+from ...domain.model.tool import ToolResult
+from ...domain.model.tool_names import MESSAGE_AGENT
 from ...domain.policy.verifier import Verifier
 from ..execution.services import RuntimeServices
 from ..memory import MemoryManager
@@ -597,9 +600,20 @@ class Agent:
                     self.session_state.agent_root_turn_id
                 )
 
+    def message_subagent(self, task_id: str, text: str, *, coordinator: Any = None) -> ToolResult:
+        """What the user tells a subagent directly. One that has ended goes on, whatever this agent does meanwhile."""
+        tool = self.executor.tool_registry.get(MESSAGE_AGENT)
+        if tool is None:
+            return ToolResult.fail("Subagents cannot be told more: message_agent is turned off")
+        # A turn that was stopped does not stop what the user asks for now.
+        runtime = replace(
+            self.executor.runtime, tool_name=MESSAGE_AGENT, tool_call_id="", cancellation_check=None, cancellation_reason=None,
+        )
+        return tool.call({"agent_task_id": task_id, "message": text}, runtime, by_user=True, coordinator=coordinator)
+
     def _message_waiting(self) -> bool:
         inbox = self.interjection_inbox
-        return inbox is not None and self.session_state.agent_task_id is None and inbox.interjection_waiting()
+        return inbox is not None and inbox.interjection_waiting()
 
     def _has_live_agent_tasks(self, root_turn_id: str) -> bool:
         def live(nodes: list[dict]) -> bool:

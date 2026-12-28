@@ -25,7 +25,7 @@ from ..workspace.schedule_api import ScheduleApiError
 # What a caller may use of an open session besides following it. Nothing here
 # returns a credential, and closing is not here: a caller only leaves.
 SERVICE_OPERATIONS = frozenset({
-    "activity", "add_attachment", "add_document", "background_tasks", "cancel_queued", "cancel_subagent", "close_path", "command_status",
+    "activity", "add_attachment", "add_document", "background_tasks", "cancel_queued", "cancel_subagent", "merge_subagent", "message_subagent", "close_path", "command_status",
     "context_usage", "history", "mcp_servers", "model_choices", "open_path", "opened_paths", "queued_messages", "reconnect_mcp_server", "relabel", "remove_attachment",
     "respond_interaction", "rewind", "rewind_files", "rewind_points", "session_changes", "set_effort", "set_execution_policy",
     "set_mcp_server", "set_model", "set_skill", "skills", "stage_reference", "staged_references", "start_plan",

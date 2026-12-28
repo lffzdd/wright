@@ -23,6 +23,7 @@ from ...core.logger import get_logger
 from ...domain.model.agent.control import (
     TERMINAL_AGENT_TASK_STATUSES,
     AgentControlError,
+    AgentTaskRecord,
 )
 from ...domain.model.attachment import AttachmentError
 from ...domain.model.command import STOPPED_BY_USER
@@ -39,7 +40,10 @@ from ...domain.model.session.user_command import USER_COMMAND_PREFIX
 from ...domain.model.session.user_text import request_title
 from ...domain.model.settings import REASONING_EFFORTS, SettingsError
 from ...domain.model.skills import SkillNotFoundError
+from ...domain.model.workspace.worktree import WorktreeError
 from ...domain.policy.permission.resolver import sandbox_network_granted
+from ..agent.child_merge import merge_child
+from ..agent.child_run import task_event
 from ..execution.directory import wait_fields
 from ..session_runtime.errors import SessionClosedError, SessionServiceError
 from ..session_runtime.events import session_status
@@ -62,6 +66,9 @@ from .notices import EndedMeanwhile
 from .runner import RuntimeShutdown, SessionRunner
 from .side import drop_responses_state
 from .title import first_user_request, generate_title, is_unlabeled
+
+# How much can be said to a subagent at once, as much as the agent itself may say.
+MAX_AGENT_MESSAGE = 4_000
 
 logger = get_logger(__name__)
 
@@ -1751,14 +1758,62 @@ class SessionService:
     def cancel_subagent(self, task_id: str) -> dict[str, Any]:
         """Ask one subagent, and any it started, to stop; the parent hears it as a cancelled delegation."""
         plane = self.runtime.session_state.control_plane
-        try:
-            record = plane.get(task_id)
-        except AgentControlError as exc:
-            raise SessionServiceError(f"no such subagent: {task_id}") from exc
-        if record.status not in TERMINAL_AGENT_TASK_STATUSES:
+        if self._require_subagent(task_id).status not in TERMINAL_AGENT_TASK_STATUSES:
             plane.request_cancel(task_id, "Stopped by the user")
         record = plane.get(task_id)
         return {"task_id": task_id, "status": record.status, "cancel_requested": record.cancel_requested}
+
+    def message_subagent(self, task_id: str, text: str) -> dict[str, Any]:
+        """Tell one subagent something directly. One that has ended goes on; the parent hears of both when it ends."""
+        self._require_accepting_input()
+        self.touch()
+        cleaned = text.strip()
+        if not cleaned:
+            raise SessionServiceError("a message is required")
+        if len(cleaned) > MAX_AGENT_MESSAGE:
+            raise coded(
+                SessionServiceError("the message is too long for a subagent"), "error.agent_message_long", limit=MAX_AGENT_MESSAGE,
+            )
+        self._require_subagent(task_id)
+        said = self.runtime.agent.message_subagent(
+            task_id, cleaned, coordinator=getattr(self.runtime, "directory_coordinator", None),
+        )
+        if not said.ok:
+            raise SessionServiceError(said.err)
+        self._checkpoint()
+        return {"task_id": task_id, "status": self._require_subagent(task_id).status}
+
+    def merge_subagent(self, task_id: str, *, mark_conflicts: bool = False) -> dict[str, Any]:
+        """Bring the changes of a subagent's own directory into this one; a conflict changes nothing unless asked to."""
+        self._require_accepting_input()
+        self.touch()
+        record = self._require_subagent(task_id)
+        if record.status not in TERMINAL_AGENT_TASK_STATUSES:
+            raise coded(SessionServiceError("the subagent is still working"), "error.agent_still_working")
+        if not record.worktree:
+            raise coded(SessionServiceError("this subagent has nothing to merge"), "error.agent_nothing_to_merge")
+        session = self.runtime.session_state
+        try:
+            with change_operation(self):
+                outcome = merge_child(
+                    self.runtime.agent.executor.capabilities.delegation, record, SessionChangeJournal(session),
+                    call_id=f"merge:{task_id}", mark_conflicts=mark_conflicts,
+                )
+        except (WorktreeError, ChangeBusyError) as exc:
+            raise SessionServiceError(str(exc)) from exc
+        if outcome.applied:
+            self._checkpoint()
+            self.publisher.publish("task.updated", task_event(self._require_subagent(task_id)))
+        return {
+            "task_id": task_id, "applied": outcome.applied, "merged_files": list(outcome.merged),
+            "conflicts": [{"file": item.path, "kind": item.kind, "marked": item.marked} for item in outcome.conflicts],
+        }
+
+    def _require_subagent(self, task_id: str) -> AgentTaskRecord:
+        try:
+            return self.runtime.session_state.control_plane.get(task_id)
+        except AgentControlError as exc:
+            raise SessionServiceError(f"no such subagent: {task_id}") from exc
 
     def activity(self) -> dict[str, Any]:
         """Canonical execution projection for every interface.

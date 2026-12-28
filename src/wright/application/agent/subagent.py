@@ -2,54 +2,41 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from wright.application.permission.workflow import AuthorizationWorkflow
-
-from ...common.errors import error_display
 from ...core.logger import get_logger
 from ...domain.gateway.agent_definitions import IAgentDefinitions
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.gateway.request_log import RequestLog
-from ...domain.model.agent import AgentProfile, CapabilityError
+from ...domain.model.agent import CapabilityError
 from ...domain.model.agent.control import (
+    TERMINAL_AGENT_TASK_STATUSES,
     AgentControlError,
-    AgentTaskRecord,
-    result_preview,
 )
 from ...domain.model.agent.definition import AgentDefinition
-from ...domain.model.llm import UsageRecord
-from ...domain.model.session import DelegatedTranscript, Session
+from ...domain.model.session import DelegatedTranscript
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import SPAWN_AGENT
+from ...domain.model.tool_names import MESSAGE_AGENT, SPAWN_AGENT
 from ...domain.model.tool_runtime import ToolRuntime
-from ..command.execution import CommandExecution
-from ..execution.directory import current_directory_binding
-from ..execution.identity import bind_identity
 from ..execution.roles import tools_for_role
 from ..models.selection import client_for_model
-from ..session_runtime.events import EventScope, SessionEvents
-from ..session_runtime.live_resources import RuntimeResources
-from ..session_runtime.publisher import EventPublisher, open_session_events
+from ..permission.workflow import AuthorizationWorkflow
+from ..session_runtime.publisher import EventPublisher
 from ..tool_execution.agent_tools import (
+    AGENT_ID,
     agent_execution_view,
-    agent_failure_display,
     agent_tools,
     public_agent_tree,
 )
-from ..tool_execution.capabilities import assemble_tool_capabilities
 from ..tool_execution.command_control import command_tools
 from ..tool_execution.schedule import schedule_tools
-from .assembly import (
-    assemble_agent_components,
-    ensure_system_prompt,
-    prepare_model_tools,
-)
-from .runner import Agent
+from .child_merge import merge_agent_tool
+from .child_run import ChildRun, ChildRunner, Place, emit_task
 
 # Stops a child that loops; ordinary work ends on its own. The turn's shared token
 # budget, the deadline below and the user's Stop are the working limits.
@@ -83,9 +70,15 @@ SPAWN_AGENT_PARAMETERS = {
             "type": "boolean",
             "default": False,
             "description": (
-                "If true, launch the isolated agent and return its agent_task_id "
-                "immediately. agent_task_id identifies this delegation, not a "
-                "reusable Agent instance."
+                "If true, launch the isolated agent and return its agent_task_id immediately."
+            ),
+        },
+        "isolation": {
+            "type": "string",
+            "enum": ["worktree"],
+            "description": (
+                "Give it a copy of the project as it is now to work in, a Git worktree. Use it when several subagents "
+                "change files at the same time. What it changed comes to you with merge_agent."
             ),
         },
     },
@@ -100,8 +93,8 @@ SPAWN_AGENT_DESCRIPTION = (
     "subtasks together. "
     "The child shares the workspace and permission boundary, but not your "
     "history, long-term memory, or ask_user: put everything it needs in the task. "
-    "agent_task_id identifies this delegation, not a reusable Agent. "
-    "Use get_agent, wait_agent, or cancel_agent with that id. "
+    "Use get_agent, wait_agent, or cancel_agent with its agent_task_id, and message_agent to have it go on, "
+    "also after it has ended. "
     "run_in_background=true is root-only; you are told when it ends, with its result, both while you work and after your reply."
 )
 
@@ -168,129 +161,96 @@ _AGENT_PARAMETER = {
 }
 
 
-_PROGRESS_CHARS = 6_000
-
-
-def _progress_note(messages: Sequence[dict[str, Any]]) -> str:
-    """What a child that stopped early had done, so the parent need not redo it."""
-    lines: list[str] = []
-    for message in messages:
-        role = message.get("role")
-        content = message.get("content")
-        text = content.strip() if isinstance(content, str) else ""
-        if role == "assistant":
-            if text:
-                lines.append(text)
-            for call in message.get("tool_calls") or []:
-                function = call.get("function") or {}
-                lines.append(f"- called {function.get('name', '?')} {str(function.get('arguments', ''))[:200]}")
-        elif role == "tool" and text:
-            lines.append(f"  -> {text[:300]}")
-    if not lines:
-        return ""
-    body = "\n".join(lines)
-    if len(body) > _PROGRESS_CHARS:
-        body = "...\n" + body[-_PROGRESS_CHARS:]
-    return "Stopped before finishing. Work done so far:\n" + body
-
-
 logger = get_logger(__name__)
 
-
-def _keep_transcript(delegation: Any, task_id: str, source: Any) -> None:
-    """Record what the child did for display; never fails the delegation."""
-    attach = getattr(delegation, "attach_transcript", None)
-    if attach is None:
-        return
-    try:
-        attach(task_id, source)
-    except Exception:
-        logger.warning("could not keep the transcript of %s", task_id, exc_info=True)
+_RESUME_WAIT = 15.0
 
 
-def _emit(runtime: ToolRuntime, record: AgentTaskRecord) -> None:
-    if runtime.emit_progress is not None:
-        runtime.emit_progress({
-            "type": "agent_task",
-            "task_id": record.id,
-            "parent_id": record.parent_id,
-            "tool_call_id": record.tool_call_id,
-            "depth": record.depth,
-            "task": record.task,
-            "title": record.title,
-            "status": record.status,
-            "steps": record.steps_used,
-            "step_budget": record.step_budget,
-            "started_at": record.started_at,
-            "ended_at": record.ended_at,
-            "usage": record.total_tokens,
-            "prompt_tokens": record.prompt_tokens,
-            "cache_read_tokens": record.cache_read_tokens,
-            "cost_usd": record.cost_usd,
-            "error": record.error[:500],
-            "error_code": record.error_code,
-            "error_params": dict(record.error_params),
-            "result": result_preview(record.result),
-        })
+class _Children:
+    """The tools with which one agent starts subagents and tells them to go on."""
 
+    def __init__(
+        self,
+        llm: ILLMProvider,
+        base_tools: Sequence[Tool],
+        *,
+        depth: int,
+        max_depth: int,
+        child_max_steps: int,
+        child_timeout: float,
+        runner: ChildRunner,
+        definitions: IAgentDefinitions | None,
+    ) -> None:
+        if depth < 0 or max_depth < 1 or depth >= max_depth:
+            raise ValueError("spawn_agent requires 0 <= depth < max_depth")
+        if child_max_steps < 1:
+            raise ValueError("child_max_steps must be > 0")
+        if child_timeout <= 0:
+            raise ValueError("child_timeout must be > 0")
+        self._llm = llm
+        self._base_tools = base_tools
+        self._depth = depth
+        self._max_depth = max_depth
+        self._child_max_steps = child_max_steps
+        self._child_timeout = child_timeout
+        self._runner = runner
+        self._definitions = definitions
 
-def make_spawn_agent_tool(
-    llm: ILLMProvider,
-    base_tools: Sequence[Tool],
-    *,
-    depth: int = 0,
-    max_depth: int = DEFAULT_MAX_DEPTH,
-    child_max_steps: int = DEFAULT_CHILD_MAX_STEPS,
-    child_timeout: float = DEFAULT_CHILD_TIMEOUT,
-    render_subagents: bool = True,
-    permission_workflow: AuthorizationWorkflow | None = None,
-    publisher: EventPublisher | None = None,
-    permission_service=None,
-    request_log: RequestLog | None = None,
-    definitions: IAgentDefinitions | None = None,
-) -> Tool:
-    if depth < 0 or max_depth < 1 or depth >= max_depth:
-        raise ValueError("spawn_agent requires 0 <= depth < max_depth")
-    if child_max_steps < 1:
-        raise ValueError("child_max_steps must be > 0")
-    if child_timeout <= 0:
-        raise ValueError("child_timeout must be > 0")
-    catalog = _definition_catalog(definitions, base_tools)
+    def _kind(self, name: str) -> tuple[AgentDefinition | None, ILLMProvider, list[Tool]]:
+        """The definition of a subagent with its model and tools. ValueError when it cannot be honoured in full."""
+        definition: AgentDefinition | None = None
+        llm = self._llm
+        if name:
+            if self._definitions is None:
+                raise ValueError("no subagents are defined here")
+            definition = self._definitions.get(name)
+            if definition.model:
+                llm = client_for_model(llm, definition.model)
+        return definition, llm, _tools_of(definition, self._base_tools)
 
-    def _call(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
+    def _with_agent_tools(self, tools: list[Tool], depth: int, max_depth: int) -> list[Tool]:
+        return build_agent_tools(
+            self._llm,
+            tools,
+            depth=depth,
+            max_depth=max_depth,
+            child_max_steps=self._child_max_steps,
+            child_timeout=self._child_timeout,
+            render_subagents=self._runner.render,
+            permission_workflow=self._runner.permission_workflow,
+            publisher=self._runner.publisher,
+            permission_service=self._runner.permission_service,
+            request_log=self._runner.request_log,
+        )
+
+    def spawn(self, arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
         task = arguments["task"].strip()
         run_in_background = bool(arguments.get("run_in_background", False))
+        isolated = arguments.get("isolation") == "worktree"
         capabilities = runtime.capabilities
         delegation = capabilities.delegation if capabilities is not None else None
         execution = runtime.execution
-        if (
-            capabilities is None
-            or execution is None
-            or delegation is None
-        ):
+        if capabilities is None or execution is None or delegation is None:
             return ToolResult.fail("spawn_agent requires delegation capability")
         if run_in_background and capabilities.scope.agent_task_id is not None:
             return ToolResult.fail("Child Agents cannot launch background Agents")
+        if isolated and delegation.worktrees is None:
+            return ToolResult.fail(
+                "A subagent can only get a directory of its own in a Git project. Leave isolation out, "
+                "and do not let two subagents change the same files at once."
+            )
         # Checked before the task exists: a definition that cannot be honoured in
         # full starts nothing, rather than a subagent with more tools than it allows.
         name = str(arguments.get("agent") or "").strip()
-        definition: AgentDefinition | None = None
-        child_llm = llm
         try:
-            if name:
-                if definitions is None:
-                    raise ValueError("no subagents are defined here")
-                definition = definitions.get(name)
-                if definition.model:
-                    child_llm = client_for_model(llm, definition.model)
-            child_base_tools = _tools_of(definition, base_tools)
+            definition, llm, tools = self._kind(name)
         except ValueError as exc:
             return ToolResult.fail(
                 f"Subagent {name!r} was not started: {exc}. Tell the user; do not give this "
                 "task to a general subagent instead unless they agree, because it may have more tools."
             )
-        child_depth = depth + 1
-        effective_max_depth = min(max_depth, delegation.limits()["max_depth"])
+        depth = self._depth + 1
+        max_depth = min(self._max_depth, delegation.limits()["max_depth"])
         root_turn_id = capabilities.scope.root_turn_id
         if not root_turn_id:
             return ToolResult.fail("spawn_agent requires an active run scope")
@@ -316,286 +276,186 @@ def make_spawn_agent_tool(
                 root_turn_id=root_turn_id,
                 parent_id=capabilities.scope.agent_task_id,
                 tool_call_id=runtime.tool_call_id,
-                depth=child_depth,
+                depth=depth,
                 task=task,
                 title=str(arguments.get("title") or ""),
-                requested_steps=child_max_steps,
-                max_depth=effective_max_depth,
+                requested_steps=self._child_max_steps,
+                max_depth=max_depth,
+                agent=name,
+                model=str(getattr(llm, "model", "") or ""),
+                isolated=isolated,
             )
         except AgentControlError as exc:
             return ToolResult.fail(
                 f"AgentControlError: {exc}",
                 data={"status": "rejected", "reason": str(exc)},
             )
-
-        _emit(runtime, record)
+        emit_task(runtime, record)
         if record.status != "running":
             return ToolResult.fail(record.error, data=agent_execution_view(record))
 
         # A user-defined subagent does its own work: it cannot start others.
-        can_delegate = definition is None and child_depth < effective_max_depth
-        child_tools = child_base_tools if not can_delegate else build_agent_tools(
-            llm,
-            child_base_tools,
-            depth=child_depth,
-            max_depth=effective_max_depth,
-            child_max_steps=child_max_steps,
-            child_timeout=child_timeout,
-            render_subagents=render_subagents,
-            permission_workflow=permission_workflow,
-            publisher=publisher,
-            permission_service=permission_service,
-            request_log=request_log,
-        )
+        can_delegate = definition is None and depth < max_depth
+        workspace = Path(access_scope.origin)
+        return ChildRun(
+            self._runner, record, delegation, runtime,
+            prompt=task,
+            llm=llm,
+            tools=self._with_agent_tools(tools, depth, max_depth) if can_delegate else tools,
+            place=Place(workspace, access_scope.project_root or workspace, Path(parent_cwd.value)),
+            definition=definition,
+            can_delegate=can_delegate,
+        ).start(background=run_in_background)
 
-        workspace_dir = Path(access_scope.origin)
-        child_session = Session.create(
-            initial_goal=task,
-            workspace_dir=workspace_dir,
-            max_steps=record.step_budget,
-            # Live authorization inheritance is bound below. One-call grants
-            # never become child authorization state.
-        )
-        # Parent execution mode and the shared control plane are bound before
-        # grants are inherited or any child permission snapshot is taken.
-        delegation.share_control_plane(child_session, runtime.tool_call_id)
-        child_session.project_root = access_scope.project_root or workspace_dir
-        if delegation.inherit_permissions is not None:
-            delegation.inherit_permissions(child_session)
-        child_session.agent_task_id = record.id
-        child_session.agent_root_turn_id = root_turn_id
+    def message(
+        self, arguments: dict[str, Any], runtime: ToolRuntime, *, by_user: bool = False, coordinator: Any = None,
+    ) -> ToolResult:
+        """Tell a subagent more. A running one reads it between two steps, one that ended goes on from where it was."""
+        task_id, text = str(arguments["agent_task_id"]), str(arguments["message"]).strip()
+        capabilities = runtime.capabilities
+        delegation = capabilities.delegation if capabilities is not None else None
+        if delegation is None or delegation.reopen_task is None:
+            return ToolResult.fail("message_agent requires delegation capability")
+        deadline = time.monotonic() + _RESUME_WAIT
+        while True:
+            try:
+                record = delegation.get(task_id)
+                if record.parent_id is not None:
+                    return ToolResult.fail("Only an agent that you started yourself can be told more")
+                if delegation.send_message(task_id, text, by_user=by_user):
+                    view = agent_execution_view(delegation.get(task_id))
+                    view["message"] = "It is running and reads this after its current step."
+                    return ToolResult.success(view)
+                if record.status in TERMINAL_AGENT_TASK_STATUSES:
+                    return self._go_on(record, text, delegation, runtime, by_user=by_user, coordinator=coordinator)
+            except AgentControlError as exc:
+                return ToolResult.fail(str(exc))
+            # It has given its answer and is about to be marked as ended.
+            if time.monotonic() >= deadline or runtime.is_cancelled():
+                return ToolResult.fail("The agent is just ending. Try again.")
+            time.sleep(0.05)
+
+    def _go_on(self, ended, text, delegation, runtime, *, by_user, coordinator) -> ToolResult:
+        kept = delegation.transcript(ended.id)
+        if not isinstance(kept, DelegatedTranscript) or not kept.message_records:
+            return ToolResult.fail(
+                "What this agent did is no longer kept, so it cannot go on. Start a new one with everything it needs to know."
+            )
         try:
-            child_session.set_cwd(Path(parent_cwd.value))
-        except Exception as exc:
-            finished = delegation.finish_task(
-                record.id,
-                status="failed",
-                steps_used=0,
-                error=f"could not set child cwd: {type(exc).__name__}: {exc}",
-            )
-            _emit(runtime, finished)
-            return ToolResult.fail(finished.error, data=agent_execution_view(finished))
-        delegation.bind_child_session(record.id, child_session.session_id)
-        _keep_transcript(delegation, record.id, child_session)
-
-        child_journal = None
-        journal_factory = delegation.execution_journal_factory
-        if journal_factory is not None:
-            try:
-                child_journal = journal_factory(
-                    record.id, capabilities.scope.agent_task_id or ""
-                )
-            except Exception as exc:
-                finished = delegation.finish_task(
-                    record.id, status="failed", steps_used=0,
-                    error=f"could not create child execution journal: {exc}",
-                )
-                _emit(runtime, finished)
-                return ToolResult.fail(finished.error, data=agent_execution_view(finished))
-
-        child_events = (
-            SessionEvents(
-                publisher,
-                scope=EventScope(depth=child_depth, task_id=record.id),
-            )
-            if render_subagents and publisher is not None
-            else None
+            definition, llm, tools = self._kind(ended.agent)
+        except ValueError as exc:
+            return ToolResult.fail(f"Subagent {ended.agent!r} cannot go on: {exc}. Tell the user.")
+        model = str(getattr(llm, "model", "") or "")
+        if model != ended.model:
+            # What one provider keeps between requests means nothing to another.
+            kept = without_provider_state(kept)
+        record = delegation.reopen_task(
+            ended.id, root_turn_id=runtime.capabilities.scope.root_turn_id, requested_steps=self._child_max_steps, model=model,
         )
+        if by_user:
+            delegation.note_user_message(ended.id, text)
+        emit_task(runtime, record)
+        depth = self._depth + 1
+        max_depth = min(self._max_depth, delegation.limits()["max_depth"])
+        can_delegate = definition is None and depth < max_depth
+        return ChildRun(
+            self._runner, record, delegation, runtime,
+            # What came too late for the round before is read now.
+            prompt="\n\n".join([*delegation.take_messages(ended.id), text]),
+            llm=llm,
+            tools=self._with_agent_tools(tools, depth, max_depth) if can_delegate else tools,
+            place=Place(*delegation.place()),
+            definition=definition,
+            can_delegate=can_delegate,
+            transcript=kept,
+            coordinator=coordinator,
+        ).start(background=delegation.submit_background is not None)
 
-        def cancelled() -> bool:
-            if runtime.is_cancelled():
-                reason = runtime.get_cancellation_reason() or "parent_cancelled"
-                delegation.request_cancel(record.id, reason)
-                return True
-            return delegation.is_cancelled(record.id)
-
-        def observe_usage(usage: UsageRecord) -> None:
-            delegation.add_usage(
-                record.id,
-                usage.prompt_tokens,
-                usage.completion_tokens,
-                usage.total_tokens,
-                cache_read_tokens=usage.cache_read_tokens,
-                cache_write_tokens=usage.cache_write_tokens,
-                reasoning_tokens=usage.reasoning_tokens,
-                cost_usd=usage.cost_usd,
-                unpriced_requests=usage.unpriced_requests,
-                steps_used=child_session.step_count,
-            )
-            _emit(runtime, record)
-
-        child_commands = CommandExecution(
-            child_session,
-            bind_identity(child_session),
-            allow_background=False,
-            limits=delegation.command_limits,
-        )
-        child_resources = RuntimeResources(child_session.session_id, commands=child_commands)
-        child_assembly = delegation.assemble_child(child_session, child_resources, journal_factory) if delegation.assemble_child else assemble_tool_capabilities(
-            child_session, None, child_resources, execution_journal_factory=journal_factory, permissions=permission_service)
-        child_profile = AgentProfile(
-            "child", max_steps=record.step_budget, allow_delegation=can_delegate,
-            agent_instructions=definition.instructions if definition else "",
-        )
-        child_prepared = prepare_model_tools(child_session, child_tools, child_profile)
-        instructions = delegation.read_instructions(child_session.workspace_dir) if delegation.read_instructions else ""
-        ensure_system_prompt(
-            child_session, child_prepared, None, project_instructions=instructions, permissions=child_assembly.permissions,
-        )
-        child_events_for_agent = child_events or open_session_events(child_session)
-        # Approvals go to the same person and rules, but on the child's stream and
-        # labelled with it, so a prompt never looks like the parent's own call.
-        child_workflow = (
-            permission_workflow.for_agent(
-                notify_phase=child_events.on_tool_phase,
-                origin={"agent_task_id": record.id, "agent_depth": child_depth},
-                cancelled=cancelled,
-            )
-            if permission_workflow is not None and child_events is not None
-            else permission_workflow
-        )
-        child_components = assemble_agent_components(
-            session_state=child_session,
-            events=child_events_for_agent,
-            prepared=child_prepared,
-            assembly=child_assembly,
-            permission_workflow=child_workflow,
-            cancellation_check=cancelled,
-            allow_background_tasks=False,
-            lifecycle=runtime.lifecycle,
-            execution_journal=child_journal,
-        )
-        child_agent = Agent(
-            child_llm,
-            child_session,
-            child_events_for_agent,
-            child_prepared,
-            child_assembly,
-            components=child_components,
-            max_consecutive_invalid=3,
-            usage_observer=observe_usage,
-            lifecycle=runtime.lifecycle,
-            services=None,
-            execution_journal=child_journal,
-            execution_journal_factory=journal_factory,
-            # The parent's log: each child request is kept beside the parent's, under its own id.
-            request_log=request_log,
-            project_instructions=instructions,
-            read_instructions=delegation.read_instructions,
-            agent_type=definition.name if definition else "",
-        )
-
-        def run_child() -> ToolResult:
-            try:
-                return _run_child_body()
-            finally:
-                child_commands.close()
-                release_child_lease()
-
-        def _run_child_body() -> ToolResult:
-            error_code, error_params = "", {}
-            try:
-                final_answer = child_agent.run(task, max_steps=record.step_budget)
-                cancellation_reason = delegation.cancellation_reason(record.id)
-                runtime_reason = runtime.get_cancellation_reason()
-                if runtime_reason == "timeout":
-                    task_status, error = "timed_out", "Child Agent exceeded parent tool deadline"
-                elif cancellation_reason or runtime.is_cancelled():
-                    task_status = "cancelled"
-                    error = cancellation_reason or runtime_reason or "Child Agent cancelled"
-                elif final_answer is None:
-                    task_status = "failed"
-                    error = (f"Child Agent did not finish (status={child_session.current_run_status()}, "
-                             f"steps={child_session.step_count}/{record.step_budget})")
-                    error_code, error_params = child_session.run_failure()
-                else:
-                    task_status, error = "completed", ""
-            except Exception as exc:
-                final_answer = None
-                task_status, error = "failed", f"Child Agent error: {type(exc).__name__}: {exc}"
-                error_code, error_params = error_display(exc)
-
-            if task_status != "completed" and not final_answer:
-                final_answer = _progress_note(child_session.messages)
-            # Freeze what it did before anyone hears it ended, so a reader never sees half of it.
-            _keep_transcript(delegation, record.id, DelegatedTranscript.of(child_session))
-            # Keep the task live until its process tree has been cleaned up.
-            # Root execution-mode changes use this liveness boundary.
-            child_commands.close()
-            finished = delegation.finish_task(
-                record.id, status=task_status, steps_used=child_session.step_count,
-                result=final_answer or "", error=error, error_code=error_code, error_params=error_params,
-            )
-            _emit(runtime, finished)
-            view = agent_execution_view(finished)
-            if finished.status != "completed":
-                return ToolResult.fail(error or finished.error, data=view, display=agent_failure_display(finished))
-            return ToolResult.success(view)
-
-        binding = current_directory_binding()
-        child_lease = None
-        if binding is not None:
-            child_lease = binding.coordinator.retain(
-                binding.lease.lease_id,
-                kind="subagent",
-                holder_id=record.id,
-                session_id=child_session.session_id,
-                label=f"subagent {record.id}",
-            )
-
-        def release_child_lease() -> None:
-            if child_lease is not None:
-                child_lease.release()
-
-        if run_in_background:
-            if delegation.submit_background is None:
-                child_commands.close()
-                release_child_lease()
-                finished = delegation.finish_task(
-                    record.id, status="failed", steps_used=0,
-                    error="Current session has no background Agent runtime",
-                )
-                _emit(runtime, finished)
-                return ToolResult.fail(finished.error, data=agent_execution_view(finished))
-            try:
-                delegation.submit_background(record.id, run_child)
-            except Exception as exc:
-                child_commands.close()
-                release_child_lease()
-                finished = delegation.finish_task(
-                    record.id, status="failed", steps_used=0, error=str(exc)
-                )
-                _emit(runtime, finished)
-                return ToolResult.fail(finished.error, data=agent_execution_view(finished))
-            launched = agent_execution_view(record)
-            launched["message"] = (
-                "Delegation is running in the background. You are told when it ends. Use get_agent, "
-                "wait_agent, or cancel_agent with this agent_task_id before that."
-            )
-            return ToolResult.success(launched)
-        return run_child()
-
-    return Tool(
-        name=SPAWN_AGENT,
-        description=SPAWN_AGENT_DESCRIPTION + catalog,
-        parameters=SPAWN_AGENT_PARAMETERS if not catalog else {
-            **SPAWN_AGENT_PARAMETERS,
-            "properties": {"agent": _AGENT_PARAMETER, **SPAWN_AGENT_PARAMETERS["properties"]},
-        },
-        call=_call,
-        access_descriptor=lambda args: ToolAccess(
-            frozenset({"execution_control"}),
-            subject=str(args.get("task") or ""),
-            risk_flags=("starts_agent_execution",),
-            reason=(
-                f"start the user-defined subagent {args['agent']}" if args.get("agent")
-                else "start a child Agent execution"
+    def spawn_tool(self) -> Tool:
+        catalog = _definition_catalog(self._definitions, self._base_tools)
+        return Tool(
+            name=SPAWN_AGENT,
+            description=SPAWN_AGENT_DESCRIPTION + catalog,
+            parameters=SPAWN_AGENT_PARAMETERS if not catalog else {
+                **SPAWN_AGENT_PARAMETERS,
+                "properties": {"agent": _AGENT_PARAMETER, **SPAWN_AGENT_PARAMETERS["properties"]},
+            },
+            call=self.spawn,
+            access_descriptor=lambda args: ToolAccess(
+                frozenset({"execution_control"}),
+                subject=str(args.get("task") or ""),
+                risk_flags=("starts_agent_execution",),
+                reason=(
+                    f"start the user-defined subagent {args['agent']}" if args.get("agent")
+                    else "start a child Agent execution"
+                ),
             ),
-        ),
-        is_concurrency_safe=lambda args: True,
-        execution_timeout=child_timeout,
-        required_capabilities=frozenset({"execution", "delegation"}),
-    )
+            is_concurrency_safe=lambda args: True,
+            execution_timeout=self._child_timeout,
+            required_capabilities=frozenset({"execution", "delegation"}),
+        )
+
+    def message_tool(self) -> Tool:
+        return Tool(
+            name=MESSAGE_AGENT,
+            description=(
+                "Tell a subagent you started something more: a correction, or further work. A running one reads it "
+                "after its current step. One that has ended, in whatever way, goes on in the background with everything "
+                "it did and read before, and you are told when it ends. Prefer this to a new subagent when "
+                "the work builds on what that one already knows."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "agent_task_id": AGENT_ID,
+                    "message": {
+                        "type": "string", "minLength": 1, "maxLength": 4_000,
+                        "description": "What it should know or do. It remembers its own work but still sees none of yours.",
+                    },
+                },
+                "required": ["agent_task_id", "message"],
+                "additionalProperties": False,
+            },
+            call=self.message,
+            access_descriptor=lambda args: ToolAccess(
+                frozenset({"execution_control"}),
+                subject=str(args.get("message") or ""),
+                risk_flags=("starts_agent_execution",),
+                reason="give a delegated agent more to do",
+            ),
+            is_concurrency_safe=lambda args: True,
+            execution_timeout=self._child_timeout,
+            required_capabilities=frozenset({"delegation"}),
+        )
+
+
+def without_provider_state(kept: DelegatedTranscript) -> DelegatedTranscript:
+    return replace(kept, message_records=[
+        replace(record, message={key: value for key, value in record.message.items() if key != "provider_state"})
+        for record in kept.message_records
+    ])
+
+
+def make_spawn_agent_tool(
+    llm: ILLMProvider,
+    base_tools: Sequence[Tool],
+    *,
+    depth: int = 0,
+    max_depth: int = DEFAULT_MAX_DEPTH,
+    child_max_steps: int = DEFAULT_CHILD_MAX_STEPS,
+    child_timeout: float = DEFAULT_CHILD_TIMEOUT,
+    render_subagents: bool = True,
+    permission_workflow: AuthorizationWorkflow | None = None,
+    publisher: EventPublisher | None = None,
+    permission_service=None,
+    request_log: RequestLog | None = None,
+    definitions: IAgentDefinitions | None = None,
+) -> Tool:
+    return _Children(
+        llm, base_tools, depth=depth, max_depth=max_depth, child_max_steps=child_max_steps,
+        child_timeout=child_timeout, definitions=definitions,
+        runner=ChildRunner(render_subagents, permission_workflow, publisher, permission_service, request_log),
+    ).spawn_tool()
 
 
 def _get_agent_tree(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
@@ -655,22 +515,15 @@ def build_agent_tools(
         raise ValueError("requires 0 <= depth <= max_depth and max_depth >= 1")
     tools = list(base_tools)
     if depth < max_depth:
-        tools.append(
-            make_spawn_agent_tool(
-                llm,
-                base_tools,
-                depth=depth,
-                max_depth=max_depth,
-                child_max_steps=child_max_steps,
-                child_timeout=child_timeout,
-                render_subagents=render_subagents,
-                permission_workflow=permission_workflow,
-                publisher=publisher,
-                permission_service=permission_service,
-                request_log=request_log,
-                definitions=definitions,
-            )
+        children = _Children(
+            llm, base_tools, depth=depth, max_depth=max_depth, child_max_steps=child_max_steps,
+            child_timeout=child_timeout, definitions=definitions,
+            runner=ChildRunner(render_subagents, permission_workflow, publisher, permission_service, request_log),
         )
+        tools.append(children.spawn_tool())
+        # Only the main agent goes on with what it started: a subagent has the result of its own at once.
+        if depth == 0:
+            tools += [children.message_tool(), merge_agent_tool]
     # 只有 root 读取全树；子 Agent 只通过自己的 spawn 结果观察直接孩子。
     if depth == 0:
         tools.extend(agent_tools)

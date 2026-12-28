@@ -32,7 +32,7 @@ from .records import (
 )
 from .run import TERMINAL_RUN_STATUSES, RunRecord, RunStatus, new_run_id
 from .session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError, Session
-from .transcript import DelegatedTranscript
+from .transcript import DelegatedTranscript, without_worktree_note, worktree_note
 
 __all__ = [
     "BACKGROUND_NOTICE_SOURCE",
@@ -67,4 +67,6 @@ __all__ = [
     "compact_summary_message",
     "compact_summary_text",
     "new_run_id",
+    "without_worktree_note",
+    "worktree_note",
 ]

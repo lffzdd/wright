@@ -33,6 +33,10 @@ TRANSCRIPTS_KEPT = 32
 # Longest short name a delegation may carry.
 TITLE_CHARS = 80
 
+# What the user told a subagent directly, as far as the agent that started it is shown.
+USER_MESSAGES_KEPT = 10
+USER_MESSAGE_CHARS = 2_000
+
 # How much of a subagent's final answer the page shows under its card.
 RESULT_PREVIEW_CHARS = 8000
 
@@ -135,6 +139,27 @@ class AgentTaskRecord:
     cancel_requested: bool = False
     cancel_reason: str = ""
     children: list[str] = field(default_factory=list)
+    # The user-defined subagent and the model it ran as, so that it goes on as the same one.
+    agent: str = ""
+    model: str = ""
+    # How often it was given something to do: once by its task, then by each message after it had ended.
+    rounds: int = 1
+    # What it had used before this round; the budgets of a turn count only what came after.
+    earlier_steps: int = 0
+    earlier_tokens: int = 0
+    # What the user told it directly in this round, which the agent that started it did not hear.
+    user_messages: list[str] = field(default_factory=list)
+    # Set for one with a directory of its own, whose changes come back by a merge.
+    isolated: bool = False
+    # That directory with its branch and first commit, while it exists.
+    worktree: str = ""
+    branch: str = ""
+    base_commit: str = ""
+    changed_files: list[str] = field(default_factory=list)
+
+    @property
+    def uncached_tokens(self) -> int:
+        return max(0, self.total_tokens - self.cache_read_tokens)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -169,6 +194,17 @@ class AgentTaskRecord:
             "cancel_requested": self.cancel_requested,
             "cancel_reason": self.cancel_reason,
             "children": list(self.children),
+            "agent": self.agent,
+            "model": self.model,
+            "rounds": self.rounds,
+            "earlier_steps": self.earlier_steps,
+            "earlier_tokens": self.earlier_tokens,
+            "user_messages": list(self.user_messages),
+            "isolated": self.isolated,
+            "worktree": self.worktree,
+            "branch": self.branch,
+            "base_commit": self.base_commit,
+            "changed_files": list(self.changed_files),
         }
 
     def summary_dict(self) -> dict[str, Any]:
@@ -279,6 +315,17 @@ class AgentTaskRecord:
                 allow_empty=True,
             ),
             children=list(children),
+            agent=_bounded_string(value.get("agent", ""), "agent", 200, allow_empty=True),
+            model=_bounded_string(value.get("model", ""), "model", 300, allow_empty=True),
+            rounds=max(1, _nonnegative_int(value.get("rounds", 1), "rounds")),
+            earlier_steps=_nonnegative_int(value.get("earlier_steps", 0), "earlier_steps"),
+            earlier_tokens=_nonnegative_int(value.get("earlier_tokens", 0), "earlier_tokens"),
+            user_messages=_strings(value.get("user_messages", []), "user_messages"),
+            isolated=value.get("isolated") is True,
+            worktree=_bounded_string(value.get("worktree", ""), "worktree", 4_000, allow_empty=True),
+            branch=_bounded_string(value.get("branch", ""), "branch", 300, allow_empty=True),
+            base_commit=_bounded_string(value.get("base_commit", ""), "base_commit", 80, allow_empty=True),
+            changed_files=_strings(value.get("changed_files", []), "changed_files"),
         )
         if record.steps_used > record.step_budget:
             raise AgentControlError("agent task steps_used must not exceed step_budget")
@@ -300,6 +347,9 @@ class AgentControlPlane:
         self._cancel_events: dict[str, threading.Event] = {}
         # Display only: the child's live session while it runs, then a copy of its records.
         self._transcripts: dict[str, Any] = {}
+        # Messages a running child has not read yet, and the children that read no more in this round.
+        self._messages: dict[str, list[str]] = {}
+        self._deaf: set[str] = set()
         self._counter = 0
         self._lock = threading.RLock()
         self._on_change: Callable[[], None] | None = None
@@ -324,6 +374,9 @@ class AgentControlPlane:
         requested_steps: int,
         max_depth: int | None = None,
         title: str = "",
+        agent: str = "",
+        model: str = "",
+        isolated: bool = False,
     ) -> AgentTaskRecord:
         task = _bounded_string(task, "task", 4_000)
         title = " ".join(str(title or "").split())[:TITLE_CHARS]
@@ -358,18 +411,7 @@ class AgentControlPlane:
                 if parent.status not in {"pending", "running"}:
                     raise AgentControlError("parent agent task has already terminated")
 
-            used_or_reserved_steps = sum(
-                (
-                    record.steps_used
-                    if record.status in TERMINAL_AGENT_TASK_STATUSES
-                    else record.step_budget
-                )
-                for record in turn_tasks
-            )
-            available_steps = self.config.max_steps_per_turn - used_or_reserved_steps
-            if available_steps < 1:
-                raise AgentControlError("This turn's shared child-Agent step budget is exhausted")
-            allocation = min(requested_steps, available_steps)
+            allocation = self._allocate_steps_unlocked(turn_tasks, requested_steps)
 
             self._counter += 1
             task_id = f"a{self._counter:04d}{secrets.token_hex(3)}"
@@ -399,11 +441,117 @@ class AgentControlPlane:
                     "Concurrent child Agent limit reached"
                     if status == "failed" else ""
                 ),
+                agent=agent,
+                model=model,
+                isolated=isolated,
             )
             self._tasks[task_id] = record
             self._cancel_events[task_id] = threading.Event()
             if parent_id is not None:
                 self._tasks[parent_id].children.append(task_id)
+        self._notify_change()
+        return record
+
+    def _allocate_steps_unlocked(self, turn_tasks: list[AgentTaskRecord], requested: int) -> int:
+        used_or_reserved = sum(
+            (record.steps_used if record.status in TERMINAL_AGENT_TASK_STATUSES else record.step_budget)
+            - record.earlier_steps
+            for record in turn_tasks
+        )
+        available = self.config.max_steps_per_turn - used_or_reserved
+        if available < 1:
+            raise AgentControlError("This turn's shared child-Agent step budget is exhausted")
+        return min(requested, available)
+
+    def reopen_task(self, task_id: str, *, root_turn_id: str, requested_steps: int, model: str = "") -> AgentTaskRecord:
+        """Let a delegation that ended go on under the same id, on the budgets of the turn that asks for it."""
+        with self._lock:
+            record = self._require(task_id)
+            if record.parent_id is not None:
+                raise AgentControlError("only an agent started by the main conversation can be given more work")
+            if record.status not in TERMINAL_AGENT_TASK_STATUSES:
+                raise AgentControlError(f"agent task {task_id} is still running")
+            root_turn_id = root_turn_id or record.root_turn_id
+            if sum(item.status == "running" for item in self._tasks.values()) >= self.config.max_concurrent_tasks:
+                raise AgentControlError("Concurrent child Agent limit reached")
+            family, waiting = [record], list(record.children)
+            while waiting:
+                child = self._require(waiting.pop())
+                family.append(child)
+                waiting += child.children
+            others = [
+                item for item in self._tasks.values()
+                if item.root_turn_id == root_turn_id and item not in family
+            ]
+            again = [item for item in family if item.root_turn_id == root_turn_id]
+            allocation = self._allocate_steps_unlocked([*others, *again], requested_steps)
+            for item in family:
+                if item.root_turn_id != root_turn_id:
+                    item.root_turn_id = root_turn_id
+                    item.earlier_steps, item.earlier_tokens = item.steps_used, item.uncached_tokens
+            record.status, record.started_at, record.ended_at = "running", time.time(), None
+            record.step_budget = record.steps_used + allocation
+            record.rounds += 1
+            record.model = model or record.model
+            record.result = record.error = record.error_code = record.cancel_reason = ""
+            record.error_params, record.user_messages = {}, []
+            record.cancel_requested = False
+            self._cancel_events[task_id] = threading.Event()
+            self._deaf.discard(task_id)
+        self._notify_change()
+        return record
+
+    def cancel_event(self, task_id: str) -> threading.Event:
+        with self._lock:
+            self._require(task_id)
+            return self._cancel_events[task_id]
+
+    def send_message(self, task_id: str, text: str, *, by_user: bool = False) -> bool:
+        """Leave a message for a running child. False when it reads no more and has to be reopened."""
+        with self._lock:
+            record = self._require(task_id)
+            if record.status in TERMINAL_AGENT_TASK_STATUSES or task_id in self._deaf:
+                return False
+            self._messages.setdefault(task_id, []).append(text)
+            if by_user:
+                self._note_user_message_unlocked(record, text)
+        self._notify_change()
+        return True
+
+    def note_user_message(self, task_id: str, text: str) -> None:
+        with self._lock:
+            self._note_user_message_unlocked(self._require(task_id), text)
+        self._notify_change()
+
+    @staticmethod
+    def _note_user_message_unlocked(record: AgentTaskRecord, text: str) -> None:
+        record.user_messages = [*record.user_messages, text[:USER_MESSAGE_CHARS]][-USER_MESSAGES_KEPT:]
+
+    def message_waiting(self, task_id: str) -> bool:
+        with self._lock:
+            return bool(self._messages.get(task_id))
+
+    def take_messages(self, task_id: str, *, last: bool = False) -> list[str]:
+        """What it was told since it last looked. With ``last`` and nothing there, it hears no more in this round."""
+        with self._lock:
+            messages = self._messages.pop(task_id, [])
+            if last and not messages:
+                self._deaf.add(task_id)
+            return messages
+
+    def stop_listening(self, task_id: str) -> int:
+        """It reads no more in this round. Returns how many messages stay for the next one."""
+        with self._lock:
+            self._deaf.add(task_id)
+            return len(self._messages.get(task_id) or ())
+
+    def set_worktree(
+        self, task_id: str, *, path: str = "", branch: str = "", base_commit: str = "", changed_files: list[str] | None = None,
+    ) -> AgentTaskRecord:
+        with self._lock:
+            record = self._require(task_id)
+            record.worktree, record.branch, record.base_commit = path, branch, base_commit
+            record.changed_files = list(changed_files or ())
         self._notify_change()
         return record
 
@@ -442,7 +590,7 @@ class AgentControlPlane:
             # Cache reads are the same context sent again each step; counting them
             # would end a long read-only task after a handful of cheap calls.
             turn_total = sum(
-                max(0, item.total_tokens - item.cache_read_tokens) for item in self._tasks.values()
+                max(0, item.uncached_tokens - item.earlier_tokens) for item in self._tasks.values()
                 if item.root_turn_id == record.root_turn_id
             )
             if turn_total >= self.config.max_tokens_per_turn:
@@ -576,6 +724,8 @@ class AgentControlPlane:
                 self._tasks.pop(record.id, None)
                 self._cancel_events.pop(record.id, None)
                 self._transcripts.pop(record.id, None)
+                self._messages.pop(record.id, None)
+                self._deaf.discard(record.id)
                 removed += 1
             if removed >= overflow:
                 break
@@ -780,6 +930,12 @@ def _nonnegative_int(value: Any, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise AgentControlError(f"{field} must be a non-negative integer")
     return value
+
+
+def _strings(value: Any, name: str) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise AgentControlError(f"agent task {name} must be an array of strings")
+    return list(value)
 
 
 def _string_map(value: Any, name: str) -> dict[str, str]:

@@ -63,6 +63,7 @@ from ..composition.runtime import (
 )
 from ..composition.settings import load_settings, permission_defaults
 from ..composition.stores import (
+    agent_worktrees,
     copy_session_attachments,
     delete_session_files,
     directory_coordinator,
@@ -1291,6 +1292,7 @@ class SessionDirectory:
     def delete(self, session_id: str) -> ArchiveResult:
         """Close the session, clean up its worktree, and remove everything it stored."""
         with self._released(session_id, "deleted") as result:
+            self._remove_agent_worktrees(session_id)
             try:
                 self.checkpoints.delete(session_id)
             except CheckpointError as exc:
@@ -1300,6 +1302,27 @@ class SessionDirectory:
             delete_session_files(self.project_root, session_id)
             self._forget_requests(session_id)
         return result
+
+    def _remove_agent_worktrees(self, session_id: str) -> None:
+        """Give back the directories of its subagents. What nobody merged stays on their branches."""
+        worktrees = agent_worktrees(self.project_root)
+        try:
+            waiting = self.checkpoints.load(session_id).control_plane.tree() if worktrees is not None else []
+        except CheckpointError:
+            return
+        while waiting:
+            node = waiting.pop()
+            waiting += node["children"]
+            if not node["worktree"]:
+                continue
+            context = ProjectContext(
+                project_root=self.project_root, execution_root=Path(node["worktree"]), environment="worktree",
+                base_commit=node["base_commit"], branch_name=node["branch"],
+            )
+            try:
+                worktrees.remove(context, keep_work=context.execution_root.is_dir() and bool(worktrees.changed_files(context)))
+            except WorktreeError:
+                logger.warning("the worktree %s of a subagent was not removed", node["worktree"], exc_info=True)
 
     def move(self, session_id: str, environment: str, *, carry: bool = True) -> None:
         """Take a session with its branch and uncommitted work to the project checkout or to a worktree of its own.

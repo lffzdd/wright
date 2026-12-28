@@ -298,14 +298,20 @@ def _cancel_queued(service: Any, wanted: str) -> dict[str, Any]:
 
 
 def _tasks(service: Any, argument: str) -> dict[str, Any]:
-    """List what runs in the background, or stop the one with a number, or all."""
+    """List what runs in the background, stop the one with a number, or all, or tell a subagent more."""
     tasks = service.background_tasks()
     if not argument:
         return {"tasks": tasks}
     verb, _, wanted = argument.partition(" ")
     wanted = wanted.strip().removeprefix("#")
+    if verb == "tell":
+        number, _, text = wanted.partition(" ")
+        agent = next((task for task in tasks if str(task["number"]) == number and task["kind"] == "agent"), None)
+        if agent is not None and text.strip():
+            service.message_subagent(agent["id"], text)
+            return {"tasks": tasks, "told": agent}
     if verb != "stop" or not wanted:
-        raise ValueError("use /tasks, /tasks stop NUMBER or /tasks stop all")
+        raise ValueError("use /tasks, /tasks stop NUMBER, /tasks stop all or, for a subagent, /tasks tell NUMBER MESSAGE")
     chosen = [task for task in tasks if wanted in {"all", str(task["number"])}]
     stopped = [task for task in chosen if service.stop_background(task["id"])["stopped"]]
     return {"tasks": service.background_tasks(), "wanted": wanted, "stopped": stopped, "stopping": len(chosen) > len(stopped)}

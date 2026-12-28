@@ -34,3 +34,5 @@ class RuntimeServices:
     egress_guard: Any = None
     # What the instruction files that apply in a directory say; subagents are given it too.
     read_instructions: Callable[[Path], str] | None = None
+    # Makes directories of their own for subagents (AgentWorktrees); None where that is not possible.
+    agent_worktrees: Any = None

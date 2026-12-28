@@ -150,6 +150,7 @@ from .settings import (
     usage_ledger,
     write_disabled_skills,
 )
+from .stores import agent_worktrees
 
 logger = get_logger(__name__)
 # RAGChain's embedder and reranker call SiliconFlow, so its key comes from that provider.
@@ -805,6 +806,7 @@ def assemble_runtime(
         artifact_store=artifact_store,
         attachment_store=attachment_store,
         read_instructions=ProjectInstructions(),
+        agent_worktrees=agent_worktrees(project_root),
     )
     interaction_target = interaction_broker
     if interaction_target is not None:

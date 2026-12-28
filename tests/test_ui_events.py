@@ -236,3 +236,14 @@ def test_a_terminal_that_is_gone_does_not_stop_the_work():
     publisher.publish("content.delta", {"piece": "half"})
 
     assert [event.type for event in heard] == ["content.delta"]
+
+
+def test_a_merge_does_not_say_again_that_the_subagent_ended():
+    drawn = []
+    sink = type("Sink", (), {"on_agent_event": lambda self, event: drawn.append((event["status"], event["rounds"]))})()
+    publisher = EventPublisher(project_id="p", session_id="s")
+    publisher.add_listener(RendererEventSubscriber(sink))
+    report = {"type": "agent_task", "task_id": "a1", "status": "completed", "rounds": 1, "worktree": "/w"}
+    for changes in ({}, {"worktree": ""}, {"status": "running", "rounds": 2}, {"rounds": 2}):
+        publisher.publish("task.updated", {**report, **changes})
+    assert drawn == [("completed", 1), ("running", 2), ("completed", 2)]

@@ -688,11 +688,13 @@ def test_timeline_uses_records_not_prose(tmp_path: Path):
         "cost_usd": None,
         "error": "budget exhausted",
         "result": "Stopped before finishing. Work done so far:\n- called read_file",
+        "rounds": 1, "worktree": "", "changed_files": [],
     }, {
         "task_id": "grandchild", "parent_id": "child", "tool_call_id": "call_nested", "depth": 2,
         "status": "running", "task": "dig deeper", "title": "", "started_at": None, "ended_at": None,
         "steps_used": 0, "step_budget": 0, "total_tokens": None, "prompt_tokens": None, "cache_read_tokens": None,
         "cost_usd": None, "error": "", "result": "",
+        "rounds": 1, "worktree": "", "changed_files": [],
     }]
 
 

@@ -67,10 +67,16 @@ export function applyAgentTask(state: ViewState, payload: Record<string, unknown
     result: String(payload.result ?? ""),
     parent_id: typeof payload.parent_id === "string" ? payload.parent_id : "",
     cost_usd: count(payload.cost_usd),
+    rounds: count(payload.rounds) ?? 1,
+    worktree: String(payload.worktree ?? ""),
+    changed_files: (payload.changed_files ?? []) as string[],
   };
   const agents = state.agents ?? [];
   const found = agents.some((agent) => agent.task_id === taskId);
   const depth = Number(payload.depth ?? 1) || 1;
+  // What it changed in a directory of its own is in the project now.
+  const merged = !fields.worktree && [...agents, ...(state.subagents ?? [])]
+    .some((agent) => agent.task_id === taskId && agent.worktree);
   const nextAgents = found
     ? agents.map((agent) => (agent.task_id === taskId ? { ...agent, ...fields } : agent))
     : [...agents, { task_id: taskId, depth, content: "", tools: [], ...fields }];
@@ -81,11 +87,13 @@ export function applyAgentTask(state: ViewState, payload: Record<string, unknown
     error_code: fields.error_code, error_params: fields.error_params,
     prompt_tokens: fields.prompt_tokens, cache_read_tokens: fields.cache_read_tokens,
     result: fields.result, cost_usd: fields.cost_usd, started_at: fields.started_at, ended_at: fields.ended_at,
+    rounds: fields.rounds, worktree: fields.worktree, changed_files: fields.changed_files,
   };
   const subagents = state.subagents ?? [];
   const listed = subagents.some((item) => item.task_id === taskId);
   return {
     ...state,
+    ...(merged ? { files_revision: state.last_seq } : {}),
     agents: nextAgents,
     subagents: listed ? subagents.map((item) => (item.task_id === taskId ? { ...item, ...summary } : item))
       : [...subagents, summary],

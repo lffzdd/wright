@@ -40,7 +40,7 @@ export function OverviewPanel({
   const startedBy = (taskId: string) => allCalls.find((call) => call.backgroundId === taskId);
   // Kept here, so coming back from a subagent's details finds the list where it was.
   const agentScroll = useRef(0);
-  return <SubagentPanel state={state} taskId={subagentId} onOpen={onOpenSubagent} back={subagentBack}
+  return <SubagentPanel state={state} taskId={subagentId} onOpen={onOpenSubagent} back={subagentBack} onAsk={onAsk}
     onShow={onShow && ((callId, agentTaskId) => onShow({ callId, agentTaskId }))}>
     <TaskOverview state={state} live={live} changes={changes} files={files} onTab={onTab}
       activity={agents.length + calls.length + background.length > 0 && <>

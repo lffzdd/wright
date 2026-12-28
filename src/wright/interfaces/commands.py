@@ -297,6 +297,8 @@ def _queue_text(wanted: str, result: dict[str, Any]) -> str:
 
 
 def _tasks_text(result: dict[str, Any]) -> str:
+    if "told" in result:
+        return t("control.tasks.told", task=_start(result["told"]["name"], 60))
     lines = [t("control.tasks.stopped", task=_start(task["name"], 60)) for task in result.get("stopped") or ()]
     if result.get("stopping"):
         lines.append(t("control.tasks.stopping"))
@@ -315,6 +317,8 @@ def _tasks_text(result: dict[str, Any]) -> str:
         ]
         lines.append(f"  {task['number']}  {_start(task['name'], 60)}  ({' · '.join(fact for fact in facts if fact)})")
     lines.append(t("control.tasks.usage"))
+    if any(task["kind"] == "agent" for task in tasks):
+        lines.append(t("control.tasks.usage_agent"))
     return "\n".join(lines)
 
 

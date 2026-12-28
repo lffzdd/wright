@@ -23,6 +23,8 @@ WEB_FETCH = "web_fetch"
 CALL_TOOL = "call_tool"
 TOOL_SEARCH = "tool_search"
 SPAWN_AGENT = "spawn_agent"
+MESSAGE_AGENT = "message_agent"
+MERGE_AGENT = "merge_agent"
 GIT_PUSH = "git_push"
 CREATE_PULL_REQUEST = "create_pull_request"
 BROWSER_OPEN = "browser_open"
@@ -48,11 +50,14 @@ BUILTIN_TOOL_NAMES = frozenset({
     "commitment_update", "create_pull_request", "create_schedule", "edit", "generate_image", "get_agent", "get_agent_tree",
     "get_schedule", "get_schedule_run", "git_push", "glob", "grep", "http_request", "knowledge_search",
     "list_commands", "list_schedule_runs", "list_schedules", "load_skill", "ls", "manage_loop", "memory_forget",
-    "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "notebook_edit", "pause_schedule", "read",
+    "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "merge_agent", "message_agent", "notebook_edit", "pause_schedule", "read",
     "report_findings", "resume_schedule", "shell", "shell_kill", "shell_output", "spawn_agent", "submit_result", "tool_search", "update_plan",
     "wait_agent", "wait_schedule_run", "web_fetch", "web_search", "write",
 })
 
+
+# The tools that have subagents work, or take over what they did.
+AGENT_WORK_TOOLS = frozenset({SPAWN_AGENT, MESSAGE_AGENT, MERGE_AGENT})
 
 # The tools that change one file, which their ``file`` argument names.
 FILE_CHANGE_TOOLS = frozenset({EDIT, WRITE, NOTEBOOK_EDIT})

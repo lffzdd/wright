@@ -19,6 +19,7 @@ from ...domain.model.session import (
     USER_INTERJECTION_SOURCE,
     DelegatedTranscript,
     compact_summary_text,
+    without_worktree_note,
 )
 from ...domain.model.session.moved import SESSION_MOVED_SOURCE, moved_fields
 from ...domain.model.session.side import MAIN_CONVERSATION_SOURCE
@@ -425,6 +426,9 @@ def project_subagents(session: Any) -> list[dict[str, Any]]:
             # Only for a common failure, which interfaces explain in their language.
             **({"error_code": item["error_code"], "error_params": item["error_params"]} if item.get("error_code") else {}),
             "result": result_preview(str(item.get("result") or "")),
+            "rounds": item.get("rounds") or 1,
+            "worktree": item.get("worktree") or "",
+            "changed_files": item.get("changed_files") or [],
         })
     return projected
 
@@ -445,7 +449,11 @@ def project_subagent_timeline(session: Any, task_id: str) -> dict[str, Any] | No
         str(turn.parsed["request_id"]) for turn in copy.turns
         if isinstance(getattr(turn, "parsed", None), dict) and turn.parsed.get("request_id")
     ]
-    return {"task_id": task_id, "items": project_timeline(copy), "requests": requests}
+    items = project_timeline(copy)
+    for item in items:
+        if item.get("role") == "user":
+            item["text"] = without_worktree_note(item["text"])
+    return {"task_id": task_id, "items": items, "requests": requests}
 
 
 def _flatten(nodes: list[Any]) -> list[dict[str, Any]]:
