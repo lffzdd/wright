@@ -34,6 +34,7 @@ from ...domain.model.llm.catalog import (
     ModelRouter,
     parse_context_entry,
 )
+from ...domain.model.llm.image_models import image_qualities
 from ...domain.model.llm.metadata import (
     MetadataCatalog,
     ModelCapability,
@@ -50,6 +51,7 @@ from ...domain.model.llm.pricing import (
     parse_price_entry,
 )
 from ...domain.model.llm.providers import (
+    MODEL_KINDS,
     PROVIDER_TEMPLATES,
     ListedModels,
     ProviderConfigError,
@@ -327,8 +329,9 @@ class ModelDirectory:
             raise ProviderConfigError(f"no provider {provider_id}")
         previous = self.cache.load(provider_id)
         kept = previous.models if previous is not None else ()
-        embedding = previous.embedding if previous is not None else ()
-        rerank = previous.rerank if previous is not None else ()
+        others = {
+            kind: getattr(previous, kind) if previous is not None else () for kind in MODEL_KINDS if kind != "chat"
+        }
         router = self.router(LlmSettings(), registry)
         state = router.state(provider)
         error = ""
@@ -349,9 +352,10 @@ class ModelDirectory:
                 secret = self.credentials.secret(provider, state.credential)
                 protocol = router.protocol(provider, state.credential)
                 fetched = self.lister.list_models(provider, api_key=secret or "unused", protocol=protocol)
-                models = tuple(name for name in fetched if model_kind(name) == "chat")
-                embedding = tuple(name for name in fetched if model_kind(name) == "embedding")
-                rerank = tuple(name for name in fetched if model_kind(name) == "rerank")
+                told = getattr(fetched, "kinds", {})
+                kinds = {name: told.get(name) or model_kind(name) for name in fetched}
+                models = tuple(name for name in fetched if kinds[name] == "chat")
+                others = {kind: tuple(name for name in fetched if kinds[name] == kind) for kind in others}
                 reported = getattr(fetched, "context_windows", {})
                 windows = {name: reported[name] for name in models if name in reported}
                 reported_meta = getattr(fetched, "metadata", {})
@@ -363,7 +367,9 @@ class ModelDirectory:
                 error = str(exc)
                 refused = exc.refused
         used = state.credential.kind if state.credential is not None else ""
-        listed = ListedModels(tuple(models), self._clock(), error, used, refused, embedding, rerank, windows, meta)
+        listed = ListedModels(
+            tuple(models), self._clock(), error, used, refused, context_windows=windows, metadata=meta, **others,
+        )
         self.cache.save(provider_id, listed)
         if refresh_metadata and fetched_ok:
             self.refresh_metadata()
@@ -601,21 +607,25 @@ class ModelDirectory:
             ref for ref in self._automatic(router, metadata, prices) if self._enabled(router, ref)
         )
         role_choices = self._selectable(router, llm.models, refused_ids, metadata, prices) if not config_error else ()
-        # Knowledge-base models, always as provider/model: chat routing does not list them.
-        knowledge_models: dict[str, list[str]] = {"embedding": [], "rerank": []}
+        # Models that do not chat, always as provider/model: chat routing does not list them.
+        others: dict[str, list[str]] = {kind: [] for kind in MODEL_KINDS if kind != "chat"}
         for provider in registry.providers:
             listed = cached_by_provider[provider.id]
             if listed is None or provider.id in refused_ids or router.state(provider).status != "ready":
                 continue
-            knowledge_models["embedding"].extend(f"{provider.id}/{name}" for name in listed.embedding)
-            knowledge_models["rerank"].extend(f"{provider.id}/{name}" for name in listed.rerank)
+            for kind, refs in others.items():
+                refs.extend(f"{provider.id}/{name}" for name in getattr(listed, kind))
         return {
             "config": {"path": str(self.providers.store.path()), "error": config_error},
             "problems": problems,
             "providers": providers,
             "models": models,
-            "embedding_models": knowledge_models["embedding"],
-            "rerank_models": knowledge_models["rerank"],
+            **{f"{kind}_models": refs for kind, refs in others.items()},
+            # Only those that have a choice.
+            "image_qualities": {
+                ref: list(offered) for ref in others["image"]
+                if (offered := image_qualities(str(registry.get(ref.partition("/")[0]).base_url), ref.partition("/")[2]))
+            },
             "automatic_choices": list(automatic_choices),
             "role_choices": list(role_choices),
             "templates": [item.as_dict() for item in PROVIDER_TEMPLATES if item.id not in ids],

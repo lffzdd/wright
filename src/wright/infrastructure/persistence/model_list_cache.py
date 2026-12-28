@@ -41,6 +41,9 @@ class JsonModelListCache:
                 rerank=_names(data, "rerank"),
                 context_windows=_windows(data),
                 metadata=metadata,
+                image=_names(data, "image"),
+                transcription=_names(data, "transcription"),
+                speech=_names(data, "speech"),
             )
         except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError):
             # A cache is only a cache: an unreadable one is the same as none.

@@ -297,6 +297,7 @@ def is_builtin(provider_id: str) -> bool:
 
 __all__ = [
     "BUILTIN_PROVIDERS",
+    "MODEL_KINDS",
     "PROTOCOLS",
     "PROVIDER_TEMPLATES",
     "SIGN_IN_CHATGPT",
@@ -317,20 +318,27 @@ __all__ = [
 
 _EMBEDDING = re.compile(r"embed", re.IGNORECASE)
 _RERANK = re.compile(r"rerank", re.IGNORECASE)
-# Models neither a coding agent nor the knowledge base can talk to: speech, images, moderation.
-_UNUSED = re.compile(
-    r"(whisper|tts|transcribe|dall-e|gpt-image|imagen|moderation|realtime|audio|search-preview|veo|sora)",
-    re.IGNORECASE,
+_TRANSCRIPTION = re.compile(r"(whisper|transcribe|sensevoice|paraformer|(?<![a-z])[a-z]*asr(?![a-z]))", re.IGNORECASE)
+_SPEECH = re.compile(r"((?<![a-z])ttsd?(?![a-z])|cosyvoice|fish-speech|indextts)", re.IGNORECASE)
+_IMAGE = re.compile(
+    r"(dall-e|imagen|nano-banana|(?<![a-z])image(?![a-z])|kolors|flux|stable-diffusion|sdxl|seedream|cogview)", re.IGNORECASE,
 )
+# Models Wright has no use for: live voice, video, moderation.
+_UNUSED = re.compile(
+    r"(moderation|realtime|(?<![a-z])audio(?![a-z])|search-preview|veo|sora|(?<![a-z])live(?![a-z])|(?<![a-z])[ti]2v(?![a-z]))", re.IGNORECASE,
+)
+MODEL_KINDS = ("chat", "embedding", "rerank", "image", "transcription", "speech")
 
 
 def model_kind(name: str) -> str:
-    """``chat``, ``embedding``, ``rerank``, or ``other`` for a listed model name."""
-    if _RERANK.search(name):
-        return "rerank"
-    if _EMBEDDING.search(name):
-        return "embedding"
-    return "other" if _UNUSED.search(name) else "chat"
+    """One of ``MODEL_KINDS``, or ``other``, for a listed model name."""
+    for kind, pattern in (
+        ("rerank", _RERANK), ("embedding", _EMBEDDING), ("other", _UNUSED), ("transcription", _TRANSCRIPTION),
+        ("speech", _SPEECH), ("image", _IMAGE),
+    ):
+        if pattern.search(name):
+            return kind
+    return "chat"
 
 
 class ModelNames(tuple):
@@ -341,14 +349,18 @@ class ModelNames(tuple):
 
     context_windows: dict[str, int]
     metadata: dict[str, ModelMetadata]
+    # What the endpoint itself says a model is for, where it says so.
+    kinds: dict[str, str]
 
     def __new__(
         cls,
         names=(),
         context_windows: Mapping[str, int] | None = None,
         metadata: Mapping[str, ModelMetadata] | None = None,
+        kinds: Mapping[str, str] | None = None,
     ) -> ModelNames:
         listed = super().__new__(cls, names)
+        listed.kinds = dict(kinds or {})
         windows = {
             str(name): int(tokens) for name, tokens in (context_windows or {}).items() if int(tokens) > 0
         }
@@ -374,8 +386,8 @@ class ModelNames(tuple):
 class ListedModels:
     """A provider's model list as last fetched; ``error`` when that fetch failed.
 
-    ``models`` holds chat models only; embedding and rerank models, which the
-    knowledge base can use, are kept apart so they never reach a chat picker.
+    ``models`` holds chat models only; the others are kept apart so they never
+    reach a chat picker.
     """
 
     models: tuple[str, ...]
@@ -390,6 +402,9 @@ class ListedModels:
     context_windows: Mapping[str, int] = field(default_factory=dict)
     # Extra per-model metadata the provider reported (price, capabilities, release date).
     metadata: Mapping[str, ModelMetadata] = field(default_factory=dict)
+    image: tuple[str, ...] = ()
+    transcription: tuple[str, ...] = ()
+    speech: tuple[str, ...] = ()
 
     def refuses(self, credential: str | None) -> bool:
         """The last fetch with this same credential was turned down."""
@@ -399,6 +414,7 @@ class ListedModels:
         return {
             "models": list(self.models), "fetched_at": self.fetched_at, "error": self.error,
             "credential": self.credential, "refused": self.refused,
-            "embedding": list(self.embedding), "rerank": list(self.rerank),
+            "embedding": list(self.embedding), "rerank": list(self.rerank), "image": list(self.image),
+            "transcription": list(self.transcription), "speech": list(self.speech),
             "context_windows": dict(self.context_windows),
         }

@@ -75,7 +75,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const leavesSandbox = interaction.reason_code === "permission.outside_sandbox";
   if (leavesSandbox) ask = tr("web.approval.ask.outside_sandbox");
   if (interaction.reason_code === USER_SITE) ask = tr("web.approval.ask.user_site");
-  const shownTarget = action === "file_read" || action === "file_write"
+  const shownTarget = ["file_read", "file_write", "image"].includes(action)
     ? target.split("\n").map((line) => displayPath(line, root)).join("\n")
     : target;
   const risks = interaction.risk_flags ?? [];

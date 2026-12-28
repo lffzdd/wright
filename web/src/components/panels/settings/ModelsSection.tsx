@@ -5,8 +5,10 @@ import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
 import { RangeControl } from "./AppearanceControls";
 import { contextFormat, EntryTable, priceFormat } from "./EntryTable";
+import { imageEntries } from "./ImageModel";
 import { present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, TextSetting, type ControlProps } from "./fields";
+import { keyStorageEntries } from "./KeyStorage";
 import { ModelRolePicker } from "./ModelRolePicker";
 import { MODEL_ROLES, resolveCatalogModel } from "./modelCatalog";
 import { ModelChoices } from "./ModelChoices";
@@ -39,7 +41,9 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
       node: <ModelChoices key={ctx.projectId ?? ""} item={modelsItem} ctx={ctx} />,
     },
     !ctx.providersFirst && connection,
+    ...keyStorageEntries(ctx),
     ...secondaryKeys.map((key) => roleEntry(ctx, key, overview, main, "model_roles")),
+    ...imageEntries(ctx),
     effort && ctx.row(effort.key, {
       showMenu: false, control: (props) => <ReasoningEffort item={effort} levels={main?.efforts} {...props} />,
     }, "reasoning"),

@@ -46,6 +46,7 @@ class WebServer:
         ]
         self.env = {**os.environ, "FAKE_API_KEY": "sk-e2e", "OPENAI_MODEL": "fake-model",
                     "WRIGHT_HOME": str(root / "home"),
+                    "WRIGHT_KEY_STORAGE": "file",  # never the keychain of whoever runs this
                     # The console's terminals start this one: a personal zsh theme can take seconds to be ready.
                     "SHELL": "/bin/sh"}
         self.process: subprocess.Popen | None = None

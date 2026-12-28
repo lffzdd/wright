@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from ...gateway.execution import ExecutionPath, PathResolver
 from ...model.mcp import mcp_server_of
-from ...model.tool import APPROVED_SITE, ToolAccess, ToolCall
+from ...model.tool import APPROVED_SITE, CHOSEN_PROVIDER, ToolAccess, ToolCall
 from ...model.tool_names import BROWSER_OPEN, SHELL, WEB_FETCH, names_tool
 from .approval import (
     ResolvedTarget,
@@ -405,6 +405,15 @@ def _bypass_network(call: _Call) -> _Outcome | None:
     return "allow", "Network access is enabled in this mode", "mode", "permission.bypass_network", {}
 
 
+def _chosen_image_model(call: _Call) -> _Outcome | None:
+    """The person picked the provider for this in the settings, so where a mode allows edits it needs no question."""
+    if CHOSEN_PROVIDER not in call.access.risk_flags or not call.in_scope or call.mode not in {"acceptEdits", "auto", "bypass"}:
+        return None
+    if not call.effective.operations <= {"network_write", "file_read", "file_write"}:
+        return None
+    return "allow", "You chose this image model in the settings", "mode", "permission.image_model_chosen", {}
+
+
 _DEFAULT_ALLOW = frozenset({"file_read", "internal_read", "plan_update"})
 
 
@@ -414,6 +423,9 @@ def _default(call: _Call) -> _Outcome:
         return "ask", "This command wants to run outside the sandbox", "policy", "permission.outside_sandbox", {}
     if not call.in_scope and operations & {"file_read", "file_write"}:
         return "ask", "The target is outside this session's access scope", "scope", "permission.outside_scope", {}
+    if CHOSEN_PROVIDER in call.access.risk_flags:
+        return ("ask", "The agent wants to make an image with the model you chose in the settings, which may cost money", "policy",
+                "permission.image_model", {})
     if operations == {"operate_page"}:
         return "allow", "A page this conversation serves or already opened", "default", "permission.own_page", {}
     if "operate_page" in operations and APPROVED_SITE in call.access.risk_flags:
@@ -448,7 +460,7 @@ def _default(call: _Call) -> _Outcome:
 # or an ask; the first stage with an answer decides.
 _STAGES = (_ceiling, _restrictions, _hook_asks, _beside_task, _publication, _user_browser, _git_control, _sandbox_network, _unknown_effects,
            _allow_rules, _hook_allows, _named_link, _documentation, _local_service, _package_registry, _read_only_command,
-           _open_read, _session_temp, _mode_fallback, _bypass_network)
+           _open_read, _session_temp, _mode_fallback, _chosen_image_model, _bypass_network)
 
 
 class PermissionPolicy:
@@ -987,6 +999,10 @@ def _rememberable_rule(
         return PermissionRule.website_grant(site) if site and "network_write" not in access.operations else None
     if tool_name == "web_search" and access.operations == frozenset({"network_read"}):
         return PermissionRule(tool_name, kind="tool", operations=("network_read",))
+    if CHOSEN_PROVIDER in access.risk_flags:
+        files = [item.path.value for item in resolved if item.path is not None]
+        # A grant for a whole tool holds inside the session's folders only.
+        return PermissionRule(tool_name, kind="tool") if all(_containing_root(path, scope) for path in files) else None
     if mcp_server_of(tool_name) and access.operations == frozenset({"external_unknown"}):
         return PermissionRule(tool_name, kind="tool")
     if not rememberable_access(access):

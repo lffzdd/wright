@@ -770,6 +770,9 @@ export type ModelOverview = {
   templates: ProviderTemplate[];
   /** Knowledge-base models of ready providers, as provider/model. */
   embedding_models?: string[];
+  image_models?: string[];
+  /** The image models that offer a choice of quality. */
+  image_qualities?: Record<string, string[]>;
   rerank_models?: string[];
 };
 
@@ -810,10 +813,17 @@ export type RuntimeSettingsView = {
 };
 
 /** The source and optional masked preview of a locally saved provider key. */
-export type SecretSource = "file" | "env" | "missing";
+export type SecretPlace = "keychain" | "file";
+export type SecretSource = SecretPlace | "env" | "missing";
 export type SecretsView = {
   path: string;
-  secrets: Array<{ name: string; group: "models" | "search" | "knowledge"; source: SecretSource; preview?: string }>;
+  secrets: Array<{ name: string; group: "models" | "search" | "knowledge"; source: SecretSource; preview?: string; unreadable?: boolean }>;
+  /** Which keychain this system has; empty when it has none. */
+  keychain?: "macos" | "windows" | "linux" | "";
+  /** Where a key saved now goes. */
+  storage?: SecretPlace;
+  /** After a move: why keys stayed where they were. */
+  failed?: Record<string, string>;
 };
 
 export type PermissionRuleRow = {

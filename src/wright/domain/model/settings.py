@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any, Literal
 
 from ...common.errors import coded
+from .llm.image_models import IMAGE_QUALITIES
 from .llm.model_names import EFFORT_LEVELS
 
 SettingScope = Literal["user", "project"]
@@ -201,6 +202,22 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         description="Rerank model (provider/model) that reorders the best candidates. Each question is sent to "
                     "its provider with those passages. "
                     "Empty keeps the merged ranking.",
+    ),
+    SettingSpec(
+        "keys.storage", "choice", "keychain", env=("WRIGHT_KEY_STORAGE",), choices=("keychain", "file"),
+        description="Where API keys saved in the settings go: the system keychain, or ~/.wright/.env. "
+                    "Without a keychain they go to the file either way.",
+    ),
+    # Not project_safe: descriptions and images go to the provider, which bills for them.
+    SettingSpec(
+        "images.model", "str", "", env=("WRIGHT_IMAGE_MODEL",),
+        description="Image model (provider/model) for generate_image. Descriptions and images to change are sent to its "
+                    "provider. Empty means the agent cannot make images.",
+    ),
+    SettingSpec(
+        "images.quality", "choice", "auto", env=("WRIGHT_IMAGE_QUALITY",), choices=IMAGE_QUALITIES,
+        description="Quality of generated images, for models that offer it. Higher is slower and costs more; "
+                    "auto leaves it to the provider.",
     ),
     SettingSpec(
         "tools.web_search", "choice", "auto", env=("WRIGHT_SEARCH_PROVIDER",),
@@ -399,6 +416,17 @@ class KnowledgeSettings:
 
 
 @dataclass(frozen=True)
+class KeysSettings:
+    storage: str = "keychain"
+
+
+@dataclass(frozen=True)
+class ImagesSettings:
+    model: str = ""
+    quality: str = "auto"
+
+
+@dataclass(frozen=True)
 class ToolsSettings:
     web_search: str = "auto"
     check_edits: bool = True
@@ -463,6 +491,8 @@ _SECTIONS: Mapping[str, type] = {
     "memory": MemorySettings,
     "logging": LoggingSettings,
     "knowledge": KnowledgeSettings,
+    "keys": KeysSettings,
+    "images": ImagesSettings,
     "tools": ToolsSettings,
     "mcp": McpSettings,
     "sandbox": SandboxSettings,
@@ -486,6 +516,8 @@ class WrightSettings:
     memory: MemorySettings = field(default_factory=MemorySettings)
     logging: LoggingSettings = field(default_factory=LoggingSettings)
     knowledge: KnowledgeSettings = field(default_factory=KnowledgeSettings)
+    keys: KeysSettings = field(default_factory=KeysSettings)
+    images: ImagesSettings = field(default_factory=ImagesSettings)
     tools: ToolsSettings = field(default_factory=ToolsSettings)
     mcp: McpSettings = field(default_factory=McpSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
@@ -535,6 +567,8 @@ __all__ = [
     "SETTING_SPECS",
     "SPECS_BY_KEY",
     "HooksSettings",
+    "ImagesSettings",
+    "KeysSettings",
     "KnowledgeSettings",
     "LlmSettings",
     "LoggingSettings",

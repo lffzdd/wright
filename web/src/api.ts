@@ -6,7 +6,8 @@ import type {
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView,
   BackgroundView, PhoneInvitation, RemoteView,
   Marketplace, PluginOutcome, PluginRow, ProjectHooksView, UserBrowserView, WorktreeSetupView, ProviderForm,
-  ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
+  ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretPlace,
+  SecretsView,
   SessionPanels, SessionSummary, SideSummary,
   SettingScope, SkillFileRow, SkillFileView,
   SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
@@ -167,6 +168,7 @@ export const api = {
     `/api/v1/settings/providers/${encodeURIComponent(id)}/models`, { method: "POST", body: JSON.stringify({}) },
   ),
   // A null or empty value removes the key. The response never carries a value.
+  moveSecrets: (to: SecretPlace) => json<SecretsView>("/api/v1/settings/secrets/move", { method: "POST", body: JSON.stringify({ to }) }),
   setSecret: (name: string, value: string | null) => json<SecretsView>(`/api/v1/settings/secrets/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   permissionDefaults: (projectId: string | null) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions`),
   setReadOnlyCommands: (projectId: string | null, enabled: boolean) => json<PermissionDefaultsView>(

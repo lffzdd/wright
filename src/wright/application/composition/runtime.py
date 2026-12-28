@@ -68,6 +68,7 @@ from ...infrastructure.browser import (
     why_unavailable,
 )
 from ...infrastructure.config.plugin_list import plugin_list_path
+from ...infrastructure.config.secret_store import UserSecretStore
 from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
 from ...infrastructure.persistence.directory_turns import FileDirectoryTurns
@@ -128,6 +129,7 @@ from ..tool_execution.capabilities import assemble_tool_capabilities
 from .auto_review import auto_reviewer
 from .capabilities import local_permission_service, optional_code_lookup
 from .host import ApplicationHost
+from .images import image_tool
 from .knowledge import optional_knowledge_tools
 from .lifecycle_loader import hooks_path, load_lifecycle_manager
 from .mcp_tools import SessionMcpTools
@@ -356,6 +358,8 @@ def load_env(project: Path | None = None) -> None:
     global _env_project
     _env_project = project or _env_project
     load_dotenv(wright_home() / ".env")
+    for key, value in UserSecretStore().in_keychain().items():
+        os.environ.setdefault(key, value)
     project_env = (_env_project or Path.cwd()) / ".env"
     if not project_env.is_file():
         return
@@ -501,7 +505,8 @@ def _select_base_tools(
     knowledge_tools = optional_knowledge_tools(
         settings.knowledge, project_root, enabled=True if config.with_rag else None, router=router,
     )
-    active_base_tools = [*base_tools, *optional_web_search_tools(provider=settings.tools.web_search)]
+    active_base_tools = [*base_tools, *optional_web_search_tools(provider=settings.tools.web_search),
+                         image_tool(project_root, _live_price_book(settings.llm))]
     if config.mode == "general":
         coding_only = FILE_CHANGE_TOOLS | {SHELL}
         active_base_tools = [t for t in active_base_tools if t.name not in coding_only]
@@ -798,6 +803,7 @@ def assemble_runtime(
         loop_registry=loop_registry,
         goal_clock=GoalClock(event_queue),
         artifact_store=artifact_store,
+        attachment_store=attachment_store,
         read_instructions=ProjectInstructions(),
     )
     interaction_target = interaction_broker

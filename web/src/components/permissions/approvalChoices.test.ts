@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeChoice, mayNeedNetwork, quickRuleDetails, type Choice } from "./approvalChoices";
+import { actionOf, describeChoice, mayNeedNetwork, quickRuleDetails, targetOf, type Choice } from "./approvalChoices";
 
 const program = (path: string): Choice => ({
   id: "allow_session_command_executable", label: `any arguments for ${path}`, scope: `${path} *`, persistence: "Session",
@@ -42,4 +42,13 @@ it("does not repeat a script in the button that allows it again", () => {
   });
   expect(describeChoice(shell("npm test"))).toBe("“npm test” for this session");
   expect(describeChoice(shell("python3 - <<'PY'\nprint(1)\nPY"))).toBe("this exact command for this session");
+});
+
+it("asks about a picture with its description, and not as a request or a file change", () => {
+  const drawing = {
+    request_id: "r", kind: "permission" as const, tool_name: "generate_image", operation: "file_write,network_write",
+    subject: "a hut", http_target: "https://images.example/v1", targets: ["https://images.example/v1", "/p/hut.png", "/p/hut.png"],
+  };
+  expect(actionOf(drawing)).toBe("image");
+  expect(targetOf(drawing, "image")).toBe("a hut\nhttps://images.example/v1\n/p/hut.png");
 });

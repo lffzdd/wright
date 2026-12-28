@@ -427,7 +427,7 @@ describe("SettingsPage models", () => {
     expect(field.type).toBe("password");
     fireEvent.change(field, { target: { value: "sk-test" } });
     fireEvent.click(within(openai).getByRole("button", { name: "Save and verify" }));
-    await vi.waitFor(() => expect(within(openai).getByText("Saved")).toBeTruthy());
+    await vi.waitFor(() => expect(within(openai).getByText("Saved in .env")).toBeTruthy());
     await vi.waitFor(() => expect(writes(calls).map((call) => call.url)).toEqual([
       "/api/v1/settings/secrets/OPENAI_API_KEY", "/api/v1/settings/providers/openai/models",
     ]));

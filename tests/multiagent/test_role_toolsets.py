@@ -121,7 +121,7 @@ def test_root_tools(tmp_path, monkeypatch):
         shutdown_runtime(runtime)
     # Memory owns its own tools and tests them.
     assert {name for name in names if not name.startswith(("memory_", "commitment_"))} == BASE | {
-        "knowledge_search", "ask_user", "manage_loop", "report_findings", "git_push", "create_pull_request", "load_skill", "tool_search", "call_tool",
+        "knowledge_search", "ask_user", "manage_loop", "report_findings", "generate_image", "git_push", "create_pull_request", "load_skill", "tool_search", "call_tool",
         "spawn_agent", "wait_agent", "get_agent", "cancel_agent", "get_agent_tree",
         "shell_output", "shell_kill", "list_commands",
         *(() if sys.platform == "win32" else {

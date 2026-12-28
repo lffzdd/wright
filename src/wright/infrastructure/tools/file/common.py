@@ -86,6 +86,19 @@ def _read_text(path: ExecutionPath, runtime: ToolRuntime, *, replace: bool = Fal
     return _backend(runtime).read_text(path, encoding=encoding, errors=errors), encoding
 
 
+def _write_bytes(path: ExecutionPath, data: bytes, runtime: ToolRuntime) -> None:
+    journal = getattr(runtime, "file_journal", None)
+    absolute = Path(path.value)
+    before = _backend(runtime).read_bytes(path) if journal is not None and absolute.is_file() else None
+    _backend(runtime).write_bytes(path, data)
+    if journal is None:
+        return
+    try:
+        journal.note_bytes(absolute, before=before, call_id=runtime.tool_call_id, tool_name=runtime.tool_name)
+    except Exception as exc:
+        logging.getLogger(__name__).warning("change_journal_missed_a_file_write reason=%s", exc)
+
+
 def _write_text(path: ExecutionPath, content: str, encoding: str, runtime: ToolRuntime) -> None:
     try:
         content.encode(encoding)

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
 import type {
   BackgroundView, RemoteView,
-  HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, PluginRow, ProjectHooksView, SettingScope,
+  HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, PluginRow, ProjectHooksView, SecretPlace,
+  SettingScope,
   SkillSwitchesView, UserBrowserView,
 } from "../../../types";
 import type { Run } from "./useRuntimeSettings";
@@ -66,6 +67,7 @@ export function useSecrets(run: Run) {
   return {
     ...resource,
     set: (name: string, value: string | null) => resource.apply(() => api.setSecret(name, value)),
+    move: (to: SecretPlace) => resource.apply(() => api.moveSecrets(to)),
   };
 }
 export type SecretsState = ReturnType<typeof useSecrets>;

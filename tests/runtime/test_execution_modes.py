@@ -109,7 +109,7 @@ def test_a_host_command_gets_the_variables_its_programs_need(tmp_path, monkeypat
 
     monkeypatch.setenv("KUBECONFIG", "/clusters")
     monkeypatch.setenv("SAVED_IN_WRIGHT", "secret")
-    monkeypatch.setattr(host.DotenvSecretStore, "stored", lambda self: {"SAVED_IN_WRIGHT": "secret"})
+    monkeypatch.setattr(host.UserSecretStore, "stored", lambda self: {"SAVED_IN_WRIGHT": "secret"})
     seen = {}
     for name in ("_posix_launch", "_windows_launch"):
         monkeypatch.setattr(host, name, lambda *args: seen.update(args[-1]))

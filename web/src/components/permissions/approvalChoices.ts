@@ -3,18 +3,19 @@ import type { Interaction } from "../../types";
 import { commandRuleDetails, commandRuleLabel, networkRuleLabel, programName } from "./permission-resource";
 
 export type Choice = NonNullable<Interaction["choices"]>[number];
-export type Action = "shell" | "network" | "http" | "file_write" | "file_read" | "tool";
+export type Action = "image" | "shell" | "network" | "http" | "file_write" | "file_read" | "tool";
 
 /** Reasons that only restate "this needs approval" add nothing to the card. */
 const GENERIC_REASONS = new Set(["permission.needs_approval", "", "permission.publish"]);
 /** Flags already implied by the action sentence. */
-export const IMPLIED_FLAGS = new Set(["reads_files", "writes_files", "executes_shell", "network_read", "memory_egress"]);
+export const IMPLIED_FLAGS = new Set(["reads_files", "writes_files", "executes_shell", "network_read", "memory_egress", "chosen_provider"]);
 
 export function actionOf(interaction: Interaction): Action {
   const tool = interaction.tool_name || "";
   const operation = interaction.operation || "";
   // A running sandboxed command asks to reach a host through the egress proxy.
   if (operation === "network_connect") return "network";
+  if (tool === "generate_image") return "image";
   if (tool === "shell" || tool === "execute_command") return "shell";
   if (interaction.http_target || tool === "http_request") return "http";
   if (operation.includes("file_write") || ["write", "edit", "notebook_edit", "write_file", "edit_file"].includes(tool)) return "file_write";
@@ -27,6 +28,8 @@ export const USER_SITE = "permission.user_site";
 
 export function targetOf(interaction: Interaction, action: Action): string {
   if (action === "shell") return interaction.command || interaction.subject || "";
+  // What it draws, then where the description goes and what is read and saved.
+  if (action === "image") return [...new Set([interaction.subject, ...(interaction.targets ?? [])])].filter(Boolean).join("\n");
   if (action === "network") return interaction.subject || "";
   if (interaction.reason_code === USER_SITE) return interaction.http_target || interaction.subject || "";
   if (action === "http" && interaction.http_target) return `${interaction.http_method || "GET"} ${interaction.http_target}`;

@@ -400,6 +400,8 @@
 .settings input.prov-field-input { flex: 1; min-width: 0; width: auto; height: 32px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev); font-family: var(--font-mono); font-size: 12.5px; outline: none; transition: border-color .15s, box-shadow .15s; }
 .settings input.prov-field-input:hover { border-color: var(--border-strong); }
 .settings input.prov-field-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.key-move { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; font-size: 12.5px; }
+.key-move .settings-problem { flex-basis: 100%; margin: 0; }
 .prov-kv-r .secret-control { gap: 8px; flex-wrap: wrap; }
 .prov-kv-r .secret-control.editing { width: auto; flex: 1; flex-wrap: wrap; }
 .secret-field { display: flex; align-items: center; flex: 1; min-width: 0; height: 32px; padding-left: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev); color: var(--text-muted); transition: border-color .15s, box-shadow .15s; }

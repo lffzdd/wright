@@ -14,13 +14,13 @@ from wright.application.permission.defaults import PermissionDefaultsError
 from wright.application.settings.secrets import SecretsService
 from wright.core.paths import user_permission_settings_path
 from wright.domain.model.settings import SettingsError
-from wright.infrastructure.config.secret_store import DotenvSecretStore
+from wright.infrastructure.config.secret_store import UserSecretStore
 
 
 @pytest.fixture
 def secrets(tmp_path):
     environ: dict[str, str] = {}
-    store = DotenvSecretStore(tmp_path / ".env", environ=environ)
+    store = UserSecretStore(tmp_path / ".env", environ=environ)
     return SecretsService(store), store, environ
 
 

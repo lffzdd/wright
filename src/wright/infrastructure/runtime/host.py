@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ...domain.policy.permission.types import InvocationGrant
-from ..config.secret_store import DotenvSecretStore
+from ..config.secret_store import UserSecretStore
 from .shell_script import bash_launch_script, powershell_launch_script
 
 
@@ -46,8 +46,8 @@ def own_environment() -> dict[str, str]:
 
 
 def person_environment() -> dict[str, str]:
-    """The process environment without the API keys that Wright read from its own file."""
-    keys = DotenvSecretStore().stored()
+    """The process environment without the API keys that Wright read from the keychain or its own file."""
+    keys = UserSecretStore().stored()
     return {key: value for key, value in os.environ.items() if keys.get(key) != value}
 
 
