@@ -224,8 +224,8 @@ def test_a_socket_is_passed_on_both_ways(servers, proxies):
         client.sendall((
             f"GET /live HTTP/1.1\r\nHost: {host}\r\nOrigin: {base}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
             "Sec-WebSocket-Key: a\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            "hello"  # with the request: it must not stay behind in what was read for that
         ).encode())
-        client.sendall(b"hello")
         received = b""
         while piece := client.recv(4096):
             received += piece

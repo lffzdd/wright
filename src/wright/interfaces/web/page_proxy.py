@@ -321,6 +321,9 @@ class _Handler(BaseHTTPRequestHandler):
         with there:
             there.sendall("\r\n".join([*lines, "", ""]).encode("latin-1", "replace"))
             here = self.connection
+            here.settimeout(0)
+            if early := self.rfile.peek():  # came along with the request
+                there.sendall(early)
             here.settimeout(None)
             there.settimeout(None)
             while True:
