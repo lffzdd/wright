@@ -64,6 +64,8 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
   .composer .cbar > .select-blocks { width: 30px; padding: 0; justify-content: center; }
   .composer .cbar > .select-blocks .select-suffix { display: none; }
 }
+/* The smallest page has no room left; the settings have the same choice. */
+@container conversation (max-width: 340px) { .composer .cbar > .select-blocks { display: none; } }
 .composer .cbar > .select-blocks .select-suffix { font-variant-numeric: tabular-nums; }
 .blocks-cost { color: var(--text-3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .blocks-note { margin: 0; padding: 8px 10px; color: var(--text-2); font-size: var(--text-xs); line-height: 1.5; }
