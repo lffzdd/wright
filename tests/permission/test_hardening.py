@@ -301,6 +301,8 @@ def test_checkpoint_and_authorization_commit_roll_back_together(tmp_path, monkey
     session, _, service, store, config, checkpoint = initial_files(tmp_path)
     service.bind_checkpoint(session.session_id, SessionCheckpoint(store, session))
     before = (config.read_bytes(), checkpoint.read_bytes())
+    # Something to save: an unchanged session is not written again.
+    session.session_label = 'renamed'
     original = transactions._replace
     def failed_checkpoint(path, content):
         if path == checkpoint and content != before[1]:
@@ -312,6 +314,17 @@ def test_checkpoint_and_authorization_commit_roll_back_together(tmp_path, monkey
             {'kind': 'file', 'path': 'new.txt', 'operations': ['file_read']}, 'user', service.snapshot(session).version)
     assert (config.read_bytes(), checkpoint.read_bytes()) == before
     assert not service.snapshot(session).settings.allow
+
+
+def test_a_save_given_up_with_its_transaction_is_made_the_next_time(tmp_path):
+    session, _, _, store, _, _ = initial_files(tmp_path)
+    session.session_label = 'renamed'
+    with pytest.raises(OSError), transactions.unit_of_work():
+        store.save(session)
+        raise OSError('stopped before the commit')
+    assert store.load(session.session_id).session_label != 'renamed'
+    store.save(session)
+    assert store.load(session.session_id).session_label == 'renamed'
 
 
 def test_capture_retries_when_a_file_changes_after_full_read(tmp_path, monkeypatch):

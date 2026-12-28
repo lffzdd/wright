@@ -131,9 +131,12 @@ class FileSessionRepository(ISessionRepository):
         data = self._encoder_for(session).encode(session)
         content = hashlib.blake2b(data[data.index(CONTENT_STARTS):]).digest()
         # Opening and closing a session leaves its file as it is.
-        if not self._holds(path, data, content):
+        before = _stamp(path)
+        held = self._holds(path, data, content)
+        if not held:
             atomic_write(path, data)
-        if (stamp := _stamp(path)) is not None:
+        # Among permission changes the write waits for the rest of them, and may still be undone.
+        if (stamp := _stamp(path)) is not None and (held or stamp != before):
             self._written[path] = (stamp, content)
         self._partial_replies.drop_outdated(session)
         return path
