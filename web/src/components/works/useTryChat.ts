@@ -39,7 +39,12 @@ export function useTryChat(work: Work, projectId: string | null, works: Works, d
     api.deleteSession(sessionId, projectId ?? undefined).catch(() => undefined);
   };
   const onLeave = useEffectEvent(leave);
-  useEffect(() => () => onLeave(), []);
+  useEffect(() => {
+    // Reloading or closing the tab does not unmount anything.
+    const hidden = () => { onLeave(); setSessionId(null); };
+    window.addEventListener("pagehide", hidden);
+    return () => { window.removeEventListener("pagehide", hidden); onLeave(); };
+  }, []);
 
   // The model is chosen when a conversation begins; the rest of the work is read before every message.
   const model = `${work.model} ${work.effort}`;

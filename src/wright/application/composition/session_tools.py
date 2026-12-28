@@ -13,15 +13,17 @@ from ...domain.model.blocks import BACKGROUND, MCP, MEMORY, PLAN, block_of, expa
 from ...domain.model.mcp import MCP_TOOL_PREFIX
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import GENERATE_IMAGE, SHELL
+from ...domain.model.tool_names import GENERATE_IMAGE, SHELL, SPAWN_AGENT
 from ...domain.model.work import Work, WorkError, from_snapshot
 from ...infrastructure.tools.command import foreground_shell_tool
 from ...infrastructure.tools.mcp_client import McpManager
 from ...utils.token_counter import estimate_tokens
 from ..agent import prepare_model_tools
 from ..agent.components import PreparedTools
+from ..agent.subagent import with_agents
 from ..workspace.modes import ceiling_for
 from .block_costs import RenderPrompt, describe_blocks
+from .work_agents import WorkAgents, fitted_works
 
 
 def tools_of(tools: Sequence[Tool], blocks: Collection[str]) -> list[Tool]:
@@ -64,6 +66,7 @@ class SessionTools:
     def __init__(
         self, manager: McpManager, session: Session, *, base: list[Tool], tools: list[Tool],
         slot: int, disabled: Collection[str], blocks: Sequence[str] = ("all",), works: IWorks | None = None,
+        agents: WorkAgents | None = None,
     ) -> None:
         self.manager = manager
         self._session = session
@@ -75,6 +78,9 @@ class SessionTools:
         self._default = expand(blocks)
         self.works = works
         self._work = self._current_work()
+        self._agents = agents
+        self._fitted: tuple[Work, ...] = ()
+        self._fit_works()
         self._render: RenderPrompt = lambda prepared: ""
         self._instructions: Callable[[], str] = str
         self._active: frozenset[str] = frozenset()
@@ -122,10 +128,23 @@ class SessionTools:
         if new_turn:
             self._work = self._current_work()
         same = self._work == before
+        if new_turn and self._fit_works():
+            same = False
         if fresh is None and not (new_turn and not (same and self._wanted() == self._active)):
             return None
         self.prepared = self._assemble(self._wanted() if new_turn else self._active)
         return self.prepared
+
+    def _fit_works(self) -> bool:
+        """Name the works fitted into this one in ``spawn_agent``. Says whether they are others than before."""
+        fitted = fitted_works(self.works, self._work)
+        if self._agents is None or fitted == self._fitted:
+            return False
+        self._fitted = fitted
+        self._agents.fit(fitted, lambda blocks: tools_of(self._everything[0], self._default if blocks is None else blocks))
+        tools = self._everything[1]
+        tools[:] = [with_agents(tool, self._agents, self._offered[0]) if tool.name == SPAWN_AGENT else tool for tool in tools]
+        return True
 
     def _wanted(self) -> frozenset[str]:
         # A plan is what Plan mode is for.

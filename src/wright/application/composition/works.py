@@ -10,7 +10,7 @@ from uuid import uuid4
 from ...common.errors import coded
 from ...core.paths import builtin_works_dir, user_works_dir
 from ...core.preferences import preference_value
-from ...domain.model.blocks import BLOCK_IDS, PRESETS, expand
+from ...domain.model.blocks import AGENTS, BLOCK_IDS, PRESETS, expand
 from ...domain.model.work import (
     DEFAULT_WORK,
     MAX_WORK_DESCRIPTION_CHARS,
@@ -39,6 +39,7 @@ def _view(work: Work) -> dict[str, Any]:
         "id": work.id, "name": work.name, "description": work.description, "icon": work.icon, "color": work.color,
         "instructions": work.instructions, "instruction_tokens": estimate_tokens(work.instructions) if work.instructions else 0,
         "model": work.model, "effort": work.effort, "blocks": None if work.blocks is None else list(work.blocks),
+        "works": list(work.works), "mention_tokens": estimate_tokens(f"- {work.name}: {work.description}"),
         "starters": [{"title": item.title, "prompt": item.prompt} for item in work.starters],
         "builtin": work.builtin, "changed": work.changed,
     }
@@ -95,6 +96,13 @@ def _changed(work: Work, values: Mapping[str, Any]) -> Work:
             Starter(title.strip()[:80], prompt.strip()[:4_000]) for item in given
             if (title := str(item.get("title") or "")).strip() and (prompt := str(item.get("prompt") or "")).strip()
         )
+    works = tuple(str(name) for name in values.get("works", work.works) or ())
+    if blocks is not None and works and AGENTS not in expand(blocks):
+        # Other works are started as subagents, so one comes and goes with the other.
+        if "works" in values:
+            blocks = [*blocks, AGENTS]
+        else:
+            works = ()
     color = text("color", 20)
     name = text("name", MAX_WORK_NAME_CHARS)
     if not name:
@@ -102,7 +110,8 @@ def _changed(work: Work, values: Mapping[str, Any]) -> Work:
     return Work(
         id=work.id, name=name, description=text("description", MAX_WORK_DESCRIPTION_CHARS), icon=text("icon", 40) or "cube",
         color=color if color in WORK_COLORS else "gray", instructions=instructions, model=text("model", 200),
-        effort=text("effort", 20), blocks=None if blocks is None else expand(blocks), starters=starters,
+        effort=text("effort", 20), blocks=None if blocks is None else expand(blocks), works=works,
+        starters=starters,
     )
 
 

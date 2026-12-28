@@ -23,6 +23,7 @@ MAX_WORK_DESCRIPTION_CHARS = 300
 MAX_WORK_INSTRUCTIONS_CHARS = 20_000
 MAX_STARTERS = 6
 MAX_WORKS = 100
+MAX_FITTED_WORKS = 12
 
 
 class WorkError(ValueError):
@@ -49,6 +50,8 @@ class Work:
     effort: str = ""
     # None follows the settings.
     blocks: tuple[str, ...] | None = None
+    # The ids of other works fitted into it. It can give them a part of the task, as subagents.
+    works: tuple[str, ...] = ()
     starters: tuple[Starter, ...] = ()
     # Comes with Wright. ``changed``: the user has a version of their own.
     builtin: bool = False
@@ -58,7 +61,7 @@ class Work:
         """What a conversation keeps of it, to go on once the work is gone."""
         return {
             "id": self.id, "name": self.name, "icon": self.icon, "color": self.color, "instructions": self.instructions,
-            "blocks": None if self.blocks is None else list(self.blocks),
+            "blocks": None if self.blocks is None else list(self.blocks), "works": list(self.works),
         }
 
 
@@ -68,11 +71,12 @@ def from_snapshot(value: Mapping[str, Any]) -> Work:
         id=str(value.get("id") or DEFAULT_WORK), name=str(value.get("name") or ""), icon=str(value.get("icon") or "cube"),
         color=str(value.get("color") or "gray"), instructions=str(value.get("instructions") or ""),
         blocks=None if blocks is None else expand(str(name) for name in blocks),
+        works=tuple(str(name) for name in value.get("works") or ()),
     )
 
 
 __all__ = [
-    "DEFAULT_WORK", "MAX_STARTERS", "MAX_WORKS", "MAX_WORK_DESCRIPTION_CHARS", "MAX_WORK_ID_CHARS",
+    "DEFAULT_WORK", "MAX_FITTED_WORKS", "MAX_STARTERS", "MAX_WORKS", "MAX_WORK_DESCRIPTION_CHARS", "MAX_WORK_ID_CHARS",
     "MAX_WORK_INSTRUCTIONS_CHARS", "MAX_WORK_NAME_CHARS", "WORK_COLORS", "WORK_ID_RE", "Starter", "Work", "WorkError",
     "from_snapshot",
 ]

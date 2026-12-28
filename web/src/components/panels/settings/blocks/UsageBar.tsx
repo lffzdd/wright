@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { GROUPS, LOOKUP, shares, shortTokens } from "../../../../blocks";
 import { useT } from "../../../../i18n";
 import type { BlocksView } from "../../../../types";
+import { useBrickWords } from "../../../works/workBricks";
 
 /** What every request holds, as one bar: a part for each block, and below it the sum of each kind. */
 export function UsageBar({ view, next, lit, onPick, onPoint }: {
@@ -13,6 +14,7 @@ export function UsageBar({ view, next, lit, onPick, onPoint }: {
   onPoint: (id: string) => void;
 }) {
   const tr = useT();
+  const words = useBrickWords();
   const parts = shares(view, next);
   const now = new Set(shares(view).map(({ id }) => id));
   const sums = new Map<string, number>();
@@ -20,7 +22,7 @@ export function UsageBar({ view, next, lit, onPick, onPoint }: {
   return <div className="usage">
     <div className="usage-bar" role="group" aria-label={tr("web.blocks.usage")}>
       {parts.map(({ id, group, tokens }) => {
-        const text = `${tr(`web.block.${id}`)} · ${tr("web.blocks.tokens", { count: tokens.toLocaleString() })}`;
+        const text = `${words(id).name} · ${tr("web.blocks.tokens", { count: tokens.toLocaleString() })}`;
         const shared = {
           "data-group": group, "data-share": id, "data-tip": text, style: { "--tokens": tokens } as CSSProperties,
           className: `usage-part${now.has(id) ? "" : " coming"}${id === lit ? " lit" : ""}`,

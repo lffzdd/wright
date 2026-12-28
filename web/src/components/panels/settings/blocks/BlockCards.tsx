@@ -2,6 +2,8 @@ import type { PointerEvent } from "react";
 import { toolsOff } from "../../../../blocks";
 import { useT } from "../../../../i18n";
 import type { BlocksView, BlockView } from "../../../../types";
+import { useBrickWords, useBrickWork } from "../../../works/workBricks";
+import { WorkIcon } from "../../../works/WorkIcon";
 import { BlockIcon } from "./BlockIcon";
 import type { SectionId } from "../entries";
 import { BlockSwitch } from "./BlockSwitch";
@@ -27,15 +29,16 @@ export function BlockCards({ view, on, lit, ...shared }: Shared & { view: Blocks
 function BlockCard({ block, on, lit, blocks, disabled, onToggle, onOpen, onGrab, openSection }: Shared & {
   block: BlockView; on: boolean; lit: boolean;
 }) {
-  const tr = useT();
-  const name = tr(`web.block.${block.id}`);
+  const { name, hint } = useBrickWords()(block.id);
+  const fitted = useBrickWork(block.id);
   const loose = !on && !disabled && !block.needs;
   return <li id={`block-card-${block.id}`} className={`block-card${on ? " on" : ""}${loose ? " loose" : ""}${lit ? " lit" : ""}`} data-group={block.group}
     onPointerDown={(event) => { if (loose && event.pointerType === "mouse") onGrab(block.id, event); }}>
-    <span className="block-tile"><BlockIcon id={block.id} size={17} /></span>
+    {fitted ? <WorkIcon work={fitted.work} size="medium" />
+      : <span className="block-tile"><BlockIcon id={block.id} size={17} /></span>}
     <div className="block-text">
       <button type="button" className="block-name" onClick={() => onOpen(block.id)}>{name}</button>
-      <p>{tr(`web.block.${block.id}.hint`)}</p>
+      <p>{hint}</p>
       <p className="block-cost"><BlockCost block={block} /></p>
     </div>
     <div className="block-side" onPointerDown={(event) => event.stopPropagation()}><BlockSwitch block={block} on={on} blocks={blocks} onToggle={onToggle} openSection={openSection} /></div>

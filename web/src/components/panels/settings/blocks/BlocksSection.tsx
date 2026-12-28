@@ -4,6 +4,7 @@ import { useT } from "../../../../i18n";
 import type { BlocksView } from "../../../../types";
 import { promptDialog } from "../../../ui/dialogs";
 import { Icon } from "../../../ui/Icon";
+import { isWork } from "../../../works/workBricks";
 import { MenuButton, type MenuEntry } from "../../../ui/Menu";
 import { SegmentedControl } from "../../../ui/SegmentedControl";
 import type { Entry, SectionContext, SectionId } from "../entries";
@@ -88,6 +89,9 @@ export function BlocksSection({ blocks, openSection, head, looseOnly = false }: 
   const next = drag ? dropped(on, drag) : on;
   const lit = pointed || picked;
   const pick = (id: string) => looseOnly ? setOpened(id) : setPicked((before) => (before === id ? "" : id));
+  const loose = view.blocks.filter(({ id }) => !on.includes(id));
+  const cards = (shown: BlocksView["blocks"]) => <BlockCards blocks={blocks} view={{ ...view, blocks: shown }} on={on}
+    lit={lit} disabled={disabled} onToggle={toggle} onOpen={setOpened} onGrab={begin} openSection={openSection} />;
   return <div className="blocks">
     <div className="blocks-top">
       <BlocksTotal view={view} next={next} />
@@ -102,9 +106,10 @@ export function BlocksSection({ blocks, openSection, head, looseOnly = false }: 
       : <p className="blocks-legend hint"><span className="for-mouse">{tr("web.blocks.how")}</span>
         <span className="for-mouse">{tr("web.blocks.order")}</span>
         <span className="for-touch">{tr("web.blocks.how_touch")}</span></p>)}
-    <BlockCards blocks={blocks} on={on} lit={lit} disabled={disabled} onToggle={toggle}
-      view={looseOnly ? { ...view, blocks: view.blocks.filter(({ id }) => !on.includes(id)) } : view}
-      onOpen={setOpened} onGrab={begin} openSection={openSection} />
+    {cards(looseOnly ? loose.filter(({ id }) => !isWork(id)) : view.blocks)}
+    {looseOnly && loose.some(({ id }) => isWork(id)) && <>
+      <h2 className="blocks-loose">{tr("web.work.others")}</h2>
+      {cards(loose.filter(({ id }) => isWork(id)))}</>}
     {opened && <BlockDrawer id={opened} blocks={blocks} on={on.includes(opened)} disabled={disabled} onToggle={toggle}
       onClose={() => setOpened("")} openSection={openSection}
       note={looseOnly ? tr("web.work.tools_everywhere") : undefined} />}

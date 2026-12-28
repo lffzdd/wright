@@ -81,3 +81,34 @@ def test_a_conversation_runs_as_a_work_and_follows_its_changes(opened):  # noqa:
 
     service.set_work("")
     assert "two words" not in _prompt(runtime) and "spawn_agent" in _names(runtime)
+
+
+def test_a_work_fitted_into_another_is_a_subagent_with_its_own_blocks(opened):  # noqa: F811
+    works = WorkSettings("en")
+    reader = works.save(None, {"name": "查资料", "description": "Looks things up", "instructions": "Cite.", "blocks": ["web"]})
+    lead = works.save(None, {"name": "Lead", "blocks": [], "works": [reader["id"], "gone"]})
+    # It cannot start others without the block for it, so that comes along, and takes them with it when it goes.
+    assert lead["blocks"] == ["agents"]
+    runtime = opened()
+    service = SessionService(runtime)
+    assert "查资料" not in _spawn(runtime).description
+
+    service.set_work(lead["id"])
+    assert "- 查资料: Looks things up" in _spawn(runtime).description and "web_fetch" not in _names(runtime)
+    definition = runtime.session_tools._agents.get("查资料")
+    names = {tool.name for tool in definition.offered}
+    assert "web_fetch" in names and "spawn_agent" not in names and "glob" not in names
+    assert definition.instructions == "Cite."
+
+    # Renamed at the workbench: known by the new name from the next message on.
+    works.save(reader["id"], {"name": "Reader"})
+    runtime.agent.refresh_tools()
+    assert "- Reader: " in _spawn(runtime).description and "查资料" not in _spawn(runtime).description
+
+    assert works.save(lead["id"], {"blocks": ["plan"]})["works"] == []
+    service.set_work("")
+    assert "Reader" not in _spawn(runtime).description
+
+
+def _spawn(runtime):
+    return next(tool for tool in runtime.session_tools.prepared.tools if tool.name == "spawn_agent")

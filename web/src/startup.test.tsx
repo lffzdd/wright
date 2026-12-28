@@ -80,7 +80,7 @@ describe("web startup", () => {
     expect((screen.getByRole("textbox", { name: /instruct|message/i }) as HTMLTextAreaElement).value).toBe("at once");
     create!(jsonResponse({ session: { session_id: "early", active: true } }));
     await waitFor(() => expect(Object.values({ ...localStorage })).toContain("early"));
-    expect(screen.queryByText(/What do you want to build/)).toBeNull();
+    expect(screen.queryByText(/The all-rounder/)).toBeNull();
   });
 
   it("shows the session that Wright was started with, not the one last viewed", async () => {

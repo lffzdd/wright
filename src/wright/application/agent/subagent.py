@@ -106,6 +106,8 @@ _MIN_DESCRIPTION_CHARS = 20
 
 def _tools_of(definition: AgentDefinition | None, tools: Sequence[Tool]) -> list[Tool]:
     """The tools a subagent gets, never more than its definition names."""
+    if definition is not None and definition.offered is not None:
+        tools = definition.offered
     if definition is None or definition.tools is None:
         return tools_for_role(tools, "child")
     only = set(definition.tools)
@@ -120,8 +122,8 @@ def _definition_catalog(
 ) -> str:
     """The subagents spawn_agent can start by name; "" when none are defined.
 
-    Read once, when the tool is built, so the tool list stays the same for the
-    whole session. Broken ones are named too: asked for one, the model gets the
+    Read when the tool is built, so the tool list stays the same for the whole
+    session, unless it goes on as another work. Broken ones are named too: asked for one, the model gets the
     reason instead of quietly starting an ordinary subagent.
     """
     usable: list[tuple[str, str]] = []
@@ -153,6 +155,18 @@ def _definition_catalog(
         lines.append(f"Defined but not usable (asking for one returns the reason): {', '.join(broken)}")
     lines.append("</subagents>")
     return "\n".join(lines)
+
+
+def with_agents(tool: Tool, definitions: IAgentDefinitions | None, child_tools: Sequence[Tool]) -> Tool:
+    """``spawn_agent``, naming the subagents there are."""
+    catalog = _definition_catalog(definitions, child_tools)
+    return replace(
+        tool, description=SPAWN_AGENT_DESCRIPTION + catalog,
+        parameters=SPAWN_AGENT_PARAMETERS if not catalog else {
+            **SPAWN_AGENT_PARAMETERS,
+            "properties": {"agent": _AGENT_PARAMETER, **SPAWN_AGENT_PARAMETERS["properties"]},
+        },
+    )
 
 
 _AGENT_PARAMETER = {
@@ -372,14 +386,10 @@ class _Children:
         ).start(background=delegation.submit_background is not None)
 
     def spawn_tool(self) -> Tool:
-        catalog = _definition_catalog(self._definitions, self._base_tools)
-        return Tool(
+        tool = Tool(
             name=SPAWN_AGENT,
-            description=SPAWN_AGENT_DESCRIPTION + catalog,
-            parameters=SPAWN_AGENT_PARAMETERS if not catalog else {
-                **SPAWN_AGENT_PARAMETERS,
-                "properties": {"agent": _AGENT_PARAMETER, **SPAWN_AGENT_PARAMETERS["properties"]},
-            },
+            description=SPAWN_AGENT_DESCRIPTION,
+            parameters=SPAWN_AGENT_PARAMETERS,
             call=self.spawn,
             access_descriptor=lambda args: ToolAccess(
                 frozenset({"execution_control"}),
@@ -394,6 +404,7 @@ class _Children:
             execution_timeout=self._child_timeout,
             required_capabilities=frozenset({"execution", "delegation"}),
         )
+        return with_agents(tool, self._definitions, self._base_tools)
 
     def message_tool(self) -> Tool:
         return Tool(

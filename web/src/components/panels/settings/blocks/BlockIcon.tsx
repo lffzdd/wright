@@ -2,6 +2,8 @@ import {
   BookOpenText, Books, BookmarkSimple, Browser, ChatCircleDots, Chats, ClockClockwise, Cube, Files, GitPullRequest,
   Globe, Image, ListChecks, NotePencil, Plug, Sparkle, Terminal, UsersThree, Wrench, type Icon,
 } from "@phosphor-icons/react";
+import { useBrickWork } from "../../../works/workBricks";
+import { WORK_ICONS } from "../../../works/WorkIcon";
 
 const ICONS: Record<string, Icon> = {
   plan: ListChecks, files: Files, background: Terminal, git: GitPullRequest, memory: BookmarkSimple,
@@ -11,6 +13,7 @@ const ICONS: Record<string, Icon> = {
 };
 
 export function BlockIcon({ id, size = 16 }: { id: string; size?: number }) {
-  const Shown = ICONS[id] ?? Wrench;
+  const fitted = useBrickWork(id);
+  const Shown = (fitted ? WORK_ICONS[fitted.work.icon] : ICONS[id]) ?? Wrench;
   return <Shown size={size} aria-hidden="true" />;
 }

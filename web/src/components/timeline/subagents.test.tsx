@@ -44,6 +44,12 @@ const readItem: TimelineItem = {
 };
 
 describe("a subagent's preview", () => {
+  it("carries the name of the work it runs as", () => {
+    render(<Timeline state={view(false, [agent({ agent: "Review" })], turn([spawnCall("call-spawn")]))} />);
+    expect(screen.getByRole("button", { name: /Review.*Read the routes/ })).toBeTruthy();
+    expect(screen.queryByText("Subagent")).toBeNull();
+  });
+
   it("shows a finished subagent's steps, folded, and then its answer", async () => {
     vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([readItem]));
     const openDetail = vi.fn();

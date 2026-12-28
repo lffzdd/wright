@@ -1,5 +1,6 @@
 import { useT } from "../../../../i18n";
 import type { BlockView } from "../../../../types";
+import { useBrickWords } from "../../../works/workBricks";
 import { Switch } from "../../capability";
 import type { SectionId } from "../entries";
 import { SETUP_SECTION } from "./setup";
@@ -12,7 +13,7 @@ export function BlockSwitch({ block, on, blocks, onToggle, openSection }: {
 }) {
   const tr = useT();
   const { id, needs, tools } = block;
-  const name = tr(`web.block.${id}`);
+  const { name } = useBrickWords()(id);
   const setup = SETUP_SECTION[id];
   if (needs === "tools") {
     // Every tool is off by its own switch, so putting the block on means those.

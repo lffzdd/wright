@@ -27,12 +27,16 @@ export type Work = {
   effort: string;
   /** null follows the settings. */
   blocks: string[] | null;
+  /** Ids of the works fitted into it. */
+  works: string[];
+  /** What naming it costs the work it is fitted into. */
+  mention_tokens: number;
   starters: Array<{ title: string; prompt: string }>;
   /** Comes with Wright; `changed` when the person has a version of their own. */
   builtin: boolean;
   changed: boolean;
 };
-export type WorkPatch = Partial<Omit<Work, "id" | "builtin" | "changed" | "instruction_tokens">>;
+export type WorkPatch = Partial<Omit<Work, "id" | "builtin" | "changed" | "instruction_tokens" | "mention_tokens">>;
 
 export type SessionSummary = {
   /** The work it runs as; empty for Wright as the settings make it. */
@@ -182,6 +186,8 @@ export type AgentView = {
   status: string;
   /** From the parent's lifecycle updates (task.updated `agent_task`). */
   task?: string;
+  /** The work or the definition it runs as. */
+  agent?: string;
   /** A few words naming the job, when the model gave them. */
   title?: string;
   tool_call_id?: string;
@@ -628,7 +634,7 @@ export type Snapshot = {
   timeline?: TimelineItem[];
   subagents?: Array<{
     task_id?: string; parent_id?: string | null; tool_call_id?: string; depth?: number; status?: string;
-    task?: string; title?: string;
+    task?: string; title?: string; agent?: string;
     started_at?: number | null; ended_at?: string | number | null;
     steps_used?: number; step_budget?: number; total_tokens?: number | null;
     prompt_tokens?: number | null; cache_read_tokens?: number | null;

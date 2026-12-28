@@ -238,7 +238,7 @@ def test_another_console_on_this_machine_does_not_sign_this_one_out(stack, conso
     second = WebServer(tmp_path, tmp_path / "ws")
     try:
         other.goto(second.start())
-        _wait_text(other, "What do you want to build today?")
+        _wait_text(other, "The all-rounder")
         console.page.reload()
         _wait_text(console.page, "Still here.")
     finally:

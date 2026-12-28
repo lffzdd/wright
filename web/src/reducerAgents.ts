@@ -68,6 +68,7 @@ export function applyAgentTask(state: ViewState, payload: Record<string, unknown
     parent_id: typeof payload.parent_id === "string" ? payload.parent_id : "",
     cost_usd: count(payload.cost_usd),
     rounds: count(payload.rounds) ?? 1,
+    agent: String(payload.agent ?? ""),
     worktree: String(payload.worktree ?? ""),
     changed_files: (payload.changed_files ?? []) as string[],
   };
@@ -82,7 +83,8 @@ export function applyAgentTask(state: ViewState, payload: Record<string, unknown
     : [...agents, { task_id: taskId, depth, content: "", tools: [], ...fields }];
   const summary = {
     task_id: taskId, parent_id: fields.parent_id || null, tool_call_id: fields.tool_call_id,
-    depth, status: fields.status, task: fields.task, title: fields.title, steps_used: fields.steps ?? 0,
+    depth, status: fields.status, task: fields.task, title: fields.title, agent: fields.agent,
+    steps_used: fields.steps ?? 0,
     step_budget: fields.step_budget ?? 0, total_tokens: fields.total_tokens, error: fields.error,
     error_code: fields.error_code, error_params: fields.error_params,
     prompt_tokens: fields.prompt_tokens, cache_read_tokens: fields.cache_read_tokens,

@@ -1,7 +1,7 @@
 """A subagent the user or the project defines in a Markdown file.
 
-A definition only narrows: ``tools`` picks from what an ordinary subagent of the
-session would get, and nothing in it changes permissions or the sandbox.
+A definition in a file only narrows: ``tools`` picks from what an ordinary subagent of the
+session would get. A work brings the tools of its own blocks. Nothing in it changes permissions or the sandbox.
 """
 
 from __future__ import annotations
@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
+
+from ..tool_definition import Tool
 
 MAX_AGENT_FILE_BYTES = 128_000
 MAX_AGENT_INSTRUCTIONS_CHARS = 20_000
@@ -36,6 +38,8 @@ class AgentDefinition:
     tools_optional: bool = False
     # Empty: the model ordinary subagents use.
     model: str = ""
+    # What it gets in place of the tools of the agent that starts it.
+    offered: tuple[Tool, ...] | None = None
 
 
 @dataclass(frozen=True)

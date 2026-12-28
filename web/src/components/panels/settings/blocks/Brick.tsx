@@ -2,6 +2,7 @@ import type { CSSProperties, HTMLAttributes, Ref } from "react";
 import { LockSimple } from "@phosphor-icons/react";
 import { shortTokens } from "../../../../blocks";
 import { useT } from "../../../../i18n";
+import { useBrickWords } from "../../../works/workBricks";
 import { BlockIcon } from "./BlockIcon";
 
 type BrickProps = {
@@ -14,7 +15,7 @@ type BrickProps = {
 /** All bricks are of one size; the edge along the bottom is as long as what the brick costs. */
 export function Brick({ id, group, tokens, most, locked = false, lit = false, className = "", ref, ...rest }: BrickProps) {
   const tr = useT();
-  const name = tr(`web.block.${id}`);
+  const { name } = useBrickWords()(id);
   const share = { "--share": tokens / Math.max(most, 1) } as CSSProperties;
   return <button ref={ref} type="button" className={`brick${locked ? " locked" : ""}${lit ? " lit" : ""} ${className}`.trim()}
     data-group={group} data-brick={id} style={share}

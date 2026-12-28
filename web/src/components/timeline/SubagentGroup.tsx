@@ -28,7 +28,7 @@ function PendingCard({ step, callId, enter, nested }: {
   return <SubagentShell tone={tone} enter={enter} nested={nested} data-call-id={callId}>
     <div className="tool-card-head tool-head">
       <SubagentHead title={subagentTitle({ title: arg(args, ["title"]), task, task_id: tr("web.subagent.label") })}
-        task={task} status={waiting ? "waiting" : "pending"} tone={tone} />
+        agent={arg(args, ["agent"])} task={task} status={waiting ? "waiting" : "pending"} tone={tone} />
     </div>
   </SubagentShell>;
 }

@@ -172,7 +172,8 @@ export const api = {
   close: (id: string) => json(`/api/v1/sessions/${id}/close`, { method: "POST", body: "{}" }),
   archive: (id: string, projectId?: string) => json(`/api/v1/sessions/${id}/archive${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "POST", body: "{}" }),
   unarchive: (id: string, projectId?: string) => json(`/api/v1/sessions/${id}/unarchive${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "POST", body: "{}" }),
-  deleteSession: (id: string, projectId?: string) => json(`/api/v1/sessions/${id}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "DELETE" }),
+  /** Goes through also while the page is being closed. */
+  deleteSession: (id: string, projectId?: string) => json(`/api/v1/sessions/${id}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "DELETE", keepalive: true }),
   relabel: (id: string, label: string, projectId?: string) => json(`/api/v1/sessions/${id}/label${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "POST", body: JSON.stringify({ label }) }),
   rewindFiles: (id: string, messageId: string) => json<RewindFiles>(
     `/api/v1/sessions/${id}/rewind/files?message_id=${encodeURIComponent(messageId)}`,

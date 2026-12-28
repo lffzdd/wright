@@ -685,7 +685,7 @@ def test_timeline_uses_records_not_prose(tmp_path: Path):
     agents = project_subagents(session)
     assert agents == [{
         "task_id": "child", "parent_id": None, "tool_call_id": "call_spawn", "depth": 1,
-        "status": "cancelled", "task": "look around", "title": "", "started_at": 3.5, "ended_at": 12.5,
+        "status": "cancelled", "task": "look around", "title": "", "agent": "", "started_at": 3.5, "ended_at": 12.5,
         "steps_used": 17, "step_budget": 20, "total_tokens": 513207, "prompt_tokens": None, "cache_read_tokens": None,
         "cost_usd": None,
         "error": "budget exhausted",
@@ -693,7 +693,7 @@ def test_timeline_uses_records_not_prose(tmp_path: Path):
         "rounds": 1, "worktree": "", "changed_files": [],
     }, {
         "task_id": "grandchild", "parent_id": "child", "tool_call_id": "call_nested", "depth": 2,
-        "status": "running", "task": "dig deeper", "title": "", "started_at": None, "ended_at": None,
+        "status": "running", "task": "dig deeper", "agent": "", "title": "", "started_at": None, "ended_at": None,
         "steps_used": 0, "step_budget": 0, "total_tokens": None, "prompt_tokens": None, "cache_read_tokens": None,
         "cost_usd": None, "error": "", "result": "",
         "rounds": 1, "worktree": "", "changed_files": [],

@@ -91,6 +91,7 @@ def task_event(record: AgentTaskRecord) -> dict[str, Any]:
         "title": record.title,
         "status": record.status,
         "steps": record.steps_used,
+        "agent": record.agent,
         "step_budget": record.step_budget,
         "started_at": record.started_at,
         "ended_at": record.ended_at,

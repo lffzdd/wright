@@ -423,6 +423,7 @@ def project_subagents(session: Any) -> list[dict[str, Any]]:
             "started_at": item.get("started_at"),
             "ended_at": item.get("ended_at"),
             "steps_used": item.get("steps_used") or 0,
+            "agent": item.get("agent") or "",
             "step_budget": item.get("step_budget") or 0,
             "total_tokens": usage.get("total_tokens"),
             "prompt_tokens": usage.get("prompt_tokens"),

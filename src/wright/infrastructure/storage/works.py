@@ -16,6 +16,7 @@ import yaml
 from ...core.logger import get_logger
 from ...domain.model.blocks import expand
 from ...domain.model.work import (
+    MAX_FITTED_WORKS,
     MAX_STARTERS,
     MAX_WORK_DESCRIPTION_CHARS,
     MAX_WORK_ID_CHARS,
@@ -66,6 +67,9 @@ def parse_work(work_id: str, text: str) -> Work:
         blocks = blocks.replace(",", " ").split()
     if blocks is not None and not (isinstance(blocks, list) and all(isinstance(item, str) for item in blocks)):
         raise WorkError("blocks must be a list of block names")
+    fitted = values.get("works") or []
+    if not (isinstance(fitted, list) and all(isinstance(item, str) for item in fitted)):
+        raise WorkError("works must be a list of ids of other works")
     instructions = body.strip()
     if len(instructions) > MAX_WORK_INSTRUCTIONS_CHARS:
         raise WorkError(f"instructions must not exceed {MAX_WORK_INSTRUCTIONS_CHARS} characters (got {len(instructions)})")
@@ -75,6 +79,7 @@ def parse_work(work_id: str, text: str) -> Work:
         description=_text(values, "description", MAX_WORK_DESCRIPTION_CHARS), icon=_text(values, "icon", 40, "cube"),
         color=color if color in WORK_COLORS else "gray", instructions=instructions, model=_text(values, "model", 200),
         effort=_text(values, "effort", 20), blocks=None if blocks is None else expand(blocks),
+        works=tuple(dict.fromkeys(item for item in fitted if item != work_id))[:MAX_FITTED_WORKS],
         starters=_starters(values.get("starters")),
     )
 
@@ -86,6 +91,8 @@ def write_work(work: Work) -> str:
             values[key] = value
     if work.blocks is not None:
         values["blocks"] = list(work.blocks)
+    if work.works:
+        values["works"] = list(work.works)
     if work.starters:
         values["starters"] = [{"title": item.title, "prompt": item.prompt} for item in work.starters]
     top = yaml.safe_dump(values, allow_unicode=True, sort_keys=False, width=1_000)

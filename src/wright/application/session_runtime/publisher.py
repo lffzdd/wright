@@ -354,6 +354,7 @@ class DisplayFold:
             "task": str(payload.get("task") or ""),
             "tool_call_id": str(payload.get("tool_call_id") or ""),
             "steps": payload.get("steps"),
+            "agent": payload.get("agent") or "",
             "step_budget": payload.get("step_budget"),
             "total_tokens": payload.get("usage"),
             "error": str(payload.get("error") or ""),

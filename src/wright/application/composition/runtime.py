@@ -136,6 +136,7 @@ from .settings import (
 )
 from .stores import agent_worktrees
 from .toolset import has_browser, main_agent_tools, shared_tools
+from .work_agents import WorkAgents
 from .works import works_store
 
 logger = get_logger(__name__)
@@ -941,6 +942,7 @@ def assemble_runtime(
         write_disabled_skills(project_root),
     )
     request_log = _open_request_log(config, settings, project_root, session_state.session_id)
+    work_agents = WorkAgents(FileAgentDefinitions(agent_directories(workspace_dir), plugins, shared_folders))
     tools = main_agent_tools(
         build_agent_tools(
             llm_client.fast_client or llm_client,
@@ -952,7 +954,7 @@ def assemble_runtime(
             publisher=publisher,
             permission_service=permissions,
             request_log=request_log,
-            definitions=FileAgentDefinitions(agent_directories(workspace_dir), plugins, shared_folders),
+            definitions=work_agents,
         ),
         mode=config.mode, disabled=settings.tools.disabled, browser=runtime_resources.browser, memory=memory_manager,
         skills=skill_registry,
@@ -994,7 +996,7 @@ def assemble_runtime(
     session_tools = SessionTools(
         mcp_manager, session_state, base=assembled_base, tools=tools,
         slot=sum(tool.name not in settings.tools.disabled for tool in active_base_tools),
-        disabled=settings.tools.disabled, blocks=blocks, works=works_store(),
+        disabled=settings.tools.disabled, blocks=blocks, works=works_store(), agents=work_agents,
     )
     prepared = session_tools.prepared
     role_instruction = get_role_instruction(config.mode)

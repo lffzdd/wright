@@ -5,11 +5,12 @@ import type { DraftPolicy } from "../../app/useDrafts";
 import { useWorks } from "../../app/useWorks";
 import type { Work } from "../../types";
 import { InstructionsBrick, StartersEditor } from "./WorkCard";
+import { fromBoard } from "./workBricks";
 import { WorksNav } from "./WorksNav";
 
 const review: Work = {
   id: "review", name: "Review", description: "Reads changes", icon: "review", color: "orange", instructions: "Be strict.",
-  instruction_tokens: 3, model: "", effort: "", blocks: ["plan"], starters: [{ title: "Diff", prompt: "Read the diff" }],
+  instruction_tokens: 3, model: "", effort: "", blocks: ["plan"], works: [], mention_tokens: 5, starters: [{ title: "Diff", prompt: "Read the diff" }],
   builtin: true, changed: false,
 };
 
@@ -81,4 +82,10 @@ describe("works", () => {
       starters: [{ title: "Diff", prompt: "Read the diff" }, { title: "Tests", prompt: "Write tests" }],
     });
   });
+});
+
+it("puts works on and takes them off together with the block they need", () => {
+  expect(fromBoard(["plan"], ["plan", "work:review"])).toEqual({ blocks: ["plan", "agents"], works: ["review"] });
+  expect(fromBoard(["agents", "work:review"], ["work:review"])).toEqual({ blocks: [], works: [] });
+  expect(fromBoard(["agents", "work:review"], ["agents"])).toEqual({ blocks: ["agents"], works: [] });
 });

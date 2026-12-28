@@ -14,6 +14,7 @@ import { Icon } from "../ui/Icon";
 import { MenuButton, type MenuEntry } from "../ui/Menu";
 import { Select } from "../ui/Select";
 import { TryPane } from "./TryPane";
+import { boardOf, fromBoard, WorkBricksContext } from "./workBricks";
 import { InstructionsBrick, StartersEditor, WorkCard } from "./WorkCard";
 
 export type WorkbenchHost = {
@@ -41,11 +42,13 @@ export function Workbench({
   };
   const inSettings = useBlocks(settings.projectId, run, () => undefined);
   const { view } = inSettings;
+  const others = works.works.filter(({ id }) => id !== work.id && id !== DEFAULT_WORK);
+  const board = view && boardOf(view, work, others);
   // A work has its own set, whatever the settings say; what its bricks weigh is the same.
   const blocks = own ? {
     ...inSettings,
-    view: view && { ...view, on: work.blocks ?? view.on, preset: "", locked: undefined, work_tokens: work.instruction_tokens },
-    choose: async (on: string[]) => save({ blocks: on }),
+    view: board,
+    choose: async (on: string[]) => save(fromBoard(board?.on ?? [], on)),
   } : inSettings;
   const head = own && <>
     <InstructionsBrick work={work} save={save} />
@@ -64,7 +67,9 @@ export function Workbench({
     <div className="workbench-body">
       <div className="work-build">
         {own ? <WorkCard work={work} save={save} /> : <p className="hint">{tr("web.work.default_note")}</p>}
-        <BlocksSection blocks={blocks} openSection={openSection} head={head} looseOnly />
+        <WorkBricksContext value={{ works: others, open: works.edit }}>
+          <BlocksSection blocks={blocks} openSection={openSection} head={head} looseOnly />
+        </WorkBricksContext>
         {own && <StartersEditor work={work} save={save} />}
       </div>
       <TryPane work={work} works={works} drafts={drafts} settings={settings} model={work.model || defaultModel} />
@@ -89,9 +94,10 @@ function ModelBrick({ work, settings, onModel }: {
 function WorkMenu({ work, works, onGone }: { work: Work; works: Works; onGone: () => void }) {
   const tr = useT();
   const copy = async () => {
-    const { description, icon, color, instructions, model, effort, blocks, starters } = work;
+    const { description, icon, color, instructions, model, effort, blocks, works: fitted, starters } = work;
     const name = tr("web.work.copy_name", { name: work.name });
-    const made = await works.create({ name, description, icon, color, instructions, model, effort, blocks, starters });
+    const values = { name, description, icon, color, instructions, model, effort, blocks, works: fitted, starters };
+    const made = await works.create(values);
     if (made) works.edit(made.id);
   };
   const reset = async () => {
