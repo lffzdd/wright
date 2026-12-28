@@ -627,17 +627,23 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .plugin-drawer > .drawer-head { gap: 12px; height: auto; padding-block: 14px; }
 .plugin-drawer > .drawer-head > .listing-head { flex: 1; }
 .plugin-drawer .listing-who > h2 { overflow-wrap: anywhere; }
-.drawer-links { display: flex; align-items: center; gap: 4px; margin: 0 auto 0 -6px; }
-.drawer-links .text-button { display: inline-flex; align-items: center; gap: 4px; }
+.plugin-drawer > .drawer-foot > .button { flex: 1; justify-content: center; height: 36px; }
+.source-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.source-links > .button { gap: 7px; min-width: 0; max-width: 100%; }
+.source-links > .button > svg { flex: none; }
+.source-links > .button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-contents > h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
 .plugin-contents > div { border: 1px solid var(--border); border-radius: 11px; overflow: hidden; }
 .plugin-contents details + details { border-top: 1px solid var(--border); }
-.plugin-contents summary { display: flex; align-items: center; gap: 8px; padding: 10px 14px; list-style: none; cursor: pointer; }
+.plugin-contents > .hint { margin: 8px 0 0; }
+.plugin-outline + .plugin-outline { border-top: 1px solid var(--border); }
+.plugin-contents :is(summary, .plugin-outline) { display: flex; align-items: center; gap: 8px; padding: 10px 14px; list-style: none; }
+.plugin-contents summary { cursor: pointer; }
 .plugin-contents summary::-webkit-details-marker { display: none; }
 .plugin-contents summary:hover { background: var(--bg-hover); }
 .plugin-contents summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.plugin-contents summary > b { flex: 1; font-weight: 500; }
-.plugin-contents summary > svg { flex: none; color: var(--text-3); }
+.plugin-contents :is(summary, .plugin-outline) > b { flex: 1; font-weight: 500; }
+.plugin-contents :is(summary, .plugin-outline) > svg { flex: none; color: var(--text-3); }
 .plugin-contents summary > svg:last-child { transition: transform .15s; }
 .plugin-contents details[open] > summary > svg:last-child { transform: rotate(90deg); }
 .plugin-contents ul { display: flex; flex-direction: column; gap: 9px; margin: 0; padding: 2px 14px 12px 38px; list-style: none; }

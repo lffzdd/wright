@@ -91,7 +91,7 @@ def test_leaving_with_work_going_on_asks_what_to_do(project, ui):
 @pytest.mark.parametrize("ui", UIS)
 def test_the_command_to_leave(project, ui):
     terminal = project.terminal(ui)
-    first_session(project, terminal)
+    project.wait_until_idle(first_session(project, terminal))
     terminal.send("/background")
     terminal.wait_for("Nothing is going on")
     project.script({"content": "Working on it.", "hold": "go"})

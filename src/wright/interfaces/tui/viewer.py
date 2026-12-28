@@ -121,11 +121,11 @@ class EntryViewer(ModalScreen[None]):
             return
         body = self.query_one("#viewer-body", VerticalScroll)
         at_end = bool(self._shown) and body.max_scroll_y > 0 and body.scroll_y >= body.max_scroll_y
+        if at_end:
+            body.anchor()  # the layout keeps it there; scrolling after a refresh can come before the new text has its height
         self._shown = text
         self.query_one("#viewer-title", Static).update(self._entry.view_title())
         self.query_one("#viewer-text", Static).update(self._entry.view_body())
-        if at_end:
-            body.scroll_end(animate=False)
         if self.query_one("#viewer-search", Input).value:
             self.call_after_refresh(self._find_again)
 
@@ -191,7 +191,7 @@ class EntryViewer(ModalScreen[None]):
 
     def action_edge(self, end: bool) -> None:
         body = self.query_one("#viewer-body", VerticalScroll)
-        body.scroll_end(animate=False) if end else body.scroll_home(animate=False)
+        body.anchor() if end else body.scroll_home(animate=False)
 
     def action_copy(self) -> None:
         self.app.copy_to_clipboard(self._entry.copy_text())

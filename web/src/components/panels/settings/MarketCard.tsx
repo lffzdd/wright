@@ -42,7 +42,7 @@ export function MarketCard({ item, parts, waiting, several, install }: {
     if (parts) return <PartTags parts={parts} />;
     return waiting && <span className="listing-tag waiting" aria-hidden="true" />;
   };
-  const open = () => install.look(origin, { ...plugin, description: about }, market.name);
+  const open = () => { void install.look(origin, { ...plugin, description: about }, market.name, parts); };
   return <ListingCard name={plugin.title} by={facts(plugin, several ? market.name : "")} text={about}
     onOpen={closed || install.busy ? undefined : open}
     tags={tags()} side={side()} />;

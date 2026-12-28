@@ -115,7 +115,8 @@ class Project(Setup):
         while True:
             for path in (self.root / "home").rglob(f"{session_id}.json"):
                 if path.parent.name == "live":
-                    return json.loads(path.read_text())
+                    with contextlib.suppress(FileNotFoundError):  # it is gone for a moment while the owner changes
+                        return json.loads(path.read_text())
             assert time.monotonic() < deadline, "nobody owns the session"
             time.sleep(0.05)
 
@@ -125,6 +126,18 @@ class Project(Setup):
             assert time.monotonic() < deadline, f"process {pid} never took the session; {owner['pid']} has it"
             time.sleep(0.05)
         return owner
+
+    def wait_until_idle(self, session_id: str) -> None:
+        """An answer is on the screen a moment before its turn is over."""
+        ask = (
+            "import sys, time; from pathlib import Path\n"
+            "from wright.application.composition.stores import project_session_links\n"
+            "from wright.application.session.sharing import ask_summary\n"
+            "links = project_session_links(Path.cwd())\n"
+            "[owner] = [item for item in links.owners() if item.session_id == sys.argv[1]]\n"
+            "while ask_summary(links, owner, timeout=10)['execution'] != 'idle': time.sleep(0.05)\n"
+        )
+        subprocess.run([sys.executable, "-c", ask, session_id], env=self.env, cwd=self.workspace, timeout=TIMEOUT, check=True)
 
     def model_requests(self) -> list[dict]:
         if not self.requests.exists():

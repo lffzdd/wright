@@ -258,6 +258,26 @@ async def test_the_viewer_follows_a_command_that_still_prints():
 
 
 @pytest.mark.anyio
+async def test_the_viewer_keeps_following_when_the_new_lines_are_laid_out_late(monkeypatch):
+    """On a busy computer the screen refreshed before the new text had its height."""
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        def tool(lines):
+            return ToolView("s", "shell", {"command": "make"}, "running", output="\n".join(f"line {n}" for n in range(lines)))
+
+        shell = ToolBlock(tool(100))
+        (await show(app, pilot, shell)).focus()
+        await pilot.press("enter", "G")
+        body = app.screen.query_one("#viewer-body")
+        monkeypatch.setattr(body, "call_after_refresh", lambda run, *values: run(*values))
+        for lines in (200, 300):
+            shell.apply(tool(lines))
+            app.screen._look()
+            await pilot.pause()
+            assert body.scroll_y == body.max_scroll_y > lines - 50
+
+
+@pytest.mark.anyio
 async def test_the_viewer_searches_a_long_output():
     app = make_app()
     async with app.run_test(size=(80, 24)) as pilot:
