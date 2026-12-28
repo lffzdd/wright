@@ -209,6 +209,29 @@ class TestUnixSockets:
         for end in ends:
             end.close()
 
+    def test_sockets_of_killed_processes_go_and_others_stay(self, tmp_path):
+        import socket
+
+        from wright.infrastructure.ipc.unix import socket_directory
+
+        directory = socket_directory()
+        kept = FileSessionLinks(tmp_path).listen()
+
+        def left_behind(name: str) -> Path:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as made:
+                made.bind(str(directory / name))
+            return directory / name
+
+        old, new = left_behind("old.sock"), left_behind("new.sock")
+        for path in (old, Path(kept.address)):
+            os.utime(path, (1, 1))
+        other = FileSessionLinks(tmp_path).listen()
+        assert not old.exists()
+        assert new.exists(), "its process may be about to listen"
+        assert Path(kept.address).exists()
+        kept.close()
+        other.close()
+
     def test_a_long_home_directory_still_gets_a_private_socket(self, tmp_path, monkeypatch):
         from wright.infrastructure.ipc.unix import socket_directory
 

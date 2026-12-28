@@ -30,6 +30,7 @@ logger = get_logger(__name__)
 _LENGTH = struct.Struct(">I")
 # sun_path holds 104 bytes on macOS and 108 on Linux, the closing NUL included.
 _MAX_PATH_BYTES = 103
+_NEW_SOCKET_SECONDS = 60
 # A peer that stops reading must not hold a sender for ever.
 _SEND_SECONDS = 30.0
 
@@ -56,6 +57,21 @@ def _remove_socket(path: Path) -> None:
     if path.parent == short_directory(wright_home()):
         with contextlib.suppress(OSError):  # others still have sockets in it
             path.parent.rmdir()
+
+
+def _remove_left_behind(directory: Path) -> None:
+    """Remove the sockets of processes that were killed: nobody listens there any more."""
+    for path in directory.glob("*.sock"):
+        with contextlib.suppress(OSError):
+            # One that was just made refuses connections too, until its process listens.
+            if not stat.S_ISSOCK(path.lstat().st_mode) or time.time() - path.lstat().st_mtime < _NEW_SOCKET_SECONDS:
+                continue
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                probe.settimeout(0.2)
+                try:
+                    probe.connect(str(path))
+                except ConnectionRefusedError:
+                    _remove_socket(path)
 
 
 def private_directory(path: Path) -> Path:
@@ -150,6 +166,7 @@ class UnixListener(ChannelListener):
             self.address = str(self._path)
             self._path.chmod(0o600)
             self._socket.listen(16)
+            _remove_left_behind(self._path.parent)
             # Closing a socket does not wake accept() everywhere, so it looks up now and then.
             self._socket.settimeout(0.5)
         except OSError:
