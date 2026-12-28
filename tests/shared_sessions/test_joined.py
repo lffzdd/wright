@@ -15,6 +15,7 @@ import pytest
 from tests.test_session_switching import Model
 from tests.test_session_switching import model as model_fixture
 from wright.application.session import sharing
+from wright.application.session.attached import Link
 from wright.application.session.directory import SessionDirectory, SessionDirectoryError
 from wright.application.session_runtime.errors import SessionServiceError
 from wright.common.errors import error_display
@@ -95,6 +96,27 @@ def test_a_lost_connection_is_made_again_and_nothing_is_shown_twice(pair, model:
     numbers = [event.seq for event in here]
     assert numbers == sorted(set(numbers))
     until(lambda: joined.service.view()["execution"] == "idle")
+
+
+def test_an_answer_does_not_bring_back_an_older_state(pair, model: Model, monkeypatch):
+    """The state after a stop says "cancelling". Read late, it must not hide that the turn has ended since."""
+    _owner, _opened, _guest, joined = pair
+    here = seen(joined)
+    joined.service.submit("slow")
+    until(lambda: any(event.type == "content.delta" for event in here))
+    call = Link.call
+
+    def slow_reader(link, target, name, args, kwargs):
+        answer = call(link, target, name, args, kwargs)
+        if name == "stop_current":
+            model.release.set()
+            until(lambda: joined.view()["execution"] == "idle", "the end of the turn")
+        return answer
+
+    monkeypatch.setattr(Link, "call", slow_reader)
+    joined.service.stop_current("the-stop")
+    assert joined.view()["execution"] == "idle"
+    until(joined.agent_idle.is_set)
 
 
 def test_a_guest_that_does_not_keep_up_is_disconnected_and_nobody_waits_for_it(monkeypatch):
