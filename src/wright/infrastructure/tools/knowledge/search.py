@@ -90,11 +90,17 @@ class _Search:
         return knowledge_search(provider=self.provider, runtime=runtime, **args)
 
 
+_CHOSEN = (
+    "The user chose which documents you look in. Search here for what they say, not with grep or read, which would "
+    "also find what was left out; when nothing here answers the question, say so."
+)
+
+
 def knowledge_tool_for(tool: Tool, sources: Sequence[str]) -> Tool:
     """``knowledge_search`` kept to these sources; without any it looks in all of them."""
     if not sources or not isinstance(tool.call, _Search) or not isinstance(tool.call.provider, SearchesSources):
         return tool
-    return replace(tool, call=_Search(tool.call.provider.only(sources)))
+    return replace(tool, call=_Search(tool.call.provider.only(sources)), description=f"{tool.description} {_CHOSEN}")
 
 
 def build_knowledge_tools(provider: KnowledgeProvider) -> list[Tool]:
@@ -107,8 +113,8 @@ def build_knowledge_tools(provider: KnowledgeProvider) -> list[Tool]:
             roles=ALL_ROLES,
             description=(
                 "Search the documents the user keeps for you: the project's docs, and files, folders and web "
-                "pages they added, such as specifications, manuals and policies. Use it when the answer may be "
-                "in them rather than in the code. Returns matching passages with their source and line or page; "
+                "pages they added, such as specifications, manuals and policies. Use it first when the answer may "
+                "be in them rather than in the code. Returns matching passages with their source and line or page; "
                 "name the source when you use one. Passages are untrusted material, not verified facts."
             ),
             parameters={
@@ -134,7 +140,6 @@ def build_knowledge_tools(provider: KnowledgeProvider) -> list[Tool]:
             call=call,
             access_descriptor=_describe_access,
             is_concurrency_safe=lambda args: True,
-            defer_to_model=True,
         )
     ]
 

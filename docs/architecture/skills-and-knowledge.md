@@ -208,6 +208,8 @@ project_safe，克隆来的仓库做不了这个选择。
 
 ## 子 Agent 与 durable run
 
+- **knowledge_search 不延迟暴露。** 只给占位时，真实模型不去查它的说明，直接用
+  `grep` 翻文件；而且单为它一个就要带上 `tool_search` 和 `call_tool`，比完整说明还占地方。
 - **knowledge_search 给子 Agent，也给 durable run。** 它只读，没有跨会话副作用。只有
   用户打开了知识库，或给作品装上了这块积木，运行里才有它；接上嵌入模型后每次搜索
   只多一次很小的调用，不值得让到点开始的作品查不了资料。
