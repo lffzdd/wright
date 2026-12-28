@@ -17,7 +17,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("message", ("/ref", "/doc", "/attach", "/attachments", "/detach", "/send", "/voice")),
     ("work", ("/stop", "/stop-all", "/cancel", "/tasks", "/goal", "/loop", "/event")),
     ("result", ("/diff", "/rewind", "/history", "/copy", "/export")),
-    ("agent", ("/model", "/effort", "/mode", "/permission", "/start", "/allow", "/blocks", "/mcp", "/hooks")),
+    ("agent", ("/model", "/effort", "/mode", "/permission", "/start", "/allow", "/work", "/blocks", "/mcp", "/hooks")),
     ("session", ("/status", "/context", "/compact", "/new", "/clear", "/resume", "/rename", "/close", "/env")),
 )
 
@@ -56,6 +56,7 @@ def session_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/permission", t("tui.command.permission"), "/permission default|acceptEdits|auto|plan|bypass"),
         SlashCommand("/start", t("tui.command.start"), "/start [acceptEdits|auto|bypass]"),
         SlashCommand("/allow", t("tui.command.allow"), "/allow [write|remove] PATH"),
+        SlashCommand("/work", t("tui.command.work"), "/work [NAME|default]"),
         SlashCommand("/blocks", t("tui.command.blocks"), "/blocks [minimal|coding|all|default|+NAME|-NAME]"),
         SlashCommand("/mcp", t("tui.command.mcp"), "/mcp [on|off|reconnect|trust|distrust NAME]"),
         SlashCommand("/hooks", t("tui.command.hooks"), "/hooks [trust|distrust]"),

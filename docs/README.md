@@ -8,6 +8,7 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 
 - [Getting started](getting-started.md)
 - [Models and providers](models.md)
+- [Works: put together an agent of your own](works.md)
 - [Choose what the agent can do](blocks.md)
 - [Configuration](configuration.md)
 

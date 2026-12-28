@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,6 +18,7 @@ from uuid import uuid4
 from ...common.errors import coded
 from ...domain.model.blocks import BLOCK_IDS
 from ...domain.model.session.goal import GoalError, parse_goal_command
+from ...domain.model.work import DEFAULT_WORK
 from ..session_runtime.errors import SessionServiceError
 
 
@@ -48,6 +49,7 @@ _IMMEDIATE = {
     "/rewind": "rewind",
     "/mcp": "mcp",
     "/blocks": "blocks",
+    "/work": "work",
     "/hooks": "hooks",
     "/env": "environment",
     "/environment": "environment",
@@ -196,6 +198,10 @@ def apply_control(
         return _mcp(service, action.argument)
     if action.name == "blocks":
         return _blocks(service, action.argument)
+    if action.name == "work":
+        if action.argument:
+            service.set_work(work_named(service.works()["works"], action.argument))
+        return {**service.works(), "chosen": bool(action.argument)}
     if action.name == "hooks":
         if action.argument not in {"", "trust", "distrust"}:
             raise ValueError("use /hooks, /hooks trust or /hooks distrust")
@@ -251,6 +257,20 @@ def _mcp(service: Any, argument: str) -> dict[str, Any]:
     else:
         rows = service.set_mcp_server(name, verb == "on")
     return {"mcp_servers": rows}
+
+
+def work_named(works: Iterable[Mapping[str, Any]], text: str) -> str:
+    """The id of the work that someone names by its name or its id; empty for Wright as the settings make it."""
+    wanted = text.strip().casefold()
+    if wanted in {DEFAULT_WORK, "default"}:
+        return ""
+    rows = list(works)
+    # An id is what no other work has; two may have one name.
+    for key in ("id", "name"):
+        for row in rows:
+            if str(row[key]).casefold() == wanted:
+                return str(row["id"])
+    raise coded(ValueError(f"unknown work: {text.strip()}"), "error.work_unknown", name=text.strip())
 
 
 def _blocks(service: Any, argument: str) -> dict[str, Any]:
@@ -363,4 +383,4 @@ def _unquoted(typed: str) -> str:
     return words[0].strip("\"'") if len(words) == 1 else typed
 
 
-__all__ = ["ControlAction", "apply_control", "interpret_control", "restorable_files", "rewind_to", "unknown_command"]
+__all__ = ["ControlAction", "apply_control", "interpret_control", "restorable_files", "rewind_to", "unknown_command", "work_named"]

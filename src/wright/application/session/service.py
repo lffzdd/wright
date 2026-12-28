@@ -1146,6 +1146,15 @@ class SessionService:
                 self.runtime.agent.refresh_tools()
             return self.blocks()
 
+    def works(self) -> dict[str, Any]:
+        """The works a conversation can go on as, and the one it is; Wright as the settings make it has no id."""
+        tools = getattr(self.runtime, "session_tools", None)
+        if tools is None or tools.works is None:
+            raise SessionServiceError("this session has no works")
+        current = getattr(self.runtime.session_state, "work", None) or {}
+        rows = [{"id": work.id, "name": work.name, "description": work.description} for work in tools.works.all()]
+        return {"works": rows, "current": str(current.get("id") or ""), "name": str(current.get("name") or "")}
+
     def set_work(self, work_id: str) -> dict[str, Any]:
         """Go on as another work, from the next turn on; empty for Wright as the settings make it.
 

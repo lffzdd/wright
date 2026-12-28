@@ -56,6 +56,7 @@ from ...core.true_paths import resolved
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.gateway.runtime_types import EditorUnavailable
 from ...domain.model.mcp import MCP_TOOL_PREFIX
+from ...domain.model.work import DEFAULT_WORK
 from ..background.goodbye import end_interface
 from ..background.home import TerminalHome
 from ..cli.first_model import connect_provider_beside_a_loop, open_with_model
@@ -153,7 +154,7 @@ _VOICE_SECONDS = 12.0
 _PATH_LENGTH = 48
 _RETRY_NOTICE = "notice.model_retry"
 # Commands that offer a list when no value is given, and where the current one is.
-_PICKED = {"permission": "permission_mode", "mode": "interaction_mode", "effort": "reasoning_effort"}
+_PICKED = {"permission": "permission_mode", "mode": "interaction_mode", "effort": "reasoning_effort", "work": ""}
 
 
 def _of_shown_session(handler: Callable[[Any, Any], None]) -> Callable[[Any, Any], None]:
@@ -906,7 +907,7 @@ class WrightTUI(App):
                 block.remove()
 
     async def _pick(self, action: ControlAction) -> None:
-        """A list for ``/permission``, ``/mode`` or ``/effort`` without a value."""
+        """A list for ``/permission``, ``/mode``, ``/effort`` or ``/work`` without a value."""
         assert self.service is not None
         summary = self.service.summary()
         if action.name == "effort":
@@ -915,6 +916,11 @@ class WrightTUI(App):
                 return
             title, current = t("effort.title"), str(summary["reasoning_effort"])
             options = effort_options(summary)
+        elif action.name == "work":
+            found = self.service.works()
+            title, current = t("control.work.title"), found["current"] or DEFAULT_WORK
+            options = [(DEFAULT_WORK, "Wright", t("control.work.default"))]
+            options += [(row["id"], row["name"], row["description"]) for row in found["works"]]
         else:
             title, current = t(f"control.{action.name}.title"), str(summary[_PICKED[action.name]])
             values = ("agent", "plan", "ask") if action.name == "mode" else ("default", "acceptEdits", "auto", "bypass")

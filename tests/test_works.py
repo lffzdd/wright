@@ -2,17 +2,32 @@
 
 from __future__ import annotations
 
+from argparse import Namespace
+
 import pytest
 
 from tests.test_blocks import BASIC, _names, _prompt, opened, project  # noqa: F401
+from wright.application.composition.knowledge import KnowledgeLibrary
 from wright.application.composition.works import WorkSettings
+from wright.application.session.controls import (
+    ControlAction,
+    apply_control,
+    interpret_control,
+)
+from wright.application.session.directory import SessionDirectory, SessionDirectoryError
 from wright.application.session.service import SessionService, SessionServiceError
 from wright.core.paths import builtin_works_dir
+from wright.domain.model.settings import KnowledgeSettings
 from wright.domain.model.work import WorkError
 from wright.infrastructure.persistence.session.codec import (
     _deserialize_session,
     _serialize_session,
 )
+from wright.interfaces.commands import control_text
+from wright.interfaces.session_operations import session_operations
+from wright.interfaces.tui.app import WrightTUI
+from wright.interfaces.tui.composer import MultilineComposer
+from wright.interfaces.tui.renderer import TUIRenderer
 
 pytestmark = pytest.mark.usefixtures("project")
 
@@ -149,3 +164,89 @@ def test_a_file_that_is_no_work_is_refused_and_unknown_ones_are_named(opened):  
     seen = works.read_shared("---\nname: X\nblocks: [agents]\nworks: [nowhere, review]\n---\n")
     assert seen["missing"] == ["nowhere"] and seen["work"]["works"] == ["review"]
     assert works.describe() == before
+
+
+def test_a_work_looks_only_in_the_documents_chosen_for_it(opened, project):  # noqa: F811
+    root, _ = project
+    for name in ("specs", "notes"):
+        (root / name).mkdir(exist_ok=True)
+        (root / name / "a.md").write_text(f"The release train leaves on Monday, say the {name}.\n", encoding="utf-8")
+    library = KnowledgeLibrary(KnowledgeSettings(), root)
+    library.add_path("specs", False)
+    library.add_path("notes", True)
+    works = WorkSettings("en")
+    everything = works.save(None, {"name": "All", "blocks": ["knowledge"]})
+    specs = works.save(None, {"name": "Specs", "blocks": ["knowledge"], "knowledge": [f"project:path:{root / 'specs'}"]})
+    gone = works.save(None, {"name": "Gone", "blocks": ["knowledge"], "knowledge": ["everywhere:file:old.pdf"]})
+    lead = works.save(None, {"name": "Lead", "blocks": [], "works": [specs["id"]]})
+    # The setting is off: the blocks of the work decide.
+    runtime = opened()
+    service = SessionService(runtime)
+    assert "knowledge_search" not in _names(runtime)
+
+    def found(tools):
+        tool = next(tool for tool in tools if tool.name == "knowledge_search")
+        data = tool.call({"query": "release train"}, None).data
+        return {hit["source"].split("/")[-2] for hit in data["hits"]}, data.get("note", "")
+
+    for work, expected in ((everything, {"specs", "notes"}), (specs, {"specs"}), (gone, set())):
+        service.set_work(work["id"])
+        hits, note = found(runtime.session_tools.prepared.tools)
+        assert hits == expected and bool(note) == (not expected)
+        assert found(runtime.session_tools._offered[0])[0] == expected
+    service.set_work(lead["id"])
+    assert found(runtime.session_tools._agents.get("Specs").offered)[0] == {"specs"}
+
+    # The choice is of this computer's documents, so it stays behind.
+    assert "knowledge:" not in works.share(specs["id"])["text"]
+
+
+def test_the_terminal_chooses_a_work_by_its_name(opened):  # noqa: F811
+    WorkSettings("en").save(None, {"name": "写周报", "description": "Sums up the week", "blocks": ["plan"]})
+    service = SessionService(opened())
+    shown = control_text(ControlAction("work"), apply_control(service, ControlAction("work")), {})
+    assert "● Wright" in shown and "○ 写周报  Sums up the week" in shown
+
+    action = interpret_control("/work 写周报")
+    assert "写周报" in control_text(action, apply_control(service, action), {})
+    assert service.runtime.session_state.work["name"] == "写周报"
+    assert apply_control(service, ControlAction("work", "REVIEW"))["current"] == "review"
+    with pytest.raises(ValueError, match="unknown work"):
+        apply_control(service, ControlAction("work", "nobody"))
+    assert apply_control(service, ControlAction("work", "default"))["current"] == ""
+
+
+def test_the_command_line_starts_a_new_conversation_as_a_work(project):  # noqa: F811
+    root, _ = project
+
+    def opening(work):
+        return SessionDirectory(root, base_args=Namespace(work=work, model=None), interface="test", operations=session_operations)
+
+    directory = opening("Review")
+    try:
+        assert directory.open().service.works()["current"] == "review"
+    finally:
+        directory.shutdown()
+    directory = opening("nobody")
+    try:
+        with pytest.raises(SessionDirectoryError, match="unknown work"):
+            directory.open()
+        assert not directory._sessions and len(directory.checkpoints.list_recent_sessions()) == 1
+    finally:
+        directory.shutdown()
+
+
+@pytest.mark.anyio
+async def test_the_full_screen_terminal_offers_the_works_to_choose_from(opened):  # noqa: F811
+    service = SessionService(opened())
+    app = WrightTUI(service.runtime, renderer=TUIRenderer(), service=service)
+    async with app.run_test(size=(100, 40)) as pilot:
+        composer = app.query_one("#composer", MultilineComposer)
+        composer.set_text("/work")
+        composer.post_message(MultilineComposer.Submitted("/work"))
+        await pilot.pause(0.3)
+        names = [str(button.label) for button in app.screen.query(".dialog-choices ChoiceButton")]
+        assert names[0] == "1. Wright ✓" and names[3] == "4. Review"
+        await pilot.press("4")
+        await pilot.pause(0.3)
+        assert service.works()["current"] == "review"

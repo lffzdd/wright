@@ -86,6 +86,7 @@ from ..workspace.git_status import current_branch
 from ..workspace.schedule_api import PROJECT_SOURCE
 from ..workspace.timeline import project_subagent_timeline
 from .attached import AttachedSession, Link, dial
+from .controls import work_named
 from .goals import saved_goal_view
 from .history_projection import seed_ids
 from .opening import (
@@ -407,6 +408,16 @@ class SessionDirectory:
         except BaseException:
             found.release()
             raise
+        if resume_id is None and (work := str(getattr(base, "work", None) or "")):
+            try:
+                opened.service.set_work(work_named(opened.service.works()["works"], work))
+                if model or getattr(base, "model", None):
+                    # Named on its own, so it counts for more than the one the work comes with.
+                    opened.service.set_model(model or base.model)
+            except (SessionServiceError, ValueError) as exc:
+                self.delete(opened.session_id)  # nothing was said in it yet
+                code, values = ("error.work_unknown", {"name": work}) if isinstance(exc, ValueError) else ("error.work", {"reason": str(exc)})
+                raise coded(SessionDirectoryError(str(exc), kind="config"), code, **values) from exc
         if client_request_id:
             self._remember_request(client_request_id, opened.session_id)
         return opened

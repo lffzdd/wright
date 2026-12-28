@@ -1,0 +1,38 @@
+# Works: put together an agent of your own
+
+[User guide](README.md) · [简体中文](zh-CN/works.md)
+
+A work is an agent put together from blocks, with a name, that you can use again and again. Wright comes with a few, for coding, asking, reviewing and writing, and you can make your own. They are in the sidebar of the page. Click one to start a conversation with it.
+
+## Put one together
+
+Click the plus beside **Works** in the sidebar and choose **Put together a new one**. This opens the workbench: build on the left, try it on the right. Changes count from the next message. The conversation you try it in is not kept.
+
+- **Instructions**: who it is and how it works, in your own words.
+- **Model**: without a choice, it uses the model of new conversations.
+- **Blocks**: drag one onto the board to add it, and off the board to remove it. The number above is what every request holds.
+- **Other works it can call on**: add other works, and it hands them the parts that are their kind of work.
+- **Ways to begin**: texts on its front page that one click puts into the message box.
+- **Starts by itself**: it begins at a set time, while Wright is open.
+
+A work cannot loosen permissions or the sandbox. Those are the same for every work.
+
+## Look in some documents only
+
+Add the **Knowledge base** block and click it to choose which documents it looks in. With none chosen it looks in all of them, also those added later. If the chosen ones are removed later, it does not turn to others. See [Knowledge base](knowledge.md) for adding documents.
+
+## In the terminal
+
+```text
+wright --work Review --ui tui              start with a work
+wright --work Review -p "Read the diff"    run once
+/work                                      see the works and choose one
+/work Review                               use it from the next message on
+/work default                              go back to Wright
+```
+
+Use the name or the id. `--work` is for new conversations. `/work` also works in an editor.
+
+## Give one to someone
+
+**Export to a file** is in the menu at the top right of the workbench. The other person clicks the plus, chooses **Import from a file…**, and sees its blocks and instructions before adding it. Works of your own that are part of it come along. The model and the choice of documents do not, because everyone has different ones.
