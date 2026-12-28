@@ -46,12 +46,13 @@ export function DraftBlocksPill({ projectId, chosen, onChoose, settings, ...shar
   }, [projectId, settings]);
   if (!view?.blocks) return null;
   const shown = chosen ? { ...view, on: chosen, preset: presetOf(view, chosen) } : view;
-  return <BlocksPill view={shown} own={Boolean(chosen)}
+  return <BlocksPill view={shown} own={Boolean(chosen)} fresh
     choose={(blocks) => onChoose(blocks ?? undefined)} {...shared} />;
 }
 
-function BlocksPill({ view, own, choose, onManage }: Shared & {
-  view: BlocksView; own: boolean; choose: (blocks: string[] | null) => void;
+function BlocksPill({ view, own, fresh = false, choose, onManage }: Shared & {
+  /** Nothing has been sent yet, so a change costs nothing extra. */
+  fresh?: boolean; view: BlocksView; own: boolean; choose: (blocks: string[] | null) => void;
 }) {
   const tr = useT();
   const { on } = view;
@@ -79,5 +80,5 @@ function BlocksPill({ view, own, choose, onManage }: Shared & {
     title={`${tr("web.blocks.total", { count: fixedTokens(view).toLocaleString() })} · ${tr("web.blocks.every_request")}`}
     placement="above" wide menuHeader={tr("web.blocks.this_session")} menuItems={items} onChange={() => undefined}
     menuHeaderAction={{ label: tr("web.blocks.manage"), icon: <GearSix size={14} />, onSelect: onManage }}
-    menuFooter={<p className="blocks-note">{tr("web.blocks.next_message")}</p>} />;
+    menuFooter={fresh ? undefined : <p className="blocks-note">{tr("web.blocks.next_message")}</p>} />;
 }
