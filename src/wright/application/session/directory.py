@@ -929,7 +929,9 @@ class SessionDirectory:
                 "model": saved.model_name,
                 "work": (saved.work or {}).get("id", ""),
                 "interaction_mode": saved.authorization.interaction_mode,
-                "permission_mode": saved.authorization.permission_mode or self._default_mode(),
+                "permission_mode": saved.authorization.permission_mode
+                # Only one that can go on has a use for the mode it would go on with.
+                or (self._default_mode() if execution_root.is_dir() else None),
                 "environment": saved.environment,
                 "execution_mode": saved.execution_mode,
                 "execution_root": str(execution_root),
