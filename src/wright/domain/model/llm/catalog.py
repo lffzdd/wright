@@ -155,6 +155,11 @@ _SMALL_MODELS = {
 }
 
 
+def small_model_name(provider_id: str) -> str:
+    """The provider's small model, whether or not it can be used now."""
+    return _SMALL_MODELS.get(provider_id, "")
+
+
 class ModelRouteError(ValueError):
     """A model that cannot be reached with the current providers and keys."""
 

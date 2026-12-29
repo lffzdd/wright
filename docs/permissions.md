@@ -25,7 +25,7 @@ In **Settings → Permissions**, choose the default for new sessions. The select
 | Setting | Runs without asking | Still asks |
 |---|---|---|
 | **Ask first** (`default`) | Reading project files. Read-only sandbox commands such as `ls`, `grep` and `git status` | File edits, other commands, network access |
-| **In project** (`acceptEdits`), the default | The above, plus file edits inside the project and offline commands in the [sandbox](#where-commands-run) | Network access, commands on your own system, `sudo`, pushes, and [deleting everything](#deleting-files) |
+| **In project** (`acceptEdits`), the default | The above, plus file edits inside the project, offline commands in the [sandbox](#where-commands-run) and web searches | Other network access, commands on your own system, `sudo`, pushes, and [deleting everything](#deleting-files) |
 | **Auto review** (`auto`) | File edits inside the project, and whatever a reviewer model lets through | Actions the reviewer is unsure about, and rules you set to always ask |
 | **Full auto** (`bypass`) | Edits and commands in the sandbox, tools of the [MCP servers](mcp.md) you connected, and pushes and pull requests to the project's own repository | Commands on your own system, `sudo`, [deleting everything](#deleting-files), and pushes to any other repository |
 

@@ -26,6 +26,8 @@ For terminal use, you can also put the provider's key in `~/.wright/.env` under 
 
 Run `wright --chatgpt-login`, complete sign-in in the browser and check `wright --chatgpt-status`. Choose an OpenAI model. An OpenAI API key takes precedence over plan access. Use `wright --chatgpt-logout` to disconnect.
 
+The sign-in also searches the web when no Tavily or Brave key is set. A search uses your plan too. Change the service or turn it off under **Settings → Tools**.
+
 ## Set the reasoning effort
 
 Many models can reason more or less before answering. The levels differ by model, and Wright shows only the ones the chosen model has, with its own default marked. Higher effort helps with hard problems, takes longer and uses more tokens. Set it for one conversation with `/effort high` in the terminal, or with the slider in the model menu under the message box in the Web console. `default` leaves the choice to the provider. The choice is saved with the conversation. **Settings → Models → Reasoning effort** sets it for new conversations.

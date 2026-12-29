@@ -81,7 +81,7 @@ def _canonical_url(url: Any) -> str | None:
         return None
 
 
-def _finalize_results(items: list[dict[str, str]], limit: int) -> list[dict[str, str]]:
+def finalize_results(items: list[dict[str, str]], limit: int) -> list[dict[str, str]]:
     seen: set[str] = set()
     out: list[dict[str, str]] = []
     for item in items:
@@ -199,7 +199,7 @@ def resolve_search_config(env: Mapping[str, str] | None = None, provider: str = 
     return WebSearchConfig(selected, _env(env, selected.key_env), endpoint)
 
 
-def _count(value: Any) -> int:
+def result_count(value: Any) -> int:
     try:
         count = int(value)
     except (TypeError, ValueError):
@@ -209,7 +209,7 @@ def _count(value: Any) -> int:
 
 def _request(config: WebSearchConfig, args: dict) -> SearchRequest:
     query = str(args.get("query", "")).strip()
-    return config.provider.build(config.endpoint, query, _count(args.get("max_results", DEFAULT_RESULTS)))
+    return config.provider.build(config.endpoint, query, result_count(args.get("max_results", DEFAULT_RESULTS)))
 
 
 def clear_web_search_cache() -> None:
@@ -217,7 +217,7 @@ def clear_web_search_cache() -> None:
         _cache.clear()
 
 
-def _cache_get(key: tuple) -> list[dict[str, str]] | None:
+def cached_results(key: tuple) -> list[dict[str, str]] | None:
     now = time.monotonic()
     with _cache_lock:
         item = _cache.get(key)
@@ -231,7 +231,7 @@ def _cache_get(key: tuple) -> list[dict[str, str]] | None:
         return [dict(entry) for entry in value]
 
 
-def _cache_put(key: tuple, value: list[dict[str, str]]) -> None:
+def keep_results(key: tuple, value: list[dict[str, str]]) -> None:
     stored = [dict(entry) for entry in value]
     with _cache_lock:
         _cache[key] = (time.monotonic() + _CACHE_TTL, stored)
@@ -244,9 +244,9 @@ def web_search(config: WebSearchConfig, args: dict, *, network, timeout: int = 2
     query = str(args.get("query", "")).strip()
     if not query:
         return ToolResult.fail("query must not be empty")
-    count = _count(args.get("max_results", DEFAULT_RESULTS))
+    count = result_count(args.get("max_results", DEFAULT_RESULTS))
     key = (config.provider.name, config.endpoint, query, count)
-    cached = _cache_get(key)
+    cached = cached_results(key)
     if cached is not None:
         return ToolResult.success({"results": cached})
     request = _request(config, args)
@@ -265,22 +265,35 @@ def web_search(config: WebSearchConfig, args: dict, *, network, timeout: int = 2
         data = resp.json()
     except ValueError:
         return ToolResult.fail(f"{config.provider.name} search returned a non-JSON response")
-    results = _finalize_results(config.provider.parse(data), count)
-    _cache_put(key, results)
+    results = finalize_results(config.provider.parse(data), count)
+    keep_results(key, results)
     return ToolResult.success({"results": results})
 
 
 def build_web_search_tool(config: WebSearchConfig) -> Tool:
-    def describe(args: dict) -> ToolAccess:
+    def target(args: dict) -> tuple[str, str, dict | None]:
         request = _request(config, args)
+        return request.method, request.url, request.params
+
+    return search_tool(
+        target, config.endpoint, lambda args, runtime: web_search(config, args, network=runtime.network),
+    )
+
+
+def search_tool(
+    target: Callable[[dict], tuple[str, str, dict | None]], endpoint: str, call: Callable[[dict, Any], ToolResult],
+) -> Tool:
+    """``web_search`` as the model knows it, whoever does the searching. ``target``: the method, address and parameters."""
+    def describe(args: dict) -> ToolAccess:
+        method, url, params = target(args)
         return ToolAccess(
             frozenset({"network_read"}),
             targets=(AccessTarget(
                 "provider",
-                request_target(request.method, request.url, request.params),
+                request_target(method, url, params),
                 "network_read",
                 kind="url",
-                http_method=request.method,
+                http_method=method,
             ),),
             subject=str(args.get("query", "")),
             risk_flags=("network_read",),
@@ -310,10 +323,10 @@ def build_web_search_tool(config: WebSearchConfig) -> Tool:
             "required": ["query"],
             "additionalProperties": False,
         },
-        call=lambda args, runtime: web_search(config, args, network=runtime.network),
+        call=call,
         access_descriptor=describe,
         required_capabilities=frozenset({"network"}),
-        approval_details=lambda args, cwd: {"http_method": _request(config, args).method, "http_target": config.endpoint},
+        approval_details=lambda args, cwd: {"http_method": target(args)[0], "http_target": endpoint},
         is_concurrency_safe=lambda args: True,
     )
 
@@ -331,8 +344,13 @@ __all__ = [
     "PROVIDERS",
     "WebSearchConfig",
     "build_web_search_tool",
+    "cached_results",
     "clear_web_search_cache",
+    "finalize_results",
+    "keep_results",
     "optional_web_search_tools",
     "resolve_search_config",
+    "result_count",
+    "search_tool",
     "web_search",
 ]

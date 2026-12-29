@@ -229,8 +229,8 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     ),
     SettingSpec(
         "tools.web_search", "choice", "auto", env=("WRIGHT_SEARCH_PROVIDER",),
-        choices=("auto", "tavily", "brave", "off"),
-        description="Search provider for web_search; auto uses the first one with a key, off removes the tool.",
+        choices=("auto", "openai", "tavily", "brave", "off"),
+        description="Search provider for web_search; auto uses the first one with a key, else OpenAI's through the ChatGPT sign-in. off removes the tool.",
     ),
     SettingSpec(
         "tools.check_edits", "bool", True, env=("WRIGHT_CHECK_EDITS",),

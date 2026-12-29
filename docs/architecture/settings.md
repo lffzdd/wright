@@ -63,7 +63,7 @@ sessions.
 | `knowledge.paths` | list of paths in the project | `docs`, `README.md` | `WRIGHT_KNOWLEDGE_PATHS` | yes |
 | `knowledge.embedding_model` | `provider/model` | empty (keyword search only) | `WRIGHT_KNOWLEDGE_EMBEDDING_MODEL` | no |
 | `knowledge.rerank_model` | `provider/model` | empty (keep the merged ranking) | `WRIGHT_KNOWLEDGE_RERANK_MODEL` | no |
-| `tools.web_search` | `auto` \| `tavily` \| `brave` \| `off` | `auto` (first provider with a key) | `WRIGHT_SEARCH_PROVIDER` | no |
+| `tools.web_search` | `auto` \| `openai` \| `tavily` \| `brave` \| `off` | `auto` (first provider with a key, else `openai`: OpenAI's search through the ChatGPT sign-in) | `WRIGHT_SEARCH_PROVIDER` | no |
 | `tools.check_edits` | boolean | true | `WRIGHT_CHECK_EDITS` | no |
 | `tools.blocks` | list of sets and block ids | `all` | `WRIGHT_BLOCKS` | yes |
 | `tools.block_sets` | list of `name: block block` | empty | `WRIGHT_BLOCK_SETS` | no |
