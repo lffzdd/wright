@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from tests.http_tool import http_request_tool
 from wright.application.permission.service import PermissionService
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.model.session import USER_INPUT_SOURCE, Session
@@ -20,7 +21,6 @@ from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBac
 from wright.infrastructure.tools.browser_tools import browser_tools
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.web_fetch import web_fetch_tool
-from wright.infrastructure.tools.web_tools import http_request_tool
 
 pytestmark = pytest.mark.usefixtures("asks_first")
 REPOSITORY = "https://github.com/pallets/itsdangerous"

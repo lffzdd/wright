@@ -8,6 +8,7 @@ from functools import partial
 from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
+from tests.http_tool import http_request_tool
 from wright.application.permission import workflow
 from wright.application.permission.projection import summarize_policy
 from wright.application.permission.workflow import AuthorizationWorkflow
@@ -24,7 +25,6 @@ from wright.domain.policy.permission.types import InvocationIdentity, Permission
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.file import write_file_tool
 from wright.infrastructure.tools.web_search import optional_web_search_tools
-from wright.infrastructure.tools.web_tools import http_request_tool
 from wright.interfaces.i18n.catalog import EN, ZH
 
 

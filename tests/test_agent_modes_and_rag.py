@@ -180,7 +180,6 @@ def test_assemble_runtime_mode_and_rag(tmp_path, monkeypatch):
 
         # Safe inspection, web, and knowledge tools must be present
         assert "read" in base_names
-        assert "ls" in base_names
         assert "glob" in base_names
         assert "grep" in base_names
         assert "web_search" in base_names

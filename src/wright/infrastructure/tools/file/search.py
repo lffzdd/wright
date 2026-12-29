@@ -59,57 +59,6 @@ def _outcome(*notes: str, truncated: bool, incomplete: bool, skips: SearchSkips)
     return fields
 
 
-def list_directory(
-    directory: str = ".",
-    include_hidden: bool = False,
-    max_entries: int = 200,
-    runtime: ToolRuntime | None = None,
-) -> ToolResult:
-    try:
-        assert runtime is not None
-        runtime.raise_if_cancelled()
-        backend = _backend(runtime)
-        safe_directory = _safe_path(directory, runtime)
-        directory_meta = backend.metadata(safe_directory)
-        if directory_meta.kind != "directory":
-            return _not_a("directory", safe_directory, directory_meta, runtime, data={"entries": []})
-        max_entries = max(1, min(int(max_entries), 2_000))
-        skips = SearchSkips()
-        listing = backend.glob(
-            safe_directory, "*", include_hidden=include_hidden,
-            deadline=time.monotonic() + SEARCH_SECONDS, cancellation_check=runtime.is_cancelled, skips=skips,
-        )
-        found = sorted(
-            (entry for entry in listing.entries if include_hidden or not _found_at(entry).name.startswith(".")),
-            key=lambda item: _found_at(item).name.lower(),
-        )
-        shown = found[:max_entries]
-        names = backend.display_paths([entry.path for entry in shown])
-        shown_directory = backend.display_path(safe_directory)
-        entries = [
-            {
-                "name": _found_at(entry).name,
-                **_named(entry, name, safe_directory, shown_directory),
-                "type": entry.metadata.kind,
-                "size": entry.metadata.size if entry.metadata.kind == "file" else None,
-            }
-            for entry, name in zip(shown, names, strict=True) if name is not None
-        ]
-        truncated = len(found) > len(shown)
-        data = {
-            "directory": shown_directory,
-            "entries": entries,
-            **_outcome(
-                f"Not finished after {SEARCH_SECONDS} s: the folder has more entries." if not listing.complete else "",
-                f"The folder has {len(found):,} entries; only the first {len(shown):,} are listed. Use glob to find particular names." if truncated else "",
-                truncated=truncated, incomplete=not listing.complete, skips=skips,
-            ),
-        }
-        return ToolResult.success(data, model_data=with_paths_as_text(data, "entries"))
-    except Exception as e:
-        return ToolResult.fail(str(e), data={"entries": []})
-
-
 def _found_at(entry: DirectoryEntry) -> ExecutionPath:
     return entry.link or entry.path
 
@@ -128,7 +77,7 @@ def _named(entry: DirectoryEntry, name: str, root: ExecutionPath, shown_root: st
 
 
 def glob_files(
-    pattern: str,
+    pattern: str = "*",
     directory: str = ".",
     include_hidden: bool = False,
     max_results: int = 200,
@@ -153,17 +102,24 @@ def glob_files(
         root_parts = tuple(part for part in root.value.rstrip("/").split("/") if part)
         # A link can lead to a hidden path, or to one that was found as well.
         # A path of its own comes last, so that it wins over a link to it.
+        # The list of a folder has every entry, also a link to another one in it.
+        whole = pattern == "*"
         found = {
-            entry.path: entry for entry in sorted(search.entries, key=lambda entry: entry.link is None)
-            if include_hidden or not any(
+            _found_at(entry) if whole else entry.path: entry
+            for entry in sorted(search.entries, key=lambda entry: entry.link is None)
+            if include_hidden or not (_found_at(entry).name.startswith(".") if whole else any(
                 part.startswith(".") for part in [part for part in entry.path.value.split("/") if part][len(root_parts):]
-            )
+            ))
         }
         shown = sorted(found, key=lambda path: path.value)[:max_results]
         shown_root = backend.display_path(root)
         matches = [
-            {**_named(found[path], name, root, shown_root), "type": found[path].metadata.kind}
-            for path, name in zip(shown, backend.display_paths(shown), strict=True) if name is not None
+            {
+                **_named(found[path], name, root, shown_root), "type": found[path].metadata.kind,
+                **({"size": found[path].metadata.size} if whole and found[path].metadata.kind == "file" else {}),
+            }
+            for path, name in zip(shown, backend.display_paths([found[path].path for path in shown]), strict=True)
+            if name is not None
         ]
         truncated = len(found) > len(shown)
         data = {
@@ -369,40 +325,18 @@ def grep_files(
         return ToolResult.fail(str(e), data={"matches": []})
 
 
-list_directory_tool = Tool(
-    name="ls",
-    roles=ALL_ROLES,
-    description="List the immediate children of a known directory. Use glob to find paths recursively and grep to search file contents.",
-    parameters={
-        "type": "object",
-        "properties": {
-            "directory": {
-                "type": "string",
-                "description": "Directory relative to the session's current working directory (default: .)",
-            },
-            "include_hidden": {"type": "boolean", "default": False},
-            "max_entries": {"type": "integer", "minimum": 1, "maximum": 2000, "default": 200},
-        },
-    },
-    call=lambda args, runtime: list_directory(**args, runtime=runtime),
-    access_descriptor=_describe_file_read,
-    is_concurrency_safe=lambda args: True,
-    required_capabilities=frozenset({"execution"}),
-)
-
 glob_tool = Tool(
     name="glob",
     roles=ALL_ROLES,
-    description="Find files or directories by a glob pattern, relative to directory. Use ls for one known directory and grep for content. A note says when the result is not complete.",
+    description="List a directory, or find files and directories below it by a glob pattern. Use grep for content. A note says when the result is not complete.",
     parameters={
         "type": "object",
         "properties": {
-            "pattern": {"type": "string", "description": "Glob such as **/*.py or src/**/*.{ts,tsx}"},
+            "pattern": {"type": "string", "default": "*", "description": "Glob such as **/*.py or src/**/*.{ts,tsx}; leave it out to list the directory"},
             "directory": {"type": "string", "default": ".", "description": "Where to look, relative to the session's current working directory"},
             "include_hidden": {"type": "boolean", "default": False},
             "max_results": {"type": "integer", "minimum": 1, "maximum": 2000, "default": 200},
         },
-        "required": ["pattern"],
     },
     call=lambda args, runtime: glob_files(**args, runtime=runtime),
     access_descriptor=_describe_file_read,

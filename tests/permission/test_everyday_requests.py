@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from tests.http_tool import http_request_tool
 from wright.application.permission.service import PermissionService
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.model.session import Session
@@ -19,7 +20,6 @@ from wright.domain.policy.permission.types import PermissionSubject
 from wright.infrastructure.config.permission_store import FilePermissionRepository
 from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
 from wright.infrastructure.tools.web_fetch import web_fetch_tool
-from wright.infrastructure.tools.web_tools import http_request_tool
 
 pytestmark = pytest.mark.usefixtures("asks_first")
 DOCS = "https://docs.python.org/3/library/json.html"

@@ -17,7 +17,6 @@ READ = "read"
 WRITE = "write"
 EDIT = "edit"
 NOTEBOOK_EDIT = "notebook_edit"
-LIST = "ls"
 CODE_LOOKUP = "code_lookup"
 SHELL = "shell"
 WEB_FETCH = "web_fetch"
@@ -41,7 +40,8 @@ LEGACY_TOOL_NAMES: dict[str, str] = {
     "read_file": READ,
     "write_file": WRITE,
     "edit_file": EDIT,
-    "list_directory": LIST,
+    "list_directory": "glob",
+    "ls": "glob",
     "execute_command": SHELL,
     "get_command": "shell_output",
     "wait_command": "shell_output",
@@ -53,13 +53,15 @@ LEGACY_TOOL_NAMES: dict[str, str] = {
 BUILTIN_TOOL_NAMES = frozenset({
     "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "code_lookup", "cancel_agent", "cancel_schedule", "cancel_schedule_run", "commitment_create",
     "commitment_update", "create_pull_request", "create_schedule", "edit", "generate_image", "get_agent", "get_agent_tree",
-    "get_schedule", "get_schedule_run", "git_push", "glob", "grep", "http_request", "knowledge_search",
-    "list_commands", "list_schedule_runs", "list_schedules", "load_skill", "ls", "manage_loop", "memory_forget",
+    "get_schedule", "get_schedule_run", "git_push", "glob", "grep", "knowledge_search",
+    "list_commands", "list_schedule_runs", "list_schedules", "load_skill", "manage_loop", "memory_forget",
     "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "merge_agent", "message_agent", "notebook_edit", "pause_schedule", "read",
     "report_findings", "resume_schedule", "shell", "shell_kill", "shell_output", "spawn_agent", "submit_result", "suggest_blocks", "suggest_instructions", "tool_search", "update_plan",
     "wait_agent", "wait_schedule_run", "web_fetch", "web_search", "write",
 })
 
+# Tools that Wright no longer has. A rule for one is no mistake, there is just nothing left for it to do.
+RETIRED_TOOL_NAMES = frozenset({"http_request"})
 
 # The tools that have subagents work, or take over what they did.
 AGENT_WORK_TOOLS = frozenset({SPAWN_AGENT, MESSAGE_AGENT, MERGE_AGENT})
@@ -71,8 +73,8 @@ FILE_CHANGE_TOOLS = frozenset({EDIT, WRITE, NOTEBOOK_EDIT})
 # when that is certain: an agent with none but these works beside others in the same directory.
 FILE_SAFE_TOOLS = frozenset({
     "ask_user", "browser_act", "browser_eval", BROWSER_OPEN, "browser_read", "browser_screenshot", CALL_TOOL,
-    CODE_LOOKUP, "commitment_create", "commitment_update", GENERATE_IMAGE, "glob", "grep", "http_request",
-    KNOWLEDGE_SEARCH, "load_skill", LIST, "memory_forget", "memory_read", "memory_search", "memory_space",
+    CODE_LOOKUP, "commitment_create", "commitment_update", GENERATE_IMAGE, "glob", "grep",
+    KNOWLEDGE_SEARCH, "load_skill", "memory_forget", "memory_read", "memory_search", "memory_space",
     "memory_update", "memory_write", READ, REPORT_FINDINGS, SUGGEST_BLOCKS, SUGGEST_INSTRUCTIONS, TOOL_SEARCH,
     "update_plan", WEB_FETCH, "web_search",
     # They only plan work. What is planned waits for the directory itself, as far as it needs it.
@@ -124,10 +126,10 @@ __all__ = [
     "GIT_PUSH",
     "KNOWLEDGE_SEARCH",
     "LEGACY_TOOL_NAMES",
-    "LIST",
     "NOTEBOOK_EDIT",
     "READ",
     "REPORT_FINDINGS",
+    "RETIRED_TOOL_NAMES",
     "SHELL",
     "SUBMIT_RESULT",
     "SUGGEST_BLOCKS",

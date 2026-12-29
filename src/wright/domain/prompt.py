@@ -58,6 +58,8 @@ def build_system_prompt(
     """
     baseline, deferred = split_tool_catalog(tools)
     names = set(baseline)
+    # With those that are only looked up.
+    there = {*baseline, *deferred}
     paragraphs = []
     role = role_instruction.strip() if role_instruction else DEFAULT_CODING_ROLE
     if role.startswith(DEFAULT_CODING_ROLE) and not names & {"edit", "write", "shell"}:
@@ -101,7 +103,7 @@ def build_system_prompt(
             "shell keeps a working directory across calls and returns cwd "
             "in every result. Do not cd into the directory you are already in."
         )
-        if "shell_output" in names:
+        if "shell_output" in there:
             shell += (
                 " Background commands return command_id. Use shell_output to read "
                 "or wait for that execution and shell_kill to stop it."
@@ -124,7 +126,7 @@ def build_system_prompt(
         "tool results until the task is complete or requires user input. Respond "
         "directly to the user in natural language."
     )
-    if names & {"shell", "web_search", "web_fetch", "http_request"}:
+    if names & {"shell", "web_search", "web_fetch"}:
         paragraphs.append(
             "The newest version of something, a price or other facts that change are not in the project or in what "
             "you remember: look them up, "
@@ -161,7 +163,7 @@ def build_system_prompt(
                 "you have not checked, and say what you could not check."
             )
             if "read" in names:
-                look = "with read, or an SVG file with browser_open and browser_screenshot," if BROWSER_OPEN in names else "with read"
+                look = "with read, or an SVG file with browser_open and browser_screenshot," if BROWSER_OPEN in there else "with read"
                 paragraphs.append(
                     f"After making a picture, such as a chart, a diagram or a screenshot, look at it {look} "
                     "before you call it done: text that is cut off, overlaps or shows as "
@@ -282,7 +284,7 @@ def _more_tools(names: Sequence[str]) -> str:
 
 
 # With none of these an agent has nothing to do with the files of the project.
-_ON_FILES = frozenset({"read", "grep", "edit", "write", "shell", "glob", "ls", "code_lookup"})
+_ON_FILES = frozenset({"read", "grep", "edit", "write", "shell", "glob", "code_lookup"})
 PROJECT_INSTRUCTIONS_HEADING = "# Project instructions"
 PROJECT_OPEN = "<project-instructions>"
 PROJECT_CLOSE = "</project-instructions>"

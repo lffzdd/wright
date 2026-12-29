@@ -36,15 +36,14 @@ _FIELDS: dict[str, dict[str, str]] = {
     "read": {"file_path": "file", "offset": "start_line"},
     "glob": {"pattern": "pattern", "path": "directory"},
     "grep": {"pattern": "pattern", "path": "path", "glob": "glob"},
-    "ls": {"path": "directory"},
     "web_fetch": {"url": "url"},
     "web_search": {"query": "query"},
     "spawn_agent": {"prompt": "task", "description": "title", "subagent_type": "agent", "run_in_background": "run_in_background"},
 }
 # The first name is the usual one; the others are what older or newer hooks look for.
 _NAMES: dict[str, tuple[str, ...]] = {
-    "shell": ("Bash",), "write": ("Write",), "edit": ("Edit", "MultiEdit"), "notebook_edit": ("NotebookEdit",), "read": ("Read",), "glob": ("Glob",), "grep": ("Grep",),
-    "ls": ("LS",), "web_fetch": ("WebFetch",), "web_search": ("WebSearch",), "spawn_agent": ("Agent", "Task"),
+    "shell": ("Bash",), "write": ("Write",), "edit": ("Edit", "MultiEdit"), "notebook_edit": ("NotebookEdit",), "read": ("Read",), "glob": ("Glob", "LS"), "grep": ("Grep",),
+    "web_fetch": ("WebFetch",), "web_search": ("WebSearch",), "spawn_agent": ("Agent", "Task"),
     "ask_user": ("AskUserQuestion",), "load_skill": ("Skill",), "update_plan": ("TodoWrite",),
     "shell_output": ("BashOutput", "TaskOutput"), "shell_kill": ("KillShell", "TaskStop"),
     "git_push": ("Bash",), "create_pull_request": ("Bash",),

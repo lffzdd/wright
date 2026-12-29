@@ -18,7 +18,6 @@ from ...domain.policy.permission.limits import ASK_OPERATIONS, PLAN_OPERATIONS
 
 ASK_TOOLS = frozenset({
     "read",
-    "ls",
     "glob",
     "grep",
     "code_lookup",

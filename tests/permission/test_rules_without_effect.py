@@ -57,7 +57,7 @@ def test_a_rule_for_no_tool_is_found_and_corrected_where_the_meaning_is_clear(te
 
 @pytest.mark.parametrize("text", [
     "read(.env)", "read", "read_file(.env)", "execute_command(rm *)", "shell(sudo *)", "network(example.com)",
-    "web_fetch(http://*)", "mcp__github__create_issue", "mcp__my_server__a__b", "call_tool",
+    "web_fetch(http://*)", "http_request(http://*)", "ls", "mcp__github__create_issue", "mcp__my_server__a__b", "call_tool",
     "mcp__github", "mcp__github__*", "mcp__github__get_*", "mcp__*",
 ])
 def test_a_rule_for_a_tool_is_left_alone(text):

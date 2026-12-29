@@ -30,7 +30,7 @@ from wright.infrastructure.tools.knowledge import build_knowledge_tools
 from wright.infrastructure.tools.loop_tools import manage_loop_tool
 from wright.infrastructure.tools.skill_tools import build_skill_tools
 
-BASE = {"read", "ls", "glob", "grep", "edit", "write", "shell", "update_plan", "web_fetch", "http_request", "notebook_edit"}
+BASE = {"read", "glob", "grep", "edit", "write", "shell", "update_plan", "web_fetch", "notebook_edit"}
 
 
 class RecordingLLM:

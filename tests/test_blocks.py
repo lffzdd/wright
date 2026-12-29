@@ -155,7 +155,7 @@ def test_an_agent_without_files_and_commands_says_nothing_of_them(project, opene
     service = SessionService(runtime)
     # What works only together with another block is not there alone.
     service.set_blocks(["read", "files", "background"])
-    assert {"read", "grep", "glob", "ls"} <= _names(runtime)
+    assert {"read", "grep", "glob"} <= _names(runtime)
     assert not {"notebook_edit", "edit", "shell", "shell_output"} & _names(runtime)
     assert "path:line" in _prompt(runtime) and "You cannot open files" not in _prompt(runtime)
     # Typed by hand a set has them, as in the settings file.
@@ -237,7 +237,7 @@ def test_one_conversation_changes_its_blocks_and_keeps_them(project, opened):
 
     view = service.set_blocks([*BASICS, "web", "plan"])
     assert view["on"] == [*BASICS, "web", "plan"] and view["own"] and view["preset"] == ""
-    assert _names(runtime) == BASIC | {"web_fetch", "http_request", "update_plan"} | ({"web_search"} & _names(runtime))
+    assert _names(runtime) == BASIC | {"web_fetch", "update_plan"} | ({"web_search"} & _names(runtime))
     assert runtime.agent.memory is None and "Long-term memory" not in _prompt(runtime)
     assert _fixed(service) < before / 2
     state = runtime.session_state

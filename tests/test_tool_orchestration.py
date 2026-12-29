@@ -1,6 +1,7 @@
 import threading
 import time
 
+from tests.http_tool import http_request_tool
 from tests.runtime_helpers import tool_runtime_for_session
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.tool_execution.command_control import shell_output
@@ -15,7 +16,6 @@ from wright.infrastructure.tools.command import (
     is_execute_command_concurrency_safe,
 )
 from wright.infrastructure.tools.file import read_file, write_file
-from wright.infrastructure.tools.web_tools import http_request_tool
 
 
 def test_dynamic_concurrency_classification():

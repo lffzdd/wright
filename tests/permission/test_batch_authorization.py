@@ -5,6 +5,7 @@ import json
 import httpx
 import pytest
 
+from tests.http_tool import http_request_tool
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.permission.service import PermissionConflict, PermissionService
 from wright.application.permission.workflow import AuthorizationWorkflow
@@ -17,7 +18,6 @@ from wright.domain.model.tool import ToolCall
 from wright.domain.policy.permission.types import PermissionResponse, PermissionSubject
 from wright.infrastructure.config.permission_store import FilePermissionRepository
 from wright.infrastructure.runtime.network import AuthorizedNetwork
-from wright.infrastructure.tools.web_tools import http_request_tool
 from wright.interfaces.interaction import InteractionBroker
 
 

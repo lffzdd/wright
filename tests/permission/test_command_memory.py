@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 import pytest
 from scripts.generate_permission_fixtures import FixturePaths
 
+from tests.http_tool import http_request_tool
 from tests.runtime_helpers import posix_only
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.model.tool import ToolCall
@@ -23,7 +24,6 @@ from wright.domain.policy.permission.types import InvocationIdentity, Permission
 from wright.infrastructure.runtime.local import LocalExecutionBackend
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.web_search import optional_web_search_tools
-from wright.infrastructure.tools.web_tools import http_request_tool
 
 [web_search_tool] = optional_web_search_tools({"TAVILY_API_KEY": "test"})
 

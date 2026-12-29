@@ -39,10 +39,10 @@ def test_a_refused_key_is_explained_with_the_next_step_and_never_shown(stack, co
 
 
 @pytest.mark.parametrize(("case", "reply"), [
-    ("empty_args", {"tool_calls": [tool_call("b1", "ls", "")]}),
-    ("repeat_id_name", {"tool_calls": [tool_call("c1", "ls", {})], "quirk": "repeat_id_name"}),
+    ("empty_args", {"tool_calls": [tool_call("b1", "glob", "")]}),
+    ("repeat_id_name", {"tool_calls": [tool_call("c1", "glob", {})], "quirk": "repeat_id_name"}),
     ("no_index", {"tool_calls": [tool_call("i1", "read", {"file": "hello.txt"}),
-                                 tool_call("i2", "ls", {})], "quirk": "no_index"}),
+                                 tool_call("i2", "glob", {})], "quirk": "no_index"}),
 ])
 def test_openai_compatible_stream_variants(stack, console, case, reply):
     console.new_task()
@@ -56,7 +56,7 @@ def test_openai_compatible_stream_variants(stack, console, case, reply):
 def test_live_timeline_matches_history(stack, console):
     console.new_task()
     stack.script([
-        {"content": "Step one narration.", "tool_calls": [tool_call("m1", "ls", {})]},
+        {"content": "Step one narration.", "tool_calls": [tool_call("m1", "glob", {})]},
         {"content": "Step two narration.", "tool_calls": [tool_call("m2", "read", {"file": "hello.txt"})]},
         {"content": "Final summary.", "finish_reason": "stop"},
     ])
@@ -68,7 +68,7 @@ def test_live_timeline_matches_history(stack, console):
 
     live = segment()
     assert live.index("Step one narration.") < live.index("Step two narration.") < live.index("Final summary.")
-    assert "entries" in live  # list_directory reports its entry count
+    assert "2 matches" in live  # glob without a pattern lists the folder
     console.page.reload()
     console.page.wait_for_timeout(2500)
     replay = segment()

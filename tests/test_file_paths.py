@@ -11,7 +11,6 @@ from wright.infrastructure.tools.file.read import read_file
 from wright.infrastructure.tools.file.search import (
     glob_files,
     grep_files,
-    list_directory,
 )
 from wright.infrastructure.tools.file.write import write_file
 
@@ -39,7 +38,7 @@ def test_a_path_as_results_show_it_works_in_a_folder_below(project, inside):
     assert "const a" in read_file(shown, runtime=inside).data["content"]
     assert "const a" in grep_files("const", path="src/a.ts", runtime=inside).data["matches"][0]["text"]
     assert edit_file(shown, "1", "2", runtime=inside).ok
-    assert list_directory("packages", runtime=inside).data["directory"] == "packages"
+    assert glob_files(directory="packages", runtime=inside).data["matches"][0]["path"] == "packages/api"
     assert write_file("packages/api/new.ts", "x\n", runtime=inside).ok
     assert (project / "packages/api/new.ts").exists() and not (project / "packages/web/packages").exists()
 
@@ -59,7 +58,7 @@ def test_a_missing_file_says_where_it_was_looked_for(project, inside):
         assert failed.err == f"Not a file: {here / 'main.py'} does not exist."
     assert grep_files("x", path="lib", runtime=inside).err.endswith(f"{here.parent / 'lib'} does not exist.")
     assert read_file("src", runtime=inside).err == f"Not a file: {here} is a directory."
-    assert list_directory("src/a.ts", runtime=inside).err == f"Not a directory: {here / 'a.ts'} is a file."
+    assert glob_files(directory="src/a.ts", runtime=inside).err == f"Not a directory: {here / 'a.ts'} is a file."
 
 
 def test_a_search_without_a_match_says_where_it_looked(project, inside):

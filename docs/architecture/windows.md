@@ -47,7 +47,7 @@ SDK、工具路径或隔离能力不可用时拒绝执行，不降级到无隔�
 目录中的启动脚本和绑定模块，无需列出存放凭据和状态的父目录。
 
 Windows 尚未接入 Shell 出口代理：沙箱命令要么离线，要么经批准访问全部网络，
-主机规则只约束 `web_fetch` 和 `http_request`。
+主机规则只约束 `web_fetch`。
 
 CI 在 Windows 11 ARM64 上安装 SDK、启动 PowerShell 7 并运行原生隔离测试。x64 Windows 11
 没有对应的 CI 机器，仍需人工验证。

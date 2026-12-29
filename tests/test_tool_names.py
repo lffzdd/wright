@@ -19,13 +19,13 @@ def _tool(name: str) -> Tool:
 
 def test_builtin_tools_use_the_canonical_short_names():
     names = {tool.name for tool in file_tools} | {execute_command_tool.name}
-    assert {"read", "write", "edit", "ls", "shell", "grep", "glob"} <= names
+    assert {"read", "write", "edit", "shell", "grep", "glob"} <= names
     assert not names & set(LEGACY_TOOL_NAMES)
 
 
 def test_canonical_names_map_legacy_names_and_pass_others_through():
     assert canonical_tool_name("execute_command") == "shell"
-    assert canonical_tool_name("list_directory") == "ls"
+    assert canonical_tool_name("list_directory") == canonical_tool_name("ls") == "glob"
     assert canonical_tool_name("shell") == "shell"
     assert canonical_tool_name("mcp__x__read_file") == "mcp__x__read_file"
 

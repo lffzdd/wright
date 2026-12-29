@@ -73,6 +73,7 @@ def _model_client(model: str):
 
 def _tool_call(step: dict, identity: str, workspace: Path):
     """The tool, its call and what permission checks see of it, for one action of a case."""
+    from tests.http_tool import http_request_tool
     from wright.application.tool_execution.publication import publication_subject
     from wright.domain.model.publication import (
         Publication,
@@ -88,7 +89,6 @@ def _tool_call(step: dict, identity: str, workspace: Path):
         git_push_tool,
     )
     from wright.infrastructure.tools.web_fetch import web_fetch_tool
-    from wright.infrastructure.tools.web_tools import http_request_tool
 
     def subject(tool):
         return PermissionSubject(tool.name, tool.requires_user_interaction, tool.describe_access, lambda _: None,

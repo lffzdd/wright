@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.http_tool import http_request_tool
 from tests.permission_helpers import permission_directories
 from wright.application.command.execution import CommandExecution
 from wright.application.composition.capabilities import assemble_tool_capabilities
@@ -31,7 +32,6 @@ from wright.domain.policy import (
 from wright.infrastructure.config.permission_store import append_allow_rule
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.file import read_file_tool, write_file_tool
-from wright.infrastructure.tools.web_tools import http_request_tool
 from wright.interfaces.interaction import InteractionHub
 
 pytestmark = pytest.mark.usefixtures("asks_first")

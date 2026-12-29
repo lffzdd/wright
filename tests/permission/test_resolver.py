@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.http_tool import http_request_tool
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.domain.model.tool import ToolCall, ToolResult
@@ -15,12 +16,11 @@ from wright.domain.policy import (
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.command.permissions import _command_risk_flags
 from wright.infrastructure.tools.file import (
-    list_directory_tool,
+    glob_tool,
     read_file_tool,
     write_file_tool,
 )
 from wright.infrastructure.tools.web_fetch import web_fetch_tool
-from wright.infrastructure.tools.web_tools import http_request_tool
 
 
 def _executor(tool: Tool, tmp_path: Path, **kwargs) -> ToolDispatchService:
@@ -72,8 +72,8 @@ def test_read_file_and_list_directory_are_allowed_by_default(tmp_path):
     read_result = _executor(read_file_tool, tmp_path).execute([
         ToolCall("read", {"file": "a.txt"}, "c1")
     ])[0].result
-    list_result = _executor(list_directory_tool, tmp_path).execute([
-        ToolCall("ls", {"directory": "."}, "c2")
+    list_result = _executor(glob_tool, tmp_path).execute([
+        ToolCall("glob", {"directory": "."}, "c2")
     ])[0].result
     assert read_result.ok and list_result.ok
 
