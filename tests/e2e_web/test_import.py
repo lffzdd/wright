@@ -20,6 +20,8 @@ def test_a_conversation_from_claude_code_goes_on_here(stack, console):
     page = console.page
     page.goto("about:blank")  # another hash alone would keep the old page
     page.goto(stack.url)
+    # Before the project is known, what Claude Code keeps for it is not listed.
+    expect(page.get_by_text(stack.workspace.name, exact=True).first).to_be_visible()
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("button", name="Choose what to import").click()
     preview = page.get_by_role("dialog", name="From Claude Code")
