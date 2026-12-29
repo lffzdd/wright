@@ -285,43 +285,48 @@ _QUOTED_SECTIONS = {
 _TOOL_GUIDANCE = ("Always available:", "Send tool calls", "Prefer edit", "shell keeps", "Specialized tools")
 
 
-def system_prompt_sections(prompt: str) -> list[tuple[str, str]]:
-    """Split a prompt from ``build_system_prompt`` into named sections.
+def system_prompt_parts(prompt: str) -> list[tuple[str, str]]:
+    """A prompt from ``build_system_prompt`` cut into named parts, in order and as written.
+
+    A name comes again when its paragraphs are not next to each other.
 
     The first paragraph is the role, the tool paragraphs are ``tools``, the
     remaining plain paragraphs are ``rules``. From the first Markdown heading
     on, such as the memory instructions, each top-level heading starts a
     section named by its title. Headings inside the project or subagent instructions stay
     in that section up to its closing tag (to the end, in older prompts
-    without one). Empty sections are left out.
+    without one).
     """
-    sections: dict[str, list[str]] = {"role": [], "tools": [], "rules": []}
+    found: list[tuple[str, list[str]]] = []
     heading = ""
     closing = ""
-    first = True
-    for part in (part.strip() for part in prompt.split("\n\n")):
-        if not part:
-            continue
-        if closing:
-            sections[heading].append(part)
-            if part.endswith(closing):
+    for written in prompt.split("\n\n"):
+        part = written.strip()
+        if not part or closing:
+            # A blank stretch belongs to the text before it.
+            if found:
+                found[-1][1].append(written)
+            if closing and part.endswith(closing):
                 closing = ""
             continue
         if part.startswith("# "):
             title = part.splitlines()[0]
             closing = _QUOTED_SECTIONS.get(title.rstrip(), "")
             heading = title[2:].strip() or "Instructions"
-            sections.setdefault(heading, [])
-        if heading:
-            sections[heading].append(part)
-        elif first:
-            sections["role"].append(part)
-        elif part.startswith(_TOOL_GUIDANCE):
-            sections["tools"].append(part)
+        name = heading or ("tools" if part.startswith(_TOOL_GUIDANCE) else "rules") if found else heading or "role"
+        if found and found[-1][0] == name:
+            found[-1][1].append(written)
         else:
-            sections["rules"].append(part)
-        first = False
-    return [(name, "\n\n".join(parts)) for name, parts in sections.items() if parts]
+            found.append((name, [written]))
+    return [(name, "\n\n".join(parts).strip("\n")) for name, parts in found]
+
+
+def system_prompt_sections(prompt: str) -> list[tuple[str, str]]:
+    """The parts of a prompt with one entry for each name: role, tools, rules, then the headed ones."""
+    sections: dict[str, list[str]] = {"role": [], "tools": [], "rules": []}
+    for name, text in system_prompt_parts(prompt):
+        sections.setdefault(name, []).append(text)
+    return [(name, "\n\n".join(texts)) for name, texts in sections.items() if texts]
 
 
 __all__ = [
@@ -329,5 +334,6 @@ __all__ = [
     "DEFAULT_GENERAL_ROLE",
     "build_system_prompt",
     "get_role_instruction",
+    "system_prompt_parts",
     "system_prompt_sections",
 ]

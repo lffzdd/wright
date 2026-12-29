@@ -404,6 +404,7 @@ def test_stream_usage_event_can_live_on_choice_chunk():
             return iter([chunk])
 
     llm = LLMClient.__new__(LLMClient)
+    llm.stream = True
     llm.client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
     llm.model = "fake-model"
     llm.max_attempts = 1

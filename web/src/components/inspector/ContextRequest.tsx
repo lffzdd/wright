@@ -8,6 +8,7 @@ import { useT } from "../../i18n";
 import type { ContextItem, ContextRequest } from "../../types";
 import { Icon } from "../ui/Icon";
 import { markRevealed } from "../ui/revealMark";
+import { ContentBody } from "./ItemContent";
 import { type ConversationJump, exact, itemName, ItemRow, Shade } from "./ContextDetail";
 
 type Section = {
@@ -59,18 +60,39 @@ const remembered = new Map<string, Remembered>();
 const matches = (item: ContextItem, needle: string) =>
   [item.label, item.detail, item.content].some((value) => value?.toLowerCase().includes(needle));
 
-/** Every item of the next request, in the order it is sent, with a table of contents. */
 /** Where the shown request and its total come from. */
 function sourceOf(data: ContextRequest): string {
   if (data.saved) return `web.context.request_saved.${data.saved}`;
   return data.calibrated_used != null ? "web.context.request_calibrated" : "web.context.request_estimated";
 }
 
+/** The key of the request parameters among the unfolded sections. */
+const PARAMS = "params";
+
+function RequestParams({ params, open, onToggle }: {
+  params: Record<string, unknown>; open: boolean; onToggle: () => void;
+}) {
+  const tr = useT();
+  if (!Object.keys(params).length) return null;
+  return <section className={`ctx-request-section${open ? " open" : ""}`}>
+    <button type="button" className="ctx-group-head" aria-expanded={open} onClick={onToggle}>
+      <CaretRight size={11} className="ctx-caret" aria-hidden="true" />
+      <span className="ctx-dot ctx-c-params" aria-hidden="true" />
+      <span className="ctx-request-section-title">{tr("web.context.params")}</span>
+      <span className="ctx-legend-tokens">{typeof params.model === "string" ? params.model : ""}</span>
+    </button>
+    {open ? <div className="ctx-content"><ContentBody text={JSON.stringify(params, null, 2)} /></div> : null}
+  </section>;
+}
+
+/** Every item of the next request, in the order it is sent, with a table of contents. */
 export function ContextRequestDialog({
-  load, memoryKey, focus, section: focusSection, label, onClose, conversation,
+  load, sessionId, memoryKey, focus, section: focusSection, label, onClose, conversation,
   title, extra, after, failedText, sourceText,
 }: {
   load: (raw?: boolean) => Promise<ContextRequest>;
+  /** Whose pictures it shows. */
+  sessionId?: string;
   /** Heading in place of "Full request". */
   title?: string;
   /** Shown in the header after the token count. */
@@ -232,7 +254,7 @@ export function ContextRequestDialog({
         {needle ? <span className="ctx-request-count" role="status">{tr("web.context.matches", { count: matchCount })}</span> : null}
         <button type="button" className="icon-button ctx-request-tool" disabled={!data}
           title={tr(allOpen ? "web.context.collapse_all" : "web.context.expand_all")} aria-label={tr(allOpen ? "web.context.collapse_all" : "web.context.expand_all")}
-          onClick={() => setExpanded(allOpen ? new Set() : new Set(sections.map((section) => section.key)))}>
+          onClick={() => setExpanded(new Set(allOpen ? [] : [PARAMS, ...sections.map((section) => section.key)]))}>
           {allOpen ? <ArrowsInLineVertical size={14} aria-hidden="true" /> : <ArrowsOutLineVertical size={14} aria-hidden="true" />}
         </button>
         <button type="button" className={`icon-button ctx-request-tool${copied ? ` ${copied}` : ""}`} disabled={!data}
@@ -259,6 +281,8 @@ export function ContextRequestDialog({
           {!data && !failed ? <p className="hint" role="status">{tr("web.context.loading")}</p> : null}
           {failed ? <p className="hint">{failedText ?? tr("web.context.detail_unavailable")}</p> : null}
           {data && shown.length === 0 ? <p className="empty-small">{tr("web.context.no_match")}</p> : null}
+          {data?.params && !needle ? <RequestParams params={data.params} open={expanded.has(PARAMS)}
+            onToggle={() => toggleSection(PARAMS)} /> : null}
           {shown.map((section) => {
             // While searching, every section with a match is open.
             const isOpen = Boolean(needle) || expanded.has(section.key);
@@ -273,8 +297,9 @@ export function ContextRequestDialog({
               {isOpen ? <ul className="ctx-detail-list">
                 {section.items.map((item, index) => {
                   const id = itemId(item, index);
-                  return <ItemRow key={id} item={item} anchor={id} open={open.has(id)} onToggle={() => toggleItem(id)}
-                    onConversation={jumpOf(item)} highlight={needle || undefined}
+                  return <ItemRow key={id} item={item} sessionId={sessionId} anchor={id}
+                    open={open.has(id)} onToggle={() => toggleItem(id)} onConversation={jumpOf(item)}
+                    highlight={needle || undefined}
                     categoryLabel={section.turn != null && item.category ? label(item.category) : undefined} />;
                 })}
               </ul> : null}

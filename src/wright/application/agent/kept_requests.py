@@ -7,6 +7,7 @@ from typing import Any
 from ...domain.gateway.request_log import RequestLog
 from ...domain.model.session import Session
 from ..workspace.context_usage import classify_context
+from ..workspace.sent_request import SentRequest
 from .context import ContextBuilder, ContextCompactor, view_from_request
 from .reminders import PlacedReminder
 
@@ -17,12 +18,13 @@ def recorded_request(log: RequestLog | None, request_id: str) -> dict[str, Any] 
     if stored is None:
         return None
     view = view_from_request(stored)
+    sent = _as_sent(stored)
     report = classify_context(
-        view, watermark=stored.get("watermark"), limit=stored.get("context_limit"), detail=True,
+        view, watermark=stored.get("watermark"), limit=stored.get("context_limit"), detail=True, sent=sent,
     )
     meta = {key: stored.get(key) for key in ("id", "at", "model", "transport")}
     return {
-        "report": report, "messages": list(view.messages), "tools": list(view.tools),
+        "report": report, "messages": list(view.messages), "tools": list(view.tools), "sent": sent,
         "meta": meta, "response": stored.get("response"),
     }
 
@@ -45,10 +47,21 @@ def saved_context(session: Session, log: RequestLog | None) -> dict[str, Any]:
         session.message_records, tools=(stored or {}).get("tools") or (), reminders=reminders, system_prompt=system,
         context_limit=limit, output_reserve_tokens=reserve,
     )
-    report = classify_context(view, watermark=watermark, limit=limit, detail=True)
+    sent = _as_sent(stored or {})
+    report = classify_context(view, watermark=watermark, limit=limit, detail=True, sent=sent)
     return {
         "report": report, "messages": list(view.messages), "tools": list(view.tools), "kept": stored is not None,
+        "sent": sent,
     }
+
+
+def _as_sent(stored: dict[str, Any]) -> SentRequest:
+    """How a stored request went out. The client's word when it sent it counts before the one from just before."""
+    if "sent" in stored:
+        return SentRequest((stored.get("response") or {}).get("sent") or stored["sent"])
+    # From before this was kept.
+    model = stored.get("model")
+    return SentRequest({"transport": stored.get("transport"), "params": {"model": model} if model else {}})
 
 
 def _last_request(session: Session, log: RequestLog | None) -> dict[str, Any] | None:

@@ -268,11 +268,7 @@ class LLMClient(ILLMProvider):
         Yields:
             LLMEvent: ReasoningDelta / ContentDelta /   ContentDone / UsageEvent
         """
-        primary = self
-        if isinstance(request, ModelRequest) and request.metadata.get("interaction_mode") == "plan" and self.plan_client:
-            if not has_responses_state(request.messages) or self.plan_client.transport_name == "responses":
-                primary = self.plan_client
-        selected = request if primary is self else primary._for_client(request)
+        primary, selected = self._answering(request)
         started = False
         try:
             for event in primary._accounted_request(selected, tools=tools, response_format=response_format):
@@ -292,6 +288,27 @@ class LLMClient(ILLMProvider):
                 fallback._for_client(request), tools=tools, response_format=response_format,
             )
 
+    def _answering(self, request: ModelRequest | list[dict[str, Any]]):
+        """The client that answers ``request``, and the request as that client sends it."""
+        if isinstance(request, ModelRequest) and request.metadata.get("interaction_mode") == "plan" and self.plan_client:
+            if not has_responses_state(request.messages) or self.plan_client.transport_name == "responses":
+                return self.plan_client, self.plan_client._for_client(request)
+        return self, request
+
+    def describe_request(self, request: ModelRequest) -> dict[str, Any]:
+        """How ``request`` would go out: everything about it except its messages and tools."""
+        client, selected = self._answering(request)
+        model = client._api_name(selected.model or client.model)
+        budget = client.monthly_budget() if client.usage_ledger else 0
+        return client._described(
+            selected.response_format, model, selected.transport or client.transport_name, selected.cache_breakpoints,
+            str(selected.metadata.get("cache_key") or ""), client._output_limit(budget), images=client._sees_images(model),
+        )
+
+    def _output_limit(self, budget: int) -> int:
+        # Budget mode has an explicit output limit.
+        return self.max_output_tokens or (4096 if budget else 0)
+
     def _for_client(self, request: ModelRequest | list[dict[str, Any]]):
         if isinstance(request, ModelRequest):
             return replace(request, model=self.model, transport=self.transport_name)
@@ -307,7 +324,7 @@ class LLMClient(ILLMProvider):
             return
         transport = (request.transport if isinstance(request, ModelRequest) else None) or self.transport_name
         model = self._api_name(request.model or self.model) if isinstance(request, ModelRequest) else self.api_model
-        output_limit = self.max_output_tokens or (4096 if budget else 0)
+        output_limit = self._output_limit(budget)
         # Budget mode has a single provider attempt and an explicit output limit.
         # The Messages adapter has separate cache-write prices and cannot yet
         # prove a request's upper bound.
@@ -363,7 +380,9 @@ class LLMClient(ILLMProvider):
         self._refresh_credential()
         cache_breakpoints: tuple[int, ...] | None = None
         cache_key = ""
+        on_sent: Callable[[dict[str, Any]], None] | None = None
         if isinstance(request, ModelRequest):
+            on_sent = request.metadata.get("on_sent")
             cache_key = str(request.metadata.get("cache_key") or "")
             messages = request.copied_messages()
             tools = list(request.tools) if request.tools else tools
@@ -380,23 +399,28 @@ class LLMClient(ILLMProvider):
                 "Responses continuation state cannot be sent through Chat transport"
             )
         pictures = has_images(messages)
-        if pictures and not self._sees_images(model):
+        seen = self._sees_images(model)
+        if pictures and not seen:
             messages, pictures = without_images(messages), False
 
-        def send(messages: list[dict[str, Any]]) -> Iterator[LLMEvent]:
+        def send(messages: list[dict[str, Any]], images: bool = True) -> Iterator[LLMEvent]:
+            if on_sent is not None:
+                on_sent(self._described(
+                    response_format, model, transport, cache_breakpoints, cache_key, output_limit, images=images,
+                ))
             return self._send(
                 messages, tools, response_format, model, transport, cache_breakpoints, cache_key,
                 budgeted=budgeted, output_limit=output_limit,
             )
 
         try:
-            yield from send(messages)
+            yield from send(messages, seen)
         except Exception as exc:
             # Refused before any answer, so nothing was shown yet.
             if not pictures or not takes_no_images(exc):
                 raise
             self._text_only.add((self.base_url, model))
-            yield from send(without_images(messages))
+            yield from send(without_images(messages), False)
 
     def _sees_images(self, model: str) -> bool:
         """False only when the model's metadata or an earlier refusal says so."""
@@ -425,24 +449,15 @@ class LLMClient(ILLMProvider):
         self, messages: list[dict[str, Any]], tools: list[dict] | None, response_format: dict | None, model: str,
         transport: str, cache_breakpoints: tuple[int, ...] | None, cache_key: str, *, budgeted: bool, output_limit: int,
     ) -> Iterator[LLMEvent]:
-        effort = nearest_effort(self.reasoning_effort, self._efforts(model, transport)[0])
-        reasoning = None if effort == "default" else effort
         # Budget mode reserves the cost of a single attempt.
         attempts = 1 if budgeted else self.max_attempts
         if transport == "messages":
             yield from self._retried(attempts, lambda: self._call_messages(
                 messages, tools, response_format or self.response_format, model,
-                cache_breakpoints, output_limit=output_limit, effort=reasoning,
+                cache_breakpoints, output_limit=output_limit, effort=self._effort(model, transport),
             ))
             return
-        options = {
-            "tools": tools or openai.omit,
-            "response_format": response_format or self.response_format or openai.omit,
-            "_reasoning": reasoning,
-            "_output_limit": output_limit or self.max_output_tokens,
-        }
-        if transport == "responses" and cache_key and self._openai_host():
-            options["_cache_key"] = cache_key
+        options = self._options(tools, response_format, model, transport, cache_key, output_limit)
         first_sign = None
         if transport == "responses":
             if self.stream and self._openai_host():
@@ -454,6 +469,46 @@ class LLMClient(ILLMProvider):
             options["tools"] = self._chat_tools(options["tools"])
         for event in self._retried(attempts, lambda: call(messages, options, model), first_sign):
             yield self._priced(event, model) if isinstance(event, UsageEvent) else event
+
+    def _effort(self, model: str, transport: str) -> str | None:
+        effort = nearest_effort(self.reasoning_effort, self._efforts(model, transport)[0])
+        return None if effort == "default" else effort
+
+    def _options(
+        self, tools: list[dict] | None, response_format: dict | None, model: str, transport: str, cache_key: str,
+        output_limit: int,
+    ) -> dict[str, Any]:
+        """What the Chat and Responses calls take besides the messages, before each names it its own way."""
+        options = {
+            "tools": tools or openai.omit,
+            "response_format": response_format or self.response_format or openai.omit,
+            "_reasoning": self._effort(model, transport),
+            "_output_limit": output_limit or self.max_output_tokens,
+        }
+        if transport == "responses" and cache_key and self._openai_host():
+            options["_cache_key"] = cache_key
+        return options
+
+    def _described(
+        self, response_format: dict | None, model: str, transport: str, cache_breakpoints: tuple[int, ...] | None,
+        cache_key: str, output_limit: int, *, images: bool,
+    ) -> dict[str, Any]:
+        if transport == "messages":
+            params = self._messages_params(
+                [], None, response_format or self.response_format, model, cache_breakpoints,
+                output_limit=output_limit, effort=self._effort(model, transport),
+            )
+        else:
+            options = self._options(None, response_format, model, transport, cache_key, output_limit)
+            params = (self._responses_params if transport == "responses" else self._chat_params)(options, model)
+        # Headers are not part of what the model gets.
+        left_out = {"messages", "system", "tools", "extra_headers"}
+        return {
+            "transport": transport, "images": images, "cache_breakpoints": cache_breakpoints,
+            "params": {
+                key: value for key, value in params.items() if key not in left_out and value is not openai.omit
+            },
+        }
 
     def _retried(
         self, attempts: int, attempt: Callable[[], Iterator[LLMEvent]], first_sign: float | None = None,
@@ -513,8 +568,17 @@ class LLMClient(ILLMProvider):
         effort: str | None = None,
     ) -> Iterator[LLMEvent]:
         """Anthropic Messages API: prompt caching and thinking-block replay."""
-        client = self._messages_client()
-        params = client.request_params(
+        params = self._messages_params(
+            messages, tools, response_format, model, cache_breakpoints, output_limit=output_limit, effort=effort,
+        )
+        for event in self._messages_client().call(self.messages_adapter, params, stream=self.stream):
+            yield self._priced(event, model) if isinstance(event, UsageEvent) else event
+
+    def _messages_params(
+        self, messages: list[dict[str, Any]], tools: list[dict] | None, response_format: dict | None, model: str,
+        cache_breakpoints: tuple[int, ...] | None, *, output_limit: int, effort: str | None,
+    ) -> dict[str, Any]:
+        params = self._messages_client().request_params(
             self.messages_adapter, messages, model=model, tools=tools,
             response_format=response_format, cache_breakpoints=cache_breakpoints,
             stream=self.stream,
@@ -523,8 +587,7 @@ class LLMClient(ILLMProvider):
             params["max_tokens"] = output_limit or self.max_output_tokens
         if effort:
             params["output_config"] = {**params.get("output_config", {}), "effort": effort}
-        for event in client.call(self.messages_adapter, params, stream=self.stream):
-            yield self._priced(event, model) if isinstance(event, UsageEvent) else event
+        return params
 
     def _priced(self, event: UsageEvent, model: str) -> UsageEvent:
         """Attach the request's list-price cost; None when the model has no known price.
@@ -573,15 +636,7 @@ class LLMClient(ILLMProvider):
         首个事件之前的失败才重试，已经显示了一部分的回复交给 Agent 循环决定。
         """
 
-        output = self._request_limits(options, "max_completion_tokens")
-        client = self.client
-        resp = client.chat.completions.create(
-            messages=messages,
-            model=model,
-            stream=True,
-            stream_options={"include_usage": True},
-            **output,
-        )
+        resp = self.client.chat.completions.create(messages=messages, **self._chat_params(options, model))
 
         try:
             yield from self._consume_chat_stream(resp)
@@ -630,14 +685,7 @@ class LLMClient(ILLMProvider):
         model: str,
     ) -> Iterator[LLMEvent]:
         """非流式路径：一次性拿到完整响应，直接产出一个 ContentDone。"""
-        output = self._request_limits(options, "max_completion_tokens")
-        client = self.client
-        resp = client.chat.completions.create(
-            messages=messages,
-            model=model,
-            stream=False,
-            **output,
-        )
+        resp = self.client.chat.completions.create(messages=messages, **self._chat_params(options, model))
 
         message = resp.choices[0].message
         content = message.content or message.refusal or ""
@@ -677,6 +725,16 @@ class LLMClient(ILLMProvider):
             payload[name] = maximum
         return payload
 
+    def _chat_params(self, options: dict, model: str) -> dict[str, Any]:
+        """A Chat request without its messages."""
+        usage = {"stream_options": {"include_usage": True}} if self.stream else {}
+        return {"model": model, "stream": self.stream, **usage, **self._request_limits(options, "max_completion_tokens")}
+
+    def _responses_params(self, options: dict, model: str) -> dict[str, Any]:
+        """A Responses request without its input."""
+        limited = self._request_limits(options, "max_output_tokens")
+        return {"model": model, "stream": self.stream, **self._responses_options(limited)}
+
     def _responses_options(self, options: dict) -> dict[str, Any]:
         result: dict[str, Any] = {
             "tools": self._responses_tools(options["tools"]),
@@ -694,11 +752,8 @@ class LLMClient(ILLMProvider):
     def _call_responses_once(
         self, messages: list[dict[str, Any]], options: dict, model: str
     ) -> Iterator[LLMEvent]:
-        limited = self._request_limits(options, "max_output_tokens")
-        client = self.client
-        response = client.responses.create(
-            model=model, input=self._responses_input(messages), stream=False,
-            **self._responses_options(limited),
+        response = self.client.responses.create(
+            input=self._responses_input(messages), **self._responses_params(options, model),
         )
         if getattr(response, "usage", None):
             yield UsageEvent(response.usage)
@@ -707,11 +762,8 @@ class LLMClient(ILLMProvider):
     def _call_responses_stream(
         self, messages: list[dict[str, Any]], options: dict, model: str
     ) -> Iterator[LLMEvent]:
-        limited = self._request_limits(options, "max_output_tokens")
-        client = self.client
-        response = client.responses.create(
-            model=model, input=self._responses_input(messages), stream=True,
-            **self._responses_options(limited),
+        response = self.client.responses.create(
+            input=self._responses_input(messages), **self._responses_params(options, model),
         )
         try:
             yield from self._consume_responses_stream(response)

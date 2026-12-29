@@ -431,8 +431,12 @@ export type ContextItem = {
   /** Detail view only: position in the request, the full content, its category. */
   seq?: number;
   content?: string;
-  truncated?: boolean;
   category?: string;
+  /** Detail view only: the fields sent around the content, such as its role. */
+  frame?: string;
+  /** Kept by Wright, but not sent to the current provider. */
+  unsent?: boolean;
+  pictures?: Array<{ attachment?: string; artifact?: string; text?: string }>;
 };
 
 /** Tokens one turn adds, split by kind. */
@@ -457,8 +461,10 @@ export type ContextRequest = {
   turns?: ContextTurn[];
   /** Set for a session that does not run: put together from its last request, or from the conversation alone. */
   saved?: "request" | "conversation";
-  /** Only when asked for: the messages and tools as they go on the wire. */
-  request?: { messages: unknown[]; tools: unknown[] };
+  /** Everything sent besides the messages and tools, such as the model and its effort. */
+  params?: Record<string, unknown>;
+  /** Only when asked for: the whole request as it goes out, with pictures named. */
+  request?: Record<string, unknown>;
 };
 
 /** A model request kept in the session's request log, and what came back. */

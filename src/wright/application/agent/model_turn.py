@@ -35,6 +35,7 @@ from ...utils.token_counter import estimate_message_tokens
 from ..memory import MemoryManager
 from ..memory.turn_snapshot import turn_pauses_memory
 from ..session_runtime.events import SessionEvents
+from ..workspace.sent_request import SentRequest
 from .compaction import CompactionBrake, CompactionError, append_summary, summarize
 from .context import (
     ContextBudgetExceeded,
@@ -103,6 +104,8 @@ class ModelTurnRunner:
         self._partial_content: list[str] = []
         self._partial_reasoning: list[str] = []
         self.request_log = request_log
+        # What the client said about the last request when it sent it.
+        self._sent: dict = {}
         # Share of the context limit past which the conversation is summarized; None never.
         self.summary_at = summary_at
         self._brake = CompactionBrake()
@@ -191,6 +194,7 @@ class ModelTurnRunner:
             ),
         })
         started = time.monotonic()
+        self._sent = {}
         request_id = self._log_request(view)
         # While the request is out, the Context details show this request, not a rebuilt next one.
         self._in_flight_view = view
@@ -200,7 +204,7 @@ class ModelTurnRunner:
             self._in_flight_view = None
         if request_id:
             response = replace(response, request_id=request_id)
-            self._log_response(request_id, response, usage_record, started)
+            self._log_response(request_id, response, usage_record, started, self._sent)
         response = unwrap_calls(response, self._tool_names)
         self.last_request = LastRequest(view.shown_calls, self._result_room(view, len(response.tool_calls)))
         point = history_entry(breakdown, usage_record.prompt_tokens if usage_record else None)
@@ -384,6 +388,7 @@ class ModelTurnRunner:
             return self.request_log.record({
                 "model": model_config.get("model") or str(getattr(self.llm, "model", "")),
                 "transport": model_config.get("transport") or "",
+                "sent": self._describe(view),
                 "context_limit": self.context_limit,
                 "watermark": self.compactor.context_watermark,
                 # A subagent's requests keep their own baseline in the shared log.
@@ -400,7 +405,12 @@ class ModelTurnRunner:
             logger.warning("request_log record failed: %s", exc, exc_info=not isinstance(exc, OSError))
             return ""
 
-    def _log_response(self, request_id: str, response: ContentDone, usage: UsageRecord | None, started: float) -> None:
+    def _note_sent(self, sent: dict) -> None:
+        self._sent = sent
+
+    def _log_response(
+        self, request_id: str, response: ContentDone, usage: UsageRecord | None, started: float, sent: dict,
+    ) -> None:
         try:
             self.request_log.finish(request_id, {
                 "content": response.content,
@@ -409,6 +419,7 @@ class ModelTurnRunner:
                 "finish_reason": response.finish_reason,
                 "duration_ms": round((time.monotonic() - started) * 1_000),
                 "usage": vars(usage) if usage is not None else None,
+                "sent": sent,
             })
         except Exception:
             logger.warning("request_log finish failed", exc_info=True)
@@ -425,7 +436,7 @@ class ModelTurnRunner:
         view, preview = self._context_view()
         return classify_context(
             view, preview=preview, watermark=self.compactor.context_watermark,
-            limit=self.context_limit, detail=detail,
+            limit=self.context_limit, detail=detail, sent=SentRequest(self._describe(view)) if detail else None,
         )
 
     def request_context(self) -> dict:
@@ -433,11 +444,26 @@ class ModelTurnRunner:
         from ..workspace.context_usage import classify_context
 
         view, preview = self._context_view()
+        sent = SentRequest(self._describe(view))
         report = classify_context(
             view, preview=preview, watermark=self.compactor.context_watermark,
-            limit=self.context_limit, detail=True,
+            limit=self.context_limit, detail=True, sent=sent,
         )
-        return {"report": report, "messages": list(view.messages), "tools": list(view.tools)}
+        return {"report": report, "messages": list(view.messages), "tools": list(view.tools), "sent": sent}
+
+    def _describe(self, view) -> dict:
+        """How the model client sends ``view``: its transport and parameters. Empty when it does not say."""
+        describe = getattr(self.llm, "describe_request", None)
+        if not callable(describe):
+            return {}
+        try:
+            return describe(self._request_of(view, view.messages))
+        except Exception:
+            logger.warning("the model request could not be described", exc_info=True)
+            return {}
+
+    def _request_of(self, view, messages: Sequence[dict]) -> ModelRequest:
+        return self.model_request(messages, view, breakpoints=getattr(view, "cache_breakpoints", None))
 
     def recorded_request(self, request_id: str) -> dict | None:
         """A logged request whole, laid out like ``request_context``, plus its reply."""
@@ -620,7 +646,9 @@ class ModelTurnRunner:
         quiet_since: float | None = None
         silence_noticed = False
         try:
-            request = self.model_request(wire_messages, view, breakpoints=getattr(view, "cache_breakpoints", None))
+            request = self._request_of(view, wire_messages)
+            # Another client may answer in the end, or the pictures may be left out.
+            request.metadata["on_sent"] = self._note_sent
             stream = self.llm(request, tools=self.tool_schemas)
             for event in stream:
                 # A complete response that already arrived is kept: the normal
