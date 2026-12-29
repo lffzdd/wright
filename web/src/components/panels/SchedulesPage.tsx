@@ -98,7 +98,7 @@ export function SchedulesPage({ projectId, works, openSession, onChanged }: {
   };
   const openRun = async (id: string) => {
     if (!projectId) return;
-    try { await openSession((await api.openRun(projectId, id)).session_id); }
+    try { await openSession(id); }
     catch (error) { setNotice(noteOf(error)); }
   };
   return <CapabilityPage id="schedule-title" title={tr("web.panel.schedules")}

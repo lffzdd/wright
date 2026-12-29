@@ -3,7 +3,7 @@ import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { Work } from "../../types";
 import { isGoing, RunList, type ScheduleRun } from "../panels/RunList";
-import { ScheduleForm, workOfSchedule } from "../panels/ScheduleForm";
+import { ScheduleForm, workOfSchedule, type ScheduleStart } from "../panels/ScheduleForm";
 import { describeTrigger, type Trigger } from "../panels/trigger";
 import { confirmDialog } from "../ui/dialogs";
 import { Icon } from "../ui/Icon";
@@ -15,9 +15,9 @@ type Row = Record<string, unknown>;
 const POLL_MS = 2_000;
 
 /** When a work begins by itself in this project. */
-export function WorkSchedules({ work, projectId, adding = false, openSession, onError }: {
+export function WorkSchedules({ work, projectId, adding, openSession, onError }: {
   /** Begins with the form for a new one, in view. */
-  adding?: boolean;
+  adding?: ScheduleStart;
   work: Work; projectId: string | null; openSession: (sessionId: string) => Promise<void>;
   onError: (error: unknown) => void;
 }) {
@@ -26,7 +26,8 @@ export function WorkSchedules({ work, projectId, adding = false, openSession, on
   /** The one in the form; null for a new one. */
   const [form, setForm] = useState<Row | null | undefined>(adding ? null : undefined);
   const section = useRef<HTMLElement>(null);
-  useEffect(() => { if (adding) section.current?.scrollIntoView?.({ block: "center" }); }, [adding]);
+  const asked = Boolean(adding);
+  useEffect(() => { if (asked) section.current?.scrollIntoView?.({ block: "center" }); }, [asked]);
   const load = useCallback(async () => {
     const all = projectId ? await api.projectSchedules(projectId) : [];
     setRows((Array.isArray(all) ? all : []).filter((row) => workOfSchedule(row) === work.id));
@@ -42,9 +43,7 @@ export function WorkSchedules({ work, projectId, adding = false, openSession, on
     setForm(undefined);
     await act(row, "delete", { confirm: true }).then(load).catch(onError);
   };
-  const openRun = (id: string) => {
-    api.openRun(projectId, id).then((run) => openSession(run.session_id)).catch(onError);
-  };
+  const openRun = (id: string) => { openSession(id).catch(onError); };
   const menu = (row: Row): MenuEntry[] => {
     const id = String(row.id);
     const shown = history?.id === id;
@@ -73,7 +72,7 @@ export function WorkSchedules({ work, projectId, adding = false, openSession, on
     {form === undefined
       ? <button type="button" className="text-button work-add" onClick={() => setForm(null)}>
         <Icon name="plus" size={13} />{tr("web.work.schedule_add")}</button>
-      : <ScheduleForm key={String(form?.id ?? "new")} projectId={projectId} row={form ?? undefined}
+      : <ScheduleForm key={String(form?.id ?? "new")} projectId={projectId} row={form ?? undefined} start={adding}
         work={work.id} onSaved={async () => { await load(); setForm(undefined); }}
         onClose={() => setForm(undefined)} onError={onError} />}
   </section>;

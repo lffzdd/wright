@@ -6,6 +6,7 @@ import { useT } from "../../i18n";
 import type { Work } from "../../types";
 import { MenuButton } from "../ui/Menu";
 import { WorkIcon } from "./WorkIcon";
+import { RunRow } from "./RunRow";
 import { hasNews, WorkNews } from "./WorkNews";
 
 /** So many are listed; the rest wait behind a line, so that they do not push the conversations away. */
@@ -37,7 +38,8 @@ export function WorksNav({ works, current, runs, onStart, onEdit, onNew, onImpor
 }) {
   const tr = useT();
   const [all, setAll] = useState(false);
-  const listed = all ? works : shortList(works, current, recentWorks(), (id) => hasNews(runs, id));
+  const onScreen = (id: string) => Boolean(runs.onScreen?.onlySeen && runs.onScreen.work === id);
+  const listed = all ? works : shortList(works, current, recentWorks(), (id) => hasNews(runs, id) || onScreen(id));
   const picker = useRef<HTMLInputElement>(null);
   return <section className="sb-section works-nav" aria-label={tr("web.works")}>
     <div className="sb-group works-head"><span>{tr("web.works")}</span>
@@ -62,6 +64,7 @@ export function WorksNav({ works, current, runs, onStart, onEdit, onNew, onImpor
         aria-label={tr("web.work.edit_named", { name: work.name })} data-tip={tr("web.work.edit")}>
         <SlidersHorizontal size={13} /></button>}
     </div>
+    <RunRow work={work.id} onScreen={runs.onScreen} />
     <WorkNews work={work} runs={runs} onStart={() => onStart(work.id)} /></Fragment>)}
     {works.length > SHOWN && <button type="button" className="work-more" aria-expanded={all} onClick={() => setAll(!all)}>
       <CaretRight size={12} aria-hidden="true" />

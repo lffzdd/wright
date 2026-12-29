@@ -18,7 +18,7 @@ from ...application.composition.memory_assembly import assemble_memory_service
 from ...application.composition.run_refusals import allow_refused, refusals_of_run
 from ...application.composition.settings import open_in_editor, skill_switches
 from ...application.composition.stores import open_autonomy_store, skill_store
-from ...application.composition.work_recent import recent_of_works, see_run
+from ...application.composition.work_recent import recent_of_works, runs_beside, see_run
 from ...application.permission.defaults import PermissionDefaultsError
 from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session_runtime.errors import SessionServiceError
@@ -440,6 +440,15 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         except ScheduleApiError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @router.get("/workspaces/{registered_id}/runs/{run_id}")
+    def scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
+        """The schedule of a run, with its other runs."""
+        require(request)
+        try:
+            return runs_beside(resolve_project_root(manager, registered_id), run_id)
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
     @router.post("/workspaces/{registered_id}/runs/{run_id}/seen")
     def see_scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
         """Someone knows how it went, so it is not pointed out any more."""
@@ -470,16 +479,6 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except PermissionDefaultsError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    @router.post("/workspaces/{registered_id}/runs/{run_id}/open")
-    def open_scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
-        """Make a finished run a session, so that it can be read and continued."""
-        require(request)
-        see_scheduled_run(registered_id, run_id, request)
-        try:
-            return {"session_id": manager.open_run(registered_id, run_id)}
-        except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.post("/workspaces/{registered_id}/schedules/{schedule_id}/{action}")
     def project_schedule_action(

@@ -73,6 +73,8 @@ export type WorkDraft = {
   reasons: Array<{ id: string; why: string; ready: boolean }>;
   /** When it is to start by itself, in the user's words. */
   when: string;
+  /** The same for a schedule; empty when it cannot be said like that. */
+  cron: string;
   /** What only the user can say. */
   questions: string[];
 };
@@ -1257,6 +1259,12 @@ export type RunNews = {
 
 /** What a scheduled run was not allowed to do.
  * `why` says what keeps it from being allowed here; empty when it can be. */
+/** The schedule of a run and how its runs went, the newest first. */
+export type RunsBeside = {
+  schedule: string; name: string; work: string;
+  runs: { id: string; status: string; at: number; openable: boolean; refused: number }[];
+};
+
 export type RunRefusal = {
   id: string;
   kind: "site" | "read" | "write" | "path" | "program" | "commands" | "command" | "publish" | "tool" | "call";

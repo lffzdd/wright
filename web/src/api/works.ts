@@ -1,4 +1,4 @@
-import type { RunRefusals, SharedWork, Work, WorkChecks, WorkDraft, WorkPatch, WorksRecent } from "../types";
+import type { RunRefusals, RunsBeside, SharedWork, Work, WorkChecks, WorkDraft, WorkPatch, WorksRecent } from "../types";
 import { json } from "./request";
 
 /** The test questions of a work, or one thing to do with them. Each answers with how they are then. */
@@ -12,6 +12,8 @@ export const worksApi = {
   /** What each did last in a project, besides its conversations, and its tokens of this month. */
   worksRecent: (projectId: string) => json<WorksRecent>(`/api/v1/workspaces/${encodeURIComponent(projectId)}/works/recent`),
   /** Someone knows how it went, so it is not pointed out any more. */
+  scheduledRun: (projectId: string, runId: string) => json<RunsBeside>(
+    `/api/v1/workspaces/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}`),
   seeRun: (projectId: string, runId: string) => json<{ seen: boolean }>(
     `/api/v1/workspaces/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/seen`, { method: "POST" },
   ),

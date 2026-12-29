@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { api } from "../api";
 import { useT } from "../i18n";
-import type { RunNews, WorksRecent } from "../types";
+import { useRunOnScreen } from "./useRunOnScreen";
+import type { RunNews, SessionSummary, WorksRecent } from "../types";
 
 const POLL_MS = 10_000;
 
@@ -12,9 +13,11 @@ export function useScheduledRuns(
   /** Empty until it is known. */
   projectId: string,
   notify: boolean,
+  /** What is on screen, and what the sidebar lists; false while a page covers it. */
+  list: { selected: string | null; sessions: SessionSummary[] } | false,
   openSession: (sessionId: string) => Promise<void>,
   /** Opens the workbench, where the schedule of a run that left nothing to read is. */
-  onEdit: ((work: string) => void) | undefined,
+  { onEdit }: { onEdit?: (work: string) => void },
   onError: (error: unknown) => void,
 ) {
   const tr = useT();
@@ -46,10 +49,13 @@ export function useScheduledRuns(
     // One that still goes on is not over with a look at it.
     if (schedules.some(({ news }) => news?.run_id === run.run_id)) see(run.run_id);
     try {
-      if (run.openable) await openSession((await api.openRun(projectId, run.run_id)).session_id);
+      if (run.openable) await openSession(run.run_id);
       else onEdit?.(work);
     } catch (error) { onError(error); }
   };
+
+  const listed = list && list.sessions.some((session) => session.session_id === list.selected);
+  const onScreen = useRunOnScreen(projectId, list ? list.selected : null, listed, schedules, see);
 
   // What was there when the page opened is in the sidebar already.
   const told = useRef<{ projectId: string; runs: Set<string> } | null>(null);
@@ -71,7 +77,7 @@ export function useScheduledRuns(
   });
   useEffect(() => { if (shown) tell(shown); }, [shown]);
 
-  return { schedules, tokens: answer?.tokens ?? {}, see, open };
+  return { schedules, tokens: answer?.tokens ?? {}, see, open, onScreen };
 }
 
 export type ScheduledRuns = ReturnType<typeof useScheduledRuns>;

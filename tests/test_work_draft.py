@@ -7,7 +7,7 @@ import json
 import pytest
 
 from tests.test_blocks import project  # noqa: F401
-from wright.application.composition.work_draft import _WORTH, draft_work
+from wright.application.composition.work_draft import _WORTH, draft_work, read_draft
 from wright.application.composition.works import WorkSettings
 from wright.domain.model.blocks import BLOCK_IDS
 from wright.domain.model.llm.events import ContentDone
@@ -20,7 +20,7 @@ ANSWER = {
         {"id": "permissions", "why": "to do all"}, {"id": "background", "why": "x"}, {"id": "schedule", "why": "every Monday"}, "web",
     ],
     "starters": [{"title": "Answer", "prompt": "Answer this letter."}, {"title": "", "prompt": "x"}],
-    "when": "every Monday", "questions": ["Which tone?", 3],
+    "when": "every Monday", "cron": "0 9 * * 1", "questions": ["Which tone?", 3],
 }
 
 
@@ -43,7 +43,7 @@ def test_a_draft_has_only_blocks_that_work_and_says_why(project):  # noqa: F811
     # The image model is not chosen, so that block waits; the others are unknown, do nothing alone or are not needed.
     assert draft["work"]["blocks"] == ["read"]
     assert [(item["id"], item["ready"]) for item in draft["reasons"]] == [("read", True), ("images", False)]
-    assert draft["when"] == "every Monday" and draft["questions"] == ["Which tone?"]
+    assert (draft["when"], draft["cron"]) == ("every Monday", "0 9 * * 1") and draft["questions"] == ["Which tone?"]
     assert len(draft["work"]["starters"]) == 1
     # The ready-made ones have blue, green, orange and violet, so blue comes round again.
     assert draft["work"]["color"] == "blue"
@@ -70,3 +70,8 @@ def test_what_goes_wrong_is_said(project):  # noqa: F811
 
 def test_every_block_is_explained_to_the_model():
     assert set(_WORTH) == set(BLOCK_IDS)
+
+
+def test_a_time_that_is_no_cron_expression_is_left_out():
+    for answer in ({**ANSWER, "cron": "every Monday"}, {**ANSWER, "when": ""}):
+        assert read_draft(answer, set())["cron"] == ""

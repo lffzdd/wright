@@ -187,7 +187,6 @@ it("runs a schedule of the work at once and shows how it went", async () => {
   ]);
   const act = vi.spyOn(api, "scheduleAction").mockResolvedValue({});
   vi.spyOn(api, "scheduleRuns").mockResolvedValue([{ id: "r", status: "completed", result: "**All** good", openable: true }]);
-  vi.spyOn(api, "openRun").mockResolvedValue({ session_id: "s" } as Awaited<ReturnType<typeof api.openRun>>);
   const open = vi.fn(async () => undefined);
   render(<WorkSchedules work={review} projectId="p" openSession={open} onError={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: "More for Friday" }));
@@ -195,5 +194,5 @@ it("runs a schedule of the work at once and shows how it went", async () => {
   expect((await screen.findByText("All")).tagName).toBe("STRONG");
   expect(act).toHaveBeenCalledWith("p", "a", "run", undefined);
   fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
-  await waitFor(() => expect(open).toHaveBeenCalledWith("s"));
+  await waitFor(() => expect(open).toHaveBeenCalledWith("r"));
 });

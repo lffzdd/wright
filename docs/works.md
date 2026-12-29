@@ -8,7 +8,7 @@ A work is an agent put together from blocks, with a name, that you can use again
 
 Click the plus beside **Works** in the sidebar and choose **Put together a new one**. This opens the workbench: build on the left, try it on the right. Changes count from the next message. The conversation you try it in is not kept.
 
-If you do not know where to begin, say in **Instructions** what it should do and click **Put it together**. The model of new conversations gives it a name, writes the instructions and chooses the few blocks it needs, each with the reason. A block that is not set up yet is not added, and you get a button to set it up. You can change everything afterwards, and your changes are not touched again. **Say it differently** goes back to your sentence. The button is there as long as the work has no blocks.
+If you do not know where to begin, say in **Instructions** what it should do and click **Put it together**. The model of new conversations gives it a name, writes the instructions and chooses the few blocks it needs, each with the reason. A block that is not set up yet is not added, and you get a button to set it up. You can change everything afterwards, and your changes are not touched again. If your sentence names a time, **Add a time** opens a schedule that is already filled in. **Say it differently** goes back to your sentence. The button is there as long as the work has no blocks.
 
 - **Instructions**: who it is and how it works, in your own words.
 - **Model**: without a choice, it uses the model of new conversations.
@@ -49,6 +49,10 @@ The number at the top right is what the work used this month in all projects. **
 A scheduled run that failed, or was not allowed to do something, is named under its work in the sidebar. Click it to open the run, or the cross to put it away. The name of the work beside the title of that conversation leads to the workbench. When the same schedule goes wrong again you are not told a second time, until it has gone well in between. A run that went well only leaves a dot on its work, which is gone once you open the work.
 
 With **Settings > Browser notifications** on, a notification comes too when a schedule begins to go wrong while the page is open.
+
+### Look back at earlier runs
+
+Beside the title of an open run is its time. The arrows go to the run before and after it, and a click on the time lists them all. Reading a run adds nothing to your conversations: it stands under its work only while you read it. Once you write to it, rename it or open a side chat, it is a conversation like any other. The latest 200 runs of a project are kept; the ones you continued stay.
 
 ### Allow what it was refused
 

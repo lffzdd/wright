@@ -190,7 +190,6 @@ describe("workspace panels", () => {
   it("opens what a finished run did as a conversation", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
       ok: true, statusText: "OK", json: async () => {
-        if (String(url).endsWith("/runs/r1/open")) return { session_id: "r1" };
         if (String(url).endsWith("/runs")) return [{ id: "r1", status: "completed", openable: true }, { id: "r0", status: "completed", openable: false }];
         return [{ id: "j1", name: "Review", prompt: "Look", status: "active", trigger: { type: "interval", every_seconds: 7200 } }];
       },

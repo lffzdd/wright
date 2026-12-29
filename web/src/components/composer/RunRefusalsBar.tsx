@@ -1,6 +1,7 @@
 import { Check, ShieldWarning, X } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useRunRefusals } from "../../app/useRunRefusals";
+import { isRun } from "../../app/useRunOnScreen";
 import type { ScheduledRuns } from "../../app/useScheduledRuns";
 import { useT } from "../../i18n";
 import type { RunRefusal } from "../../types";
@@ -43,6 +44,6 @@ function Bar({ runId, projectId, runs, onError }: Props) {
 
 /** Above the composer in the conversation of a scheduled run, where nobody was there to ask. */
 export function RunRefusalsBar(props: Props) {
-  if (!props.projectId || !props.runId.startsWith("run_")) return null;
+  if (!props.projectId || !isRun(props.runId)) return null;
   return <Bar key={props.runId} {...props} />;
 }

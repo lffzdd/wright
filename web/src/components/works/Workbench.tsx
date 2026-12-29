@@ -7,10 +7,12 @@ import { useT } from "../../i18n";
 import type { Work, WorkPatch } from "../../types";
 import { buildComposerModelMenu, modelTriggerLeading } from "../composer/buildModelMenu";
 import { BlocksSection } from "../panels/settings/blocks/BlocksSection";
+import type { ScheduleStart } from "../panels/ScheduleForm";
 import { useBlocks } from "../panels/settings/blocks/useBlocks";
 import type { SectionId } from "../panels/settings/entries";
 import type { Run } from "../panels/settings/useRuntimeSettings";
 import type { SideSettings } from "../side/sideContext";
+import { readClock } from "../panels/trigger";
 import { confirmDialog } from "../ui/dialogs";
 import { Icon } from "../ui/Icon";
 import { MenuButton, type MenuEntry } from "../ui/Menu";
@@ -33,6 +35,12 @@ export type WorkbenchHost = {
   openSession: (sessionId: string) => Promise<void>;
   onError: (error: unknown) => void;
 };
+
+/** The first schedule of a work that a model put together, as far as its draft says. */
+const firstTime = (work: Work, cron = ""): ScheduleStart => ({
+  name: work.name, prompt: work.starters[0]?.prompt ?? "",
+  trigger: { type: "cron", cron: readClock(cron) ? cron : "0 9 * * *" },
+});
 
 /** Where a work is put together: what it is made of on the left, a conversation with it on the right. */
 export function Workbench({
@@ -85,8 +93,9 @@ export function Workbench({
           <BlocksSection blocks={blocks} openSection={openSection} head={head} looseOnly />
         </WorkBricksContext>
         {own && <StartersEditor key={`${work.id}-${Boolean(works.drafts.of(work.id))}`} work={work} save={save} />}
-        {own && <WorkSchedules key={`${work.id}-${timing.times}`} work={work} adding={timing.id === work.id} projectId={settings.projectId}
-          openSession={openSession} onError={onError} />}
+        {own && <WorkSchedules key={`${work.id}-${timing.times}`} work={work}
+          adding={timing.id === work.id ? firstTime(work, works.drafts.of(work.id)?.draft.cron) : undefined}
+          projectId={settings.projectId} openSession={openSession} onError={onError} />}
       </div>
       <TryPane work={work} drafts={drafts} settings={settings} model={work.model || defaultModel} />
     </div>

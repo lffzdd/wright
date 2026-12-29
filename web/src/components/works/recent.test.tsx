@@ -1,3 +1,5 @@
+import { RunSwitch } from "./RunSwitch";
+import { noRuns } from "./testRuns";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
@@ -48,13 +50,12 @@ describe("what a work did last", () => {
     const answer = { tokens: { review: 1_500 }, schedules: [
       schedule("weekly", { refused: 2 }), schedule("lost", { status: "failed", error: "work unavailable", openable: false }),
     ] };
-    const { openSession, onEdit, openRun } = show(answer, "front");
+    const { openSession, onEdit } = show(answer, "front");
     expect(await screen.findByText("1.5K tokens this month")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /talk/ }));
     expect(openSession).toHaveBeenLastCalledWith("talk");
     fireEvent.click(screen.getByRole("button", { name: /weekly.*2 refused/ }));
-    await waitFor(() => expect(openSession).toHaveBeenLastCalledWith("s"));
-    expect(openRun).toHaveBeenCalledExactlyOnceWith("p", "weekly-run");
+    await waitFor(() => expect(openSession).toHaveBeenLastCalledWith("weekly-run"));
     fireEvent.click(screen.getByRole("button", { name: /lost.*work unavailable/ }));
     expect(onEdit).toHaveBeenCalledExactlyOnceWith("review");
   });
@@ -64,11 +65,10 @@ const review = { id: "review", name: "Review", icon: "review", color: "blue", st
 const talks = [session("talk")];
 
 /** The sidebar or the front page of a work, with what the server answers; `ask` lets the next poll come. */
-function show(answer: WorksRecent, where: "nav" | "front", notify = false) {
+function show(answer: WorksRecent, where: "nav" | "front", notify = false, list: Parameters<typeof useScheduledRuns>[2] = false) {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const ask = vi.spyOn(api, "worksRecent").mockResolvedValue(answer);
   const seeRun = vi.spyOn(api, "seeRun").mockResolvedValue({ seen: true });
-  const openRun = vi.spyOn(api, "openRun").mockResolvedValue({ session_id: "s" });
   const openSession = vi.fn(async () => undefined);
   const onEdit = vi.fn();
   const onError = vi.fn();
@@ -77,35 +77,65 @@ function show(answer: WorksRecent, where: "nav" | "front", notify = false) {
     return <WorkRecent {...useWorkRecent(review, "p", source)} work={review} source={source} onError={onError} />;
   }
   function App() {
-    const runs = useScheduledRuns("p", notify, openSession, onEdit, onError);
-    return where === "nav" ? <WorksNav works={[review]} current="" runs={runs} onStart={vi.fn()} /> : <Front runs={runs} />;
+    const runs = useScheduledRuns("p", notify, list, openSession, { onEdit }, onError);
+    return where === "nav" ? <>
+      <WorksNav works={[review]} current="" runs={runs} onStart={vi.fn()} /><RunSwitch runs={runs} /></> : <Front runs={runs} />;
   }
   render(<App />);
   const next = async (later: WorksRecent) => {
     ask.mockResolvedValue(later);
     await act(() => vi.advanceTimersByTimeAsync(10_000));
   };
-  return { seeRun, openRun, openSession, onEdit, next };
+  return { seeRun, openSession, onEdit, next };
 }
 const told = (...found: Array<RunNews | null>): WorksRecent => ({
   tokens: {}, schedules: found.map((item, at) => ({ ...schedule(`job${at}`), news: item })),
 });
 
+describe("a scheduled run on screen", () => {
+  const beside = {
+    schedule: "job0", name: "Weekly", work: "review",
+    runs: ["run_3", "run_2", "run_1"].map((id, at) => (
+      { id, status: "completed", at: 1_000 - at, openable: true, refused: at === 1 ? 1 : 0 }
+    )),
+  };
+
+  it("stands under its work only while it is read, and leads to the runs before and after it", async () => {
+    vi.spyOn(api, "scheduledRun").mockResolvedValue(beside);
+    const { seeRun, openSession } = show(told(null), "nav", false, { selected: "run_2", sessions: [] });
+    expect((await screen.findByText("Weekly")).closest("[aria-current=page]")).toBeTruthy();
+    expect(seeRun).toHaveBeenCalledWith("p", "run_2");
+    fireEvent.click(screen.getByRole("button", { name: "Earlier run" }));
+    expect(openSession).toHaveBeenLastCalledWith("run_1");
+    fireEvent.click(screen.getByRole("button", { name: "Runs of Weekly" }));
+    expect(screen.getByRole("menuitemradio", { name: /Refused/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getAllByRole("menuitemradio")[0]);
+    expect(openSession).toHaveBeenLastCalledWith("run_3");
+  });
+
+  it("is a conversation in the list once it was continued", async () => {
+    vi.spyOn(api, "scheduledRun").mockResolvedValue(beside);
+    show(told(null), "nav", false, { selected: "run_3", sessions: [session("run_3")] });
+    expect(await screen.findByRole("button", { name: "Runs of Weekly" })).toBeTruthy();
+    expect(screen.queryByText("Weekly")).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Later run" }).disabled).toBe(true);
+  });
+});
+
 describe("what a work did by itself", () => {
   it("names a schedule that went wrong under its work, and opens the run at once", async () => {
-    const { seeRun, openRun, openSession } = show(told(news("failed", { error: "no connection", count: 3 })), "nav");
+    const { seeRun, openSession } = show(told(news("failed", { error: "no connection", count: 3 })), "nav");
     fireEvent.click(await screen.findByRole("button", { name: /job0.*Failed ×3/ }));
-    await waitFor(() => expect(openSession).toHaveBeenCalledWith("s"));
-    expect(openRun).toHaveBeenCalledWith("p", "failed-run");
+    await waitFor(() => expect(openSession).toHaveBeenCalledWith("failed-run"));
     expect(seeRun).toHaveBeenCalledWith("p", "failed-run");
     expect(screen.queryByText("job0")).toBeNull();
   });
 
   it("is gone with one click without opening it, also before the server knows", async () => {
-    const { seeRun, openRun, next } = show(told(news("refused", { refused: 1 })), "nav");
+    const { seeRun, openSession, next } = show(told(news("refused", { refused: 1 })), "nav");
     fireEvent.click(await screen.findByRole("button", { name: "Got it: job0" }));
     expect(seeRun).toHaveBeenCalledWith("p", "refused-run");
-    expect(openRun).not.toHaveBeenCalled();
+    expect(openSession).not.toHaveBeenCalled();
     await next(told(news("refused", { refused: 1 })));
     expect(screen.queryByText("job0")).toBeNull();
   });
@@ -143,17 +173,17 @@ describe("what a work did by itself", () => {
     const [title, body, notice] = sent.mock.calls[0];
     expect([title, body]).toEqual(["Failed: job2", "no key"]);
     act(() => { (notice as Notice).onclick?.(); });
-    await waitFor(() => expect(openSession).toHaveBeenCalledWith("s"));
+    await waitFor(() => expect(openSession).toHaveBeenCalledWith("new"));
   });
 });
 
 describe("SessionWork", () => {
   it("leads from a conversation to the workbench of its work, and is not there for Wright itself", () => {
     const onEdit = vi.fn();
-    const { container, rerender } = render(<SessionWork work={review} onEdit={onEdit} />);
+    const { container, rerender } = render(<SessionWork work={review} runs={noRuns()} onEdit={onEdit} />);
     fireEvent.click(screen.getByRole("button", { name: "Open Review on the workbench" }));
     expect(onEdit).toHaveBeenCalledWith("review");
-    rerender(<SessionWork work={{ ...review, id: "wright" }} onEdit={onEdit} />);
+    rerender(<SessionWork work={{ ...review, id: "wright" }} runs={noRuns()} onEdit={onEdit} />);
     expect(container.innerHTML).toBe("");
   });
 });

@@ -40,11 +40,21 @@ def test_a_run_that_ended_well_still_says_what_it_was_refused(runs, monkeypatch)
     assert _only(runs.workspace) == ("wright", "completed", True, 1)
     directory = SessionDirectory(runs.workspace, base_args=argparse.Namespace())
     try:
-        directory.open_run(run_id)
+        directory.relabel(run_id, "Kept")
     finally:
         directory.shutdown()
     # Now it is a conversation, where one reads it, and nothing new.
     assert _only(runs.workspace) == ("wright", "completed", True, 0)
+
+
+def test_the_runs_of_a_schedule_stand_beside_each_other(runs, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(work_recent, "open_autonomy_store", lambda _root, _source: _Shared(runs.store))
+    run_id = runs(_Replies(RuntimeError("no connection")))
+    found = work_recent.runs_beside(runs.workspace, run_id)
+    assert (found["name"], found["work"]) == ("daily review", "wright")
+    assert [(run["id"], run["status"], run["openable"]) for run in found["runs"]] == [(run_id, "failed", True)]
+    with pytest.raises(ScheduleApiError):
+        work_recent.runs_beside(runs.workspace, "run_none")
 
 
 def _went(*ends):

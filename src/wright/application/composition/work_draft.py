@@ -13,6 +13,7 @@ from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.model.blocks import BACKGROUND, BLOCK_IDS, COMMANDS, KNOWLEDGE
 from ...domain.model.llm.catalog import ModelRouteError
 from ...domain.model.llm.providers import ProviderConfigError
+from ...domain.model.scheduling.cron import parse_cron
 from ...domain.model.settings import SettingsError
 from ...domain.model.work import (
     MAX_WORK_DESCRIPTION_CHARS,
@@ -87,6 +88,8 @@ user did not give. Do not mention blocks, tools, permissions or the times at whi
 - "starters": 2 or 3 of {{"title": a few words for a button, "prompt": a message the user could really send as it is}}. \
 A prompt must not have gaps to fill in; let the agent ask for what it needs
 - "when": if the user wants it to start by itself, when, in their words; otherwise "". Wright starts it then, so this needs no block
+- "cron": the same as a cron expression of five fields (minute hour day month weekday), with 9:00 where no time of \
+day is said, such as "0 9 * * 5" for Fridays; "" when "when" is empty or no such times
 - "questions": at most {questions} short questions to the user whose answers would change the instructions most. \
 Empty if the wish is clear enough
 
@@ -151,6 +154,11 @@ def read_draft(answer: Mapping[str, Any], unusable: set[str]) -> dict[str, Any]:
     if when:
         # Its times are set on the workbench. The block is for an agent that sets them itself.
         reasons.pop("schedule", None)
+    cron = _line(answer.get("cron"), 100) if when else ""
+    try:
+        parse_cron(cron)
+    except ValueError:
+        cron = ""  # the form then begins with its usual time
     starters = [
         {"title": title, "prompt": prompt} for item in _items(answer.get("starters")) if isinstance(item, Mapping)
         if (title := _line(item.get("title"), 80)) and (prompt := _line(item.get("prompt"), 4_000))
@@ -165,6 +173,7 @@ def read_draft(answer: Mapping[str, Any], unusable: set[str]) -> dict[str, Any]:
         },
         "reasons": [{"id": name, "why": why, "ready": name not in unusable} for name, why in reasons.items()],
         "when": when,
+        "cron": cron,
         "questions": [text for item in _items(answer.get("questions")) if (text := _line(item, 200))][:_MAX_QUESTIONS],
     }
 

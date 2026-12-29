@@ -4,6 +4,7 @@ import { api } from "../../api";
 import { useWorks } from "../../app/useWorks";
 import type { Work, WorkDraft } from "../../types";
 import { DraftNotes } from "./DraftNotes";
+import { WorkSchedules } from "./WorkSchedules";
 import { InstructionsBrick } from "./WorkCard";
 
 const empty: Work = {
@@ -14,7 +15,7 @@ const draft: WorkDraft = {
   work: { name: "Letters", description: "Answers letters", icon: "mail", color: "green", instructions: "You answer letters.",
     blocks: ["read"], starters: [] },
   reasons: [{ id: "read", why: "The rules are in files", ready: true }, { id: "images", why: "For a poster", ready: false }],
-  when: "every Monday", questions: ["Which tone?"],
+  when: "every Monday", cron: "0 9 * * 1", questions: ["Which tone?"],
 };
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
@@ -78,4 +79,15 @@ it("offers a draft only where there is a sentence and nothing to lose", () => {
   expect(onDraft).toHaveBeenCalledWith("Letters");
   rerender(<InstructionsBrick work={empty} save={vi.fn()} drafting={false} />);
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("begins the first schedule with what the draft says", async () => {
+  vi.spyOn(api, "projectSchedules").mockResolvedValue([]);
+  const create = vi.spyOn(api, "createSchedule").mockResolvedValue({});
+  render(<WorkSchedules work={{ ...empty, name: "Letters" }} projectId="p" openSession={vi.fn()} onError={vi.fn()}
+    adding={{ name: "Letters", prompt: "Answer the mail", trigger: { type: "cron", cron: "0 9 * * 1" } }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Create schedule" }));
+  await waitFor(() => expect(create).toHaveBeenCalledWith("p", expect.objectContaining({
+    name: "Letters", prompt: "Answer the mail", trigger: { type: "cron", cron: "0 9 * * 1" }, work: "work-1",
+  })));
 });

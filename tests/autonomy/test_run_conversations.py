@@ -48,7 +48,7 @@ def runs(tmp_path):
     store.close()
 
 
-def test_a_finished_run_opens_as_a_session_of_its_own(runs):
+def test_a_finished_run_can_be_continued_as_a_session_of_its_own(runs):
     runs.session.authorization.set_modes(permission_mode="bypass", interaction_mode="agent")
     run_id = runs(_Replies(
         response(calls=[{"id": "c1", "name": "spawn_agent", "arguments": {"task": "look around"}}]),
@@ -60,8 +60,13 @@ def test_a_finished_run_opens_as_a_session_of_its_own(runs):
     try:
         assert run_id not in {row["session_id"] for row in directory.list_sessions()}
         assert directory.can_open_run(run_id)
-        assert directory.open_run(run_id) == run_id
-        assert directory.open_run(run_id) == run_id  # a second click opens the same one
+        seen = directory.preview(run_id)
+        assert seen["session"]["user_goal"] == "daily review"
+        assert directory.read_root(run_id) == runs.workspace.resolve()
+        # Reading it leaves it out of the list.
+        assert run_id not in {row["session_id"] for row in directory.list_sessions()}
+        directory._continue_run(run_id)
+        directory._continue_run(run_id)
         row = next(row for row in directory.list_sessions() if row["session_id"] == run_id)
         assert (row["user_goal"], row["recoverable"]) == ("daily review", True)
         opened = directory.checkpoints.load(run_id)
@@ -97,7 +102,7 @@ def test_only_the_latest_runs_are_kept(runs, monkeypatch):
     directory = SessionDirectory(runs.workspace, base_args=argparse.Namespace())
     try:
         with pytest.raises(SessionDirectoryError, match="nothing is kept"):
-            directory.open_run(first)
+            directory.preview(first)
     finally:
         directory.shutdown()
 
@@ -109,3 +114,35 @@ def test_a_run_ends_as_it_did_when_its_conversation_cannot_be_saved(runs, monkey
     monkeypatch.setattr(job_runner, "run_conversations", refuse)
     run_id = runs(ScriptLLM(["done"]))
     assert runs.store.get_run(run_id).status == "completed"
+
+
+def test_a_fork_of_a_run_leaves_the_run_where_it_is(runs):
+    run_id = runs(_Replies(response(content="all done", calls=[])))
+    directory = SessionDirectory(runs.workspace, base_args=argparse.Namespace())
+    try:
+        fork = directory.fork(run_id)
+        assert {row["session_id"] for row in directory.list_sessions()} == {fork}
+        assert run_conversations(runs.workspace).exists(run_id)
+    finally:
+        directory.shutdown()
+
+
+def test_renaming_a_run_makes_it_a_session(runs):
+    run_id = runs(_Replies(response(content="all done", calls=[])))
+    directory = SessionDirectory(runs.workspace, base_args=argparse.Namespace())
+    try:
+        directory.relabel(run_id, "Kept")
+        [row] = directory.list_sessions()
+        assert (row["session_id"], row["user_goal"]) == (run_id, "Kept")
+    finally:
+        directory.shutdown()
+
+
+def test_a_run_shows_the_permission_mode_it_would_go_on_with(runs, monkeypatch):
+    run_id = runs(_Replies(response(content="all done", calls=[])))
+    directory = SessionDirectory(runs.workspace, base_args=argparse.Namespace())
+    monkeypatch.setattr(directory, "_default_mode", lambda: "acceptEdits")
+    try:
+        assert directory.preview(run_id)["session"]["permission_mode"] == "acceptEdits"
+    finally:
+        directory.shutdown()

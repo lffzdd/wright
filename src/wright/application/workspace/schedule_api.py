@@ -82,6 +82,21 @@ def mark_run_seen(open_store: OpenStore, project_root: Path, run_id: str, refuse
         store.close()
 
 
+def runs_beside(
+    open_store: OpenStore, project_root: Path, run_id: str, *, limit: int,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The schedule of a run, also a deleted one, and its runs with this one among them, the newest first."""
+    with _service(open_store, project_root) as service:
+        run = service.get_run(run_id)
+        job = service.get_job(run.job_id).to_dict()
+    store = open_store(project_root, PROJECT_SOURCE)
+    try:
+        runs = [item.to_dict() for item in store.list_runs(run.job_id, limit=limit).records]
+    finally:
+        store.close()
+    return job, runs if any(item["id"] == run_id for item in runs) else [*runs, run.to_dict()]
+
+
 def run_schedule(open_store: OpenStore, project_root: Path, run_id: str) -> str | None:
     """The id of the schedule that a run was of, None when that is deleted."""
     with _service(open_store, project_root) as service:
@@ -172,4 +187,5 @@ __all__ = [
     "mark_run_seen",
     "project_action",
     "run_schedule",
+    "runs_beside",
 ]

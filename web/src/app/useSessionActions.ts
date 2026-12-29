@@ -8,6 +8,7 @@ import type { Quote } from "../components/quote/quotes";
 import { sessionTitle } from "../components/session/session";
 import type { MessageActions } from "../components/timeline/Timeline";
 import { confirmDialog } from "../components/ui/dialogs";
+import { isRun } from "./useRunOnScreen";
 import type { DraftPolicy, UpdateDraft } from "./useDrafts";
 import { withLocalFiles } from "./localFiles";
 import { useMessageRewrite } from "./useMessageRewrite";
@@ -257,9 +258,12 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     list.showSession(session.session_id, Boolean(session.active));
   };
 
-  /** Finds a session that may not be listed yet, refreshing the list once. */
+  /** Finds a session that may not be listed yet, refreshing the list once. A run that is only read never is. */
   const findSession = async (sessionId: string) => listed(sessionId)
-    ?? (await refreshSessions()).find((item) => item.session_id === sessionId);
+    ?? (await refreshSessions()).find((item) => item.session_id === sessionId)
+    ?? (isRun(sessionId)
+      ? { session_id: sessionId, active: false, project_id: workspaceId.current ?? undefined } as SessionSummary
+      : undefined);
 
   /** A history preview runs nothing; rewinding one resumes the session first, keeping its id. */
   const ensureLive = async (sessionId: string) => {

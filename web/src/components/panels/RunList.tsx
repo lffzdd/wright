@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useT } from "../../i18n";
 import { MarkdownContent } from "../code/Markdown";
 import { shortTime } from "../inspector/Inspector";
@@ -18,7 +19,10 @@ function runTone(status: string): "ok" | "danger" | "accent" | "neutral" {
 /** What became of a schedule: each run with its answer. */
 export function RunList({ runs, onOpen }: { runs: ScheduleRun[]; onOpen: (id: string) => void }) {
   const tr = useT();
-  return <ul className="run-list" aria-label={tr("web.panel.history")}>
+  const list = useRef<HTMLUListElement>(null);
+  // Opened from a menu, it may be below what is on screen.
+  useEffect(() => { list.current?.scrollIntoView?.({ block: "nearest" }); }, []);
+  return <ul ref={list} className="run-list" aria-label={tr("web.panel.history")}>
     {runs.length ? runs.map((run) => <RunRow key={String(run.id ?? run.run_id)} run={run} onOpen={onOpen} />)
       : <li className="empty-small">{tr("web.panel.no_runs")}</li>}
   </ul>;

@@ -285,11 +285,6 @@ class SessionDirectory:
             raise SessionDirectoryError(f"Could not load settings: {exc}", kind="settings") from exc
         llm = settings.llm
         base_model = process_model_name(getattr(self.base_args, "model", None), llm.model)
-        try:
-            default_permission_mode = self._start_mode() or permission_defaults(self.project_root).describe()["mode"]
-        except PermissionDefaultsError:
-            # A session would stop on the same file; the composer just shows the usual default.
-            default_permission_mode = "default"
         with self._lock:
             self._prune_closed_locked()
             active_count = len(self._running_here_locked())
@@ -303,7 +298,7 @@ class SessionDirectory:
             "default_environment": "local",
             "default_model": base_model,
             "default_execution": getattr(self.base_args, "execution_mode", None) or settings.sandbox.default_execution,
-            "default_permission_mode": default_permission_mode,
+            "default_permission_mode": self._start_mode() or self._default_mode(),
             "models": list(model_choices(llm)),
             # The page asks for the uncommitted count on its own: a slow `git status` must not delay it.
             "branch": current_branch(self.project_root),
@@ -348,6 +343,8 @@ class SessionDirectory:
         # Closing its tab or deleting it waits for this, and then finds it open.
         side_lock = self._request_lock(resume) if resume and is_side_session(resume) else nullcontext()
         with request_lock, side_lock:
+            if resume and not fork:
+                self._continue_run(resume)
             return self._open(
                 environment=environment,
                 model=model,
@@ -439,6 +436,14 @@ class SessionDirectory:
         if client_request_id:
             self._remember_request(client_request_id, opened.session_id)
         return opened
+
+    def _default_mode(self) -> str:
+        """What a session of the project does that has no mode of its own."""
+        try:
+            return str(permission_defaults(self.project_root).describe()["mode"])
+        except PermissionDefaultsError:
+            # A session would stop on the same file; the composer just shows the usual default.
+            return "default"
 
     def _start_mode(self) -> str | None:
         start = getattr(self.base_args, "start_permissions", None)
@@ -835,7 +840,7 @@ class SessionDirectory:
     def subagent_timeline(self, session_id: str, task_id: str) -> dict[str, Any]:
         """One subagent of a saved session, read from its checkpoint without starting anything."""
         try:
-            saved, _saved_at = self.checkpoints.load_with_saved_at(session_id)
+            saved, _saved_at = self._kept_in(session_id).load_with_saved_at(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         view = project_subagent_timeline(saved, task_id)
@@ -846,7 +851,7 @@ class SessionDirectory:
     def saved_file(self, session_id: str, kind: str, file_id: str) -> dict[str, Any]:
         """An image or a tool's file of a saved session, as ``run_on_session`` gives it for an open one."""
         try:
-            saved, _saved_at = self.checkpoints.load_with_saved_at(session_id)
+            saved, _saved_at = self._kept_in(session_id).load_with_saved_at(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         root = (saved.project_root or self.project_root).resolve()
@@ -874,8 +879,11 @@ class SessionDirectory:
                 # A side conversation in which nothing was asked yet is not saved.
                 saved, saved_at = new_side_session(self.checkpoints.load(main_id), session_id), time.time()
             else:
-                saved, saved_at = self.checkpoints.load_with_saved_at(session_id)
+                saved, saved_at = self._kept_in(session_id).load_with_saved_at(session_id)
         except CheckpointError as exc:
+            if session_id.startswith("run_"):
+                error = SessionDirectoryError("nothing is kept of this run", kind="not_found")
+                raise coded(error, "error.run_not_kept") from exc
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         saved_project = (saved.project_root or self.project_root).resolve()
         if saved_project != self.project_root:
@@ -921,7 +929,7 @@ class SessionDirectory:
                 "model": saved.model_name,
                 "work": (saved.work or {}).get("id", ""),
                 "interaction_mode": saved.authorization.interaction_mode,
-                "permission_mode": saved.authorization.permission_mode,
+                "permission_mode": saved.authorization.permission_mode or self._default_mode(),
                 "environment": saved.environment,
                 "execution_mode": saved.execution_mode,
                 "execution_root": str(execution_root),
@@ -947,9 +955,17 @@ class SessionDirectory:
         saved = self._read_saved(session_id)
         return saved_runtime(saved, self.project_root, self._verified_context(saved) if files else None)
 
+    def _kept_in(self, session_id: str) -> Any:
+        """Where to read a saved session: a scheduled run that nobody continued is kept apart."""
+        if not self.checkpoints.exists(session_id):
+            kept = run_conversations(self.project_root)
+            if kept.exists(session_id):
+                return kept
+        return self.checkpoints
+
     def _read_saved(self, session_id: str) -> Session:
         try:
-            saved = self.checkpoints.load(session_id)
+            saved = self._kept_in(session_id).load(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         if (saved.project_root or self.project_root).resolve() != self.project_root:
@@ -1005,7 +1021,7 @@ class SessionDirectory:
                 )
             opened.service.persist()
         try:
-            saved = self.checkpoints.load(session_id)
+            saved = self._kept_in(session_id).load(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         saved_project = (saved.project_root or self.project_root).resolve()
@@ -1042,6 +1058,7 @@ class SessionDirectory:
         if is_side_session(session_id):
             raise coded(SessionDirectoryError("a side conversation has none of its own"), "error.side_of_side")
         self._require_side(session_id, side_id)
+        self._continue_run(session_id)
         with self._request_lock(side_id):
             if not self.checkpoints.exists(side_id):
                 opened = self.active(session_id)
@@ -1268,18 +1285,18 @@ class SessionDirectory:
     def can_open_run(self, run_id: str) -> bool:
         return self.checkpoints.exists(run_id) or run_conversations(self.project_root).exists(run_id)
 
-    def open_run(self, run_id: str) -> str:
-        """Make a finished scheduled run a session of this project; returns the session's id."""
-        if not self.checkpoints.exists(run_id):
-            kept = run_conversations(self.project_root)
-            try:
-                self.checkpoints.save(kept.load(run_id))
-                kept.delete(run_id)
-            except CheckpointError as exc:
-                raise coded(
-                    SessionDirectoryError("nothing is kept of this run", kind="not_found"), "error.run_not_kept",
-                ) from exc
-        return run_id
+    def _continue_run(self, run_id: str) -> None:
+        """A finished scheduled run that someone goes on with becomes a session like any other."""
+        if self.checkpoints.exists(run_id):
+            return
+        kept = run_conversations(self.project_root)
+        if not kept.exists(run_id):
+            return
+        try:
+            self.checkpoints.save(kept.load(run_id))
+        except CheckpointError as exc:
+            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        kept.delete(run_id)
 
     def run_history(self, run_id: str) -> dict[str, Any]:
         with self._lock:
@@ -1309,6 +1326,7 @@ class SessionDirectory:
             return opened.service.relabel(cleaned)
         if (owner := self._owner_elsewhere(session_id)) is not None:
             return self._relabel_elsewhere(owner, cleaned)
+        self._continue_run(session_id)
         with self._while_closed(session_id):
             try:
                 return self.checkpoints.relabel(session_id, cleaned)

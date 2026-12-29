@@ -19,7 +19,7 @@ import {
   exitCode, isDirectoryTool, localizedToolLabel, referenceToolCompact, referenceToolKind, toolCategory, toolFamily,
   toolIcon, withoutExitLine,
 } from "./toolKinds";
-import { arg, asRecord, commandNote, failureText, resultSubject, textOf } from "./values";
+import { arg, asRecord, commandNote, failureText, resultSubject, textOf, webSubject } from "./values";
 import { formatDuration } from "../../numbers";
 
 /** Prefer ToolResult.display.diff, then data.diff for older sessions. */
@@ -143,7 +143,8 @@ export const ToolCard = memo(function ToolCard({
   const images = (artifacts ?? []).filter((artifact) => artifact.media_type.startsWith("image/"));
   const command = arg(args, ["command", "cmd"]);
   const path = arg(args, ["path", "file", "file_path", "target", "directory"])
-    || resultSubject(name, data ?? result, display) || (isBrowserTool(name) ? browserSubject(name, args) : "");
+    || resultSubject(name, data ?? result, display)
+    || (isBrowserTool(name) ? browserSubject(name, args) : webSubject(args));
   const pattern = family === "shell" || family === "edit" ? "" : arg(args, ["pattern", "query", "regex", "symbol"]);
   const code = family === "shell" ? exitCode(result, data) : null;
   const metricSource = data && typeof data === "object" ? data as Record<string, unknown> : result;

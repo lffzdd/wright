@@ -8,6 +8,7 @@ from typing import Any
 
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.work import DEFAULT_WORK
+from ..workspace import schedule_api
 from ..workspace.schedule_api import LatestRuns, latest_runs, mark_run_seen
 from .run_refusals import was_refused
 from .settings import usage_ledger
@@ -15,6 +16,8 @@ from .stores import open_autonomy_store, project_checkpoints, run_conversations
 
 # How far back a row of failures is followed.
 _FOLLOWED = 50
+# So many runs of a schedule are offered beside the one on screen.
+_BESIDE = 30
 
 
 def recent_of_works(project_root: Path) -> dict[str, Any]:
@@ -33,6 +36,18 @@ def recent_of_works(project_root: Path) -> dict[str, Any]:
             "news": _news(project_root, item),
         })
     return {"tokens": usage_ledger().month_by_work(), "schedules": schedules}
+
+
+def runs_beside(project_root: Path, run_id: str) -> dict[str, Any]:
+    """The schedule of a run and how its runs went, the newest first. Raises ScheduleApiError when there is no such run."""
+    job, runs = schedule_api.runs_beside(open_autonomy_store, project_root, run_id, limit=_BESIDE)
+    return {
+        "schedule": job["id"], "name": job["name"], "work": str(job["run_config"].get("work") or DEFAULT_WORK),
+        "runs": [{
+            "id": run["id"], "status": run["status"], "at": run["started_at"] or run["created_at"],
+            **_kept(project_root, run, {}),
+        } for run in runs],
+    }
 
 
 def see_run(project_root: Path, run_id: str) -> None:
@@ -90,4 +105,4 @@ def _refused(project_root: Path, run_id: str) -> int:
     return sum(was_refused(record.result) for record in session.tool_executions.values())
 
 
-__all__ = ["recent_of_works", "see_run"]
+__all__ = ["recent_of_works", "runs_beside", "see_run"]

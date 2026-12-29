@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, type MutableRefObject } from "react";
 import { api } from "../api";
 import type { SessionSummary } from "../types";
+import { isRun } from "./useRunOnScreen";
 import type { Browsing } from "./useSessionStream";
 
 const viewedKey = (project: string) => `wright.viewed.${project}`;
@@ -14,6 +15,15 @@ export function restorableSession(items: SessionSummary[], project: string): Ses
   const own = items.filter((item) => !item.project_id || item.project_id === project);
   const latest = [...own].sort((left, right) => String(right.talked_at || "").localeCompare(String(left.talked_at || "")))[0];
   return own.find((item) => item.session_id === remembered) ?? latest;
+}
+
+/** The scheduled run last read in this project, if that was the last view; it is in no list. */
+export async function restorableRun(items: SessionSummary[], project: string): Promise<SessionSummary | undefined> {
+  const id = project ? localStorage.getItem(viewedKey(project)) : null;
+  if (!id || !isRun(id) || items.some((item) => item.session_id === id)) return undefined;
+  const beside = await api.scheduledRun(project, id).catch(() => null);
+  return beside?.runs.some((run) => run.id === id && run.openable)
+    ? { session_id: id, project_id: project, active: false } as SessionSummary : undefined;
 }
 
 /**

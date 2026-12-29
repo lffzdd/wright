@@ -16,9 +16,13 @@ export function workOfSchedule(row: Record<string, unknown>): string {
   return config?.work || DEFAULT_WORK;
 }
 
+export type ScheduleStart = { name: string; prompt: string; trigger?: Trigger };
+
 /** Makes a schedule, or changes `row`. */
-export function ScheduleForm({ projectId, row, work, works = [], onSaved, onClose, onError }: {
+export function ScheduleForm({ projectId, row, start, work, works = [], onSaved, onClose, onError }: {
   projectId: string; row?: Record<string, unknown>;
+  /** What a new one begins with. */
+  start?: ScheduleStart;
   /** The work it begins with. */
   work?: string;
   /** What can be chosen; without any it is not asked. */
@@ -26,10 +30,10 @@ export function ScheduleForm({ projectId, row, work, works = [], onSaved, onClos
   onSaved: () => Promise<void>; onClose: () => void; onError: (error: unknown) => void;
 }) {
   const tr = useT();
-  const [name, setName] = useState(String(row?.name ?? ""));
-  const [prompt, setPrompt] = useState(String(row?.prompt ?? ""));
+  const [name, setName] = useState(String(row?.name ?? start?.name ?? ""));
+  const [prompt, setPrompt] = useState(String(row?.prompt ?? start?.prompt ?? ""));
   // Null for a trigger the form does not know; it is left as it is.
-  const [when, setWhen] = useState(whenOf(row?.trigger as Trigger | undefined));
+  const [when, setWhen] = useState(whenOf((row?.trigger ?? start?.trigger) as Trigger | undefined));
   const [doneBy, setDoneBy] = useState(row ? workOfSchedule(row) : work ?? DEFAULT_WORK);
   const [busy, setBusy] = useState(false);
   const chosen = works.find(({ id }) => id === doneBy);

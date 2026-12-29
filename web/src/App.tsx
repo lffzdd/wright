@@ -183,7 +183,7 @@ export default function App() {
     const session = await actions.findSession(sessionId);
     if (session) { selectSession(session); setPanel(null); } else setFatal(tr("web.session_gone"));
   };
-  const runs = useScheduledRuns(selectedProjectId, ui.notifications, openSession, workActions.onEdit, fail);
+  const runs = useScheduledRuns(selectedProjectId, ui.notifications, !page && list, openSession, workActions, fail);
   const renameSession = (session: { session_id: string; user_goal?: string }, title: string) => {
     setRenaming(null);
     actions.renameSession(session, title).catch(fail);
@@ -216,7 +216,7 @@ export default function App() {
     shortcut={resolvedShortcut("sidebar", ui.shortcuts)} onToggle={toggleRail} />;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
-  const branchChip = <>{listed && <SessionWork work={works.find(listed.work)} onEdit={workActions.onEdit} />}
+  const branchChip = <><SessionWork work={works.find((listed ?? state?.session)?.work)} {...workActions} runs={runs} />
     <SessionBranch session={state?.session} projectId={selectedProjectId || null}
       repo={project?.git} git={git} move={actions.move} onError={fail} /></>;
   const inspectorToggle = selected

@@ -24,6 +24,19 @@
 .session-work:not(:disabled):hover { background: var(--bg-hover); color: var(--text); }
 .session-work .work-icon { width: 18px; height: 18px; }
 .session-work > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The runs of a schedule, beside the title of the one on screen. */
+.run-switch { display: inline-flex; flex: none; align-items: center; height: 26px; border: 1px solid var(--border-subtle); border-radius: 7px; }
+.run-switch .icon-button { width: 24px; height: 24px; border: 0; background: none; color: var(--text-2); }
+.run-switch .icon-button:disabled { opacity: .35; }
+.run-switch .run-switch-at { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 6px; border: 0; background: none; color: var(--text-2); font: 400 12px var(--font-sans); white-space: nowrap; }
+.run-switch :is(.icon-button:not(:disabled), .run-switch-at):hover { background: var(--bg-hover); color: var(--text); }
+.run-switch-end { margin-left: 18px; color: var(--text-3); font-style: normal; font-size: 12px; }
+.run-switch-end[data-tone="bad"] { color: var(--danger); }
+.run-switch-end[data-tone="wait"] { color: var(--warning); }
+/* The run one reads, under its work; it goes when one leaves. */
+.work-run { display: flex; align-items: center; gap: 8px; height: 26px; margin: 0 0 2px 38px; padding: 0 8px; border-radius: 7px; background: var(--active); font-size: 12px; }
+.work-run span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-run time { flex: none; margin-left: auto; color: var(--text-3); }
 /* A schedule that went wrong, under the work it belongs to. */
 .work-news { display: flex; align-items: center; margin: 0 0 2px 38px; border-radius: 7px; }
 .work-news:hover { background: var(--sidebar-hover); }
@@ -173,6 +186,9 @@
   .work-build { flex: none; overflow: visible; }
   .work-try { flex: none; height: 70vh; border-top: 1px solid var(--border); border-left: 0; }
 }
+
+/* The title has the room first; the icon still leads to the workbench. */
+@media (max-width: 620px) { .session-work:has(+ .run-switch) > span:last-child { display: none; } }
 
 /* ── test questions: the answers before and after a change ── */
 /* Two answers need the room; a narrow page has them below each other. */
