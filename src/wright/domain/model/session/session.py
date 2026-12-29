@@ -148,6 +148,8 @@ class Session:
     # Per request, oldest first: the tokenizer estimate and, once the request
     # returned, the provider's prompt token count. Feeds the Context tab.
     context_history: list[dict[str, int]] = field(default_factory=list)
+    # Tool results no longer sent to the model since a long pause, by message id. The records keep them.
+    left_out_results: list[str] = field(default_factory=list)
     # Non-image uploads. Bytes stay outside the edited workspace.
     documents: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Resolved once for a session.  A transcript with Responses reasoning items
@@ -769,6 +771,7 @@ class Session:
             self.active_run_id = None
 
         del self.message_records[end:]
+        self.left_out_results = [item for item in self.left_out_results if item not in dropped_ids]
         self.turns = kept_turns
         for call_id in dropped_calls:
             self.tool_executions.pop(call_id, None)

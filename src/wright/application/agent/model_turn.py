@@ -47,6 +47,7 @@ from .context import (
 )
 from .goal_reminder import goal_reminder
 from .kept_requests import recorded_request
+from .long_pause import LONG_PAUSE_SECONDS, results_to_leave_out
 from .parse import reply_was_cut, unwrap_calls
 from .prompt import AgentPromptManager
 from .reminders import PlacedReminder, place_reminders
@@ -263,6 +264,26 @@ class ModelTurnRunner:
         mark = min(self.compactor.context_watermark, self.summary_at or MOST_OF_WINDOW)
         room = max(limit * mark - view.estimated_tokens, (limit - _fixed_tokens(view)) / 4)
         return max(LEAST_RESULT_TOKENS, int(room) // max(1, calls))
+
+    def lighten_after_pause(self, talked_at: float | None) -> None:
+        """Leave old tool results out from now on when the pause since ``talked_at`` was long."""
+        if self.summary_at is None or talked_at is None:  # automatic compaction is off, or nothing was said yet
+            return
+        pause = time.time() - talked_at
+        if pause < LONG_PAUSE_SECONDS:
+            return
+        session = self.session_state
+        ids, saved = results_to_leave_out(
+            session.message_records, self.compactor, already=session.left_out_results)
+        if not ids:
+            return
+        session.left_out_results.extend(ids)
+        hours = round(pause / 3600)
+        self.ui.on_system_notice(
+            f"Back after {hours} hours: {len(ids)} older tool results (about {round(saved / 1000)}k tokens) "
+            "are no longer sent. What was said is all kept.",
+            code="notice.long_pause", params={"hours": hours, "count": len(ids), "tokens": f"{round(saved / 1000)}k"},
+        )
 
     def compact(self, instructions: str = "", *, trigger: str = "auto") -> dict:
         """Summarize the conversation so far; later requests start from the summary.
@@ -501,6 +522,7 @@ class ModelTurnRunner:
             system_prompt=self._with_memory(followed.prompt),
             context_limit=self.context_limit,
             output_reserve_tokens=self._output_reserve(),
+            left_out=self.session_state.left_out_results,
         )
 
     def _output_reserve(self) -> int:
@@ -590,6 +612,7 @@ class ModelTurnRunner:
             context_limit=self.context_limit,
             conversation_key=self.session_state.session_id,
             output_reserve_tokens=self._output_reserve(),
+            left_out=self.session_state.left_out_results,
         )
         return view, recall, reminders
 

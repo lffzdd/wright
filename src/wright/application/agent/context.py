@@ -127,6 +127,8 @@ class ContextView:
         return (*groups[-2:], len(self.entries))
 
 
+ASK_USER = "ask_user"
+
 # The source of an entry that changes the tools partway.
 TOOL_CHANGE_SOURCE = "tools"
 
@@ -232,6 +234,14 @@ def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = Fal
         }
     replacement = json.dumps(body, ensure_ascii=False)
     return replacement if len(replacement) < len(content) else None
+
+
+def _user_answers(entries: Sequence[ContextEntry]) -> set[str]:
+    """The calls that asked the user something."""
+    return {
+        str(call.get("id") or "") for entry in entries for call in entry.message.get("tool_calls") or ()
+        if (call.get("function") or {}).get("name") == ASK_USER
+    }
 
 
 def _change_entry(change: ToolChange) -> ContextEntry:
@@ -371,11 +381,17 @@ class ContextCompactor:
             index for index in range(replies[-1] + 1, len(copied)) if self._is_tool_result_message(copied[index].message)
         } if replies else set()
 
+    def replacements(self, entries: Sequence[ContextEntry]) -> dict[int, str]:
+        """Placeholder content for every result the model has read and that may be left out, by position."""
+        waiting = self.waiting(entries)
+        return {index: text for index, text in self._replacements(entries, waiting).items() if index not in waiting}
+
     def _replacements(self, copied: Sequence[ContextEntry], waiting: set[int]) -> dict[int, str]:
         """Placeholder content for every tool result that may be folded, by position.
 
         The newest ``keep_recent_tool_results`` stay whole once the model has
         read them, and so does the latest copy of each standing instruction.
+        What the user answered to a question is their word and always stays.
         """
         candidates = [
             index for index, entry in enumerate(copied) if self._is_tool_result_message(entry.message)
@@ -387,7 +403,10 @@ class ContextCompactor:
                 continue
             # An instruction without a key is its own protected copy.
             latest_instruction[key or f"\0{index}"] = index
-        protected = set(latest_instruction.values())
+        answers = _user_answers(copied)
+        protected = {*latest_instruction.values(), *(
+            index for index in candidates if copied[index].message["tool_call_id"] in answers
+        )}
         keep_recent = max(0, self.keep_recent_tool_results)
         result: dict[int, str] = {}
         recent = set(candidates[-keep_recent:]) - waiting if keep_recent else set()
@@ -429,7 +448,9 @@ class ContextBuilder:
         context_limit: int | None = None,
         output_reserve_tokens: int | None = None,
         conversation_key: str | None = None,
+        left_out: Collection[str] = (),
     ) -> ContextView:
+        """``left_out`` are the results a long pause left behind; see ``long_pause``."""
         view = self._assemble(
             records,
             tools=tools,
@@ -440,6 +461,7 @@ class ContextBuilder:
             output_reserve_tokens=output_reserve_tokens,
             omitted_optional_reminders=False,
             conversation_key=conversation_key,
+            left_out=left_out,
         )
         if view.over_budget and optional_reminders:
             # Episode recall is optional. User text and execution evidence stay.
@@ -453,6 +475,7 @@ class ContextBuilder:
                 output_reserve_tokens=output_reserve_tokens,
                 omitted_optional_reminders=True,
                 conversation_key=conversation_key,
+                left_out=left_out,
             )
         return view
 
@@ -468,11 +491,21 @@ class ContextBuilder:
         output_reserve_tokens: int | None,
         omitted_optional_reminders: bool,
         conversation_key: str | None,
+        left_out: Collection[str],
     ) -> ContextView:
         history: list[ContextEntry] = []
+        left: list[str] = []
+        saved = 0
         for record in since_last_summary(records):
             if not _is_persisted_memory_recall(record.message) and not _is_persisted_skill_catalog(record.message):
-                history.append(ContextEntry(record.id, deepcopy(for_model(record.message)), record.source))
+                message = deepcopy(for_model(record.message))
+                text = _folded_content(message, message.get("content")) if record.id in left_out else None
+                if text is not None:
+                    saved += estimate_message_tokens(message)
+                    message["content"] = text
+                    saved -= estimate_message_tokens(message)
+                    left.append(record.id)
+                history.append(ContextEntry(record.id, message, record.source))
             history.extend(_reminder_entry(note) for note in reminders if note.after == record.id)
             history.extend(_change_entry(change) for change in tool_changes if change.after == record.id)
         history.extend(_reminder_entry(note) for note in reminders if not note.after)
@@ -547,8 +580,8 @@ class ContextBuilder:
             transient_tokens=projected_transient,
             tool_schema_tokens=tool_tokens,
             output_reserve_tokens=reserve,
-            folded_record_ids=folded_ids,
-            folded_tokens=max(0, estimated - projected_total),
+            folded_record_ids=(*left, *folded_ids),
+            folded_tokens=saved + max(0, estimated - projected_total),
             over_budget=over_budget,
             budget_reason=budget_reason,
             omitted_optional_reminders=omitted_optional_reminders,

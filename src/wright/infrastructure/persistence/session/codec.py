@@ -131,6 +131,7 @@ def _serialize_frame(session: Session) -> dict[str, Any]:
                 getattr(session, "request_context_breakdown", {}) or {}
             ),
             "context_history": _json_safe(getattr(session, "context_history", []) or []),
+            "left_out_results": list(session.left_out_results),
             "documents": _json_safe(getattr(session, "documents", {}) or {}),
             "attachments": {
                 attachment_id: record.to_dict()
@@ -426,6 +427,7 @@ def _deserialize_session(payload: Any) -> Session:
             data.get("request_context_breakdown", {}), "request_context_breakdown"
         ),
         context_history=_context_history(data.get("context_history", [])),
+        left_out_results=[item for item in data.get("left_out_results") or () if isinstance(item, str)],
         documents=_documents(data.get("documents", {})),
         attachments=attachments,
         context_tokens=context_tokens,

@@ -132,6 +132,10 @@ when it starts.
 - `summary`: past the threshold, the conversation is summarized and later
   requests start from the summary.
 
+With automatic compaction on, going on after a pause of more than three hours also leaves
+large old tool results out, whatever the strategy: by then the provider's cache of the
+conversation is gone (see [native-tool-calling.md](native-tool-calling.md)).
+
 `llm.compact_model` names the model that writes summaries, for automatic
 compaction and for `/compact [instructions]`; empty uses the session's model. A
 summary that fails leaves the conversation as it was.

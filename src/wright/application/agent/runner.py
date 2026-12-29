@@ -409,7 +409,9 @@ class Agent:
                 self._checkpoint()
                 self._run_events.agent_stop("failed", reason=prompt_decision.reason)
                 return None
+        talked_at = self.session_state.talked_at
         self.session_state.append_user_message(prompt, attachment_ids, quotes=quotes)
+        self._model_turn.lighten_after_pause(talked_at)
         self._run_events.record(
             "user_input",
             {
@@ -475,9 +477,11 @@ class Agent:
         self._bind_executor_run()
         self.runtime_resources.responses.begin_response(active_run.run_id)
         self._run_events.emit("runtime_event", event)
+        talked_at = self.session_state.talked_at
         self.session_state.append_message(
             {"role": "user", "content": content}, source="runtime_event"
         )
+        self._model_turn.lighten_after_pause(talked_at)
         self._checkpoint()
         self._run_events.agent_start(
             str(event.get("type") or "runtime_event"), source="runtime_event"
