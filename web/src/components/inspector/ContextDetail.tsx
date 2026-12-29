@@ -212,6 +212,7 @@ export function ItemRow({
       {detail ? <span className={item.mcp || item.key === "skill_catalog" || item.key === "image" || item.loaded ? "ctx-item-detail" : "ctx-item-detail mono"}>{marked(detail, highlight)}</span> : null}
       {snippet ? <span className="ctx-item-snippet">{marked(snippet, highlight)}</span> : null}
     </span>
+    {categoryLabel && item.category === "mcp_schemas" ? <span className="ctx-badge">MCP</span> : null}
     {item.folded ? <span className="ctx-badge">{tr("web.context.folded_badge")}</span> : null}
     <span className="ctx-legend-tokens" title={`${exact.format(item.tokens)} tok`}>{formatTokens(item.tokens)}</span>
   </>;

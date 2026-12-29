@@ -10,13 +10,8 @@ import { Icon } from "../ui/Icon";
 import { markRevealed } from "../ui/revealMark";
 import { ContentBody } from "./ItemContent";
 import { type ConversationJump, exact, itemName, ItemRow, Shade } from "./ContextDetail";
+import { isMixed, sectionKey, sectionsOf } from "./requestSections";
 
-type Section = {
-  key: string; base: string; title: string;
-  category?: string; turn?: number; items: ContextItem[]; tokens: number
-};
-
-/** Consecutive items of one category, or of one turn, form a section, in request order. */
 type CopyState = "" | "ok" | "failed";
 const COPY_LABELS: Record<CopyState, string> = {
   "": "web.context.copy_json", ok: "web.context.copied", failed: "web.context.copy_failed",
@@ -25,32 +20,6 @@ function CopyGlyph({ state }: { state: CopyState }) {
   if (state === "ok") return <Icon name="check" size={14} />;
   if (state === "failed") return <Warning size={14} aria-hidden="true" />;
   return <Icon name="copy" size={14} />;
-}
-
-function sectionsOf(
-  items: ContextItem[], label: (id: string) => string, turnTitle: (index: number) => string,
-  turnLabels: Map<number, string>, again: (title: string, first: ContextItem) => string,
-): Section[] {
-  const sections: Section[] = [];
-  const seen = new Map<string, number>();
-  for (const item of items) {
-    const base = item.turn != null ? `turn:${item.turn}` : `cat:${item.category ?? ""}`;
-    let last = sections[sections.length - 1];
-    if (!last || last.base !== base) {
-      // A category that comes back later in the request is a section of its own.
-      const part = (seen.get(base) ?? 0) + 1;
-      seen.set(base, part);
-      const title = item.turn != null
-        ? [turnTitle(item.turn), turnLabels.get(item.turn)].filter(Boolean).join(" · ")
-        : label(item.category ?? "");
-      const category = item.turn != null ? undefined : item.category;
-      last = { key: part > 1 ? `${base}#${part}` : base, base, title: part > 1 ? again(title, item) : title, category, turn: item.turn, items: [], tokens: 0 };
-      sections.push(last);
-    }
-    last.items.push(item);
-    last.tokens += item.tokens;
-  }
-  return sections;
 }
 
 /** What was folded and opened, and where it was scrolled, per session; kept until reload. */
@@ -123,7 +92,7 @@ export function ContextRequestDialog({
   const saved = useRef(memoryKey ? remembered.get(memoryKey) : undefined);
   const [expanded, setExpanded] = useState<Set<string>>(() => {
     const next = new Set(saved.current?.expanded);
-    if (focusSection) next.add(focusSection);
+    if (focusSection) next.add(sectionKey(focusSection));
     return next;
   });
   const [open, setOpen] = useState<Set<string>>(() => {
@@ -179,12 +148,23 @@ export function ContextRequestDialog({
 
   useEffect(() => {
     if (!data || !focusSection || focus || focused.current) return;
-    const head = main.current?.querySelector<HTMLElement>(`[data-section="${focusSection}"]`);
+    const key = sectionKey(focusSection);
+    const head = main.current?.querySelector<HTMLElement>(`[data-section="${key}"]`);
     if (!head) return;
+    // What sits inside another section, such as the skills in the system prompt, is shown by its first row.
+    const inside = key === focusSection ? undefined : sections.find((section) => section.key === key)?.items
+      .findIndex((item) => `cat:${item.category}` === focusSection);
+    const row = inside == null ? undefined : head.querySelectorAll<HTMLElement>("[data-anchor]")[inside];
+    if (row) {
+      focused.current = true;
+      row.scrollIntoView?.({ block: "center" });
+      markRevealed(row);
+      return;
+    }
     focused.current = true;
     head.scrollIntoView?.({ block: "start" });
     markRevealed(head.querySelector<HTMLElement>(":scope > .ctx-group-head") ?? head);
-  }, [data, focus, focusSection]);
+  }, [data, focus, focusSection, sections]);
 
   useEffect(() => {
     if (!data || !focus || focused.current) return;
@@ -300,7 +280,7 @@ export function ContextRequestDialog({
                   return <ItemRow key={id} item={item} sessionId={sessionId} anchor={id}
                     open={open.has(id)} onToggle={() => toggleItem(id)} onConversation={jumpOf(item)}
                     highlight={needle || undefined}
-                    categoryLabel={section.turn != null && item.category ? label(item.category) : undefined} />;
+                    categoryLabel={isMixed(section) && item.category ? label(item.category) : undefined} />;
                 })}
               </ul> : null}
             </section>;
