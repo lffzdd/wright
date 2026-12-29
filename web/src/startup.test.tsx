@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { idleAnswer } from "./testing/idleAnswer";
 import App from "./App";
 
 function jsonResponse(body: unknown, status = 200) {
@@ -31,6 +32,7 @@ describe("web startup", () => {
     const session = { session_id: "live-design", active: true, status: "idle", user_goal: "Real task" };
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
+      if (idleAnswer(path)) return jsonResponse(idleAnswer(path));
       if (path.includes("/preferences")) return jsonResponse({ interface_language: "en", theme: "dark", inspector_open: true });
       if (path.includes("/workspaces")) return jsonResponse({ selected_project_id: "p", projects: [] });
       if (path.includes("/project")) return jsonResponse({ project_id: "p", name: "Real project" });
@@ -59,6 +61,7 @@ describe("web startup", () => {
     let create: ((response: Response) => void) | null = null;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
       const path = String(input);
+      if (idleAnswer(path)) return jsonResponse(idleAnswer(path));
       if (path.endsWith("/sessions") && options?.method === "POST") {
         return new Promise<Response>((resolve) => { create = resolve; });
       }
@@ -89,6 +92,7 @@ describe("web startup", () => {
     const shown: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
+      if (idleAnswer(path)) return jsonResponse(idleAnswer(path));
       if (path.includes("/workspaces")) return jsonResponse({ selected_project_id: "p", projects: [] });
       if (path.includes("/project")) return jsonResponse({ project_id: "p", name: "demo", project_root: "/tmp/demo" });
       if (path.includes("/snapshot")) {
@@ -118,6 +122,7 @@ describe("web startup", () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
+      if (idleAnswer(path)) return jsonResponse(idleAnswer(path));
       calls.push(`${init?.method ?? "GET"} ${path}`);
       if (path.includes("/auth/exchange")) {
         await gate;
@@ -166,6 +171,7 @@ describe("web startup", () => {
     const session = { session_id: "s1", active: true, status: "idle", user_goal: "Real task" };
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
+      if (idleAnswer(path)) return jsonResponse(idleAnswer(path));
       if (path.includes("/auth/exchange")) {
         tokens.push(JSON.parse(String(init?.body)).token);
         return jsonResponse({ ok: true });
@@ -211,6 +217,7 @@ describe("web startup", () => {
     window.location.hash = "#bootstrap=secret";
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
+      if (idleAnswer(path)) return jsonResponse(idleAnswer(path));
       if (path.includes("/auth/exchange")) return jsonResponse({ ok: true });
       if (path.includes("/preferences")) {
         return jsonResponse({
@@ -262,6 +269,7 @@ describe("web startup", () => {
     const read: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
+      if (idleAnswer(path)) return jsonResponse(idleAnswer(path));
       read.push(path);
       if (path.includes("/workspaces")) return jsonResponse({ selected_project_id: "p", projects: [] });
       if (path.includes("/project")) return jsonResponse({ project_id: "p", name: "demo", project_root: "/tmp/demo" });
@@ -275,7 +283,7 @@ describe("web startup", () => {
     await waitFor(() => expect(read.some((path) => path.includes("/sessions?"))).toBe(true));
     fireEvent.click(screen.getAllByRole("button", { name: /^New session/ })[0]);
     list();
-    expect(await screen.findByText("Fix Redis leak")).toBeTruthy();
+    expect(await within(screen.getByRole("navigation", { name: "Recent sessions" })).findByText("Fix Redis leak")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Wright" })).toBeTruthy();
     expect(read.some((path) => path.includes("/preview"))).toBe(false);
   });
@@ -288,6 +296,7 @@ describe("web startup", () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
+      if (idleAnswer(path)) return jsonResponse(idleAnswer(path));
       const method = init?.method ?? "GET";
       calls.push(`${method} ${path}`);
       if (path.includes("/preferences")) return jsonResponse({ interface_language: "en", theme: "dark", inspector_open: true });
@@ -331,6 +340,7 @@ describe("web startup", () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
+      if (idleAnswer(path)) return jsonResponse(idleAnswer(path));
       calls.push(path);
       if (path.includes("/preferences")) return jsonResponse({ interface_language: "en", theme: "dark", inspector_open: true });
       if (path.includes("/workspaces")) return jsonResponse({ selected_project_id: "real-project", projects: [] });
