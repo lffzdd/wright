@@ -366,8 +366,7 @@ class _Children:
         record = delegation.reopen_task(
             ended.id, root_turn_id=runtime.capabilities.scope.root_turn_id, requested_steps=self._child_max_steps, model=model,
         )
-        if by_user:
-            delegation.note_user_message(ended.id, text)
+        delegation.note_next_round(ended.id, text, by_user)
         emit_task(runtime, record)
         depth = self._depth + 1
         max_depth = min(self._max_depth, delegation.limits()["max_depth"])
@@ -413,7 +412,7 @@ class _Children:
                 "Tell a subagent you started something more: a correction, or further work. A running one reads it "
                 "after its current step. One that has ended, in whatever way, goes on in the background with everything "
                 "it did and read before, and you are told when it ends. Prefer this to a new subagent when "
-                "the work builds on what that one already knows."
+                "the work builds on what that one already knows. When you need its answer in this reply, wait for it with wait_agent."
             ),
             parameters={
                 "type": "object",

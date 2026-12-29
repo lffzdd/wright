@@ -261,7 +261,7 @@ def _delegation(session, services, journal_factory, permission_service, read_ins
         transcript=lambda task_id: control.transcript(task_id),
         reopen_task=lambda task_id, **options: control.reopen_task(task_id, **options),
         send_message=lambda task_id, text, **options: control.send_message(task_id, text, **options),
-        note_user_message=lambda task_id, text: control.note_user_message(task_id, text),
+        note_next_round=lambda task_id, text, by_user: control.note_next_round(task_id, text, by_user=by_user),
         take_messages=lambda task_id, last=False: control.take_messages(task_id, last=last),
         message_waiting=lambda task_id: control.message_waiting(task_id),
         stop_listening=lambda task_id: control.stop_listening(task_id),

@@ -37,6 +37,7 @@ def agent_execution_view(record: AgentTaskRecord) -> dict[str, Any]:
         "children": list(record.children),
         "depth": record.depth,
         "description": record.task,
+        **({"answers": record.last_message} if record.last_message else {}),
         "result": record.result,
         "error": record.error,
         "usage": {

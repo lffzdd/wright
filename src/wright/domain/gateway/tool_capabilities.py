@@ -113,7 +113,7 @@ class DelegationOperations:
     transcript: Callable[[str], Any] | None = None
     reopen_task: Callable[..., Any] | None = None
     send_message: Callable[..., bool] | None = None
-    note_user_message: Callable[[str, str], None] | None = None
+    note_next_round: Callable[[str, str, bool], None] | None = None
     take_messages: Callable[..., list[str]] = lambda task_id, last=False: []
     message_waiting: Callable[[str], bool] = lambda task_id: False
     stop_listening: Callable[[str], int] = lambda task_id: 0

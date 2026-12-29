@@ -132,7 +132,8 @@ running ──成功──→ completed
 ## 后台 Agent
 
 - Root 可以在 `spawn_agent` 中设置 `run_in_background=true`，调用会立即返回
-  `agent_task_id`，不占住当前 ReAct 轮。这个 id 标识一次委派，它结束后接着做时仍是同一个 id。
+  `agent_task_id`，不占住当前 ReAct 轮。这个 id 标识一次委派，它结束后接着做时仍是同一个 id，
+  结果里另有 `answers`：这次的结果回答的是哪句话（`description` 一直是最初的任务）。
 - 后台 worker 只运行隔离的子 Session；只有 REPL 主线程能重新调用 root
   `Agent.run`，因此不会并发改写 root transcript。
 - 任务进入终态后，worker 只投递内部 `TASK_DONE`；REPL 主线程通过 `TaskService`
