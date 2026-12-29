@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -18,12 +19,13 @@ from wright.application.session.directory import SessionDirectory, SessionDirect
 from wright.application.session.service import SessionService, SessionServiceError
 from wright.core.paths import builtin_works_dir
 from wright.domain.model.settings import KnowledgeSettings
-from wright.domain.model.work import WorkError
+from wright.domain.model.work import Work, WorkError
 from wright.domain.prompt import LASTING_RULES, RULES_ALONE, RULES_AND_MEMORY
 from wright.infrastructure.persistence.session.codec import (
     _deserialize_session,
     _serialize_session,
 )
+from wright.infrastructure.storage.works import FileWorks
 from wright.interfaces.commands import control_text
 from wright.interfaces.session_operations import session_operations
 from wright.interfaces.tui.app import WrightTUI
@@ -289,3 +291,13 @@ def test_rules_for_the_work_are_kept_apart_from_memory(opened):  # noqa: F811
     assert LASTING_RULES + RULES_ALONE in _prompt(runtime) and RULES_AND_MEMORY not in _prompt(runtime)
     service.set_work(works.save(None, {"name": "Remembers", "blocks": ["memory"]})["id"])
     assert RULES_AND_MEMORY + LASTING_RULES in _prompt(runtime) and RULES_ALONE not in _prompt(runtime)
+
+
+def test_saves_at_the_same_time_leave_a_whole_file(tmp_path):
+    works = FileWorks(tmp_path / "works", builtin_works_dir("en"))
+    drafts = [Work(id="mine", name="Mine", instructions=word * size) for word, size in (("说明", 9000), ("a", 40), ("长", 3000), ("b", 700))]
+    with ThreadPoolExecutor(8) as pool:
+        for done in [pool.submit(works.save, draft) for draft in drafts * 25]:
+            done.result()
+    assert works.get("mine").instructions in {draft.instructions for draft in drafts}
+    assert [path.name for path in (tmp_path / "works").iterdir()] == ["mine.md"]

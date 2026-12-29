@@ -5,7 +5,6 @@ The top of the file says what the work is made of, the text below is its instruc
 
 from __future__ import annotations
 
-import os
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +12,7 @@ from typing import Any
 
 import yaml
 
+from ...core.json_file import replace_text
 from ...core.logger import get_logger
 from ...domain.model.blocks import expand
 from ...domain.model.work import (
@@ -188,10 +188,7 @@ class FileWorks:
             self.delete(work.id)
             return self.get(work.id)
         self._directory.mkdir(parents=True, exist_ok=True)
-        path = self._directory / f"{work.id}.md"
-        temporary = path.with_suffix(f".{os.getpid()}.tmp")
-        temporary.write_text(text, encoding="utf-8")
-        os.replace(temporary, path)
+        replace_text(self._directory / f"{work.id}.md", text, mode=0o644)
         return self.get(work.id)
 
     def delete(self, work_id: str) -> None:
