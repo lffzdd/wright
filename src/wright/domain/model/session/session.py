@@ -730,6 +730,12 @@ class Session:
                 return index
         return len(self.message_records)
 
+    def recorded_result(self, message_id: str) -> str | None:
+        """What the model was given as the result of a tool, or None when that message is none."""
+        record = next((item for item in self.message_records if item.id == message_id), None)
+        content = record.message.get("content") if record is not None and record.message.get("role") == "tool" else None
+        return content if isinstance(content, str) else None
+
     def truncate_history(self, end: int) -> None:
         """Forget every turn that starts at or after message ``end``.
 

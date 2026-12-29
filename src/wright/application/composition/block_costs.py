@@ -23,7 +23,7 @@ from ...domain.model.blocks import (
 )
 from ...domain.model.llm.tool_lookup import is_held_back
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import SHELL
+from ...domain.model.tool_names import READ_RESULT, SHELL
 from ...domain.protocol import encode_tools
 from ...infrastructure.storage.project_instructions import instruction_sources
 from ...infrastructure.tools.block_tools import WORTH_SUGGESTING, suggest_blocks_tool
@@ -44,6 +44,8 @@ def describe_blocks(
     A block's share is what the prompt loses without it, so the parts add up to what is really sent, but for
     a sentence two blocks share. With ``lookup`` rarely used tools are only named in the prompt. ``left_out`` blocks make no difference to which preset this is.
     """
+    # Costs nothing until a long pause has left results out.
+    tools = [tool for tool in tools if tool.name != READ_RESULT]
     session = SimpleNamespace(disabled_mcp_servers=(), execution_mode="sandbox")
     everything = prepare(session, tools, BLOCK_IDS)
     schemas, names = encode_tools(everything.tools, lookup=lookup)

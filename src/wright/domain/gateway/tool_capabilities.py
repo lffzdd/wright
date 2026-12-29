@@ -135,6 +135,8 @@ class ToolCapabilities:
     scheduling: SchedulingOperations | None = None
     delegation: DelegationOperations | None = None
     artifacts: ArtifactOperations | None = None
+    # A tool result of this conversation as the model got it, by message id.
+    recorded_result: Callable[[str], str | None] | None = None
 
     def restricted(self, required: frozenset[str]) -> ToolCapabilities:
         """Return a call-local view containing only declared operations."""
@@ -147,6 +149,7 @@ class ToolCapabilities:
             scheduling=self.scheduling if "scheduling" in required else None,
             delegation=self.delegation if "delegation" in required else None,
             artifacts=self.artifacts if "artifacts" in required else None,
+            recorded_result=self.recorded_result if "recorded_result" in required else None,
         )
 
 

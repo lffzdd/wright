@@ -28,7 +28,7 @@ MAX_TITLE = 160
 _OUTPUT_KEYS = ("output", "output_so_far", "content")
 
 _KINDS = {
-    "read": "read", "ls": "read", "load_skill": "read", "memory_read": "read", "shell_output": "read",
+    "read": "read", "ls": "read", "load_skill": "read", "memory_read": "read", "shell_output": "read", "read_result": "read",
     "edit": "edit", "write": "edit", "notebook_edit": "edit",
     "glob": "search", "grep": "search", "code_lookup": "search", "tool_search": "search", "knowledge_search": "search", "memory_search": "search",
     "web_search": "fetch", "web_fetch": "fetch", "http_request": "fetch",

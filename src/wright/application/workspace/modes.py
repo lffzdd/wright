@@ -36,6 +36,7 @@ ASK_TOOLS = frozenset({
     "call_tool",
     "wait_agent",
     "shell_output",
+    "read_result",
     "list_schedules",
 })
 

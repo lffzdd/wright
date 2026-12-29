@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from ...domain.model.mcp import mcp_server_of
+from ...domain.model.tool_names import READ_RESULT
 from ..memory.prompt import write_confirmation_reminder
 from ..planning.prompt import plan_prompt_block
 from ..skills import SKILL_LOADER_NAME, catalog_section
@@ -63,19 +64,24 @@ class AgentPromptManager:
         # A deferred loader would never be in the schema list.
         return tool is not None and tool.expose_to_model and not tool.defer_to_model
 
+    def reads_results(self) -> bool:
+        """True when the agent has the tool that reads results left out after a long pause."""
+        return any(tool.name == READ_RESULT for tool in self.schema_tools)
+
     def visible_schema_tools(self) -> list[Tool]:
-        """Schema snapshot for this request. Hides the loader when no skills exist.
+        """Schema snapshot for this request. Hides the loader when no skills exist,
+        and what reads left out results while there are none.
 
         Neither the interaction mode nor the MCP server switches filter this
         list: either would change ``tools`` and invalidate the whole prompt
         cache. The dispatcher refuses blocked tools, and ``mode_reminder`` and
         ``mcp_reminder`` tell the model in a reminder.
         """
-        if self.skill_loader_exposed() or not any(
-            tool.name == SKILL_LOADER_NAME for tool in self.schema_tools
-        ):
-            return list(self.schema_tools)
-        return [tool for tool in self.schema_tools if tool.name != SKILL_LOADER_NAME]
+        hidden = {
+            *(() if self.skill_loader_exposed() else (SKILL_LOADER_NAME,)),
+            *(() if self.session_state.left_out_results else (READ_RESULT,)),
+        }
+        return [tool for tool in self.schema_tools if tool.name not in hidden]
 
     def skill_catalog_section(self, tools: Sequence[Tool] | None = None) -> str:
         """The system prompt's skill section; empty when the loader is not offered."""

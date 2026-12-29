@@ -524,6 +524,7 @@ class ModelTurnRunner:
             output_reserve_tokens=self._output_reserve(),
             left_out=self.session_state.left_out_results,
             unseen=self.session_state.unseen_results,
+            readable=self._prompt_manager.reads_results(),
         )
 
     def _output_reserve(self) -> int:
@@ -615,6 +616,7 @@ class ModelTurnRunner:
             output_reserve_tokens=self._output_reserve(),
             left_out=self.session_state.left_out_results,
             unseen=self.session_state.unseen_results,
+            readable=self._prompt_manager.reads_results(),
         )
         self.session_state.unseen_results = self.compactor.unseen()
         return view, recall, reminders
