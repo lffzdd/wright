@@ -33,7 +33,7 @@ export function useWorkActions({ works, clearChoices, start, showWorkbench, onEr
     start();
   };
   // Putting one together needs room, and changes what runs on the computer.
-  if (onPhone()) return { onStart, onEditCurrent: undefined, front: frontOf(works, onStart) };
+  if (onPhone()) return { onStart, onEdit: undefined, onEditCurrent: undefined, front: frontOf(works, onStart) };
   const onEdit = (id: string) => { works.edit(id); showWorkbench(); };
   const onNew = () => {
     const name = tr("web.work.untitled");

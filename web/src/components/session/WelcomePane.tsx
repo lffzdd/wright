@@ -53,7 +53,7 @@ export function WelcomePane({
 }) {
   const tr = useT();
   const chosen = composer.currentModel;
-  const lately = useWorkRecent(work, composer.projectId ?? null, recent.sessions);
+  const lately = useWorkRecent(work, composer.projectId ?? null, recent);
   const used = !picker && lately.rows.length > 0;
   const isolated = draft.environment === "worktree";
   const setup = useWorktreeSetup(composer.projectId ?? null, isolated);
@@ -78,8 +78,7 @@ export function WelcomePane({
         <div className="conversation-main">
           <div className="timeline welcome-pane empty">
             {picker || <WorkFront work={work} projectName={projectName} onEdit={onEditWork} />}
-            {used && <WorkRecent {...lately} projectId={composer.projectId ?? null} openSession={recent.openSession}
-              onEdit={onEditWork} onError={onError} />}
+            {used && <WorkRecent {...lately} work={work} source={recent} onError={onError} />}
             {composer.modelOverview && !chosen && !composer.models?.length
               ? <ConnectModel onConnect={composer.onManageModels} />
               : !picker && <WorkStarters work={work} compact={used} onPick={applyStarter} />}

@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from ...application.composition.memory_assembly import assemble_memory_service
 from ...application.composition.settings import open_in_editor, skill_switches
 from ...application.composition.stores import open_autonomy_store, skill_store
-from ...application.composition.work_recent import recent_of_works
+from ...application.composition.work_recent import recent_of_works, see_run
 from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session_runtime.errors import SessionServiceError
 from ...application.workspace.catalog import WorkspaceCatalogError
@@ -438,10 +438,21 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         except ScheduleApiError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @router.post("/workspaces/{registered_id}/runs/{run_id}/seen")
+    def see_scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
+        """Someone knows how it went, so it is not pointed out any more."""
+        require(request)
+        try:
+            see_run(resolve_project_root(manager, registered_id), run_id)
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"seen": True}
+
     @router.post("/workspaces/{registered_id}/runs/{run_id}/open")
     def open_scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
         """Make a finished run a session, so that it can be read and continued."""
         require(request)
+        see_scheduled_run(registered_id, run_id, request)
         try:
             return {"session_id": manager.open_run(registered_id, run_id)}
         except RuntimeManagerError as exc:

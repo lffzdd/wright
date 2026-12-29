@@ -17,9 +17,9 @@ export type RecentRow = {
   tone?: "wait" | "bad" | "live";
   reason?: string;
   at?: string;
-  /** What a click opens: a conversation, or a run that becomes one. Neither when nothing was kept. */
+  /** What a click opens: a conversation, or a run, which becomes one when it was kept. */
   sessionId?: string;
-  runId?: string;
+  run?: { run_id: string; openable: boolean };
   /** Lower comes first. */
   rank: number;
   time: number;
@@ -57,7 +57,7 @@ function outcome({ status, error, refused }: Schedule["run"]): Partial<RecentRow
 
 function ofSchedule({ id, name, run }: Schedule): RecentRow {
   return {
-    key: id, title: name, scheduled: true, runId: run.openable ? run.id : undefined,
+    key: id, title: name, scheduled: true, run: { run_id: run.id, openable: run.openable },
     at: new Date(run.at * 1000).toISOString(), time: run.at * 1000, rank: 2, ...outcome(run),
   };
 }

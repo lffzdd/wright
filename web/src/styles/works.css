@@ -16,7 +16,25 @@
 .work-row.selected { background: var(--sidebar-selected); }
 .work-start { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; height: 32px; padding: 0 32px 0 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: 400 13px var(--font-sans); text-align: left; }
 .work-row.selected .work-start { font-weight: 500; }
-.work-start > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-start > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-dot { flex: none; width: 6px; height: 6px; margin: 0 -19px 0 auto; border-radius: 50%; background: var(--text-3); }
+.work-row:is(:hover, .selected) .work-dot { display: none; }
+/* Beside the title of a conversation. */
+.session-work { display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 160px; height: 24px; padding: 0 8px 0 3px; border: 0; border-radius: 6px; background: none; color: var(--text-2); font: 400 12px var(--font-sans); }
+.session-work:not(:disabled):hover { background: var(--bg-hover); color: var(--text); }
+.session-work .work-icon { width: 18px; height: 18px; }
+.session-work > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A schedule that went wrong, under the work it belongs to. */
+.work-news { display: flex; align-items: center; margin: 0 0 2px 38px; border-radius: 7px; }
+.work-news:hover { background: var(--sidebar-hover); }
+.work-news > button:first-child { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 26px; padding: 0 0 0 8px; border: 0; border-radius: 7px; background: none; color: var(--text-2); font: 400 12px var(--font-sans); text-align: left; }
+.work-news > button:first-child:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.work-news span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-news em { flex: none; margin-left: auto; color: var(--danger); font-style: normal; }
+.work-news[data-kind="refused"] em { color: var(--warning); }
+.work-news .icon-button { flex: none; width: 22px; height: 22px; margin: 0 2px; border: 0; background: none; color: var(--text-3); }
+.work-news-more { margin: 0 0 4px 46px; padding: 0; border: 0; background: none; color: var(--text-3); font: 400 12px var(--font-sans); }
+.work-news-more:hover { color: var(--text); }
 .work-start:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .work-edit { position: absolute; right: 4px; opacity: 0; }
 .work-row:is(:hover, .selected) .work-edit, .work-edit:focus-visible { opacity: 1; }

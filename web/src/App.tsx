@@ -4,7 +4,7 @@ import { CodeWrapContext } from "./components/code/codeWrap";
 import { useT } from "./i18n";
 import { onPhone } from "./transport";
 import { draftComposer } from "./app/draftComposer";
-import { composerConnection, useTabTitle } from "./app/browser";
+import { closeIf, composerConnection, useTabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
 import { consoleSettings, useDocumentStyle } from "./app/consoleSettings";
 import {
@@ -23,6 +23,7 @@ import { resolvedShortcut } from "./app/shortcuts";
 import { useOpenInEditor } from "./app/useOpenInEditor";
 import { hasReviewableChanges, useReviewLayout } from "./app/useReviewLayout";
 import { useServerLatency } from "./app/useServerLatency";
+import { useScheduledRuns } from "./app/useScheduledRuns";
 import { useSessionActions } from "./app/useSessionActions";
 import { useSessionList } from "./app/useSessionList";
 import { useSessionStream } from "./app/useSessionStream";
@@ -34,6 +35,7 @@ import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
 import { useWorkActions } from "./app/useWorkActions";
 import { useWorks, WorksContext } from "./app/useWorks";
+import { SessionWork } from "./components/works/SessionWork";
 import { WorksNav } from "./components/works/WorksNav";
 import { hasDraftContent, withFileReference } from "./components/composer/draft";
 import { effortOf } from "./components/composer/effort";
@@ -67,11 +69,6 @@ import { SideChatScope } from "./components/side/SideChatScope";
 import { OpenSubagentContext } from "./components/timeline/subagentIndex";
 
 type Panel = null | "search";
-/** Runs `close` when `open`; says whether it did, for the Escape chain. */
-const closeIf = (open: boolean, close: () => void) => {
-  if (open) close();
-  return open;
-};
 
 export default function App() {
   const tr = useT();
@@ -186,6 +183,7 @@ export default function App() {
     const session = await actions.findSession(sessionId);
     if (session) { selectSession(session); setPanel(null); } else setFatal(tr("web.session_gone"));
   };
+  const runs = useScheduledRuns(selectedProjectId, ui.notifications, openSession, workActions.onEdit, fail);
   const renameSession = (session: { session_id: string; user_goal?: string }, title: string) => {
     setRenaming(null);
     actions.renameSession(session, title).catch(fail);
@@ -218,8 +216,9 @@ export default function App() {
     shortcut={resolvedShortcut("sidebar", ui.shortcuts)} onToggle={toggleRail} />;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
-  const branchChip = <SessionBranch session={state?.session} projectId={selectedProjectId || null}
-    repo={project?.git} git={git} move={actions.move} onError={fail} />;
+  const branchChip = <>{listed && <SessionWork work={works.find(listed.work)} onEdit={workActions.onEdit} />}
+    <SessionBranch session={state?.session} projectId={selectedProjectId || null}
+      repo={project?.git} git={git} move={actions.move} onError={fail} /></>;
   const inspectorToggle = selected
     ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) } : undefined;
   // Memory is a part of the settings; the others take the place of the conversation.
@@ -240,7 +239,7 @@ export default function App() {
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
     draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName} view={settingsView}
     railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
-    effort={drafts.draftPolicy.effort ?? works.effort} {...workActions.front({ sessions, openSession }, fail)}
+    effort={drafts.draftPolicy.effort ?? works.effort} {...workActions.front({ sessions, openSession, runs }, fail)}
     workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
     composer={{
       ...draftComposer(drafts, projectKey() || null, defaultModel, settingsView, openSettings, fail,
@@ -271,7 +270,7 @@ export default function App() {
           settingsShortcut={resolvedShortcut("settings", ui.shortcuts)} onSettings={(trigger) => openSettings(undefined, trigger)}
           onTheme={() => savePreference({ theme: appearance.theme === "dark" ? "light" : "dark" }).catch(fail)}
           onUpdate={() => openSettings("about")} />}
-        works={<WorksNav works={works.works} current={works.shown(page, selected)} {...workActions} />}
+        works={<WorksNav works={works.works} current={works.shown(page, selected)} runs={runs} {...workActions} />}
         workOf={(session) => works.find(session.work)} sessions={sessions}
         selected={page ? null : selected} onSelect={selectSession}
         onCreate={newDraft}

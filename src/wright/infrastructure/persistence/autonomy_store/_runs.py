@@ -28,6 +28,23 @@ class _RunsMixin(_StoreBase):
             raise AutonomyNotFoundError(f"Unknown run_id: {run_id}")
         return self._run_from_row(row)
 
+    def mark_run_seen(self, run_id: str, refused: int = 0) -> None:
+        """Someone looked at it. ``refused`` calls are kept, as its conversation may go on or be gone later."""
+        with self._write():
+            self._conn.execute(
+                "INSERT OR IGNORE INTO seen_runs (run_id, refused, seen_at) VALUES (?, ?, ?)",
+                (run_id, refused, time.time()),
+            )
+
+    def seen_runs(self, job_id: str) -> dict[str, int]:
+        """The runs of a job that someone looked at, each with how many calls it was refused."""
+        with self._read():
+            return dict(self._conn.execute(
+                """SELECT s.run_id, s.refused FROM seen_runs s JOIN durable_runs r ON r.id = s.run_id
+                    WHERE r.automation_id = ?""",
+                (job_id,),
+            ).fetchall())
+
     def list_runs(
         self,
         job_id: str | None = None,

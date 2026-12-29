@@ -1245,6 +1245,16 @@ export type WorkUsageRow = {
   output_tokens: number;
 };
 
+/** How a schedule went last, while nobody has looked at it. `count`: so many times it went wrong in a row. */
+export type RunNews = {
+  kind: "failed" | "refused" | "done";
+  run_id: string;
+  openable: boolean;
+  error: string;
+  refused: number;
+  count: number;
+};
+
 export type WorksRecent = {
   /** This month's tokens by work, over all projects as on the usage page. */
   tokens: Record<string, number>;
@@ -1252,6 +1262,7 @@ export type WorksRecent = {
   schedules: Array<{
     id: string; name: string; work: string;
     run: { id: string; status: string; error: string; at: number; openable: boolean; refused: number };
+    news: RunNews | null;
   }>;
 };
 

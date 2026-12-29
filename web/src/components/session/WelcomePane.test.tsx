@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelOverview, Work } from "../../types";
 import { emptyDraft } from "../composer/draft";
+import { noRuns } from "../works/testRuns";
 import { WelcomePane } from "./WelcomePane";
 
 const work: Work = {
@@ -10,7 +11,9 @@ const work: Work = {
   builtin: true, changed: false,
 };
 
-const nothing = { recent: { sessions: [], openSession: async () => undefined }, onError: () => undefined };
+const nothing = {
+  recent: { sessions: [], openSession: async () => undefined, runs: noRuns() }, onError: () => undefined,
+};
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 

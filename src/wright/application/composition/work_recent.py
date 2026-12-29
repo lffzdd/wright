@@ -8,37 +8,75 @@ from typing import Any
 
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.work import DEFAULT_WORK
-from ..workspace.schedule_api import latest_runs
+from ..workspace.schedule_api import LatestRuns, latest_runs, mark_run_seen
 from .settings import usage_ledger
 from .stores import open_autonomy_store, project_checkpoints, run_conversations
+
+# How far back a row of failures is followed.
+_FOLLOWED = 50
 
 
 def recent_of_works(project_root: Path) -> dict[str, Any]:
     """``tokens`` are those of all projects, as on the usage page. ``schedules`` without a run yet are left out."""
-    schedules = [
-        {
-            "id": job["id"], "name": job["name"], "work": str(job["run_config"].get("work") or DEFAULT_WORK),
+    schedules = []
+    for item in latest_runs(open_autonomy_store, project_root, limit=_FOLLOWED):
+        run = item.runs[0]
+        schedules.append({
+            "id": item.job["id"], "name": item.job["name"],
+            "work": str(item.job["run_config"].get("work") or DEFAULT_WORK),
             "run": {
                 "id": run["id"], "status": run["status"], "error": run["error"],
                 "at": run["ended_at"] or run["started_at"] or run["created_at"],
-                **_kept(project_root, run),
+                **_kept(project_root, run, item.seen),
             },
-        }
-        for job, run in latest_runs(open_autonomy_store, project_root)
-    ]
+            "news": _news(project_root, item),
+        })
     return {"tokens": usage_ledger().month_by_work(), "schedules": schedules}
 
 
-def _kept(project_root: Path, run: dict[str, Any]) -> dict[str, Any]:
-    """Whether its conversation can be opened, and how many calls in it were refused."""
+def see_run(project_root: Path, run_id: str) -> None:
+    """Someone looks at a run, so it is no news any more. Raises ScheduleApiError when there is none."""
+    kept = run_conversations(project_root).exists(run_id)
+    mark_run_seen(open_autonomy_store, project_root, run_id, _refused(project_root, run_id) if kept else 0)
+
+
+def _news(project_root: Path, item: LatestRuns) -> dict[str, Any] | None:
+    """What nobody has looked at yet of how the schedule went last.
+
+    A schedule that goes wrong again and again is news once: having looked at one of these runs is enough until one
+    goes well. What went wrong before a run that went well is no news either.
+    """
+    ended = [run for run in item.runs if run["ended_at"] is not None and run["status"] != "cancelled"]
+    news: dict[str, Any] | None = None
+    for run in ended:
+        kept = _kept(project_root, run, item.seen)
+        failed = run["status"] in {"failed", "unknown"}
+        kind = "failed" if failed else "refused" if kept["refused"] else "done"
+        if news is not None and kind == "done":
+            break
+        if run["id"] in item.seen or kept["opened"]:
+            return None
+        if news is None:
+            news = {
+                "kind": kind, "run_id": run["id"], "openable": kept["openable"], "error": run["error"],
+                "refused": kept["refused"], "count": 0,
+            }
+            if kind == "done":
+                return news
+        news["count"] += 1
+    return news
+
+
+def _kept(project_root: Path, run: dict[str, Any], seen: dict[str, int]) -> dict[str, Any]:
+    """Whether its conversation can be opened, or was, and how many calls in it were refused."""
+    refused = seen.get(run["id"], 0)
     if run["ended_at"] is None:
-        return {"openable": False, "refused": 0}
+        return {"openable": False, "opened": False, "refused": 0}
     if project_checkpoints(project_root).exists(run["id"]):
-        # Opened, and so a conversation of its own, where one sees what was refused.
-        return {"openable": True, "refused": 0}
+        return {"openable": True, "opened": True, "refused": refused}
     if not run_conversations(project_root).exists(run["id"]):
-        return {"openable": False, "refused": 0}
-    return {"openable": True, "refused": _refused(project_root, run["id"])}
+        return {"openable": False, "opened": False, "refused": refused}
+    return {"openable": True, "opened": False, "refused": refused or _refused(project_root, run["id"])}
 
 
 # The conversation of a run that has ended does not change.
@@ -62,4 +100,4 @@ def _was_refused(result: Any) -> bool:
     return isinstance(permission, dict) and permission.get("decision") != "allow"
 
 
-__all__ = ["recent_of_works"]
+__all__ = ["recent_of_works", "see_run"]

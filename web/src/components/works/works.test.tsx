@@ -8,6 +8,7 @@ import { DialogHost } from "../ui/dialogs";
 import { SharedWorkView } from "./SharedWorkView";
 import { InstructionsBrick, StartersEditor } from "./WorkCard";
 import { fromBoard, WorkBricksContext } from "./workBricks";
+import { noRuns } from "./testRuns";
 import { WorkPicker } from "./WorkPicker";
 import { WorkSchedules } from "./WorkSchedules";
 import { WorkSources } from "./WorkSources";
@@ -50,7 +51,7 @@ describe("works", () => {
   it("begins a conversation with one click and opens the workbench with another", () => {
     const onStart = vi.fn();
     const onEdit = vi.fn();
-    render(<WorksNav works={[review]} current="review" onStart={onStart} onEdit={onEdit} />);
+    render(<WorksNav runs={noRuns()} works={[review]} current="review" onStart={onStart} onEdit={onEdit} />);
     fireEvent.click(screen.getByRole("button", { name: "Review" }));
     fireEvent.click(screen.getByRole("button", { name: "Open Review on the workbench" }));
     expect(onStart).toHaveBeenCalledWith("review");
@@ -136,7 +137,7 @@ it("lists the works used last when there are many, in their usual order", () => 
   const ids = (current: string, recent: string[]) => shortList(works, current, recent).map(({ id }) => id);
   expect(ids("w8", ["w7", "w2"])).toEqual(["w0", "w1", "w2", "w3", "w7", "w8"]);
   expect(shortList(works.slice(0, 6), "", [])).toHaveLength(6);
-  render(<WorksNav works={works} current="" onStart={vi.fn()} />);
+  render(<WorksNav runs={noRuns()} works={works} current="" onStart={vi.fn()} />);
   expect(screen.queryByText("Work 8")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "3 more" }));
   expect(screen.getByText("Work 8")).toBeTruthy();

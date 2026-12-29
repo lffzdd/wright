@@ -11,6 +11,10 @@ export const worksApi = {
   works: () => json<{ works: Work[] }>("/api/v1/works"),
   /** What each did last in a project, besides its conversations, and its tokens of this month. */
   worksRecent: (projectId: string) => json<WorksRecent>(`/api/v1/workspaces/${encodeURIComponent(projectId)}/works/recent`),
+  /** Someone knows how it went, so it is not pointed out any more. */
+  seeRun: (projectId: string, runId: string) => json<{ seen: boolean }>(
+    `/api/v1/workspaces/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/seen`, { method: "POST" },
+  ),
   newWork: (values: WorkPatch) => json<Work>("/api/v1/works", { method: "POST", body: JSON.stringify(values) }),
   /** Only the fields given change. */
   saveWork: (id: string, values: WorkPatch) => json<Work>(

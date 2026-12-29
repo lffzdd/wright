@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -46,15 +47,39 @@ def list_runs(open_store: OpenStore, project_root: Path, schedule_id: str) -> li
         return [record.to_dict() for record in service.list_runs(schedule_id).records]
 
 
-def latest_runs(open_store: OpenStore, project_root: Path) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    """Every schedule that has run, with its newest run."""
-    found = []
+@dataclass(frozen=True)
+class LatestRuns:
+    """What a schedule did last, the newest first."""
+
+    job: dict[str, Any]
+    runs: list[dict[str, Any]]
+    # Those someone looked at, each with how many of its calls were refused.
+    seen: dict[str, int]
+
+
+def latest_runs(open_store: OpenStore, project_root: Path, *, limit: int) -> list[LatestRuns]:
+    """Every schedule that has run."""
     jobs = list_project_schedules(open_store, project_root)
+    store = open_store(project_root, PROJECT_SOURCE)
+    try:
+        found = [
+            LatestRuns(job, [run.to_dict() for run in store.list_runs(job["id"], limit=limit).records], store.seen_runs(job["id"]))
+            for job in jobs
+        ]
+    finally:
+        store.close()
+    return [item for item in found if item.runs]
+
+
+def mark_run_seen(open_store: OpenStore, project_root: Path, run_id: str, refused: int) -> None:
     with _service(open_store, project_root) as service:
-        for job in jobs:
-            for run in service.list_runs(job["id"], limit=1).records:
-                found.append((job, run.to_dict()))
-    return found
+        if not service.get_run(run_id).terminal:
+            return
+    store = open_store(project_root, PROJECT_SOURCE)
+    try:
+        store.mark_run_seen(run_id, refused)
+    finally:
+        store.close()
 
 
 def create_schedule(
@@ -137,5 +162,6 @@ __all__ = [
     "latest_runs",
     "list_project_schedules",
     "list_runs",
+    "mark_run_seen",
     "project_action",
 ]
