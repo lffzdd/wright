@@ -14,6 +14,7 @@ import yaml
 
 from ...core.json_file import replace_text
 from ...core.logger import get_logger
+from ...core.open_files import once_free
 from ...domain.model.blocks import expand
 from ...domain.model.work import (
     MAX_FITTED_WORKS,
@@ -139,7 +140,7 @@ def _read(path: Path) -> Work:
             raise WorkError("not a regular file")
         if path.stat().st_size > _MAX_FILE_BYTES:
             raise WorkError("the file is too large")
-        return parse_work(path.stem, path.read_text(encoding="utf-8"))
+        return parse_work(path.stem, once_free(lambda: path.read_text(encoding="utf-8")))
     except (OSError, UnicodeDecodeError) as exc:
         raise WorkError(f"cannot read the file: {exc}") from exc
 
