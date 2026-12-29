@@ -6,8 +6,10 @@ does not by itself mark a sub-agent or a tool as finished.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterable, Mapping
+from itertools import accumulate
 from typing import Any
 
 from ...core.logger import get_logger
@@ -311,64 +313,86 @@ def _run_status(run: Any, stopped: bool) -> str:
     return "interrupted" if stopped and status not in TERMINAL_RUN_STATUSES else status
 
 
+def _turns_of_runs(session: Any, items: list[dict[str, Any]], positions: list[int], runs: list[Any]) -> list[int | None]:
+    """Which turn each run belongs to, as an index into ``positions``; None for one whose message is not recorded.
+
+    A run that got a reply is placed by it. Any other takes the newest turn left between
+    its neighbours, as runs are created in the order turns start.
+    """
+    starts = [items[position].get("order", 0) for position in positions]
+    recorded = {getattr(record, "id", ""): index for index, record in enumerate(session.message_records)}
+    replied: dict[str, int] = {}
+    for turn in getattr(session, "turns", None) or []:
+        index = recorded.get(getattr(turn, "message_id", ""))
+        if index is not None:
+            replied.setdefault(str(getattr(turn, "run_id", "") or ""), bisect_right(starts, index) - 1)
+    known = [replied.get(str(getattr(run, "run_id", "") or "")) for run in runs]
+    # The newest turn that is taken by a run before each one.
+    older = list(accumulate((-1 if place is None else place for place in known), max, initial=-1))
+    begun = getattr(session, "active_turn_start_message_index", 0)
+    found: list[int | None] = [None] * len(runs)
+    free = len(positions)
+    for index in reversed(range(len(runs))):
+        place = known[index]
+        if place is None:
+            place = free - 1
+            starting = index == len(runs) - 1 and str(getattr(runs[index], "status", "")) not in TERMINAL_RUN_STATUSES
+            if place <= older[index] or (starting and starts[place] < begun):
+                continue
+        if place >= 0:
+            found[index] = free = place
+    return found
+
+
 def _with_run_outcomes(
     session: Any, items: list[dict[str, Any]], *, stopped: bool = False,
 ) -> list[dict[str, Any]]:
     """Insert one status item where each failed or cancelled turn ended.
 
-    Runs are created in the order turns start, so the n-th Run belongs to the
-    n-th message of the person or event that woke the agent. Alignment starts from the newest turn,
-    which keeps recent history right even if an old Run never recorded input.
     Terminal runs also stamp elapsed, usage and model-round count on the last
-    item of that slice so the result row can show them. Completed runs do not
-    get a status item.
+    item of their turn so the result row can show them. Completed runs do not
+    get a status item. One that ended before its message was recorded, such as
+    one a hook refused, has its status after the turn before it.
     """
     runs = [
         run for run in (getattr(session, "runs", {}) or {}).values()
         if getattr(run, "source", "") in {"user_input", WAKE_SOURCE}
     ]
-    turn_positions = _turn_positions(items)
-    if not runs or not turn_positions:
+    positions = _turn_positions(items)
+    if not runs or not positions:
         return items
-    pairs = list(zip(reversed(turn_positions), reversed(runs), strict=False))
-    inserts: dict[int, dict[str, Any]] = {}
-    boundaries = [_turn_end(items, end) for end in (*turn_positions[1:], len(items))]
-    end_of = dict(zip(turn_positions, boundaries, strict=True))
-    for position, run in pairs:
-        status = _run_status(run, stopped)
-        if status not in _UNSUCCESSFUL:
-            continue
-        inserts[end_of[position]] = {
-            "id": f"{run.run_id}:status",
-            "kind": "status",
-            "status": status,
-            "run_id": run.run_id,
-            "text": str(getattr(run, "error", "") or "") if status != "cancelled" else "",
-            **_failure_code(run),
-            "order": items[end_of[position] - 1].get("order", 0) if end_of[position] else 0,
-        }
-    if inserts:
-        result: list[dict[str, Any]] = []
-        for index, item in enumerate(items):
-            if index in inserts:
-                result.append(inserts[index])
-            result.append(item)
-        if len(items) in inserts:
-            result.append(inserts[len(items)])
-        items = result
-        turn_positions = _turn_positions(items)
-        pairs = list(zip(reversed(turn_positions), reversed(runs), strict=False))
-        boundaries = [_turn_end(items, end) for end in (*turn_positions[1:], len(items))]
-        end_of = dict(zip(turn_positions, boundaries, strict=True))
+    ends = [_turn_end(items, end) for end in (*positions[1:], len(items))]
     rounds, changes = _rounds_by_run(session), _run_changes(session, runs)
-    for position, run in pairs:
-        if str(getattr(run, "status", "")) not in TERMINAL_RUN_STATUSES:
-            continue
-        end = end_of[position]
-        if end <= 0:
-            continue
-        items[end - 1].update(run_result_fields(run, session, rounds, changes))
-    return items
+    inserts: dict[int, list[dict[str, Any]]] = {}
+    before = 0
+    for run, turn in zip(runs, _turns_of_runs(session, items, positions, runs), strict=True):
+        before = before if turn is None else turn
+        end = ends[before]
+        fields = (
+            run_result_fields(run, session, rounds, changes)
+            if turn is not None and str(getattr(run, "status", "")) in TERMINAL_RUN_STATUSES else {}
+        )
+        status = _run_status(run, stopped)
+        if status in _UNSUCCESSFUL:
+            inserts.setdefault(end, []).append({
+                "id": f"{run.run_id}:status",
+                "kind": "status",
+                "status": status,
+                "run_id": run.run_id,
+                "text": str(getattr(run, "error", "") or "") if status != "cancelled" else "",
+                **_failure_code(run),
+                "order": items[end - 1].get("order", 0) if end else 0,
+                **fields,
+            })
+        elif turn is not None and end > 0:
+            items[end - 1].update(fields)
+    if not inserts:
+        return items
+    result: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        result.extend(inserts.get(index, ()))
+        result.append(item)
+    return [*result, *inserts.get(len(items), ())]
 
 
 def _tool_item(execution: Any, order: int) -> dict[str, Any]:
