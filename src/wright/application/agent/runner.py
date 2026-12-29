@@ -246,11 +246,16 @@ class Agent:
     def project_instructions(self) -> str:
         return self._project_instructions
 
+    @property
+    def tool_lookup(self) -> str:
+        return self._model_turn.tool_lookup
+
     def render_prompt(self, prepared: PreparedTools) -> str:
         """The system prompt with these tools."""
         return render_system_prompt(
             prepared, self._given_memory if prepared.memory else None, self._role_instruction, self._project_instructions,
             environment=self._environment, skill_catalog=self._prompt_manager.skill_catalog_section(prepared.tools),
+            lookup=bool(self.tool_lookup),
         )
 
     def refresh_tools(self, *, new_turn: bool = True) -> None:

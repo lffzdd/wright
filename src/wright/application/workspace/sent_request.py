@@ -15,6 +15,13 @@ from ...domain.model.llm.anthropic_adapter import MessagesAdapter
 from ...domain.model.llm.images import without_images
 from ...domain.model.llm.model_adapters import ChatAdapter, ResponsesAdapter
 from ...domain.model.llm.tool_changes import with_tools_upfront
+from ...domain.model.llm.tool_lookup import (
+    found_tools,
+    loadable,
+    looks_up,
+    without_lookup,
+)
+from ...domain.model.tool_names import TOOL_SEARCH
 from ...utils.token_counter import tool_image_references
 
 
@@ -45,6 +52,7 @@ class SentRequest:
         self.params = dict(described.get("params") or {})
         self.images = described.get("images") is not False
         self.tools_midway = described.get("tools_midway") is True
+        self.tools_lookup = described.get("tools_lookup") is True
         points = described.get("cache_breakpoints")
         self.cache_breakpoints = tuple(points) if points is not None else None
         kind = _ADAPTERS.get(self.transport)
@@ -54,6 +62,9 @@ class SentRequest:
         """The whole request as JSON."""
         if not self.images:
             messages = without_images(messages)
+        lookup = self.tools_lookup and looks_up(messages, tools)
+        if self.transport and not self.tools_lookup:
+            messages, tools = without_lookup(messages, tools)
         if self.transport and not self.tools_midway:
             messages, tools = with_tools_upfront(messages, tools)
         encoded = self.tools(tools)
@@ -64,7 +75,7 @@ class SentRequest:
             )
             return {**self.params, **({"system": system} if system else {}), "messages": turns, **listed}
         if self.transport == "responses":
-            return {**self.params, "input": self._adapter.encode_input(messages), **listed}
+            return {**self.params, "input": self._adapter.encode_input(messages, lookup=lookup), **listed}
         if self.transport == "chat":
             return {**self.params, "messages": self._adapter.encode_messages(messages), **listed}
         return {**self.params, "messages": list(messages), **listed}
@@ -72,8 +83,10 @@ class SentRequest:
     def tools(self, tools: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         return self._adapter.encode_tools(tools) if self._adapter is not None else [dict(tool) for tool in tools]
 
-    def text(self, message: dict[str, Any]) -> str:
-        """The text of a user, system or tool message."""
+    def text(self, message: dict[str, Any], tool: str = "") -> str:
+        """The text of a user, system or tool message. ``tool`` is what a tool message answers."""
+        if found := self._loaded(message, tool):
+            return json.dumps(found, ensure_ascii=False, indent=2)
         if not self.images:
             message = without_images([message])[0]
         parts = message.get("parts")
@@ -104,13 +117,15 @@ class SentRequest:
             if isinstance(part, dict) and part.get("type") == "image"
         ]
 
-    def frame(self, message: Mapping[str, Any]) -> str:
+    def frame(self, message: Mapping[str, Any], tool: str = "") -> str:
         """The fields around the text of a message, such as its role."""
         role = str(message.get("role", "user"))
         call = str(message.get("tool_call_id", ""))
         if self.transport == "chat":
             return f"role: tool · tool_call_id: {call}" if role == "tool" else f"role: {role}"
         if self.transport == "responses":
+            if self.tools_lookup and tool == TOOL_SEARCH:
+                return f"type: tool_search_output · execution: client · call_id: {call}"
             if role == "tool":
                 return f"type: function_call_output · call_id: {call}"
             if role == "assistant":
@@ -146,6 +161,8 @@ class SentRequest:
         if self.transport == "chat":
             return f"role: assistant · tool_calls · id: {call_id} · type: function · name: {name}"
         if self.transport == "responses":
+            if self.tools_lookup and name == TOOL_SEARCH:
+                return f"type: tool_search_call · execution: client · call_id: {call_id}"
             return f"type: function_call · call_id: {call_id} · name: {name}"
         if self.transport == "messages":
             return f"role: assistant · type: tool_use · id: {call_id} · name: {name}"
@@ -164,6 +181,15 @@ class SentRequest:
         if not blocks:
             return "", ""
         return "\n".join(json.dumps(block, ensure_ascii=False, indent=2) for block in blocks), ""
+
+    def _loaded(self, message: Mapping[str, Any], tool: str) -> list[dict[str, Any]]:
+        """The tools a search found, as the provider is told to load them."""
+        if not self.tools_lookup or tool != TOOL_SEARCH:
+            return []
+        found = found_tools(message)
+        if self.transport == "messages":
+            return [{"type": "tool_reference", "tool_name": item["name"]} for item in found]
+        return self.tools([loadable(item) for item in found])
 
     def _replayed(self, message: Mapping[str, Any]) -> list[Any] | None:
         """A reply kept in the provider's own form goes back in that form."""

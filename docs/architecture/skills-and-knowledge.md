@@ -8,14 +8,14 @@ Agent 有两样按需能力：磁盘上的领域流程（Skill），以及可选
 | 问题 | 所有者 |
 |---|---|
 | 工具是否已注册、是否允许执行 | 组合根注册的工具 + `PermissionResolver` |
-| 工具 schema 当前是否向模型暴露 | 当轮 `encode_tools` 快照；延迟工具只有占位，完整 schema 在 `tool_search` 结果里 |
+| 工具 schema 当前是否向模型暴露 | 当轮 `encode_tools` 快照；延迟工具只有名字或占位，完整 schema 在 `tool_search` 结果里 |
 | MCP 是否已连接、工具是否已发现 | `McpManager.start()`（启动时并行连接，单个 server 超时只记失败） |
 | 技能正文是否留在历史里 | transcript 里的 `load_skill` 结果 |
 | 技能正文是否在当前模型请求里 | `ContextBuilder` 投影；`retention=instruction` 不被折叠 |
 
 `defer_to_model` 只推迟 **schema 暴露**。它不推迟注册、权限或 MCP 连接。
 MCP 工具在 `McpManager.start()` 时已经连接并发现；随后用 `defer_to_model=True`
-让它们在 `tools` 参数里只有占位（名称和一句描述），模型经 `tool_search` 拿到完整
+让它们在请求里只有名字（OpenAI、Claude）或占位（名称和一句描述），模型经 `tool_search` 拿到完整
 schema 后按名称直接调用；超过占位上限的部分（MCP 工具优先）经 `call_tool` 调用
 （见 [native-tool-calling.md](native-tool-calling.md)）。
 

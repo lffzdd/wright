@@ -22,6 +22,8 @@ from ...domain.model.blocks import (
     saved_sets,
     store_sets,
 )
+from ...domain.model.llm.catalog import choose_protocol
+from ...domain.model.llm.lookup_support import tool_lookup_way
 from ...domain.model.settings import (
     SETTING_SPECS,
     SettingScope,
@@ -40,7 +42,12 @@ from ..skills import catalog_section
 from .block_costs import describe_blocks, name_instructions
 from .images import image_tool
 from .session_tools import SessionTools, prepare_blocks, seen_mcp_tools, tools_of
-from .settings import mcp_config_service, settings_service, skill_switches
+from .settings import (
+    mcp_config_service,
+    model_directory,
+    settings_service,
+    skill_switches,
+)
 from .toolset import has_browser, main_agent_tools, shared_tools, why_off
 
 _DEFAULT_ON = {spec.key: spec.default for spec in SETTING_SPECS}
@@ -52,6 +59,16 @@ def chosen_blocks(settings: WrightSettings, *, with_knowledge: bool = False) -> 
         name for name in from_stored(settings.tools.blocks)
         if not block(name).switch or settings.value(block(name).switch) or (name == KNOWLEDGE and with_knowledge)
     )
+
+
+def _tool_lookup(settings: WrightSettings) -> str:
+    """How the model a new session starts with loads rarely used tools."""
+    try:
+        route = model_directory().router(settings.llm).route(settings.llm.model)
+    except Exception:
+        # No model yet, or one that needs its key first.
+        return ""
+    return tool_lookup_way(route.base_url, route.model, choose_protocol(route, "auto"))
 
 
 class _MemoryText:
@@ -75,6 +92,7 @@ class BlockSettings:
         skills = skill_switches(self._root)
         metas = list(skills.list_metas())
         environment = describe_environment(self._root or Path.home())
+        lookup = _tool_lookup(settings)
         instructions = ProjectInstructions()(self._root) if self._root is not None else ""
 
         def render(prepared: PreparedTools) -> str:
@@ -83,10 +101,11 @@ class BlockSettings:
                 prepared, _MemoryText() if prepared.memory else None, environment=environment,
                 skill_catalog=catalog_section(metas) if loads else "",
                 project_instructions=instructions,
+                lookup=bool(lookup),
             )
 
         def weigh(of: WrightSettings) -> dict[str, Any]:
-            return describe_blocks(self._tools(of, skills), render, chosen, prepare=prepare_blocks, left_out=_never_on(settings))
+            return describe_blocks(self._tools(of, skills), render, chosen, prepare=prepare_blocks, left_out=_never_on(settings), lookup=lookup)
 
         view = weigh(settings)
         if settings.tools.disabled:

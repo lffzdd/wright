@@ -1055,7 +1055,7 @@ def assemble_runtime(
         summary_at=_summary_watermark(settings.llm),
         tool_source=session_tools,
     )
-    session_tools.describe_with(agent.render_prompt)
+    session_tools.describe_with(agent.render_prompt, lambda: agent.tool_lookup)
     bind_root_checkpoint(agent)
 
     try:

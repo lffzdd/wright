@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from .mcp import MCP_TOOL_PREFIX
+from .mcp import MCP_TOOL_PREFIX, mcp_server_of
 
 READING = "read"
 EDITING = "edit"
@@ -93,6 +93,14 @@ def block_of(tool_name: str) -> str:
     if tool_name.startswith(MCP_TOOL_PREFIX):
         return MCP
     return _BY_TOOL.get(tool_name, "")
+
+
+def group_of(tool_name: str) -> tuple[str, str]:
+    """Where a tool is listed that is only looked up: its block or its server, and its name there."""
+    server = mcp_server_of(tool_name)
+    if server is None:
+        return block_of(tool_name) or "other", tool_name
+    return server, tool_name[len(f"{MCP_TOOL_PREFIX}{server}__"):]
 
 
 def expand(values: Iterable[str]) -> tuple[str, ...]:

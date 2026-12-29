@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -129,6 +129,7 @@ class SessionTools:
         self._fitted: tuple[Work, ...] = ()
         self._fit_works()
         self._render: RenderPrompt = lambda prepared: ""
+        self._lookup: Callable[[], str] = str
         self._active: frozenset[str] = frozenset()
         # In a turn that runs beside others in the directory.
         self._beside = False
@@ -245,13 +246,15 @@ class SessionTools:
         off = set(BLOCK_IDS) - self._active - self._unasked()
         return [name for name in BLOCK_IDS if name in off and not needs_of(name, self._everything[1])]
 
-    def describe_with(self, render: RenderPrompt) -> None:
-        self._render = render
+    def describe_with(self, render: RenderPrompt, lookup: Callable[[], str] = str) -> None:
+        """``lookup``: how the model in use loads rarely used tools."""
+        self._render, self._lookup = render, lookup
 
     def describe(self) -> dict[str, Any]:
         """The blocks with what each costs, and which are on."""
         view = describe_blocks(
             self._everything[1], self._render, self.blocks, prepare=prepare_blocks, left_out=self._unasked(),
+            lookup=self._lookup(),
         )
         name_instructions(view, self._session.workspace_dir)
         return {**view, "own": self._session.blocks is not None}

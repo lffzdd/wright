@@ -15,10 +15,15 @@ from typing import Any
 from ...domain.model.llm.tool_changes import tools_after
 from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord
 from ...domain.model.tool_names import SUGGEST_BLOCKS
-from ...domain.prompt import PLAIN_PARTS, TOOL_LIST_LINE, system_prompt_parts
+from ...domain.prompt import (
+    MORE_TOOLS,
+    PLAIN_PARTS,
+    TOOL_LIST_LINE,
+    system_prompt_parts,
+)
 
-# It names what is installed only for an agent that runs commands, so it can grow by lines.
-_ENVIRONMENT = "Environment"
+# These lists can grow by lines: the environment names what is installed only for an agent that runs commands.
+_LISTS = frozenset({"Environment", MORE_TOOLS})
 
 
 @dataclass(frozen=True)
@@ -85,7 +90,7 @@ def follow_tools(
     head = dict(start)
     for name, text in sections.items():
         if name in head:
-            grown = _grown_lines(head[name], text) if name == _ENVIRONMENT else None
+            grown = _grown_lines(name, head[name], text) if name in _LISTS else None
             if grown is None:
                 head[name] = text
             elif grown and said.get(name) != grown:
@@ -124,13 +129,16 @@ def _split(prompt: str) -> tuple[list[str], dict[str, str]]:
     return guidance, sections
 
 
-def _grown_lines(before: str, now: str) -> str | None:
-    """What ``now`` says besides ``before``, empty when it only says less; None when they disagree."""
+def _grown_lines(name: str, before: str, now: str) -> str | None:
+    """What ``now`` says besides ``before``, empty when it only says less; None when they disagree.
+
+    A group of tools that is not what it was is said again: the later line counts.
+    """
     old, new = before.splitlines(), now.splitlines()
     if set(new) <= set(old):
         return ""
-    if set(old) <= set(new):
-        return "\n".join(line for line in new if line not in old)
+    if name == MORE_TOOLS or set(old) <= set(new):
+        return "\n".join([f"# {name}", "", *(line for line in new if line not in old)])
     return None
 
 

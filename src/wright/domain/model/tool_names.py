@@ -8,6 +8,8 @@ legacy rule keeps exactly the scope it had and never silently stops applying.
 
 from __future__ import annotations
 
+import hashlib
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -103,6 +105,14 @@ def legacy_tool_names(name: str) -> tuple[str, ...]:
     return tuple(old for old, new in LEGACY_TOOL_NAMES.items() if new == name)
 
 
+def api_tool_name(name: str) -> str:
+    """The name a provider is given for a tool; one it would not take gets a safe one."""
+    if re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name):
+        return name
+    prefix = re.sub(r"[^a-zA-Z0-9_-]", "_", name)[:43]
+    return f"{prefix}_{hashlib.sha256(name.encode()).hexdigest()[:20]}"
+
+
 __all__ = [
     "BROWSER_OPEN",
     "BUILTIN_TOOL_NAMES",
@@ -123,6 +133,7 @@ __all__ = [
     "SUGGEST_BLOCKS",
     "SUGGEST_INSTRUCTIONS",
     "WRITE",
+    "api_tool_name",
     "called_tool",
     "canonical_tool_name",
     "legacy_tool_names",

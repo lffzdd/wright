@@ -21,8 +21,10 @@ from ...domain.model.blocks import (
     block_of,
     preset_of,
 )
+from ...domain.model.llm.tool_lookup import is_held_back
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import SHELL
+from ...domain.protocol import encode_tools
 from ...infrastructure.storage.project_instructions import instruction_sources
 from ...infrastructure.tools.block_tools import WORTH_SUGGESTING, suggest_blocks_tool
 from ...utils.token_counter import estimate_tokens, estimate_tools_tokens
@@ -35,15 +37,17 @@ RenderPrompt = Callable[[PreparedTools], str]
 def describe_blocks(
     tools: Sequence[Tool], render: RenderPrompt, chosen: Collection[str], *,
     prepare: Callable[[Any, Sequence[Tool], Collection[str]], PreparedTools], left_out: Collection[str] = (),
+    lookup: str = "",
 ) -> dict[str, Any]:
     """Every block with its tools and its share of the system prompt.
 
     A block's share is what the prompt loses without it, so the parts add up to what is really sent, but for
-    a sentence two blocks share. ``left_out`` blocks make no difference to which preset this is.
+    a sentence two blocks share. With ``lookup`` rarely used tools are only named in the prompt. ``left_out`` blocks make no difference to which preset this is.
     """
     session = SimpleNamespace(disabled_mcp_servers=())
     everything = prepare(session, tools, BLOCK_IDS)
-    cost = {everything.names[schema["name"]]: estimate_tools_tokens([schema]) for schema in everything.schemas}
+    schemas, names = encode_tools(everything.tools, lookup=lookup)
+    cost = {names[schema["name"]]: estimate_tools_tokens([schema]) for schema in schemas if not is_held_back(schema)}
     whole = estimate_tokens(render(everything))
 
     def tools_in(owner: str) -> list[dict[str, Any]]:

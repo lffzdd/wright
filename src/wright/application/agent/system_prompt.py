@@ -33,6 +33,7 @@ def render_system_prompt(
     *,
     environment: str = "",
     skill_catalog: str = "",
+    lookup: bool = False,
 ) -> str:
     """Static instructions for these tools; the resident memory block is added per request."""
     prompt_tools = [
@@ -49,6 +50,7 @@ def render_system_prompt(
         call_tool=any(tool.name == CALL_TOOL for tool in prepared.tools),
         environment=_environment_for(environment, {tool.name for tool in prompt_tools}),
         skill_catalog=skill_catalog,
+        lookup=lookup,
     )
 
 

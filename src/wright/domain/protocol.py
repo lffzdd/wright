@@ -1,14 +1,19 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from .model.llm.tool_lookup import REFERENCE
 from .model.mcp import mcp_server_of
 from .model.tool import ModelVisibleTool, ToolCall, ToolResult
-from .model.tool_names import CALL_TOOL, LEGACY_TOOL_NAMES, TOOL_SEARCH
+from .model.tool_names import (
+    CALL_TOOL,
+    LEGACY_TOOL_NAMES,
+    TOOL_SEARCH,
+    api_tool_name,
+)
 
 # Deferred tools beyond this many are not listed as stubs. Providers cap the
 # number of functions per request (OpenAI: 128), and baseline tools need room:
@@ -113,8 +118,24 @@ def _stub_property(value: Any, notes: bool) -> dict | None:
     return short
 
 
+# ``tool_search`` where the provider loads what it finds. The system prompt lists what there is.
+_LOOKUP = {
+    "name": TOOL_SEARCH,
+    "description": "Load more tools, so that you can call them. The system prompt lists them by group.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "group": {"type": "string", "description": "Group to look in"},
+            "names": {"type": "array", "items": {"type": "string"}, "description": "Tools to load, when you know them from the list"},
+            "query": {"type": "string", "description": "What the tool should do, in English"},
+        },
+    },
+    "lookup": True,
+}
+
+
 def encode_tools(
-    tools: Sequence[ModelVisibleTool],
+    tools: Sequence[ModelVisibleTool], *, lookup: str = "",
 ) -> tuple[list[dict], dict[str, str]]:
     """Encode the fixed schema list sent with every request.
 
@@ -123,17 +144,19 @@ def encode_tools(
     and is enforced by the dispatcher. Deferred tools past the stub limit are
     left out and run through ``call_tool``. Names get API-safe aliases without
     changing executor/permission names.
+
+    With ``lookup`` the provider loads deferred tools itself once they are found: they are left out,
+    or marked as held back for a provider that wants to have them (``REFERENCE``).
     """
+    if lookup:
+        return _with_lookup(tools, lookup)
     overflow = call_tool_only(tools)
     schemas = []
     names = {}
     for tool in tools:
         if not tool.expose_to_model or tool.name in overflow:
             continue
-        name = tool.name
-        if re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name) is None:
-            prefix = re.sub(r"[^a-zA-Z0-9_-]", "_", name)[:43]
-            name = f"{prefix}_{hashlib.sha256(tool.name.encode()).hexdigest()[:20]}"
+        name = api_tool_name(tool.name)
         if name in names:
             raise ValueError(f"Duplicate native tool name: {name}")
         names[name] = tool.name
@@ -145,10 +168,34 @@ def encode_tools(
             schema["parameters"] = {"type": "object", "properties": {}}
         # Provider adapters own the Chat/Responses-specific function wrapper.
         schemas.append(schema)
+    _add_legacy_names(names)
+    return schemas, names
+
+
+def _with_lookup(tools: Sequence[ModelVisibleTool], lookup: str) -> tuple[list[dict], dict[str, str]]:
+    schemas, names = encode_tools([tool for tool in tools if not tool.defer_to_model and tool.name not in (TOOL_SEARCH, CALL_TOOL)])
+    if any(tool.name == TOOL_SEARCH for tool in tools):
+        schemas.append(_LOOKUP)
+        names[TOOL_SEARCH] = TOOL_SEARCH
+    for tool in tools:
+        if not (tool.expose_to_model and tool.defer_to_model):
+            continue
+        name = api_tool_name(tool.name)
+        if name in names:
+            raise ValueError(f"Duplicate native tool name: {name}")
+        names[name] = tool.name
+        if lookup == REFERENCE:
+            schemas.append({
+                **tool.to_dict(), "name": name, "parameters": tool.parameters or {"type": "object", "properties": {}},
+                "deferred": True,
+            })
+    return schemas, names
+
+
+def _add_legacy_names(names: dict[str, str]) -> None:
     # Input-only: resumed histories still contain legacy names the model may
     # repeat. They are never advertised, so they cannot collide in ``tools``.
     exposed = set(names.values())
     for legacy, canonical in LEGACY_TOOL_NAMES.items():
         if canonical in exposed and legacy not in names:
             names[legacy] = canonical
-    return schemas, names

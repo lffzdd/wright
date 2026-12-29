@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from ....utils.token_counter import tool_image_references
+from ..tool_names import TOOL_SEARCH
 from .events import (
     ContentDelta,
     ContentDone,
     LLMEvent,
     ReasoningDelta,
 )
+from .tool_lookup import found_tools, is_held_back, loadable, search_calls
 
 
 def _with_tool_images(messages, artifact_data_url):
@@ -65,6 +68,46 @@ def normalize_tool_schema(tool: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _responses_tool(tool: dict[str, Any]) -> dict[str, Any]:
+    item = normalize_tool_schema(tool)
+    if tool.get("lookup"):
+        return {
+            "type": "tool_search", "execution": "client",
+            "description": item["description"], "parameters": item["parameters"],
+        }
+    return {
+        "type": "function",
+        "name": item["name"],
+        "description": item["description"],
+        "parameters": item["parameters"],
+        "strict": False,
+    }
+
+
+def _replayed(item: Any, lookup: bool) -> Any:
+    """An earlier output item. A search for tools goes back the way this request makes them."""
+    kind = item.get("type") if isinstance(item, dict) else ""
+    if lookup and kind == "function_call" and item.get("name") == TOOL_SEARCH:
+        try:
+            arguments = json.loads(item.get("arguments") or "{}")
+        except ValueError:
+            arguments = {}
+        return {
+            "type": "tool_search_call", "execution": "client", "status": "completed", "call_id": item.get("call_id"),
+            "arguments": arguments if isinstance(arguments, dict) else {},
+        }
+    if not lookup and kind == "tool_search_call":
+        return {
+            "type": "function_call", "call_id": item.get("call_id"), "name": TOOL_SEARCH,
+            "arguments": _as_json(item.get("arguments")),
+        }
+    return item
+
+
+def _as_json(arguments: Any) -> str:
+    return arguments if isinstance(arguments, str) else json.dumps(arguments or {}, ensure_ascii=False)
+
+
 class ChatAdapter:
     """Encode internal conversation values for Chat Completions."""
 
@@ -78,6 +121,8 @@ class ChatAdapter:
     def encode_tools(self, tools: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         encoded: list[dict[str, Any]] = []
         for tool in tools:
+            if is_held_back(tool):
+                continue
             # Old external callers may already provide a Chat wire schema. It
             # is accepted only at this adapter boundary and kept byte-stable.
             if isinstance(tool.get("function"), dict):
@@ -135,21 +180,21 @@ class ResponsesAdapter:
         self._artifact_data_url = artifact_data_url
 
     def encode_tools(self, tools: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [
-            {
-                "type": "function",
-                "name": item["name"],
-                "description": item["description"],
-                "parameters": item["parameters"],
-                "strict": False,
-            }
-            for item in (normalize_tool_schema(tool) for tool in tools)
-        ]
+        return [_responses_tool(tool) for tool in tools if not is_held_back(tool)]
 
-    def encode_input(self, messages: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    def encode_input(self, messages: Sequence[dict[str, Any]], *, lookup: bool = False) -> list[dict[str, Any]]:
+        """``lookup``: found tools go back as loaded ones, not as text."""
         items: list[dict[str, Any]] = []
+        searches = search_calls(messages) if lookup else frozenset()
         for raw in _with_tool_images(messages, self._artifact_data_url):
             role = str(raw.get("role", "user"))
+            if role == "tool" and raw.get("tool_call_id") in searches:
+                items.append({
+                    "type": "tool_search_output", "execution": "client", "status": "completed",
+                    "call_id": str(raw["tool_call_id"]),
+                    "tools": self.encode_tools([loadable(tool) for tool in found_tools(raw)]),
+                })
+                continue
             if role == "tool":
                 items.append({
                     "type": "function_call_output",
@@ -163,19 +208,19 @@ class ResponsesAdapter:
                     isinstance(state, dict)
                     and isinstance(state.get("responses_output"), list)
                 ):
-                    items.extend(state["responses_output"])
+                    items.extend(_replayed(item, lookup) for item in state["responses_output"])
                     continue
                 calls = raw.get("tool_calls")
                 if isinstance(calls, list):
                     for call in calls:
                         if not isinstance(call, dict) or not isinstance(call.get("function"), dict):
                             continue
-                        items.append({
+                        items.append(_replayed({
                             "type": "function_call",
                             "call_id": str(call.get("id", "")),
                             "name": str(call["function"].get("name", "")),
                             "arguments": str(call["function"].get("arguments", "{}")),
-                        })
+                        }, lookup))
                 content = raw.get("content")
                 if isinstance(content, str) and content:
                     items.append({"role": "assistant", "content": content})
@@ -269,6 +314,11 @@ class ResponsesAdapter:
                 calls.append({
                     "id": str(call_id), "type": "function",
                     "function": {"name": str(name), "arguments": str(arguments)},
+                })
+            elif item_type == "tool_search_call" and self._get(item, "execution") == "client":
+                calls.append({
+                    "id": str(self._get(item, "call_id")), "type": "function",
+                    "function": {"name": TOOL_SEARCH, "arguments": _as_json(self._dump(self._get(item, "arguments")))},
                 })
             elif item_type == "message":
                 fragments = getattr(item, "content", None) or (

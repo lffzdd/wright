@@ -23,9 +23,10 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from ...domain.model.llm.tool_changes import is_tool_change
+from ...domain.model.llm.tool_lookup import is_held_back
 from ...domain.model.mcp import mcp_server_of
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
-from ...domain.prompt import system_prompt_parts
+from ...domain.prompt import MORE_TOOLS, system_prompt_parts
 from ...utils.token_counter import (
     estimate_message_tokens,
     estimate_tokens,
@@ -86,7 +87,7 @@ _SYSTEM_KEYS = frozenset({"role", "tools", "rules"})
 # itself, which reads like the memory content rather than how to use it.
 _SYSTEM_HEADINGS = {
     "Long-term memory": "system_memory", "Project instructions": "system_project", "Skills": "skill_catalog",
-    "Environment": "system_environment",
+    "Environment": "system_environment", MORE_TOOLS: "system_more_tools",
 }
 _LABEL_CHARS = 80
 _ARG_KEYS = ("path", "file_path", "command", "cmd", "query", "pattern", "url", "name", "skill", "task")
@@ -504,7 +505,7 @@ def _tool_result(message: dict[str, Any], tokens: int, walk: _Pass) -> None:
     key = payload.get("retention_key") if isinstance(payload.get("retention_key"), str) else ""
     folded = bool(payload.get("folded"))
     shown = {
-        "content": lambda: walk.sent.text(message), "frame": walk.sent.frame(message),
+        "content": lambda: walk.sent.text(message, name), "frame": walk.sent.frame(message, name),
         "pictures": walk.sent.pictures(message) if walk.detail else None,
     }
     if key.startswith("skill:"):
@@ -539,9 +540,11 @@ def _tool_schemas(walk: _Pass, schemas: Any, total: int, *, place: str = "", fra
     before = tally.tokens, mcp.tokens
     walk.turn = None
     # In the order of the list; the tools of a server stand where its first one is.
+    schemas = [schema for schema in schemas if isinstance(schema, Mapping)]
+    held = [dict(schema) for schema in schemas if is_held_back(schema)]
     groups: dict[str, list[dict[str, Any]]] = {}
     for schema in schemas:
-        if isinstance(schema, Mapping):
+        if not is_held_back(schema):
             name = _schema_name(schema)
             server = mcp_server_of(name)
             groups.setdefault(f"schema:{name}" if server is None else f"mcp:{server}", []).append(dict(schema))
@@ -554,6 +557,11 @@ def _tool_schemas(walk: _Pass, schemas: Any, total: int, *, place: str = "", fra
                      content=lambda members=members: _pretty(walk.sent.tools(members)))
         else:
             walk.add("tool_schemas", size, name, frame=frame, content=lambda members=members: _pretty(walk.sent.tools(members)[0]))
+    if held:
+        # The provider has them, the model does not see them until it looks for them.
+        walk.base = f"{place}held"
+        walk.add("tool_schemas", 0, "Not shown to the model yet", key="tools_held", count=len(held),
+                 frame="defer_loading: true", content=lambda: _pretty(walk.sent.tools(held)))
     # The whole-list estimate is what the request budget uses; items are per
     # tool. MCP servers keep their own sums and built-in tools get the rest.
     of_servers = min(total, mcp.tokens - before[1])

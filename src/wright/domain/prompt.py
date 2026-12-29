@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from .model.blocks import group_of
 from .model.tool import ModelVisibleTool, split_tool_catalog
-from .model.tool_names import BROWSER_OPEN, SUGGEST_INSTRUCTIONS
+from .model.tool_names import BROWSER_OPEN, GENERATE_IMAGE, SUGGEST_INSTRUCTIONS
 
 DEFAULT_CODING_ROLE = "You are a coding assistant. Use the tools provided this turn."
 # For an agent that can neither change files nor run commands.
@@ -38,6 +39,7 @@ def build_system_prompt(
     project_instructions: str = "",
     *,
     call_tool: bool = False,
+    lookup: bool = False,
     environment: str = "",
     skill_catalog: str = "",
     agent_instructions: str = "",
@@ -51,6 +53,7 @@ def build_system_prompt(
     sessions; the environment (date, directory, branch) differs per session.
     Resident memory is appended after all of this per request.
     ``agent_instructions`` are those of a user-defined subagent, ``work`` the name and instructions of the main agent's.
+    ``lookup``: rarely used tools are only named, and loaded by the provider once they are found.
     ``call_tool`` says whether the call_tool wrapper is in this session's tools.
     """
     baseline, deferred = split_tool_catalog(tools)
@@ -104,7 +107,7 @@ def build_system_prompt(
                 "or wait for that execution and shell_kill to stop it."
             )
         paragraphs.append(shell)
-    if deferred:
+    if deferred and not lookup:
         paragraphs.append(
             "Specialized tools are listed with one sentence. Call one that shows its "
             "parameters directly; tool_search with its name gives its full description when "
@@ -245,9 +248,37 @@ def build_system_prompt(
         )
     if SUGGEST_INSTRUCTIONS in names:
         prompt = f"{prompt}\n{RULES_AND_MEMORY + LASTING_RULES if memory_section.strip() else LASTING_RULES + RULES_ALONE}\n"
+    if lookup:
+        # Without an image model that tool only says how to choose one; a search still finds it.
+        idle = {tool.name for tool in tools if tool.name == GENERATE_IMAGE and not getattr(tool, "stub_to_model", True)}
+        if listed := [name for name in deferred if name not in idle]:
+            prompt = f"{prompt}\n{_more_tools(listed)}\n"
     if environment.strip():
         prompt = f"{prompt}\n{environment.strip()}\n"
     return prompt
+
+
+MORE_TOOLS = "More tools"
+# A server can have hundreds. Those past this many are still found by what they do.
+_NAMES_PER_GROUP = 30
+
+
+def _more_tools(names: Sequence[str]) -> str:
+    groups: dict[str, list[str]] = {}
+    for name in names:
+        group, short = group_of(name)
+        groups.setdefault(group, []).append(short)
+    lines = [
+        f"- {group}: {', '.join(own[:_NAMES_PER_GROUP])}"
+        + (f" and {len(own) - _NAMES_PER_GROUP} more" if len(own) > _NAMES_PER_GROUP else "")
+        for group, own in groups.items()
+    ]
+    return (
+        f"# {MORE_TOOLS}\n\n"
+        "You have these too, but they are not loaded. When a task needs one, load it with tool_search and then call it. "
+        "Look here before you say that you cannot do something, and before you use a command for it instead.\n\n"
+        + "\n".join(lines)
+    )
 
 
 # With none of these an agent has nothing to do with the files of the project.
@@ -337,6 +368,7 @@ def system_prompt_sections(prompt: str) -> list[tuple[str, str]]:
 __all__ = [
     "DEFAULT_CODING_ROLE",
     "DEFAULT_GENERAL_ROLE",
+    "MORE_TOOLS",
     "PLAIN_PARTS",
     "TOOL_LIST_LINE",
     "build_system_prompt",

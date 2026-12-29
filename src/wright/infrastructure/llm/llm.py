@@ -43,6 +43,7 @@ from ...domain.model.llm.events import (
     UsageEvent,
 )
 from ...domain.model.llm.images import has_images, without_images
+from ...domain.model.llm.lookup_support import tool_lookup_way
 from ...domain.model.llm.model_adapters import (
     ChatAdapter,
     ResponsesAdapter,
@@ -62,6 +63,11 @@ from ...domain.model.llm.tool_changes import (
     is_tool_change,
     refuses_changes,
     with_tools_upfront,
+)
+from ...domain.model.llm.tool_lookup import (
+    looks_up,
+    refuses_lookup,
+    without_lookup,
 )
 from ...domain.model.tool import ArtifactRef
 from ..storage.artifacts import ArtifactStore
@@ -163,6 +169,8 @@ class LLMClient(ILLMProvider):
         self._anthropic: AnthropicMessagesClient | None = None
         # Endpoint and model of requests that were refused because tools joined partway.
         self._tools_first: set[tuple[str, str]] = set()
+        # The same for requests that let the provider load the tools a search finds.
+        self._tools_listed: set[tuple[str, str]] = set()
         # Tests inject an httpx2 client with a mock transport here.
         self.anthropic_http_client: Any = None
 
@@ -317,6 +325,7 @@ class LLMClient(ILLMProvider):
             selected.response_format, model, transport, selected.cache_breakpoints,
             str(selected.metadata.get("cache_key") or ""), client._output_limit(budget), images=client._sees_images(model),
             midway=any(map(is_tool_change, selected.messages)) and client._takes_tool_changes(model, transport),
+            lookup=looks_up(selected.messages, selected.tools) and bool(client._tool_lookup(model, transport)),
         )
 
     def _output_limit(self, budget: int) -> int:
@@ -416,6 +425,10 @@ class LLMClient(ILLMProvider):
         pictures = has_images(messages)
         if pictures and not seen:
             messages, pictures = without_images(messages), False
+        lookup = looks_up(messages, tools or [])
+        if lookup and not self._tool_lookup(model, transport):
+            messages, tools = without_lookup(messages, tools or [])
+            lookup = False
         midway = any(is_tool_change(message) for message in messages)
 
         def upfront() -> None:
@@ -430,7 +443,7 @@ class LLMClient(ILLMProvider):
             if on_sent is not None:
                 on_sent(self._described(
                     response_format, model, transport, cache_breakpoints, cache_key, output_limit,
-                    images=seen, midway=midway,
+                    images=seen, midway=midway, lookup=lookup,
                 ))
             try:
                 yield from self._send(
@@ -443,6 +456,10 @@ class LLMClient(ILLMProvider):
                 if midway and refuses_changes(exc):
                     self._tools_first.add((self.base_url, model))
                     upfront()
+                elif lookup and refuses_lookup(exc):
+                    self._tools_listed.add((self.base_url, model))
+                    messages, tools = without_lookup(messages, tools or [])
+                    lookup = False
                 elif pictures and takes_no_images(exc):
                     self._text_only.add((self.base_url, model))
                     messages, pictures, seen = without_images(messages), False, False
@@ -461,6 +478,14 @@ class LLMClient(ILLMProvider):
             return self._openai_host() and gpt_takes_changes(model)
         host = urlparse(self.base_url or "").hostname
         return transport == "messages" and host == "api.anthropic.com" and claude_takes_changes(model)
+
+    @property
+    def tool_lookup(self) -> str:
+        """How the provider loads tools that a search found, empty when it cannot."""
+        return self._tool_lookup(self.api_model, self.transport_name)
+
+    def _tool_lookup(self, model: str, transport: str) -> str:
+        return "" if (self.base_url, model) in self._tools_listed else tool_lookup_way(self.base_url, model, transport)
 
     def _sees_images(self, model: str) -> bool:
         """False only when the model's metadata or an earlier refusal says so."""
@@ -500,6 +525,7 @@ class LLMClient(ILLMProvider):
         options = self._options(tools, response_format, model, transport, cache_key, output_limit)
         first_sign = None
         if transport == "responses":
+            messages = self.responses_adapter.encode_input(messages, lookup=looks_up(messages, tools or []))
             if self.stream and self._openai_host():
                 first_sign = min(FIRST_SIGN_SECONDS, self.idle_timeout)
             call = self._call_responses_stream if self.stream else self._call_responses_once
@@ -531,7 +557,7 @@ class LLMClient(ILLMProvider):
 
     def _described(
         self, response_format: dict | None, model: str, transport: str, cache_breakpoints: tuple[int, ...] | None,
-        cache_key: str, output_limit: int, *, images: bool, midway: bool = False,
+        cache_key: str, output_limit: int, *, images: bool, midway: bool = False, lookup: bool = False,
     ) -> dict[str, Any]:
         if transport == "messages":
             params = self._messages_params(
@@ -546,7 +572,8 @@ class LLMClient(ILLMProvider):
         # Headers are not part of what the model gets.
         left_out = {"messages", "system", "tools", "extra_headers"}
         return {
-            "transport": transport, "images": images, "tools_midway": midway, "cache_breakpoints": cache_breakpoints,
+            "transport": transport, "images": images, "tools_midway": midway, "tools_lookup": lookup,
+            "cache_breakpoints": cache_breakpoints,
             "params": {
                 key: value for key, value in params.items() if key not in left_out and value is not openai.omit
             },
@@ -745,9 +772,6 @@ class LLMClient(ILLMProvider):
     def _responses_tools(self, tools: Any) -> Any:
         return openai.omit if tools is openai.omit else self.responses_adapter.encode_tools(tools)
 
-    def _responses_input(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return self.responses_adapter.encode_input(messages)
-
     def _request_limits(self, options: dict, name: str) -> dict:
         payload = dict(options)
         maximum = payload.pop("_output_limit", 0)
@@ -795,7 +819,7 @@ class LLMClient(ILLMProvider):
         self, messages: list[dict[str, Any]], options: dict, model: str
     ) -> Iterator[LLMEvent]:
         response = self.client.responses.create(
-            input=self._responses_input(messages), **self._responses_params(options, model),
+            input=messages, **self._responses_params(options, model),
         )
         if getattr(response, "usage", None):
             yield UsageEvent(response.usage)
@@ -805,7 +829,7 @@ class LLMClient(ILLMProvider):
         self, messages: list[dict[str, Any]], options: dict, model: str
     ) -> Iterator[LLMEvent]:
         response = self.client.responses.create(
-            input=self._responses_input(messages), **self._responses_params(options, model),
+            input=messages, **self._responses_params(options, model),
         )
         try:
             yield from self._consume_responses_stream(response)

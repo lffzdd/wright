@@ -69,7 +69,33 @@
 
 写摘要的请求按摘要模型的上限裁剪：先截短工具结果和回复，再去掉中间部分，保留开头（最初的要求或上一次的摘要）和结尾。仍被拒时减半重试，最多 3 次。写摘要期间可以按停止。
 
+## 延迟工具：官方加载
+
+不常用的工具（内置的一部分和全部 MCP 工具，标了 `defer_to_model`）用不到时不占请求。
+服务商能把搜到的工具直接加载进来时：
+
+- 请求开头只有常用工具和一个 `tool_search`，没有占位，也没有 `call_tool`。
+- 系统提示词的 `# More tools` 一节按组列出工具名，每组最多 30 个。内置工具的组是积木，MCP 工具的组是
+  server；没装的不出现，没选图片模型时也不列图片工具。只写每组是做什么的更省，但选错的次数明显更多。
+- 模型先选 `group`，再用 `names` 或 `query` 在组里找，搜索由 Wright 在本地做；组里没有就找全部。
+- 找到的工具按名称直接调用，参数校验、权限和审批都不变。
+
+transcript 里始终是普通的工具调用和结果，发送时才转成各家的格式（`domain/model/llm/tool_lookup.py`、
+两个适配器），所以重启、换模型后照常可用；压缩折掉搜索结果后要重新搜。
+
+| 传输 | 条件 | 发出的格式 |
+|---|---|---|
+| `responses` | OpenAI，GPT-5.4 及以上 | `tool_search`（`execution: "client"`），结果是带完整定义的 `tool_search_output` |
+| `messages` | `api.anthropic.com`，Claude 4.5 及以上 | 延迟工具带 `defer_loading` 放进 `tools`，搜索结果是 `tool_reference` |
+| 其他 | | 不用这一套，见下一节 |
+
+Claude 的延迟定义虽然发出去了，但模型在引用之前看不到，所以不计入上下文；完整请求页面把它们单独列为
+“模型还看不到的工具”。服务商拒绝这种格式时（400 或 422），这次请求改为把已找到的工具直接列出来重发，
+之后这个地址和模型都用占位，不报错给用户。
+
 ## 延迟工具：占位 schema、`tool_search` 与 `call_tool`
+
+其他服务商没有加载的办法。实测去掉占位、都经 `call_tool` 调用，有的模型几乎选不对工具，所以保留占位。
 
 `defer_to_model=True` 的工具（MCP、定时任务、子 Agent 管理、部分记忆工具等）
 已注册、受权限约束，但完整 schema 不进入请求的 `tools` 参数。`encode_tools`
@@ -265,7 +291,7 @@ schema 由 server 提供，所以校验不能被它拖住（`application/tool_ex
 `domain/model/llm/anthropic_adapter.py`，不含 SDK 类型。约定与其他传输相同：
 
 - `tools` 按会话固定的顺序编码为 `name`/`description`/`input_schema`，不发 `strict`；
-  延迟工具照样只发占位（`input_schema` 为 `{"type": "object"}`），超出上限的经
+  不能加载延迟工具的端点只发占位（`input_schema` 为 `{"type": "object"}`），超出上限的经
   `call_tool` 调用。中途增减的写法见[工具中途增减](#工具中途增减)。
 - 第一条 system 消息成为顶层 `system`；连续的 `role=tool` 合成一条带 `tool_result`
   的 user 消息，工具图片放在同一条消息里。

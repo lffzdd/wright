@@ -26,6 +26,7 @@ from ...domain.model.llm.model_errors import (
     reported_context_limit,
 )
 from ...domain.model.llm.provider_usage import usage_from_provider
+from ...domain.model.llm.tool_lookup import CLIENT, REFERENCE, is_held_back
 from ...domain.model.session import MessageRecord, Session
 from ...domain.model.session.quotes import for_model
 from ...domain.model.session.side import main_session_id
@@ -104,6 +105,8 @@ class ModelTurnRunner:
         self._placed: tuple[PlacedReminder, ...] = ()
         # The tools and instructions the conversation began with, and what changed since.
         self._tools: ConversationTools | None = None
+        # The way of ``tool_lookup`` the schemas were made for.
+        self._schemas_for = ""
         self._partial_content: list[str] = []
         self._partial_reasoning: list[str] = []
         self.request_log = request_log
@@ -118,8 +121,16 @@ class ModelTurnRunner:
     def context_limit(self) -> int | None:
         return self.llm.context_limit
 
+    @property
+    def tool_lookup(self) -> str:
+        """How the model's provider loads rarely used tools that were found, empty when it cannot."""
+        way = getattr(self.llm, "tool_lookup", "")
+        return way if way in {CLIENT, REFERENCE} else ""
+
     def take_schemas(self) -> None:
-        self.tool_schemas, self._tool_names = encode_tools(self._prompt_manager.visible_schema_tools())
+        self.tool_schemas, self._tool_names = encode_tools(
+            self._prompt_manager.visible_schema_tools(), lookup=self.tool_lookup)
+        self._schemas_for = self.tool_lookup
 
     def run(
         self,
@@ -478,13 +489,13 @@ class ModelTurnRunner:
         return (in_flight, False) if in_flight is not None else (self._preview_view(), True)
 
     def _preview_view(self):
-        schemas, _ = encode_tools(self._prompt_manager.visible_schema_tools())
+        schemas, _ = encode_tools(self._prompt_manager.visible_schema_tools(), lookup=self.tool_lookup)
         # A copy: the detail view may be asked for while a turn appends records.
         records = list(self.session_state.message_records)
         followed = self._follow_tools(records, schemas)
         return ContextBuilder(self.compactor.detached()).build(
             records,
-            tools=followed.tools,
+            tools=[*followed.tools, *filter(is_held_back, schemas)],
             tool_changes=followed.changes,
             reminders=self._place_reminders(records, self._prompt_manager.ephemeral_reminders()),
             system_prompt=self._with_memory(followed.prompt),
@@ -497,9 +508,11 @@ class ModelTurnRunner:
 
     def _follow_tools(self, records: Sequence[MessageRecord], schemas: list[dict]) -> ConversationTools:
         """What this request says at its start and later about the tools the agent has now."""
+        shown = [schema for schema in schemas if not is_held_back(schema)]
         return follow_tools(
-            self._tools, since_last_summary(records), schemas, self._instructions(records),
-            model=str(getattr(self.llm, "model", "")), midway=bool(getattr(self.llm, "takes_tool_changes", False)),
+            self._tools, since_last_summary(records), shown, self._instructions(records),
+            model=f"{getattr(self.llm, 'model', '')} {self.tool_lookup}",
+            midway=bool(getattr(self.llm, "takes_tool_changes", False)),
         )
 
     def _instructions(self, records: Sequence[MessageRecord]) -> str | None:
@@ -562,11 +575,14 @@ class ModelTurnRunner:
                 reminders = [*reminders, {"role": "user", "content": text}]
         # Recall applies a user-requested topic change before the resident block is projected.
         records = self.session_state.message_records
+        if self._schemas_for != self.tool_lookup:
+            # Another model, or the provider turned the last request down.
+            self.take_schemas()
         self._tools = self._follow_tools(records, self.tool_schemas)
         self._placed = self._place_reminders(records, reminders, optional)
         view = self.context_builder.build(
             records,
-            tools=self._tools.tools,
+            tools=[*self._tools.tools, *filter(is_held_back, self.tool_schemas)],
             tool_changes=self._tools.changes,
             reminders=self._placed,
             optional_reminders=optional,
