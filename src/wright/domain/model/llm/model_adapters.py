@@ -15,6 +15,7 @@ from .events import (
     ReasoningDelta,
 )
 from .tool_lookup import found_tools, is_held_back, loadable, search_calls
+from .tool_text import result_text
 
 
 def _with_tool_images(messages, artifact_data_url):
@@ -147,6 +148,8 @@ class ChatAdapter:
                 for key, value in raw.items()
                 if key not in {"parts", "attachments", "provider_state"}
             }
+            if raw.get("role") == "tool" and "content" in raw:
+                message["content"] = result_text(raw["content"])
             parts = raw.get("parts")
             if raw.get("role") == "user" and isinstance(parts, list):
                 content: list[dict[str, Any]] = []
@@ -199,7 +202,7 @@ class ResponsesAdapter:
                 items.append({
                     "type": "function_call_output",
                     "call_id": str(raw.get("tool_call_id", "")),
-                    "output": str(raw.get("content", "")),
+                    "output": str(result_text(raw.get("content", ""))),
                 })
                 continue
             if role == "assistant":

@@ -23,6 +23,7 @@ from .events import ContentDone
 from .model_adapters import _with_tool_images, normalize_tool_schema
 from .tool_changes import is_tool_change
 from .tool_lookup import found_tools, is_held_back, search_calls
+from .tool_text import result_text
 
 CACHE_CONTROL = {"type": "ephemeral"}
 # Blocks the API accepts a cache_control marker on.
@@ -163,7 +164,7 @@ class MessagesAdapter:
                     "type": "tool_result",
                     "tool_use_id": str(raw.get("tool_call_id", "")),
                     "content": (_references(raw, held) if raw.get("tool_call_id") in searches else [])
-                    or _text(raw.get("content")),
+                    or _text(result_text(raw.get("content"))),
                 }])
             else:
                 # Later system messages (none today) stay operator text in the user turn.

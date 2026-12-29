@@ -21,6 +21,7 @@ from ...domain.model.llm.tool_lookup import (
     looks_up,
     without_lookup,
 )
+from ...domain.model.llm.tool_text import result_text
 from ...domain.model.tool_names import TOOL_SEARCH
 from ...utils.token_counter import tool_image_references
 
@@ -95,6 +96,8 @@ class SentRequest:
             if texts:
                 return "\n".join(texts)
         content = message.get("content")
+        if message.get("role") == "tool" and self._adapter is not None:
+            content = result_text(content)
         if isinstance(content, str):
             return content
         return "" if content is None else json.dumps(content, ensure_ascii=False)
