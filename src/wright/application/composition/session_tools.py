@@ -40,7 +40,7 @@ from ...infrastructure.tools.command import foreground_shell_tool
 from ...infrastructure.tools.knowledge import knowledge_tool_for
 from ...infrastructure.tools.mcp_client import McpManager
 from ...infrastructure.tools.work_tools import suggest_instructions_tool
-from ..agent import prepare_model_tools
+from ..agent import prepare_model_tools, shell_searches
 from ..agent.components import PreparedTools
 from ..agent.subagent import with_agents
 from ..workspace.modes import ceiling_for
@@ -133,6 +133,7 @@ class SessionTools:
         self._active: frozenset[str] = frozenset()
         # In a turn that runs beside others in the directory.
         self._beside = False
+        self._shell_searches = shell_searches(session)
         self.prepared = self._assemble()
 
     @staticmethod
@@ -196,6 +197,10 @@ class SessionTools:
             self._work = self._current_work()
         same = self._work == before
         if new_turn and self._fit_works():
+            same = False
+        if new_turn and shell_searches(self._session) != self._shell_searches:
+            # The user moved the commands in or out of the sandbox.
+            self._shell_searches = not self._shell_searches
             same = False
         if fresh is None and not (new_turn and not (same and self._wanted() == self._active)):
             return None

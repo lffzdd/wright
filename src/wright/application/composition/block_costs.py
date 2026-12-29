@@ -44,7 +44,7 @@ def describe_blocks(
     A block's share is what the prompt loses without it, so the parts add up to what is really sent, but for
     a sentence two blocks share. With ``lookup`` rarely used tools are only named in the prompt. ``left_out`` blocks make no difference to which preset this is.
     """
-    session = SimpleNamespace(disabled_mcp_servers=())
+    session = SimpleNamespace(disabled_mcp_servers=(), execution_mode="sandbox")
     everything = prepare(session, tools, BLOCK_IDS)
     schemas, names = encode_tools(everything.tools, lookup=lookup)
     cost = {names[schema["name"]]: estimate_tools_tokens([schema]) for schema in schemas if not is_held_back(schema)}

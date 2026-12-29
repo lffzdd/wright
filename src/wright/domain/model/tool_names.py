@@ -19,7 +19,10 @@ EDIT = "edit"
 NOTEBOOK_EDIT = "notebook_edit"
 CODE_LOOKUP = "code_lookup"
 SHELL = "shell"
+# Left out where commands do the same: they cost tokens in every request.
+SEARCH_TOOLS = frozenset({"glob", "grep"})
 WEB_FETCH = "web_fetch"
+WEB_SEARCH = "web_search"
 # The fixed wrapper that runs deferred tools past the stub limit: call_tool(name, arguments).
 CALL_TOOL = "call_tool"
 TOOL_SEARCH = "tool_search"
@@ -130,6 +133,7 @@ __all__ = [
     "READ",
     "REPORT_FINDINGS",
     "RETIRED_TOOL_NAMES",
+    "SEARCH_TOOLS",
     "SHELL",
     "SUBMIT_RESULT",
     "SUGGEST_BLOCKS",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
 
@@ -23,6 +24,7 @@ from wright.domain.model.agent.definition import (
     AgentDefinitionError,
 )
 from wright.domain.model.session import Session
+from wright.domain.model.tool_names import SEARCH_TOOLS
 from wright.domain.prompt import build_system_prompt, system_prompt_sections
 from wright.infrastructure.config.permission_store import protected_permission_paths
 from wright.infrastructure.storage.agent_definitions import FileAgentDefinitions
@@ -215,7 +217,7 @@ def test_without_a_tools_line_it_gets_what_any_subagent_gets(project, project_ag
         assert _spawn(project, llm, arguments)[0].ok
     general, blank, defined, thinker = (names for _, names, _ in llm.seen)
     # tool_search comes along for the tools whose parameters are only looked up when needed.
-    assert general == blank == defined == {tool.name for tool in base_tools} | {"tool_search"}
+    assert general == blank == defined == {tool.name for tool in base_tools} - (set() if sys.platform == "win32" else SEARCH_TOOLS) | {"tool_search"}
     assert thinker == set()
 
 

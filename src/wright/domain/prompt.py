@@ -91,12 +91,13 @@ def build_system_prompt(
                 "write to create a file or rewrite it whole."
             )
         paragraphs.append(edit_advice)
-    if {"code_lookup", "grep"} <= names:
+    if "code_lookup" in names and names & {"grep", "shell"}:
+        grep = "grep" if "grep" in names else "rg"
         paragraphs.append(
             "To find where a function, class, method or variable is defined or who uses it, call "
             "code_lookup first: it resolves names as the compiler does, so other things of the same "
             "name are not mixed in. It cannot see a use through an untyped variable or in a string; "
-            "before a rename, grep for those too. Use grep for text, and where code_lookup has no answer."
+            f"before a rename, search for those too. Use {grep} for text, and where code_lookup has no answer."
         )
     if deferred and not lookup:
         paragraphs.append(

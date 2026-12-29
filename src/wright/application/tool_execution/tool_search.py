@@ -26,6 +26,7 @@ from ...domain.model.tool import ToolAccess, ToolCall, ToolResult, split_tool_ca
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import (
     CALL_TOOL,
+    SEARCH_TOOLS,
     TOOL_SEARCH,
     canonical_tool_name,
     legacy_tool_names,
@@ -448,8 +449,10 @@ def with_schema_hint(tool: Tool, result: ToolResult) -> ToolResult:
 
 def unavailable_tool_result(name: str) -> ToolResult:
     """Failure for a call to a name the model was not offered in any way."""
+    otherwise = (
+        "Use shell, with rg, ls or find." if name in SEARCH_TOOLS else "Use tool_search to find specialized tools."
+    )
     return ToolResult.fail(
-        f"Tool is not available this turn: {name}. Use tool_search to find "
-        "specialized tools.",
+        f"Tool is not available this turn: {name}. {otherwise}",
         code="error.tool_unknown", params={"tool": name},
     )

@@ -138,8 +138,8 @@ code_lookup_tool = Tool(
     roles=ALL_ROLES,
     description=(
         "Ask the project's language server about a symbol. It knows scopes, imports and types, so it tells apart "
-        "different things with the same name, which grep cannot. Use it to find every caller before changing a "
-        "function or type, and to jump to a definition; use grep for text, comments and names you only half know. "
+        "different things with the same name, which a text search cannot. Use it to find every caller before changing a "
+        "function or type, and to jump to a definition; search the text for strings, comments and names you only half know. "
         "Every place it returns is about exactly this symbol, whatever the variable before the dot is called. "
         "definition, references and implementations return places; describe returns the signature, type and "
         "documentation; outline lists the symbols of a file."

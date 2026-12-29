@@ -14,12 +14,15 @@ from typing import Any
 
 from ...domain.model.session.authorization import InteractionMode
 from ...domain.model.session.trial import is_check_session
+from ...domain.model.tool_names import SHELL
 from ...domain.policy.permission.limits import ASK_OPERATIONS, PLAN_OPERATIONS
 
 ASK_TOOLS = frozenset({
     "read",
     "glob",
     "grep",
+    # Only for commands that read; the permission check refuses the others.
+    SHELL,
     "code_lookup",
     "report_findings",
     "web_search",
@@ -47,7 +50,7 @@ PLAN_TOOLS = ASK_TOOLS | frozenset({
 # A question asked again on the workbench: what only reads, as a work would use it in earnest.
 CHECK_TOOLS = ASK_TOOLS | frozenset({"load_skill"})
 # The same in a copy of the project: what stays in the copy, and nothing that outlives it or leaves the computer.
-CHECK_COPY_TOOLS = CHECK_TOOLS | frozenset({"edit", "write", "notebook_edit", "shell", "shell_kill", "update_plan"})
+CHECK_COPY_TOOLS = CHECK_TOOLS | frozenset({"edit", "write", "notebook_edit", "shell_kill", "update_plan"})
 
 
 def interaction_mode_of(session: object | None) -> InteractionMode:
@@ -98,18 +101,21 @@ def tool_visible(name: str, session: object | None) -> bool:
     return name in PLAN_TOOLS
 
 
+# What is allowed comes first, as in Codex: told only what is refused, models plan without having looked.
+_READING = "Searching and reading work as always, also with commands that only read, such as rg, ls, cat and git log."
 _MODE_SUMMARY = {
-    "ask": "Ask mode is read-only: tools that write files, run commands or change state are refused.",
+    "ask": f"Ask mode is read-only. {_READING} Tools and commands that write files or change state are refused.",
     "plan": (
-        "Plan mode is read-only except update_plan: "
-        "tools that write files, run commands or change state are refused."
+        f"Plan mode is read-only except update_plan. {_READING} "
+        "Tools and commands that write files or change state are refused."
     ),
 }
 
 _MODE_ADVICE = {
     "ask": "Do not try them; if the task needs changes, say so and ask the user to switch to agent mode.",
     "plan": (
-        "Do not try them. For a task that needs changes, read what matters, record the steps of the work "
+        "Do not try them. Explore first: what the project can answer is found out now and is no step of the plan. "
+        "For a task that needs changes, search for and read the code it touches, then record the steps of the work "
         "itself with update_plan and end the turn with the plan: what changes in which files, how it will be "
         "checked, and any decision that is the user's. Leave the steps still to be carried out pending; waiting "
         "for the go-ahead is not blocked. The user is told separately how to start the plan, so do "
@@ -136,6 +142,8 @@ def plan_ready(session: Any) -> bool:
 
 def mode_blocked_message(name: str, session: object | None) -> str:
     ceiling = ceiling_for(session)
+    if name == SHELL and ceiling != "agent":
+        name = "This command"
     if _checking(session) and _in_copy(session):
         return (
             f"{name} was not run: this is a test question in a copy of the project, where only its files and commands can be "

@@ -549,6 +549,8 @@ class ToolDispatchService:
             return ToolResult.fail(permission.reason)
         if permission.decision != "allow":
             err = f"Permission denied: {permission.reason}"
+            if permission.reason_code in {"permission.ask_denied", "permission.plan_denied"}:
+                err = mode_blocked_message(tool.name, self.session)
             data = {
                 "permission": {
                     "decision": permission.decision,
@@ -558,6 +560,7 @@ class ToolDispatchService:
                     "risk_flags": list(permission.risk_flags),
                     "source": permission.source,
                 },
+                "reason_code": permission.reason_code,
                 "display_code": permission.reason_code,
                 "display_params": dict(permission.reason_params),
             }

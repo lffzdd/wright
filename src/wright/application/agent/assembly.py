@@ -6,6 +6,7 @@ attach a renderer. Hosts that want a display subscribe one themselves.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,7 @@ from ...domain.model.agent import AgentProfile, CapabilityCatalog, CapabilitySna
 from ...domain.model.mcp import mcp_tool_enabled
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
+from ...domain.model.tool_names import SEARCH_TOOLS, SHELL
 from ...domain.protocol import call_tool_only, encode_tools
 from ..memory import MemoryManager
 from ..permission.service import PermissionService
@@ -77,12 +79,22 @@ def assemble_agent_components(
     return AgentComponents(cancellation, context_builder, tool_dispatcher)
 
 
+def shell_searches(session: Session) -> bool:
+    """Whether commands do for finding files and text, as in Claude Code and Codex.
+
+    Outside the sandbox no command runs without a question, and Windows has neither ``rg`` nor ``grep``.
+    """
+    return session.execution_mode == "sandbox" and sys.platform != "win32"
+
+
 def prepare_model_tools(
     session: Session,
     tools: list[Tool],
     profile: AgentProfile | None = None,
 ) -> PreparedTools:
     """Apply the profile's switches to already chosen tools and attach the deferred-tool catalog."""
+    if shell_searches(session) and any(tool.name == SHELL for tool in tools):
+        tools = [tool for tool in tools if tool.name not in SEARCH_TOOLS]
     catalog = CapabilityCatalog(tools)
     resolved = profile or AgentProfile(
         "root",

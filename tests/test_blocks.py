@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -37,7 +38,8 @@ from wright.infrastructure.persistence.session.codec import (
 from wright.interfaces.commands import control_text, fixed_tokens
 from wright.interfaces.rendering.tool import outcome
 
-BASIC = {"read", "write", "edit", "shell", "grep"}
+# Commands do the searching, but not on Windows.
+BASIC = {"read", "write", "edit", "shell", *({"grep"} if sys.platform == "win32" else ())}
 ALWAYS = {"tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions"}
 
 
@@ -139,8 +141,19 @@ def test_the_smallest_agent_has_five_tools_and_says_nothing_of_the_others(projec
         assert word not in said
     assert not runtime.agent.tool_dispatcher.runtime.allow_background_tasks
     # Subagents and scheduled runs start from the same tools.
-    assert {tool.name for tool in runtime.assembled_base_tools} == BASIC
-    assert {tool.name for tool in runtime.application_host.base_tools} == BASIC
+    assert {tool.name for tool in runtime.assembled_base_tools} == BASIC | {"grep"}
+    assert {tool.name for tool in runtime.application_host.base_tools} == BASIC | {"grep"}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="commands do not search there")
+def test_the_search_tools_come_back_when_commands_leave_the_sandbox(project, opened):
+    runtime = opened()
+    assert not {"grep", "glob"} & _names(runtime)
+    runtime.session_state.execution_mode = "host"
+    # Not within a turn: other tools cost the prompt cache.
+    assert runtime.session_tools.changed() is None
+    assert {"grep", "glob"} <= {tool.name for tool in runtime.session_tools.changed(new_turn=True).tools}
+    assert runtime.session_tools.changed(new_turn=True) is None
 
 
 def test_an_agent_without_files_and_commands_says_nothing_of_them(project, opened):
@@ -421,9 +434,9 @@ def test_a_tool_shows_what_the_model_is_told(project, opened):
     board = BlockSettings(project[0])
     board.switch_tools(["read"], False)
     told = board.tool("read")
-    sent = next(tool for tool in opened().session_tools.prepared.tools if tool.name == "grep")
+    sent = next(tool for tool in opened().session_tools.prepared.tools if tool.name == "edit")
     assert told["parameters"]["type"] == "object" and not told["on_demand"]
-    assert board.tool("grep")["description"] == sent.description
+    assert board.tool("edit")["description"] == sent.description
     assert board.tool("create_schedule")["on_demand"]
     with pytest.raises(ValueError, match="unknown tool"):
         board.tool("wings")

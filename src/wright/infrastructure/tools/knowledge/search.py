@@ -91,7 +91,7 @@ class _Search:
 
 
 _CHOSEN = (
-    "The user chose which documents you look in. Search here for what they say, not with grep or read, which would "
+    "The user chose which documents you look in. Search here for what they say, not with commands or read, which would "
     "also find what was left out; when nothing here answers the question, say so."
 )
 

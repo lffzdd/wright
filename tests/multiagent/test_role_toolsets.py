@@ -22,6 +22,7 @@ from wright.application.execution.services import RuntimeServices
 from wright.application.scheduling.scheduler import JobScheduler
 from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.model.session import Session
+from wright.domain.model.tool_names import SEARCH_TOOLS
 from wright.domain.policy import PermissionSettings
 from wright.infrastructure.persistence.autonomy_store import AutonomyStore
 from wright.infrastructure.storage.skill_registry import SkillRegistry
@@ -30,7 +31,8 @@ from wright.infrastructure.tools.knowledge import build_knowledge_tools
 from wright.infrastructure.tools.loop_tools import manage_loop_tool
 from wright.infrastructure.tools.skill_tools import build_skill_tools
 
-BASE = {"read", "glob", "grep", "edit", "write", "shell", "update_plan", "web_fetch", "notebook_edit"}
+# Commands do the searching, but not on Windows.
+BASE = {*(SEARCH_TOOLS if sys.platform == "win32" else ()), "read", "edit", "write", "shell", "update_plan", "web_fetch", "notebook_edit"}
 
 
 class RecordingLLM:
