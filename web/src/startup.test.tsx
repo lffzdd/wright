@@ -57,14 +57,14 @@ describe("web startup", () => {
 
   it("sends what was sent before the page had signed in", async () => {
     vi.stubGlobal("WebSocket", class { close() {} });
-    window.location.hash = "#bootstrap=once";
-    let signIn: (() => void) | null = null;
+    history.replaceState(null, "", "/#bootstrap=once");
+    const exchanges: Array<() => void> = [];
     let signedIn = false;
     let created = 0;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
       const path = String(input);
       if (path.includes("/auth/exchange")) {
-        await new Promise<void>((resolve) => { signIn = resolve; });
+        await new Promise<void>((resolve) => { exchanges.push(resolve); });
         signedIn = true;
         return jsonResponse({});
       }
@@ -82,9 +82,9 @@ describe("web startup", () => {
     render(<App />);
     fireEvent.change(screen.getByRole("textbox", { name: /instruct|message/i }), { target: { value: "at once" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(signIn).toBeTruthy());
+    await waitFor(() => expect(exchanges.length).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    signIn!();
+    exchanges.forEach((done) => done());
     await waitFor(() => expect(created).toBe(1));
   });
 
