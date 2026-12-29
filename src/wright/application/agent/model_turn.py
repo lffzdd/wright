@@ -273,8 +273,7 @@ class ModelTurnRunner:
         if pause < LONG_PAUSE_SECONDS:
             return
         session = self.session_state
-        ids, saved = results_to_leave_out(
-            session.message_records, self.compactor, already=session.left_out_results)
+        ids, saved = results_to_leave_out(session, self.compactor)
         if not ids:
             return
         session.left_out_results.extend(ids)
@@ -521,8 +520,10 @@ class ModelTurnRunner:
             reminders=self._place_reminders(records, self._prompt_manager.ephemeral_reminders()),
             system_prompt=self._with_memory(followed.prompt),
             context_limit=self.context_limit,
+            conversation_key=self.session_state.session_id,
             output_reserve_tokens=self._output_reserve(),
             left_out=self.session_state.left_out_results,
+            unseen=self.session_state.unseen_results,
         )
 
     def _output_reserve(self) -> int:
@@ -613,7 +614,9 @@ class ModelTurnRunner:
             conversation_key=self.session_state.session_id,
             output_reserve_tokens=self._output_reserve(),
             left_out=self.session_state.left_out_results,
+            unseen=self.session_state.unseen_results,
         )
+        self.session_state.unseen_results = self.compactor.unseen()
         return view, recall, reminders
 
     def _place_reminders(

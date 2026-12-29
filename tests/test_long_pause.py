@@ -17,7 +17,7 @@ from wright.infrastructure.persistence.session import FileSessionRepository
 BIG = "row of a large file\n" * 1_500
 
 
-def _call(session: Session, call_id: str, data, *, name: str = "read", arguments: str = "{}", **retention) -> str:
+def _call(session: Session, call_id: str, data, *, name: str = "read", arguments: str | dict = "{}", **retention) -> str:
     session.append_message({"role": "assistant", "content": "", "tool_calls": [
         {"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}]})
     result = ToolResult.success(data, **retention)
@@ -32,6 +32,10 @@ def _worked(tmp_path, count: int = 12) -> Session:
     _call(session, "asked", {"question": "Which port?", "answer": "THE-USER-SAID-8123 " + "because " * 600}, name="ask_user")
     _call(session, "asked2", {"question": "Which host?", "answer": "THE-USER-SAID-BETA " + "because " * 600},
           name="call_tool", arguments='{"name": "ask_user", "arguments": {"question": "Which host?"}}')
+    _call(session, "asked3", {"question": "Who?", "answer": "THE-USER-SAID-GAMMA " + "because " * 600},
+          name="call_tool", arguments={"name": "ask_user", "arguments": {}})
+    _call(session, "asked4", {"question": "When?", "answer": "THE-USER-SAID-DELTA " + "because " * 600},
+          name="call_tool", arguments='{"name": "ask\\u005fuser", "arguments": {}}')
     _call(session, "short", "212 passed")
     for number in range(count):
         _call(session, f"big{number}", f"FILE-{number}\n{BIG}")
@@ -55,7 +59,8 @@ def test_after_a_long_pause_old_results_are_left_out_and_words_stay(tmp_path):
     agent.run("go on")
 
     sent = _sent(llm)
-    for kept in ("Never touch legacy/billing.", "SKILL-TEXT", "THE-USER-SAID-8123", "THE-USER-SAID-BETA", "212 passed", "All of it is read.",
+    for kept in ("Never touch legacy/billing.", "SKILL-TEXT", "THE-USER-SAID-8123", "THE-USER-SAID-BETA", "THE-USER-SAID-GAMMA",
+                 "THE-USER-SAID-DELTA", "212 passed", "All of it is read.",
                  "FILE-11", "FILE-10", "FILE-9"):
         assert kept in sent
     assert "FILE-0\\" not in sent and "FILE-5\\" not in sent
@@ -110,7 +115,7 @@ def test_an_older_copy_of_an_instruction_is_there_again_after_going_back(tmp_pat
     old = next(r.id for r in session.message_records if "SKILL-TEXT" in str(r.message.get("content")))
     _call(session, "again", "NEWER-TEXT " * 2_000, retention="instruction", retention_key="skill:x")
     session.append_message({"role": "assistant", "content": "Loaded again."})
-    ids, saved = results_to_leave_out(session.message_records, ContextCompactor())
+    ids, saved = results_to_leave_out(session, ContextCompactor())
     assert saved and old not in ids
 
 
@@ -128,7 +133,7 @@ def test_what_is_folded_already_does_not_come_back(tmp_path):
     for number in range(8):
         _call(session, f"more{number}", BIG)
     session.append_message({"role": "assistant", "content": "Read."})
-    ids, _ = results_to_leave_out(session.message_records, compactor)
+    ids, _ = results_to_leave_out(session, compactor)
     assert set(before.folded_record_ids) <= set(ids)
     otherwise = _folding(session, compactor.detached()).estimated_tokens
     assert _folding(session, compactor, ids).estimated_tokens <= otherwise
@@ -147,5 +152,26 @@ def test_a_result_the_model_never_saw_is_not_called_seen(tmp_path):
         conversation_key=session.session_id).folded_record_ids
     assert unseen and set(unseen) < set(ids)
     session.append_message({"role": "assistant", "content": "Read."})
-    entries_out, _ = results_to_leave_out(session.message_records, compactor)
-    assert not set(unseen) & set(entries_out)
+    session.unseen_results = compactor.unseen()
+    # Also by a program that was started again.
+    sessions = FileSessionRepository(tmp_path / "sessions")
+    sessions.save(session)
+    again = sessions.load(session.session_id)
+    for opened, folding in ((session, compactor), (again, ContextCompactor(keep_recent_tool_results=0))):
+        left, _ = results_to_leave_out(opened, folding)
+        assert not set(unseen) & set(left)
+    view = ContextBuilder(ContextCompactor(keep_recent_tool_results=0)).build(
+        again.message_records, tools=[], context_limit=22_000, output_reserve_tokens=0,
+        conversation_key=again.session_id, unseen=again.unseen_results)
+    told = {entry.record_id for entry in view.entries if "have not seen" in str(entry.message.get("content"))}
+    assert set(unseen) <= told
+
+
+def test_what_another_conversation_folded_is_not_taken_for_this_one(tmp_path):
+    session = _worked(tmp_path)
+    compactor = ContextCompactor()
+    folded = _folding(session, compactor).folded_record_ids
+    other = _worked(tmp_path)
+    assert [r.id for r in other.message_records] == [r.id for r in session.message_records]
+    assert results_to_leave_out(other, compactor) == results_to_leave_out(other, ContextCompactor())
+    assert folded

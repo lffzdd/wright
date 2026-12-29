@@ -49,6 +49,7 @@ def saved_context(session: Session, log: RequestLog | None) -> dict[str, Any]:
         session.message_records, tools=(stored or {}).get("tools") or (), reminders=reminders,
         tool_changes=changes, system_prompt=system,
         context_limit=limit, output_reserve_tokens=reserve, left_out=session.left_out_results,
+        unseen=session.unseen_results,
     )
     sent = _as_sent(stored or {})
     report = classify_context(view, watermark=watermark, limit=limit, detail=True, sent=sent)

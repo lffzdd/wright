@@ -246,12 +246,13 @@ def _user_answers(entries: Sequence[ContextEntry]) -> set[str]:
 
 
 def _asks_user(function: dict[str, Any]) -> bool:
-    name, arguments = str(function.get("name") or ""), str(function.get("arguments") or "")
-    if name == CALL_TOOL and ASK_USER in arguments:
-        try:
-            given = json.loads(arguments)
-        except json.JSONDecodeError:
-            return False
+    name, given = str(function.get("name") or ""), function.get("arguments")
+    if name == CALL_TOOL:
+        if isinstance(given, str):
+            try:
+                given = json.loads(given)
+            except json.JSONDecodeError:
+                return False
         name, _ = called_tool(name, given if isinstance(given, dict) else {})
     return name == ASK_USER
 
@@ -321,11 +322,13 @@ class ContextCompactor:
         context_limit: int | None,
         conversation_key: str | None = None,
         fixed_tokens: int = 0,
+        unseen: Collection[str] = (),
     ) -> tuple[tuple[ContextEntry, ...], tuple[str, ...]]:
         """Return copies with this conversation's folded tool results replaced.
 
         Tool result messages remain in place with the same call id. This keeps
         native function-call/result ordering valid for both provider adapters.
+        ``unseen`` is what :meth:`unseen` gave for this conversation before it was opened again.
         """
         copied = [
             ContextEntry(entry.record_id, deepcopy(entry.message), entry.source)
@@ -336,7 +339,7 @@ class ContextCompactor:
                 self._conversation_key = conversation_key
                 self._compact_announced = False
                 self._folded = set()
-                self._unread = set()
+                self._unread = set(unseen)
             if context_limit is None or estimated_tokens <= context_limit * self.context_watermark:
                 # Nothing needs folding, as after a rewind or a larger window.
                 self._compact_announced = False
@@ -393,17 +396,25 @@ class ContextCompactor:
             index for index in range(replies[-1] + 1, len(copied)) if self._is_tool_result_message(copied[index].message)
         } if replies else set()
 
-    def read_results(self, entries: Sequence[ContextEntry]) -> tuple[dict[int, str], frozenset[str]]:
+    def unseen(self) -> list[str]:
+        """The ids of the results folded before the model saw them."""
+        with self._compact_lock:
+            return sorted(self._unread)
+
+    def read_results(
+        self, entries: Sequence[ContextEntry], *, conversation_key: str, unseen: Collection[str],
+    ) -> tuple[dict[int, str], frozenset[str]]:
         """Placeholders for the results the model has read, by position, and the ids of those folded already.
 
         Without instructions: which copy of one is the latest changes when the conversation goes back.
         """
         with self._compact_lock:
-            folded, unread = frozenset(self._folded - self._unread), set(self._unread)
+            # Another conversation has results of the same ids.
+            folded = frozenset(self._folded if conversation_key == self._conversation_key else ())
         waiting = self.waiting(entries)
         return {
             index: text for index, text in self._replacements(entries, waiting).items()
-            if index not in waiting and entries[index].record_id not in unread
+            if index not in waiting and entries[index].record_id not in unseen
             and _instruction_key(entries[index].message) is None
         }, folded
 
@@ -470,8 +481,9 @@ class ContextBuilder:
         output_reserve_tokens: int | None = None,
         conversation_key: str | None = None,
         left_out: Collection[str] = (),
+        unseen: Collection[str] = (),
     ) -> ContextView:
-        """``left_out`` are the results a long pause left behind; see ``long_pause``."""
+        """``left_out`` are the results a long pause left behind; see ``long_pause``. ``unseen``: see ``project``."""
         view = self._assemble(
             records,
             tools=tools,
@@ -483,6 +495,7 @@ class ContextBuilder:
             omitted_optional_reminders=False,
             conversation_key=conversation_key,
             left_out=left_out,
+            unseen=unseen,
         )
         if view.over_budget and optional_reminders:
             # Episode recall is optional. User text and execution evidence stay.
@@ -497,6 +510,7 @@ class ContextBuilder:
                 omitted_optional_reminders=True,
                 conversation_key=conversation_key,
                 left_out=left_out,
+                unseen=unseen,
             )
         return view
 
@@ -513,6 +527,7 @@ class ContextBuilder:
         omitted_optional_reminders: bool,
         conversation_key: str | None,
         left_out: Collection[str],
+        unseen: Collection[str],
     ) -> ContextView:
         history: list[ContextEntry] = []
         left: list[str] = []
@@ -567,6 +582,7 @@ class ContextBuilder:
             estimated_tokens=estimated,
             context_limit=context_limit,
             conversation_key=conversation_key,
+            unseen=unseen,
             fixed_tokens=tool_tokens + reserve + sum(
                 estimate_message_tokens(entry.message) for entry in entries if entry.message.get("role") == "system"
             ),

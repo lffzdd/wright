@@ -136,7 +136,7 @@ def main() -> int:
     def compact(session: Session, position: int) -> None:
         if options.how != "summary":
             if options.how == "pause" and position == 2:
-                session.left_out_results, saved = results_to_leave_out(session.message_records, ContextCompactor())
+                session.left_out_results, saved = results_to_leave_out(session, ContextCompactor())
                 print(f"{len(session.left_out_results)} results left out, about {saved} tokens")
             return
         if position == 1 and options.rounds == 1:
