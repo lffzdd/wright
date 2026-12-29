@@ -82,6 +82,13 @@ def mark_run_seen(open_store: OpenStore, project_root: Path, run_id: str, refuse
         store.close()
 
 
+def run_schedule(open_store: OpenStore, project_root: Path, run_id: str) -> str | None:
+    """The id of the schedule that a run was of, None when that is deleted."""
+    with _service(open_store, project_root) as service:
+        job = service.get_job(service.get_run(run_id).job_id)
+        return None if job.status == "cancelled" else job.id
+
+
 def create_schedule(
     open_store: OpenStore, project_root: Path, *, name: str, prompt: str, trigger: dict[str, Any],
     recovery_policy: str | None = None, max_retries: int | None = None, retry_delay_seconds: float | None = None,
@@ -164,4 +171,5 @@ __all__ = [
     "list_runs",
     "mark_run_seen",
     "project_action",
+    "run_schedule",
 ]

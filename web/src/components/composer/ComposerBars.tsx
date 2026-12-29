@@ -1,15 +1,18 @@
+import type { ScheduledRuns } from "../../app/useScheduledRuns";
 import type { GoalAction, ViewState } from "../../types";
 import { QueuedCommands } from "../timeline/Timeline";
 import { GoalBar } from "./GoalBar";
 import { ProjectHooksApproval, SessionHooksApproval } from "./HooksApproval";
 import { ProjectMcpApproval, SessionMcpApproval } from "./McpApproval";
 import { PlanReady } from "./PlanReady";
+import { RunRefusalsBar } from "./RunRefusalsBar";
 import { RunStatus } from "./RunStatus";
 import { SubagentsBar } from "./SubagentsBar";
 
 /** What stands between the conversation and the composer: running work, queued messages, a plan to start. */
 export function ComposerBars({
-  state, live, busy, hideWaitingStatus = false, onOpenSubagents, onStop, onCancelQueued, onStartPlan, onGoal, onError,
+  state, live, busy, hideWaitingStatus = false, onOpenSubagents, onStop, onCancelQueued, onStartPlan, onGoal,
+  onError, runs,
 }: {
   state: ViewState;
   /** The session is open, not only shown from its saved history. */
@@ -23,8 +26,11 @@ export function ComposerBars({
   onStartPlan: (permissionMode?: string) => Promise<void>;
   onGoal: (action: GoalAction) => Promise<void>;
   onError: (error: unknown) => void;
+  runs: ScheduledRuns;
 }) {
   return <>
+    <RunRefusalsBar runId={state.session.session_id} projectId={state.session.project_id ?? ""}
+      runs={runs} onError={onError} />
     {state.session.goal && <GoalBar key={state.session.goal.id} goal={state.session.goal}
       readOnly={state.session.recoverable === false} onChange={onGoal} onError={onError} />}
     {live && <SubagentsBar state={state} onOpen={onOpenSubagents} />}

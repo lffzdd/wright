@@ -1255,6 +1255,18 @@ export type RunNews = {
   count: number;
 };
 
+/** What a scheduled run was not allowed to do.
+ * `why` says what keeps it from being allowed here; empty when it can be. */
+export type RunRefusal = {
+  id: string;
+  kind: "site" | "read" | "write" | "path" | "program" | "commands" | "command" | "publish" | "tool" | "call";
+  target: string;
+  why: "" | "rule" | "each_time" | "credential" | "unsafe";
+  allowed: boolean;
+};
+/** `schedule`: null once it is deleted. */
+export type RunRefusals = { schedule: string | null; items: RunRefusal[] };
+
 export type WorksRecent = {
   /** This month's tokens by work, over all projects as on the usage page. */
   tokens: Record<string, number>;

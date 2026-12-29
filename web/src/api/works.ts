@@ -1,4 +1,4 @@
-import type { SharedWork, Work, WorkChecks, WorkDraft, WorkPatch, WorksRecent } from "../types";
+import type { RunRefusals, SharedWork, Work, WorkChecks, WorkDraft, WorkPatch, WorksRecent } from "../types";
 import { json } from "./request";
 
 /** The test questions of a work, or one thing to do with them. Each answers with how they are then. */
@@ -14,6 +14,14 @@ export const worksApi = {
   /** Someone knows how it went, so it is not pointed out any more. */
   seeRun: (projectId: string, runId: string) => json<{ seen: boolean }>(
     `/api/v1/workspaces/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/seen`, { method: "POST" },
+  ),
+  runRefusals: (projectId: string, runId: string) => json<RunRefusals>(
+    `/api/v1/workspaces/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/refused`,
+  ),
+  /** Allow one of them for the project. */
+  allowRefused: (projectId: string, runId: string, item: string) => json<RunRefusals>(
+    `/api/v1/workspaces/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/refused/${item}/allow`,
+    { method: "POST" },
   ),
   newWork: (values: WorkPatch) => json<Work>("/api/v1/works", { method: "POST", body: JSON.stringify(values) }),
   /** Only the fields given change. */

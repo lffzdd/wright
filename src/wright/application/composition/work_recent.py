@@ -9,6 +9,7 @@ from typing import Any
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.work import DEFAULT_WORK
 from ..workspace.schedule_api import LatestRuns, latest_runs, mark_run_seen
+from .run_refusals import was_refused
 from .settings import usage_ledger
 from .stores import open_autonomy_store, project_checkpoints, run_conversations
 
@@ -86,18 +87,7 @@ def _refused(project_root: Path, run_id: str) -> int:
         session = run_conversations(project_root).load(run_id)
     except CheckpointError:
         return 0
-    return sum(_was_refused(record.result) for record in session.tool_executions.values())
-
-
-def _was_refused(result: Any) -> bool:
-    """By a permission, or by the sandbox while the command ran."""
-    data = getattr(result, "data", None)
-    if not isinstance(data, dict):
-        return False
-    if data.get("sandbox_denial") or data.get("network_denials"):
-        return True
-    permission = data.get("permission")
-    return isinstance(permission, dict) and permission.get("decision") != "allow"
+    return sum(was_refused(record.result) for record in session.tool_executions.values())
 
 
 __all__ = ["recent_of_works", "see_run"]

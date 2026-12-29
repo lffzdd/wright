@@ -9,16 +9,20 @@ mode decides again. Built-in deny rules stay locked.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, get_args
 from uuid import uuid4
 
 from ...domain.gateway.permissions import PermissionRepository
+from ...domain.policy.permission.egress import decide_egress
+from ...domain.policy.permission.hosts import is_private_literal
 from ...domain.policy.permission.read_only import read_only_catalog
 from ...domain.policy.permission.rule_names import names_a_tool, suggested_rule
 from ...domain.policy.permission.scope import AccessScope
 from ...domain.policy.permission.settings import (
+    PermissionConfiguration,
     PermissionMode,
     PermissionRule,
     command_dialect,
@@ -99,13 +103,41 @@ class PermissionDefaults:
 
     def has_allow(self, resource: dict[str, Any], scope: str) -> bool:
         """Whether such a rule is stored already. Raises PermissionDefaultsError for one that cannot be."""
-        rule = _bare(self._allow_rule(resource, scope))
+        return self._stored(self._allow_rule(resource, scope))
+
+    def _stored(self, rule: PermissionRule) -> bool:
+        rule = _bare(rule)
         try:
             rule.validate_grant()
             settings, _ = self.repository.read()
         except (ValueError, TypeError, OSError) as exc:
             raise PermissionDefaultsError(str(exc)) from exc
         return any(_bare(stored) == rule for stored in settings.allow)
+
+    def add_offered(self, record: Mapping[str, object], scope: str) -> dict[str, Any]:
+        """Save the rule that a refused call was found to need; ``record`` is what Wright kept with that call."""
+        return self._save_allow(self._offered(record, scope), scope)
+
+    def has_offered(self, record: Mapping[str, object], scope: str) -> bool:
+        return self._stored(self._offered(record, scope))
+
+    def _offered(self, record: Mapping[str, object], scope: str) -> PermissionRule:
+        self._check_scope(scope)
+        try:
+            return PermissionRule.from_persistent(dict(record))
+        except (ValueError, TypeError) as exc:
+            raise PermissionDefaultsError(str(exc)) from exc
+
+    def opens_host(self, host: str, port: int, *, with_rule: bool = False) -> bool:
+        """Whether commands reach a host without a question, as the rules are or ``with_rule`` for it added."""
+        try:
+            settings, _ = self.repository.read()
+            current = PermissionConfiguration.from_settings(settings)
+            if with_rule:
+                current = replace(current, allow=(*current.allow, PermissionRule.host_grant(host, port)))
+        except (ValueError, TypeError, OSError) as exc:
+            raise PermissionDefaultsError(str(exc)) from exc
+        return decide_egress(host, port, private=is_private_literal(host), settings=current).verdict == "allow"
 
     def has_restriction(self, text: str, effect: str) -> bool:
         return any(row["effect"] == effect and row["text"] == text for row in self.describe()["rules"])

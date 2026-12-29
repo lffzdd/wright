@@ -50,6 +50,10 @@ A scheduled run that failed, or was not allowed to do something, is named under 
 
 With **Settings > Browser notifications** on, a notification comes too when a schedule begins to go wrong while the page is open.
 
+### Allow what it was refused
+
+Nobody is there to ask during a scheduled run, so what would need your approval is refused. Open the run: above the message box is a list of what it was refused, such as a website, a folder or a command. **Allow** permits that one thing for all work in this project from then on, and **Run again** starts the schedule again. What needs your approval every time, or what a rule of yours forbids, is listed without a button. **Settings > Permissions** shows what you allowed and takes it back.
+
 ## Use several at once
 
 A work that cannot touch your files starts at any time. It does not wait for other conversations in the same directory, and they do not wait for it. That is every work without the blocks **Change files**, **Run commands**, **Push and review** and **Subagents**, such as the ready-made one that answers questions. With **MCP** it depends on the servers: remote ones make no difference, while one that runs on this computer may change files, so the work still waits.

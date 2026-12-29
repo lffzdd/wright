@@ -733,6 +733,20 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：补桌面端和手机的收尾时一起做，直接用 `recent_of_works` 的 `news`。
 - 相关：`src/wright/interfaces/web/phone_notices.py`、`src/wright/application/composition/work_recent.py`
 
+### macOS 沙箱里，系统自带的 curl 验证不了少数网站的证书
+
+- 现状：允许访问后，`/usr/bin/curl https://example.com` 仍报 `unable to get local issuer certificate`（退出码 60），`www.python.org` 正常。沙箱外两个都正常。临时放开全部 `mach-lookup` 就好；单独放行 SecurityServer、trustd、securityd、cfprefsd 等都不行，还没查出是哪一项。
+- 为什么没做：要放宽沙箱的默认值，得先查清是哪项系统服务、会带出什么。
+- 什么时候做：再有真实网站碰到时，或下次改 `macos_argv` 时。
+- 相关：`src/wright/infrastructure/runtime/sandbox.py`
+
+### 每天换文件名的定时，允许一个文件不够
+
+- 现状：文件工具写项目外被拒时，只能允许那一个文件；`报告-日期.md` 第二天又会被拒。沙箱命令给的是文件夹，没有这个问题。
+- 为什么没做：先取最小范围。要整个文件夹可以在权限页加。
+- 什么时候做：真有人碰到时，加一个“整个文件夹”的选项，像审批卡那样。
+- 相关：`src/wright/application/composition/run_refusals.py`
+
 ### 生成图片的用量没算到作品上
 
 - 现状：图片请求进了用量账本，但没记作品，在用量页归到“没记下作品的请求”，作品首页的数字也不含它。

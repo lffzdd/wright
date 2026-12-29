@@ -525,6 +525,8 @@ class ToolDispatchService:
             audit["read_only"] = bool(operations) and set(operations) <= {"file_read", "network_read", "internal_read"}
         if permission.prompt is not None:
             audit["request_id"] = permission.prompt.request_id
+            if permission.prompt.project_rule is not None:
+                audit["project_rule"] = dict(permission.prompt.project_rule)
         if permission.review is not None:
             audit["review"] = dict(permission.review)
         changes = permission.changes

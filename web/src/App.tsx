@@ -331,7 +331,7 @@ export default function App() {
               onOpenSubagents={() => showInspectorTab("task")}
               onStop={hasDraftContent(draft) ? () => { cancelTurn().catch(() => undefined); } : undefined}
               onCancelQueued={cancelQueued} onStartPlan={actions.startPlan}
-              onGoal={actions.changeGoal} onError={fail} />
+              onGoal={actions.changeGoal} onError={fail} runs={runs} />
             {browsing === "preview" && state.session.recoverable === false ? <GoneNotice onNewSession={startDraft} /> : <Composer
               key={state.session.session_id}
               sendWithModifier={ui.sendWithModifier}

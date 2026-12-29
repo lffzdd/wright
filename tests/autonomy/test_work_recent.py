@@ -8,6 +8,7 @@ import pytest
 from tests.autonomy.test_run_conversations import _Replies, runs  # noqa: F401
 from tests.responses import response
 from wright.application.composition import work_recent
+from wright.application.composition.run_refusals import was_refused
 from wright.application.models.selection import client_for_work
 from wright.application.session.directory import SessionDirectory
 from wright.application.workspace.schedule_api import LatestRuns, ScheduleApiError
@@ -119,6 +120,8 @@ def test_what_ended_before_an_update_is_no_news(tmp_path):
 
 @pytest.mark.parametrize("data, refused", [
     ({"network_denials": [{"host": "example.com"}]}, True),
+    # No permission would have helped.
+    ({"network_denials": [{"host": "example.com", "reason": "could not resolve"}]}, False),
     ({"sandbox_denial": {"path": ""}}, True),
     ({"permission": {"decision": "deny"}}, True),
     ({"permission": {"decision": "allow"}}, False),
@@ -126,7 +129,7 @@ def test_what_ended_before_an_update_is_no_news(tmp_path):
     (None, False),
 ])
 def test_what_the_sandbox_stopped_was_refused_too(data, refused):
-    assert work_recent._was_refused(ToolResult.fail("no", data=data)) is refused
+    assert was_refused(ToolResult.fail("no", data=data)) is refused
 
 
 def test_the_requests_of_a_run_and_its_helpers_count_for_its_work():

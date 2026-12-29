@@ -15,9 +15,11 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ...application.composition.memory_assembly import assemble_memory_service
+from ...application.composition.run_refusals import allow_refused, refusals_of_run
 from ...application.composition.settings import open_in_editor, skill_switches
 from ...application.composition.stores import open_autonomy_store, skill_store
 from ...application.composition.work_recent import recent_of_works, see_run
+from ...application.permission.defaults import PermissionDefaultsError
 from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session_runtime.errors import SessionServiceError
 from ...application.workspace.catalog import WorkspaceCatalogError
@@ -447,6 +449,27 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         except ScheduleApiError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"seen": True}
+
+    @router.get("/workspaces/{registered_id}/runs/{run_id}/refused")
+    def refused_in_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
+        """What a run was not allowed to do, and which of it a person can allow for the project."""
+        require(request)
+        try:
+            return refusals_of_run(resolve_project_root(manager, registered_id), run_id)
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionDefaultsError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @router.post("/workspaces/{registered_id}/runs/{run_id}/refused/{item_id}/allow")
+    def allow_refused_in_run(registered_id: str, run_id: str, item_id: str, request: Request) -> dict[str, Any]:
+        require(request)
+        try:
+            return allow_refused(resolve_project_root(manager, registered_id), run_id, item_id)
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionDefaultsError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.post("/workspaces/{registered_id}/runs/{run_id}/open")
     def open_scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:

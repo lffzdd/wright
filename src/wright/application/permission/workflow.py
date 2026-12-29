@@ -317,11 +317,46 @@ class AuthorizationWorkflow:
             rule = replace(rule_for_run(text, "allow"), lifetime="run")
         except (TypeError, ValueError):
             return ""
+        allowed = self._would_allow(rule, request, subject, session_rules, backend, interaction_mode, permission_mode)
+        return text if allowed else ""
+
+    def _project_rule(
+        self, request: PermissionRequest, subject: PermissionSubject, prepared: PreparedPermission, session_rules: tuple[PermissionRule, ...],
+        backend: PathResolver | None, interaction_mode: str, permission_mode: str | None,
+    ) -> dict | None:
+        """The narrowest rule for the project that would have let this call run; None when none would."""
+        offered = {choice.id: choice.resource for choice in request.prompt.choices if choice.lifetime == "project"}
+        candidates = []
+        if "shell" in request.access.operations:
+            program = offered.get("allow_project_command_executable")
+            argv = direct_command_argv(request.access.subject, dialect=command_dialect(request.cwd.value)) or ()
+            if program and len(argv) > 1:
+                candidates.append({**program, "argv": [prepared.executable, *argv[1:]], "command_match": "argv_prefix"})
+            elif program:
+                candidates.append(program)
+        else:
+            candidates += [offered.get(f"allow_project_{kind}") for kind in ("rule", "publication", "website")]
+        for record in filter(None, candidates):
+            try:
+                rule = PermissionRule.from_persistent(dict(record))
+                rule.validate_grant()
+            except (TypeError, ValueError):
+                continue
+            if self._would_allow(rule, request, subject, session_rules, backend, interaction_mode, permission_mode):
+                return rule.to_persistent()
+        return None
+
+    def _would_allow(
+        self, rule: PermissionRule, request: PermissionRequest, subject: PermissionSubject, session_rules: tuple[PermissionRule, ...],
+        backend: PathResolver | None, interaction_mode: str, permission_mode: str | None,
+    ) -> bool:
         # Tried out, because a rule of the user's own may still ask, and some calls no rule allows.
         settings = self.policy.settings or PermissionSettings()
         if not isinstance(settings, PermissionConfiguration):
             settings = PermissionConfiguration.from_settings(settings)
-        settings = replace(settings, allow=(*settings.allow, rule), run_allow=(*settings.run_allow, rule))
+        settings = replace(settings, allow=(*settings.allow, rule))
+        if rule.lifetime == "run":
+            settings = replace(settings, run_allow=(*settings.run_allow, rule))
         allowing = PermissionResolver(
             PermissionPolicy(settings), execution_mode=self.resolver.execution_mode, leaves_sandbox=self.resolver.leaves_sandbox,
         )
@@ -329,7 +364,7 @@ class AuthorizationWorkflow:
             request.tool_call, subject, backend=backend, scope=request.scope, identity=request.identity, cwd=request.cwd,
             session_rules=session_rules, interaction_mode=interaction_mode, permission_mode=permission_mode,
         )
-        return text if found.decision == "allow" else ""
+        return found.decision == "allow"
 
     def _ask(
         self,
@@ -357,6 +392,10 @@ class AuthorizationWorkflow:
             else self.approval_handler
         )
         if handler is None:
+            if not subject.requires_user_interaction and prompt.private_memory is None:
+                prompt = replace(prompt, project_rule=self._project_rule(
+                    request, subject, prepared, session_rules, backend, interaction_mode, permission_mode,
+                ))
             return PermissionResolution(
                 arguments,
                 "deny",
