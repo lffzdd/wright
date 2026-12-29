@@ -29,6 +29,8 @@ _LATE_SECONDS = 300
 
 
 class ReminderAnswer(BaseModel):
+    # The time it was shown for, so that an old page does not answer the next time.
+    told_at: float | None = None
     # Epoch seconds to be told again; without it the person knows.
     again_at: float | None = Field(default=None, gt=0)
 
@@ -48,7 +50,7 @@ def create_reminder_router(manager: RuntimeManager, require: Callable[[Request],
         if project is None:
             raise HTTPException(status_code=404, detail="unknown project")
         try:
-            return {"answered": answer(_open, project.root, run_id, again_at=body.again_at)}
+            return {"answered": answer(_open, project.root, run_id, told_at=body.told_at, again_at=body.again_at)}
         except SchedulingError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:

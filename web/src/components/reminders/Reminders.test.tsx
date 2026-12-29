@@ -37,7 +37,7 @@ it("stays until it is answered, and does not come back with a list from before",
   fireEvent.click(screen.getByRole("button", { name: "Got it" }));
   await act(() => vi.advanceTimersByTimeAsync(5_000));
   expect(screen.queryByText("Push the code")).toBeNull();
-  expect(sent).toEqual([{ url: "/api/v1/reminders/p/r1", body: {} }]);
+  expect(sent).toEqual([{ url: "/api/v1/reminders/p/r1", body: { told_at: NOW / 1000 } }]);
   // Told again at another time, it is a new one.
   rows = [reminder({ told_at: NOW / 1000 + 600 })];
   await act(() => vi.advanceTimersByTimeAsync(5_000));
@@ -51,7 +51,7 @@ it("can come again later, and says when it was meant for and in which project", 
   expect(screen.queryByRole("button", { name: "Open its conversation" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Later" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "In 10 minutes" }));
-  expect(sent).toEqual([{ url: "/api/v1/reminders/other/r1", body: { again_at: NOW / 1000 + 600 } }]);
+  expect(sent).toEqual([{ url: "/api/v1/reminders/other/r1", body: { told_at: NOW / 1000 - 7200, again_at: NOW / 1000 + 600 } }]);
 });
 
 it("opens the conversation it comes from", async () => {

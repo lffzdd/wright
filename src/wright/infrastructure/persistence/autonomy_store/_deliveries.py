@@ -49,58 +49,74 @@ class _DeliveriesMixin(_StoreBase):
             rows = self._conn.execute(
                 """SELECT r.id FROM durable_runs r JOIN automations a ON a.id = r.automation_id
                    WHERE a.action = 'notify' AND r.status = 'queued' AND r.scheduled_for <= ?
-                   ORDER BY r.scheduled_for LIMIT 20""",
+                   ORDER BY r.scheduled_for LIMIT 200""",
                 (time.time() if now is None else float(now),),
             ).fetchall()
         return [self.get_run(str(row["id"])) for row in rows]
 
     def announce_reminders(self, channel: str, *, now: float | None = None) -> list[JobRun]:
-        """Those that ``channel`` was not given yet. It gets each once, also after a restart."""
+        """Those that ``channel`` was not given yet, some at a time. It gets each once, also after a restart."""
         now = time.time() if now is None else float(now)
+        untold = """SELECT r.id FROM durable_runs r JOIN automations a ON a.id = r.automation_id
+                    WHERE a.action = 'notify' AND r.scheduled_for <= ?
+                      AND (r.status = 'queued' OR (r.status = 'completed' AND r.ended_at >= ?))
+                      AND json_extract(r.trigger_payload_json, '$.answered') IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM json_each(r.trigger_payload_json, '$.told') WHERE value = ?)
+                    ORDER BY r.scheduled_for LIMIT 20"""
+        asked = (now, now - _JUST_SHOWN_SECONDS, channel)
         with self._read():
-            rows = self._conn.execute(
-                """SELECT r.id FROM durable_runs r JOIN automations a ON a.id = r.automation_id
-                   WHERE a.action = 'notify' AND r.scheduled_for <= ?
-                     AND (r.status = 'queued' OR (r.status = 'completed' AND r.ended_at >= ?))
-                   ORDER BY r.scheduled_for LIMIT 20""",
-                (now, now - _JUST_SHOWN_SECONDS),
-            ).fetchall()
-        new = []
-        for run in (self.get_run(str(row["id"])) for row in rows):
-            told = list(run.trigger_payload.get("told") or [])
-            if channel in told or run.trigger_payload.get("answered"):
-                continue
-            with self._write():
+            if self._conn.execute(untold, asked).fetchone() is None:
+                return []
+        # Looked at again under the lock: another process may tell its channel, or take the answer, at the same moment.
+        with self._write():
+            new = [self.get_run(str(row["id"])) for row in self._conn.execute(untold, asked).fetchall()]
+            for run in new:
+                told = [*(run.trigger_payload.get("told") or []), channel]
                 self._conn.execute(
                     "UPDATE durable_runs SET trigger_payload_json = ? WHERE id = ?",
-                    (_dump({**run.trigger_payload, "told": [*told, channel]}), run.id),
+                    (_dump({**run.trigger_payload, "told": told}), run.id),
                 )
-            new.append(run)
         return new
 
-    def answer_reminder(self, run_id: str, *, again_at: float | None = None, now: float | None = None) -> bool:
-        """The person knows, or wants to hear of it again at ``again_at``. False when it was answered before."""
+    def answer_reminder(
+        self, run_id: str, *, told_at: float | None = None, again_at: float | None = None, now: float | None = None,
+    ) -> bool:
+        """The person knows, or wants to hear of it again at ``again_at``. False when it was answered before.
+
+        ``told_at`` is the time the person saw it for: an answer to one that was put off since then says nothing about
+        the next time.
+        """
         now = time.time() if now is None else float(now)
-        payload = {key: value for key, value in self.get_run(run_id).trigger_payload.items() if key != "told"}
-        only = "id = ? AND status = 'queued' AND automation_id IN (SELECT id FROM automations WHERE action = 'notify')"
         with self._write():
+            run = self.get_run(run_id)
+            if run.status != "queued" or self.get_job(run.job_id).action != "notify":
+                return False
+            if told_at is not None and run.scheduled_for != told_at:
+                return False
+            payload = {"scheduled_for": run.scheduled_for, **run.trigger_payload}
+            payload.pop("told", None)
             if again_at is not None:
-                return self._conn.execute(
-                    f"UPDATE durable_runs SET scheduled_for = ?, trigger_payload_json = ? WHERE {only}",
+                self._conn.execute(
+                    "UPDATE durable_runs SET scheduled_for = ?, trigger_payload_json = ? WHERE id = ?",
                     (float(again_at), _dump(payload), run_id),
-                ).rowcount > 0
-            return self._conn.execute(
-                f"""UPDATE durable_runs SET status = 'completed', attempt = 1, started_at = ?, ended_at = ?,
-                    trigger_payload_json = ? WHERE {only}""",
-                (now, now, _dump({**payload, "answered": True}), run_id),
-            ).rowcount > 0
+                )
+            else:
+                self._conn.execute(
+                    """UPDATE durable_runs SET status = 'completed', attempt = 1, started_at = ?, ended_at = ?,
+                       trigger_payload_json = ? WHERE id = ?""",
+                    (now, now, _dump({**payload, "answered": True}), run_id),
+                )
+        return True
 
     def _renew_reminder_locked(self, job_id: str, due: float) -> None:
-        """One nobody answered is told again when its next time comes, instead of a second beside it."""
+        """One nobody answered is told again when its next time comes, instead of a second beside it.
+
+        One that was put off until later than that keeps the time the person chose.
+        """
         self._conn.execute(
             """UPDATE durable_runs SET scheduled_for = ?, trigger_payload_json = ?
-               WHERE automation_id = ? AND status = 'queued'""",
-            (due, _dump({"scheduled_for": due}), job_id),
+               WHERE automation_id = ? AND status = 'queued' AND scheduled_for <= ?""",
+            (due, _dump({"scheduled_for": due}), job_id, due),
         )
 
     # In the conversation --------------------------------------------------

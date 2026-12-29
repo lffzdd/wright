@@ -169,7 +169,9 @@ class ReminderSource(Protocol):
 
     def announce_reminders(self, channel: str, *, now: float | None = None) -> list[JobRun]: ...
 
-    def answer_reminder(self, run_id: str, *, again_at: float | None = None, now: float | None = None) -> bool: ...
+    def answer_reminder(
+        self, run_id: str, *, told_at: float | None = None, again_at: float | None = None, now: float | None = None,
+    ) -> bool: ...
 
 
 class ConversationJobs(Protocol):

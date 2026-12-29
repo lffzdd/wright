@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import queue
 import sqlite3
+import threading
 import time
 from datetime import datetime
 
@@ -11,7 +12,12 @@ import pytest
 
 from wright.application.scheduling.reminders import deliver_reminders, reminder_text
 from wright.application.scheduling.scheduler import JobScheduler
-from wright.application.workspace.reminder_api import ReminderProject, answer, waiting
+from wright.application.workspace.reminder_api import (
+    ReminderProject,
+    announce,
+    answer,
+    waiting,
+)
 from wright.domain.model.scheduling import TriggerSpec
 from wright.infrastructure.persistence.autonomy_store import (
     AutonomyStore,
@@ -222,3 +228,68 @@ def test_work_that_waits_is_no_reminder_and_cannot_be_answered_as_one(opened):
     assert store.waiting_reminders() == store.announce_reminders("phone") == []
     assert not store.answer_reminder(run_id)
     assert store.get_run(run_id).status == "queued"
+
+
+def test_two_channels_that_ask_at_once_do_not_forget_each_other(opened):
+    store, other = opened(), opened("elsewhere")
+    _reminder(store)
+    store.materialize_due()
+    barrier = threading.Barrier(2)
+    told: dict[str, int] = {}
+
+    def ask(source, channel):
+        barrier.wait()
+        told[channel] = len(source.announce_reminders(channel))
+
+    threads = [threading.Thread(target=ask, args=pair) for pair in ((store, "phone"), (other, "desktop"))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert told == {"phone": 1, "desktop": 1}
+    assert store.announce_reminders("phone") == other.announce_reminders("desktop") == []
+
+
+def test_an_answer_to_what_was_put_off_since_does_not_cancel_the_next_time(opened):
+    store = opened()
+    _reminder(store)
+    store.materialize_due()
+    [run] = store.waiting_reminders()
+    now = time.time()
+    assert store.answer_reminder(run.id, told_at=run.scheduled_for, again_at=now + 600)
+    assert not store.answer_reminder(run.id, told_at=run.scheduled_for)
+    assert len(store.waiting_reminders(now=now + 600)) == 1
+
+
+def test_many_that_nobody_answers_do_not_hide_the_newer_ones(opened):
+    store = opened()
+    for number in range(25):
+        _reminder(store, f"number {number}")
+    store.materialize_due()
+    assert len(store.waiting_reminders()) == 25
+    assert len(store.announce_reminders("phone")) + len(store.announce_reminders("phone")) == 25
+
+
+def test_a_repeated_one_that_was_put_off_keeps_the_time_the_person_chose(opened):
+    store = opened()
+    _reminder(store, "stand up", TriggerSpec("interval", every_seconds=60, start_at=100.0))
+    store.materialize_due(now=100.0)
+    [run] = store.waiting_reminders(now=100.0)
+    store.answer_reminder(run.id, again_at=700.0)
+    store.materialize_due(now=160.0)
+    assert store.waiting_reminders(now=699.0) == []
+    assert [item.id for item in store.waiting_reminders(now=700.0)] == [run.id]
+
+
+def test_a_broken_project_does_not_keep_the_others_from_telling(opened, tmp_path):
+    store = opened()
+    _reminder(store)
+    store.materialize_due()
+
+    def open_store(root):
+        if root == tmp_path / "broken":
+            raise sqlite3.DatabaseError("file is not a database")
+        return opened()
+
+    projects = [ReminderProject("b", "broken", tmp_path / "broken"), _project(tmp_path)]
+    assert len(waiting(open_store, projects)) == len(announce(open_store, projects, "phone")) == 1

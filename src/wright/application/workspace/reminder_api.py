@@ -5,6 +5,7 @@ They stay due until someone answers one, so that it does not matter which projec
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -43,14 +44,16 @@ def announce(open_store: OpenReminders, projects: Iterable[ReminderProject], cha
     return [_view(project, run) for project, run in _each(open_store, projects, lambda store: store.announce_reminders(channel))]
 
 
-def answer(open_store: OpenReminders, root: Path, run_id: str, *, again_at: float | None = None) -> bool:
+def answer(
+    open_store: OpenReminders, root: Path, run_id: str, *, told_at: float | None = None, again_at: float | None = None,
+) -> bool:
     if again_at is not None and again_at <= time.time():
         raise ValueError("again_at must be in the future")
     store = open_store(root)
     if store is None:
         raise JobNotFoundError(run_id)
     try:
-        return store.answer_reminder(run_id, again_at=again_at)
+        return store.answer_reminder(run_id, told_at=told_at, again_at=again_at)
     finally:
         store.close()
 
@@ -68,7 +71,7 @@ def _each(
                 found += [(project, run) for run in read(store)]
             finally:
                 store.close()
-        except (SchedulingError, OSError) as exc:
+        except (SchedulingError, sqlite3.Error, OSError) as exc:
             logger.warning("the reminders of %s could not be read: %s", project.root, exc)
     return found
 

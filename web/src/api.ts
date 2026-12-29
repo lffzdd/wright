@@ -330,8 +330,8 @@ export const api = {
   terminalStreamUrl: (terminalId: string) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/v1/terminals/${encodeURIComponent(terminalId)}/stream`,
   reminders: () => json<Reminder[]>("/api/v1/reminders"),
   /** `againAt`, in epoch seconds, tells it again then; without it the person knows. */
-  answerReminder: (projectId: string, runId: string, againAt?: number) => json<{ answered: boolean }>(
-    `/api/v1/reminders/${projectId}/${runId}`, { method: "POST", body: JSON.stringify({ again_at: againAt }) },
+  answerReminder: ({ project_id, run_id, told_at }: Reminder, againAt?: number) => json<{ answered: boolean }>(
+    `/api/v1/reminders/${project_id}/${run_id}`, { method: "POST", body: JSON.stringify({ told_at, again_at: againAt }) },
   ),
   projectSchedules: (projectId: string) => json<Array<Record<string, unknown>>>(`/api/v1/workspaces/${projectId}/schedules`),
   createSchedule: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/schedules`, { method: "POST", body: JSON.stringify(body) }),

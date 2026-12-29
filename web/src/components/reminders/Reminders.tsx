@@ -40,8 +40,13 @@ export function Reminders({ ready, notify, project, sessions, openSession, onErr
   });
   useEffect(() => {
     if (!ready) return undefined;
-    let live = true;
-    const load = () => { api.reminders().then((next) => { if (live) take(next); }, () => undefined); };
+    let live = true, asking = false;
+    const load = () => {
+      // One at a time: an answer that comes late would bring back what is over.
+      if (asking) return;
+      asking = true;
+      api.reminders().then((next) => { if (live) take(next); }, () => undefined).finally(() => { asking = false; });
+    };
     load();
     const timer = window.setInterval(load, POLL_MS);
     return () => { live = false; window.clearInterval(timer); };
@@ -50,7 +55,7 @@ export function Reminders({ ready, notify, project, sessions, openSession, onErr
   const answer = (item: Reminder, againAt?: number) => {
     const key = keyOf(item);
     setAnswered((now) => new Set(now).add(key));
-    api.answerReminder(item.project_id, item.run_id, againAt).catch((error: unknown) => {
+    api.answerReminder(item, againAt).catch((error: unknown) => {
       setAnswered((now) => new Set([...now].filter((other) => other !== key)));
       onError(error);
     });
