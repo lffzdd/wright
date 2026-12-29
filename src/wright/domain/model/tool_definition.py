@@ -44,6 +44,8 @@ class Tool:
     is_concurrency_safe: Callable[[dict[str, Any]], bool] = _not_concurrency_safe
     requires_user_interaction: bool = False
     timeout_owner: TimeoutOwner = "executor"
+    # The argument that names the folder a call runs in, for a tool that has one.
+    cwd_argument: str = ""
     execution_timeout: float | None = None
     expose_to_model: bool = True
     # Delays schema exposure until tool_search activates the tool.

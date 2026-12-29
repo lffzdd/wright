@@ -66,7 +66,7 @@ def test_code_lookup_comes_before_grep_only_where_it_exists():
     assert "call code_lookup first" in build_system_prompt([_tool("grep"), _tool("code_lookup")])
 
 
-def test_edit_and_shell_advice_only_when_those_tools_exist():
+def test_edit_advice_only_when_that_tool_exists():
     with_edit = build_system_prompt([
         _tool("read"), _tool("edit"), _tool("write")
     ])
@@ -79,7 +79,8 @@ def test_edit_and_shell_advice_only_when_those_tools_exist():
 
     with_shell = build_system_prompt([_tool("shell")])
     assert "Prefer edit for" not in with_shell
-    assert "shell keeps a working directory" in with_shell
+    # Its own description says how it works; saying it twice costs every request.
+    assert "working directory across calls" not in with_shell
 
 
 def test_tool_search_names_only_tools_without_a_stub():
@@ -118,7 +119,7 @@ def test_system_prompt_sections_group_role_tools_rules_and_memory():
     assert list(sections) == ["role", "tools", "rules", "Long-term memory"]
     assert sections["role"] == "Be a pilot."
     # Every tool paragraph the builder writes is recognised as tool guidance.
-    for marker in ("Always available:", "Send tool calls", "Prefer edit", "shell keeps", "Specialized tools"):
+    for marker in ("Always available:", "Send tool calls", "Prefer edit", "Specialized tools"):
         assert marker in sections["tools"]
     assert "Reply language:" in sections["rules"]
     assert "memory_write" in sections["Long-term memory"]

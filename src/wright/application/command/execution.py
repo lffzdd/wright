@@ -145,6 +145,7 @@ class CommandExecution:
         command: str,
         timeout: int,
         run_in_background: bool,
+        elsewhere: bool = False,
         execution,
         allow_background: bool,
         keep_leftovers: bool = False,
@@ -201,6 +202,10 @@ class CommandExecution:
         live = _LiveCommand(
             process, log, threading.Event(), ports=ports, search_text=getattr(execution, "search_text", None),
         )
+        if elsewhere:
+            # In a folder chosen for this command alone: the session stays where it is.
+            set_cwd = None
+            live.cwd = ExecutionPath(execution.cwd().environment_id, str(self._session.get_cwd()))
         with self._lock:
             self._live[command_id] = live
         live.reader = threading.Thread(
@@ -262,7 +267,7 @@ class CommandExecution:
                 return CommandOutcome(
                     False,
                     "The command was cancelled before it ended. The output is what it had printed until then.",
-                    {**self._output_fields(page), **self._cwd_payload(execution), "returncode": process.returncode},
+                    {**self._output_fields(page), **self._cwd_payload(execution, live.cwd), "returncode": process.returncode},
                     cancelled=True,
                 )
             remaining = deadline - time.monotonic()
@@ -288,7 +293,7 @@ class CommandExecution:
                     False,
                     f"Command was stopped after {timeout}s: this Agent cannot use the background. If it needs "
                     f"longer, run it again with a larger timeout (up to {MAX_TOOL_WAIT_SECONDS}).",
-                    {**self._output_fields(page), **self._cwd_payload(execution), "timed_out": True},
+                    {**self._output_fields(page), **self._cwd_payload(execution, live.cwd), "timed_out": True},
                 )
             self._publish(command_id, record, live)
             data = self._background_payload(command_id, execution, timed_out=not for_message)
@@ -371,7 +376,7 @@ class CommandExecution:
             data["message"] = sandbox_denial_message(denial)
         elif hint := (
             needs_outside_message(page.text, grant)
-            or already_there_message(record.command, page.text, data["cwd"])
+            or already_there_message(record.command, page.text, self._cwd_payload(execution)["cwd"])
             or withheld_message(page.text, _told_by(process, "withheld_variables"))
             or (not network_denials and refusal_message(_told_by(process, "sandbox_refusals"), page.text))
         ):
@@ -939,7 +944,7 @@ class CommandExecution:
                 "You are told when it ends. Use shell_output to look at it before (set timeout to wait), or shell_kill."
             ),
             **self._output_fields(page),
-            **self._cwd_payload(execution),
+            **self._cwd_payload(execution, live.cwd),
         }
         return data
 

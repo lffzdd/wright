@@ -98,17 +98,6 @@ def build_system_prompt(
             "name are not mixed in. It cannot see a use through an untyped variable or in a string; "
             "before a rename, grep for those too. Use grep for text, and where code_lookup has no answer."
         )
-    if "shell" in names:
-        shell = (
-            "shell keeps a working directory across calls and returns cwd "
-            "in every result. Do not cd into the directory you are already in."
-        )
-        if "shell_output" in there:
-            shell += (
-                " Background commands return command_id. Use shell_output to read "
-                "or wait for that execution and shell_kill to stop it."
-            )
-        paragraphs.append(shell)
     if deferred and not lookup:
         paragraphs.append(
             "Specialized tools are listed with one sentence. Call one that shows its "

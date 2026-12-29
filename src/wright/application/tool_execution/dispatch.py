@@ -309,7 +309,7 @@ class ToolDispatchService:
                 "tool_name": tool_call.name,
                 "tool_call_id": tool_call.id,
                 "arguments": arguments,
-                "cwd": str(self._current_cwd()),
+                "cwd": str(self._cwd_of(tool, arguments)),
             },
         )
         if hook_decision is not None:
@@ -396,7 +396,7 @@ class ToolDispatchService:
         guard = self.egress_guard
         if guard is None:
             return None
-        cwd = self._current_cwd()
+        cwd = self._cwd_of(tool, call.arguments)
         try:
             access = tool.describe_access(call.arguments)
             write_paths = [
@@ -464,7 +464,10 @@ class ToolDispatchService:
             return ToolResult.fail(str(exc))
 
         permission_started = time.perf_counter()
-        fixed_cwd = backend.cwd()
+        try:
+            fixed_cwd = self._chosen_cwd(tool, effective_call.arguments, scope) or backend.cwd()
+        except ValueError as exc:
+            return ToolResult.fail(str(exc))
         identity = InvocationIdentity(
             self.capabilities.scope.session_id,
             self.capabilities.scope.run_id,
@@ -620,6 +623,30 @@ class ToolDispatchService:
             except (OSError, ValueError):
                 continue
         return found
+
+    def _chosen_cwd(self, tool: Tool, arguments: dict, scope: AccessScope | None) -> ExecutionPath | None:
+        """The folder a call names to run in, from the project folder on; None when it names none."""
+        backend, requested = self._execution_backend, arguments.get(tool.cwd_argument) if tool.cwd_argument else None
+        if backend is None or not requested:
+            return None
+        root = backend.resolve_path(str(self.session.workspace_dir if self.session is not None else self.workspace_dir))
+        for base in (root, backend.cwd()):
+            path = backend.resolve_path(str(requested), cwd=base)
+            if scope is not None and scope.classify(path.value).value in {"outside", "forbidden"}:
+                raise ValueError(
+                    f"{tool.cwd_argument} {requested} is outside the folders of this session. "
+                    "Leave it out and use full paths in the command."
+                )
+            if backend.metadata(path).kind == "directory":
+                return path
+        raise ValueError(f"{tool.cwd_argument} {requested} is not a folder in {root.value}; nothing was run")
+
+    def _cwd_of(self, tool: Tool, arguments: dict) -> Path:
+        try:
+            chosen = self._chosen_cwd(tool, arguments, None)
+        except (OSError, ValueError):
+            chosen = None  # refused before it runs
+        return Path(chosen.value) if chosen is not None else self._current_cwd()
 
     def _current_cwd(self) -> Path:
         try:

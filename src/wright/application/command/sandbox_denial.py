@@ -244,7 +244,7 @@ def already_there_message(command: str, output: str, cwd: str) -> str:
     here = f"/{cwd.replace(os.sep, '/')}"
     if not here.endswith(f"/{folder}"):
         return ""
-    return f"You are already in {cwd}: the working directory stays from one call to the next. Run the command without the cd."
+    return f"This command already started in {cwd}, so nothing after the cd ran. Run it again without the cd."
 
 
 def _own_folders() -> list[str]:
@@ -294,5 +294,5 @@ def network_denial_message(denials: list[dict], *, succeeded: bool = False) -> s
         f"Wright blocked network access to {hosts}. The sandbox reaches the network only through "
         "Wright's egress proxy, which asks about unknown hosts while the command runs in the "
         "foreground. If the command needs the host, the user has to allow it (for example with a network "
-        "host rule) before it is run again."
+        "host rule) before it is run again. For one that runs in the background, network=true asks up front."
     )
