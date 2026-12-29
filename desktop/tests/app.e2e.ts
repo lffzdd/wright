@@ -40,6 +40,8 @@ async function open(...args: string[]): Promise<Page> {
   app.process().stderr?.on("data", (said: Buffer) => { if (/Error/.test(String(said))) console.log(String(said)); });
   const page = await app.firstWindow();
   await page.waitForSelector(".composer textarea", { timeout: 60_000 });
+  // On a cold start the page is ready before its window shows, and until then keys go nowhere.
+  await expect.poll(() => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(true);
   return page;
 }
 
