@@ -208,6 +208,12 @@
 - 什么时候做：测过空闲 10、30、60 分钟后的缓存，发现重启后仍经常能命中时
 - 相关：`src/wright/application/agent/tool_changes.py`
 
+### 查找工具还没用官方的 `tool_search` 接口
+- 现状：不常用的工具以占位形式列在请求开头，多数能直接调用；超过 64 个的部分经 `tool_search` 和 `call_tool`。OpenAI 可以让 Wright 自己搜、由它把定义放进上下文（`execution: "client"`），Claude 用 `defer_loading` 加 `tool_reference`
+- 为什么没做：用 gpt-6-luna 和 48 个工具比过（各 28 次），选对工具的次数接近；官方接口开头少约 1500 token，但要先搜一次，请求多约一半，每个任务慢约 3 秒
+- 什么时候做：常有人装到 64 个以上的工具时，先只用它代替 `call_tool` 那部分
+- 相关：`src/wright/domain/protocol.py`、`src/wright/application/tool_execution/tool_search.py`
+
 ### 正在运行的子 Agent 不会换上新的 MCP 工具
 - 现状：主 Agent 在两次模型请求之间换上新的工具列表，新派出的子 Agent 也用新列表；已在运行的子 Agent 保持启动时的列表，调用已撤下的工具会收到失败结果
 - 为什么没做：子 Agent 通常很短，且角色会筛选工具，中途换列表要重新筛选
