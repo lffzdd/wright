@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from tests.model_helpers import use_local_provider
 from tests.responses import response
+from tests.runtime_helpers import posix_only
 from wright.application.composition import runtime as assembly
 from wright.application.composition.capabilities import local_permission_service
 from wright.application.composition.work_checks import MAX_CHECKS, WorkChecks
@@ -128,6 +129,7 @@ def _ask(web, call, **values):
     return check["base"]
 
 
+@posix_only  # No copies are made on Windows.
 @pytest.mark.parametrize("call", [WRITE, pytest.param(_shell("echo x > a.txt"), marks=sandboxed)], ids=["write", "shell"])
 def test_a_work_that_changes_files_does_so_in_a_copy_that_is_thrown_away(web, call):
     answer = _ask(web, call)
@@ -181,12 +183,14 @@ def test_commands_in_a_copy_reach_no_server(web):
     assert [item["path"] for item in answer["changes"]] == ["a.txt"]
 
 
+@posix_only  # No copies are made on Windows.
 def test_what_leaves_the_computer_or_outlives_the_copy_is_not_done(web):
     answer = _ask(web, {"name": "git_push", "arguments": {}}, blocks=["read", "edit", "shell", "git"])
     assert [item["tool"] for item in answer["refused"]] == ["git_push"]
     assert "copy of the project" in json.dumps(web.model.requests[1])
 
 
+@posix_only  # No copies are made on Windows.
 @pytest.mark.parametrize("why", ["hooks", "large"])
 def test_without_a_copy_nothing_is_changed_and_what_the_work_wanted_is_told(web, why, monkeypatch):
     monkeypatch.setenv("WRIGHT_PERMISSION_MODE", "bypass")
@@ -207,6 +211,7 @@ def test_without_a_copy_nothing_is_changed_and_what_the_work_wanted_is_told(web,
     assert "test question" not in first and "interaction-mode" not in first and "test question" in second
 
 
+@posix_only  # No copies are made on Windows.
 def test_a_question_that_changed_the_project_starts_again_from_before(web):
     (web.root / "a.txt").write_text("old\n")
     work = _work(blocks=["read", "edit", "shell"])

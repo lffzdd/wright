@@ -6,6 +6,7 @@ from tests.autonomy import test_run_conversations
 from tests.autonomy.test_run_conversations import _Replies, runs  # noqa: F401
 from tests.autonomy.test_work_recent import _Shared
 from tests.responses import response
+from tests.runtime_helpers import posix_only
 from wright.application.composition import run_refusals
 from wright.application.composition.capabilities import bind_local_runtime
 from wright.application.composition.run_refusals import (
@@ -81,6 +82,7 @@ def test_a_command_that_asks_every_time_is_not_offered(project):
     assert (item["kind"], item["target"], item["why"]) == ("command", "git push origin main", "each_time")
 
 
+@posix_only  # PowerShell commands are not taken apart.
 def test_in_ask_mode_a_command_is_offered_with_its_arguments(project):
     permission_defaults(project.root).set_mode("default")
     run_id, [item] = project("shell", command="touch made.txt")

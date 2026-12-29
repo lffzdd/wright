@@ -6,6 +6,12 @@ import os
 import subprocess
 import sys
 
+import pytest
+
+from .conftest import ENABLED
+
+pytestmark = pytest.mark.skipif(not ENABLED, reason="set WRIGHT_E2E_WEB=1 to run browser end-to-end tests")
+
 MAKE = """
 import sys, time
 from pathlib import Path
