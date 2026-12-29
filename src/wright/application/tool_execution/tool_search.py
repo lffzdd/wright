@@ -65,6 +65,9 @@ _TOKEN_ALIASES = {
     "shell": ("command",),
     "automation": ("schedule",),
     "cron": ("schedule",),
+    "remind": ("schedule",),
+    "reminder": ("schedule",),
+    "loop": ("schedule",),
 }
 _QUERY_ALIASES = {
     "文件": ("file",),
@@ -88,7 +91,8 @@ _QUERY_ALIASES = {
     "命令": ("command",),
     "后台": ("command",),
     "周期": ("recurring", "schedule"),
-    "循环": ("loop",),
+    "循环": ("schedule",),
+    "提醒": ("schedule",),
     "技能": ("skill",),
     "工具": ("tool",),
 }

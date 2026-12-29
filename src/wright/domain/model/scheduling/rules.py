@@ -9,7 +9,40 @@ from __future__ import annotations
 import math
 
 from .cron import parse_cron
-from .records import RecoveryPolicy, TriggerSpec
+from .records import JobAction, JobDefinition, RecoveryPolicy, TriggerSpec
+
+# The source session of what is defined on the page, outside every conversation.
+PROJECT_SOURCE = "project"
+# Each of these is a turn in someone's conversation, with everything said before it.
+MIN_HERE_SECONDS = 5.0
+MAX_HERE_JOBS = 20
+
+
+def checked_action(action: str, trigger: TriggerSpec, session_id: str) -> JobAction:
+    """Validate what a job does when it is due, for the session it belongs to."""
+
+    if action == "here":
+        if session_id == PROJECT_SOURCE:
+            raise ValueError("this schedule was not made in a conversation, so it cannot go on in one")
+        if trigger.every_seconds is not None and trigger.every_seconds < MIN_HERE_SECONDS:
+            raise ValueError(f"every_seconds must be at least {MIN_HERE_SECONDS:g} for a schedule in the conversation")
+        return "here"
+    if action == "notify":
+        return "notify"
+    if action == "new":
+        return "new"
+    raise ValueError("action must be notify, here or new")
+
+
+def same_plan(job: JobDefinition, action: str, prompt: str, trigger: TriggerSpec) -> bool:
+    """Whether a new definition would only repeat this one."""
+
+    def when(spec: TriggerSpec) -> dict:
+        value = {key: item for key, item in spec.to_dict().items() if key != "start_at"}
+        # A delay counted from another second is still the same time.
+        return {**value, "run_at": round(spec.run_at or 0, -1)} if spec.type == "once" else value
+
+    return job.action == action and job.prompt == prompt.strip() and when(job.trigger) == when(trigger)
 
 
 def checked_recovery(

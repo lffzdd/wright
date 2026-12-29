@@ -314,8 +314,6 @@ def test_core_tools_are_baseline_and_follow_ups_are_deferred(tmp_path):
         "memory_update",
         "memory_forget",
         "memory_space",
-        "commitment_create",
-        "commitment_update",
         "create_schedule",
         "list_schedules",
         "update_schedule",

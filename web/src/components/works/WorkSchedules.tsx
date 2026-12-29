@@ -3,7 +3,7 @@ import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { Work } from "../../types";
 import { isGoing, RunList, type ScheduleRun } from "../panels/RunList";
-import { ScheduleForm, workOfSchedule, type ScheduleStart } from "../panels/ScheduleForm";
+import { ScheduleForm, actionOf, workOfSchedule, type ScheduleStart } from "../panels/ScheduleForm";
 import { describeTrigger, type Trigger } from "../panels/trigger";
 import { confirmDialog } from "../ui/dialogs";
 import { Icon } from "../ui/Icon";
@@ -30,7 +30,7 @@ export function WorkSchedules({ work, projectId, adding, openSession, onError }:
   useEffect(() => { if (asked) section.current?.scrollIntoView?.({ block: "center" }); }, [asked]);
   const load = useCallback(async () => {
     const all = projectId ? await api.projectSchedules(projectId) : [];
-    setRows((Array.isArray(all) ? all : []).filter((row) => workOfSchedule(row) === work.id));
+    setRows((Array.isArray(all) ? all : []).filter((row) => actionOf(row) === "new" && workOfSchedule(row) === work.id));
   }, [projectId, work.id]);
   useEffect(() => { load().catch(() => undefined); }, [load]);
   const { history, show, hide } = useRuns(projectId, onError);

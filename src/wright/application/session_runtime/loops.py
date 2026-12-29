@@ -1,19 +1,35 @@
-"""会话内定时重跑：纯内存，不进 checkpoint，会话结束即消失。"""
+"""What goes on in the conversation by the clock: the schedules made with ``/loop`` or by the agent.
+
+They are kept with the other schedules of the project. This gives them their turn while the conversation
+is open here; what came due while it was closed or busy is made up for once.
+"""
 
 from __future__ import annotations
 
 import math
 import queue
-import secrets
 import threading
-import time
-from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any, Literal
 
 from ...common.errors import coded
+from ...core.logger import get_logger
+from ...domain.gateway.scheduling import (
+    ConversationJobs,
+    JobNotFoundError,
+    SchedulingError,
+)
+from ...domain.model.scheduling import (
+    MAX_HERE_JOBS,
+    MIN_HERE_SECONDS,
+    JobDefinition,
+    JobRun,
+    TriggerSpec,
+)
 
-MAX_LOOPS = 20
-MIN_INTERVAL_SECONDS = 5.0
+logger = get_logger(__name__)
+
+_POLL_SECONDS = 0.5
 MAX_NAME_CHARS = 200
 MAX_PROMPT_CHARS = 4_000
 
@@ -24,226 +40,134 @@ class LoopError(ValueError):
     pass
 
 
-@dataclass
-class LoopRecord:
-    id: str
-    name: str
-    prompt: str
-    interval_seconds: float
-    created_at: float
-    next_due_at: float
-    tick_count: int = 0
-    pending: bool = False
-
-    def snapshot(self) -> LoopRecord:
-        return LoopRecord(
-            id=self.id,
-            name=self.name,
-            prompt=self.prompt,
-            interval_seconds=self.interval_seconds,
-            created_at=self.created_at,
-            next_due_at=self.next_due_at,
-            tick_count=self.tick_count,
-            pending=self.pending,
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "name": self.name,
-            "prompt": self.prompt,
-            "interval_seconds": self.interval_seconds,
-            "created_at": self.created_at,
-            "next_due_at": self.next_due_at,
-            "tick_count": self.tick_count,
-        }
-
-
-class SessionLoopRegistry:
-    """In-session recurring prompts. One scheduler thread, never Agent.
-
-    只往 event_queue 塞 LOOP_DUE；真正跑 Agent 仍只允许 REPL 线程。
-    Agent 忙碌期间错过的多个周期合并成一次触发，不补跑。
-    """
+class SessionLoops:
+    """One polling thread, never the Agent: it only queues ``LOOP_DUE`` for the thread that runs turns."""
 
     def __init__(
         self,
+        jobs: ConversationJobs,
         event_queue: queue.Queue[tuple[str, object]],
         agent_idle: threading.Event,
         *,
-        max_loops: int = MAX_LOOPS,
-        min_interval: float = MIN_INTERVAL_SECONDS,
+        stop_turn: Callable[[], None] = lambda: None,
+        poll_interval: float = _POLL_SECONDS,
     ) -> None:
-        if max_loops < 1:
-            raise ValueError("max_loops must be >= 1")
-        if min_interval <= 0:
-            raise ValueError("min_interval must be > 0")
+        self._jobs = jobs
         self.event_queue = event_queue
         self._agent_idle = agent_idle
-        self.max_loops = int(max_loops)
-        self.min_interval = float(min_interval)
-        self._lock = threading.RLock()
-        self._wake = threading.Event()
-        self._loops: dict[str, LoopRecord] = {}
+        self._stop_turn = stop_turn
+        self._poll_interval = poll_interval
+        self._lock = threading.Lock()
+        self._queued: set[str] = set()
+        self._working = ""
+        self._closed = threading.Event()
         self._thread: threading.Thread | None = None
-        self._closed = False
 
     def start(self) -> None:
         with self._lock:
-            if self._thread is not None or self._closed:
+            if self._thread is not None or self._closed.is_set():
                 return
-            self._thread = threading.Thread(
-                target=self._run,
-                name="wright-session-loop",
-                daemon=True,
-            )
+            self._jobs.recover_here()
+            self._thread = threading.Thread(target=self._run, name="wright-session-loop", daemon=True)
             self._thread.start()
 
     def close(self, *, timeout: float = 2.0) -> None:
-        with self._lock:
-            if self._closed:
-                return
-            self._closed = True
-            thread = self._thread
-        self._wake.set()
-        if thread is not None:
-            thread.join(timeout=timeout)
+        self._closed.set()
+        if self._thread is not None:
+            self._thread.join(timeout=timeout)
 
-    def create(
-        self,
-        *,
-        prompt: str,
-        interval_seconds: float,
-        name: str = "",
-        now: float | None = None,
-    ) -> LoopRecord:
-        prompt = _bounded(prompt, "prompt", MAX_PROMPT_CHARS)
-        name = _optional_name(name, prompt)
+    def create(self, *, prompt: str, interval_seconds: float) -> JobDefinition:
+        prompt = prompt.strip()
+        if not prompt or len(prompt) > MAX_PROMPT_CHARS:
+            raise LoopError(f"prompt must have 1 to {MAX_PROMPT_CHARS} chars")
         interval = _finite_number(interval_seconds, "interval")
-        if interval < self.min_interval:
+        if interval < MIN_HERE_SECONDS:
             raise coded(
-                LoopError(f"interval must be >= {self.min_interval:g} seconds (got {interval:g})"),
-                "notice.loop_too_short", interval=short_interval(self.min_interval),
+                LoopError(f"interval must be >= {MIN_HERE_SECONDS:g} seconds (got {interval:g})"),
+                "notice.loop_too_short", interval=short_interval(MIN_HERE_SECONDS),
             )
-        now = time.time() if now is None else float(now)
-        with self._lock:
-            self._ensure_open()
-            if len(self._loops) >= self.max_loops:
-                raise coded(
-                    LoopError(f"at most {self.max_loops} in-session loops per session"),
-                    "notice.loop_too_many", count=self.max_loops,
-                )
-            record = LoopRecord(
-                id=f"loop_{secrets.token_hex(4)}",
-                name=name,
-                prompt=prompt,
-                interval_seconds=interval,
-                created_at=now,
-                next_due_at=now + interval,
+        if len(self._jobs.jobs_here()) >= MAX_HERE_JOBS:
+            raise coded(
+                LoopError(f"at most {MAX_HERE_JOBS} schedules can go on in one conversation"),
+                "notice.loop_too_many", count=MAX_HERE_JOBS,
             )
-            self._loops[record.id] = record
-            snapshot = record.snapshot()
-        self._wake.set()
-        return snapshot
+        return self._jobs.create_job(
+            name=prompt[:80], prompt=prompt, trigger=TriggerSpec("interval", every_seconds=interval), action="here",
+        )
 
-    def list_loops(self) -> list[LoopRecord]:
+    def list_loops(self) -> list[JobDefinition]:
+        return self._jobs.jobs_here()
+
+    def times_run(self, job_id: str) -> int:
+        return self._jobs.count_runs(job_id)
+
+    def stop(self, job_id: str) -> JobDefinition:
+        if all(job.id != job_id for job in self._jobs.jobs_here()):
+            raise coded(LoopError(f"unknown loop_id: {job_id}"), "notice.loop_unknown", loop_id=job_id)
+        return self._jobs.cancel_job(job_id, "stopped in the conversation").job
+
+    def begin(self, run_id: str) -> JobRun | None:
+        """Take the run for the turn that starts now; None when it was cancelled meanwhile."""
+        run = self._jobs.start_here(run_id)
         with self._lock:
-            return [record.snapshot() for record in self._loops.values()]
+            self._queued.discard(run_id)
+            self._working = run_id if run is not None else ""
+        return run
 
-    def stop(self, loop_id: str) -> LoopRecord:
+    def finish(self, run_id: str, *, status: str, result: str = "", error: str = "") -> None:
         with self._lock:
-            self._ensure_open()
-            record = self._loops.pop(loop_id, None)
-            if record is None:
-                raise coded(LoopError(f"unknown loop_id: {loop_id}"), "notice.loop_unknown", loop_id=loop_id)
-            snapshot = record.snapshot()
-        self._wake.set()
-        return snapshot
+            self._working = ""
+        self._jobs.finish_here(run_id, status=status, result=result, error=error)
 
-    def begin_tick(self, loop_id: str) -> LoopRecord | None:
-        with self._lock:
-            record = self._loops.get(loop_id)
-            if record is None or not record.pending:
-                return None
-            record.tick_count += 1
-            return record.snapshot()
-
-    def finish_tick(self, loop_id: str, *, now: float | None = None) -> None:
-        now = time.time() if now is None else float(now)
-        with self._lock:
-            record = self._loops.get(loop_id)
-            if record is None:
-                return
-            record.pending = False
-            record.next_due_at = now + record.interval_seconds
-        self._wake.set()
-
-    def runtime_event(self, record: LoopRecord) -> dict[str, Any]:
+    def runtime_event(self, run: JobRun) -> dict[str, Any]:
+        """What the agent is told when its turn comes."""
         return {
             "type": "loop_due",
             "loop": {
-                "id": record.id,
-                "name": record.name[:MAX_NAME_CHARS],
-                "prompt": record.prompt[:MAX_PROMPT_CHARS],
-                "tick": record.tick_count,
-                "interval_seconds": record.interval_seconds,
+                "id": run.job_id,
+                "name": run.job_name[:MAX_NAME_CHARS],
+                "prompt": run.prompt[:MAX_PROMPT_CHARS],
+                "tick": self._jobs.count_runs(run.job_id),
+                **self._cause(run),
             },
         }
 
+    @staticmethod
+    def _cause(run: JobRun) -> dict[str, Any]:
+        if run.trigger_type in {"file_change", "web_change", "event"}:
+            return {"trigger": run.trigger_type, "trigger_payload": run.trigger_payload}
+        return {}
+
     def _run(self) -> None:
-        while True:
-            self._wake.clear()
-            with self._lock:
-                if self._closed:
+        while not self._closed.wait(self._poll_interval):
+            try:
+                if self._jobs.closed:
                     return
-                next_due = self._next_due_locked()
-            if next_due is None:
-                self._wake.wait()
-                continue
-            delay = next_due - time.time()
-            if delay > 0 and self._wake.wait(timeout=delay):
-                continue
-            if not self._wait_until_idle():
-                return
-            with self._lock:
-                if self._closed:
+                self._look()
+            except (SchedulingError, OSError) as exc:
+                if self._closed.is_set() or self._jobs.closed:
                     return
-                due_ids = [
-                    loop_id
-                    for loop_id, record in self._loops.items()
-                    if not record.pending and record.next_due_at <= time.time()
-                ]
-            for loop_id in due_ids:
-                self._enqueue_due(loop_id)
+                logger.warning("schedules of the conversation could not be read: %s", exc)
+            except Exception:
+                logger.warning("schedules of the conversation could not be read", exc_info=True)
 
-    def _next_due_locked(self) -> float | None:
-        due_times = [
-            record.next_due_at
-            for record in self._loops.values()
-            if not record.pending
-        ]
-        return min(due_times) if due_times else None
-
-    def _wait_until_idle(self) -> bool:
-        while True:
-            if self._closed:
-                return False
-            if self._agent_idle.wait(timeout=0.2):
-                return not self._closed
-
-    def _enqueue_due(self, loop_id: str) -> None:
+    def _look(self) -> None:
         with self._lock:
-            if self._closed:
-                return
-            record = self._loops.get(loop_id)
-            if record is None or record.pending:
-                return
-            record.pending = True
-        self.event_queue.put(("LOOP_DUE", loop_id))
-
-    def _ensure_open(self) -> None:
-        if self._closed:
-            raise LoopError("session loop registry is closed")
+            working = self._working
+        if working:
+            try:
+                if self._jobs.is_cancel_requested(working):
+                    self._stop_turn()
+            except JobNotFoundError:
+                pass
+        if not self._agent_idle.is_set():
+            return
+        for run_id in self._jobs.due_here():
+            with self._lock:
+                if run_id in self._queued:
+                    continue
+                self._queued.add(run_id)
+            self.event_queue.put(("LOOP_DUE", run_id))
 
 
 def parse_loop_command(value: str) -> tuple[LoopCommand, Any]:
@@ -295,24 +219,6 @@ def parse_interval(token: str) -> float:
     except ValueError as exc:
         raise _bad_interval(token) from exc
     return _finite_number(value * unit, "interval")
-
-
-def _optional_name(name: str, prompt: str) -> str:
-    cleaned = str(name or "").strip()
-    if not cleaned:
-        cleaned = prompt[:80]
-    return _bounded(cleaned, "name", MAX_NAME_CHARS)
-
-
-def _bounded(value: str, field: str, limit: int) -> str:
-    if not isinstance(value, str):
-        raise LoopError(f"{field} must be a string")
-    cleaned = value.strip()
-    if not cleaned:
-        raise LoopError(f"{field} must be non-empty")
-    if len(cleaned) > limit:
-        raise LoopError(f"{field} exceeds {limit} chars")
-    return cleaned
 
 
 def _finite_number(value: Any, field: str) -> float:

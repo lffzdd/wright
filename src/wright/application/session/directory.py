@@ -777,6 +777,16 @@ class SessionDirectory:
             time.sleep(0.05)
         return False
 
+    def _end_schedules_of(self, session_id: str) -> None:
+        """What was to go on in this conversation has nowhere to do so any more."""
+        if not task_db_path(self.project_root).exists():
+            return
+        store = open_autonomy_store(self.project_root, PROJECT_SOURCE)
+        try:
+            store.end_conversation(session_id, "the conversation was deleted")
+        finally:
+            store.close()
+
     def has_schedules(self) -> bool:
         """Whether something of this project is planned that needs a running Wright."""
         return bool(self._scheduled_directories())
@@ -1101,6 +1111,7 @@ class SessionDirectory:
             with self._while_closed(side_id):
                 self.checkpoints.delete(side_id)
         delete_session_files(self.project_root, side_id)
+        self._end_schedules_of(side_id)
 
     def leave_side(self, session_id: str, side_id: str) -> None:
         """Nobody looks at it any more: it stops taking up memory, unless it still works. An empty one is forgotten."""
@@ -1383,6 +1394,7 @@ class SessionDirectory:
                 self.delete_side(session_id, side_id)
             delete_session_files(self.project_root, session_id)
             self._forget_requests(session_id)
+            self._end_schedules_of(session_id)
         return result
 
     def _remove_agent_worktrees(self, session_id: str) -> None:

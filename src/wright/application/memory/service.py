@@ -24,7 +24,6 @@ from ...domain.model.memory import (
     FACT_KINDS,
     FACT_SUBJECTS,
     GLOBAL_SPACE_ID,
-    MAX_COMMITMENT_CHARS,
     MAX_EPISODE_LESSONS,
     MAX_FACT_CHARS,
     MAX_WHY_CHARS,
@@ -32,15 +31,12 @@ from ...domain.model.memory import (
     TIERS,
     USER_ORIGINS,
     ChangeRecord,
-    Commitment,
-    CommitmentError,
     EpisodeRecord,
     Fact,
     Lesson,
     Space,
     SpaceError,
     episode_fact_pieces,
-    normalize_due,
     personal_space_id,
     repo_space_id,
     space_type_of,
@@ -50,9 +46,7 @@ from ...domain.policy.memory import (
     EpisodePolicy,
     bm25_scores,
     classify_sensitivity,
-    commitment_lifecycle,
     default_tier,
-    due_time,
     episode_should_compact,
     extract_markers,
     fact_lifecycle,
@@ -66,7 +60,6 @@ from ...domain.policy.memory import (
 from ...domain.policy.memory.duplicates import duplicate_pairs, find_duplicate
 from ...domain.policy.memory.extract import can_extractor_supersede
 from ...domain.policy.memory.forget import forget_targets, source_id
-from ...domain.policy.memory.lifecycle import relative_due, reminder_due
 from ...domain.policy.memory.preferences import (
     can_replace_preference,
     complete_preference_group,
@@ -803,11 +796,6 @@ class MemoryService:
                 if episode is None:
                     raise MemoryServiceError(f"no such episode: {target_id}")
                 scope = episode.space_id
-            elif target_id.startswith("c-"):
-                commitment = self.store.get_commitment(target_id)
-                if commitment is None:
-                    raise MemoryServiceError(f"no such commitment: {target_id}")
-                scope = commitment.space_id
             else:
                 raise MemoryServiceError(f"unknown memory id: {target_id}")
 
@@ -821,9 +809,6 @@ class MemoryService:
                 if item.startswith("ep-"):
                     if not self.store.delete_episode(item):
                         raise MemoryServiceError(f"no such episode: {item}")
-                elif item.startswith("c-"):
-                    if not self.store.delete_commitment(item):
-                        raise MemoryServiceError(f"no such commitment: {item}")
                 else:
                     self.store.purge_fact(item)
                 self.store.scrub_changes(item)
@@ -940,131 +925,6 @@ class MemoryService:
             logger.info("episode_evidence failure_type=%s", type(exc).__name__)
             return []
 
-    # commitments -------------------------------------------------------
-
-    def local_now(self) -> datetime:
-        return self.clock().astimezone()
-
-    def due_in(self, minutes: int) -> str:
-        """Local due time a given number of whole minutes from now."""
-        if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= MAX_DUE_MINUTES:
-            raise MemoryServiceError(f"in_minutes must be between 1 and {MAX_DUE_MINUTES}")
-        return relative_due(self.clock(), minutes)
-
-    def _refuse_past(self, due: str) -> None:
-        moment = due_time(due)
-        if moment is not None and moment < self.clock():
-            now = self.local_now()
-            raise MemoryServiceError(
-                f"Nothing saved: {due} has already passed (it is now {now:%Y-%m-%dT%H:%M}, {now:%A}, local time). "
-                "Ask the user which later time they mean."
-            )
-
-    def create_commitment(
-        self, content: str, *, space_id: str, due: str = "", actor: str = "agent", source_episode: str = "",
-        separate: bool = False, model_checks: bool = False, readable_space_ids: Sequence[str] = (),
-    ) -> Commitment:
-        text = " ".join(str(content or "").split())
-        if not text:
-            raise MemoryServiceError("content is empty")
-        if len(text) > MAX_COMMITMENT_CHARS:
-            raise MemoryServiceError(f"content is longer than {MAX_COMMITMENT_CHARS} characters")
-        if find_secrets(text):
-            raise MemoryServiceError("looks like a credential; credentials are never stored")
-        if self.store.get_space(space_id) is None:
-            raise MemoryServiceError(f"unknown space: {space_id}")
-        try:
-            due_value = normalize_due(due)
-        except CommitmentError as exc:
-            raise MemoryServiceError(str(exc)) from exc
-        # Serialize the check and insert across sessions sharing the store.
-        with self.store.transaction():
-            if model_checks:
-                # A past time would fire at once; the model cannot see the clock.
-                self._refuse_past(due_value)
-                if not separate:
-                    same = next((
-                        item for item in self.store.list_commitments(space_ids=[space_id], statuses=["open"])
-                        if item.content == text or (due_value and due_time(item.due) == due_time(due_value))
-                    ), None)
-                    if same is not None:
-                        # A one-off save grants no access to reminders already in that topic.
-                        if same.space_id not in readable_space_ids:
-                            raise MemoryServiceError("Nothing saved. Open the topic to check existing reminders.")
-                        raise MemoryServiceError(
-                            f"Nothing saved: {same.id} is already open ({same.content!r}, due {same.due or 'none'}). "
-                            "If the user means that reminder, do not create another; use commitment_update to change "
-                            "it. If it is a different one, call again with separate=true."
-                        )
-            now = self._stamp()
-            item = Commitment(f"c-{uuid.uuid4().hex[:16]}", space_id, text, "open", now, now, due_value, source_episode)
-            self.store.save_commitment(item)
-            self._log(actor, "create", item.id, None, item.to_dict())
-        self._bump()
-        return item
-
-    def update_commitment(
-        self, commitment_id: str, *, actor: str = "agent", status: str | None = None, due: str | None = None,
-        content: str | None = None, model_checks: bool = False,
-    ) -> Commitment:
-        current = self.store.get_commitment(commitment_id)
-        if current is None:
-            raise MemoryServiceError(f"no such commitment: {commitment_id}")
-        changes: dict[str, Any] = {}
-        if status is not None:
-            if status not in {"open", "done", "dismissed"}:
-                raise MemoryServiceError("status must be open, done or dismissed")
-            changes["status"] = status
-        if due is not None:
-            try:
-                target = normalize_due(due)
-                # Editors may round-trip 09:15 as 09:15:00. Keep the occurrence key.
-                changes["due"] = current.due if target and due_time(target) == due_time(current.due) else target
-                if model_checks and changes["due"] != current.due:
-                    self._refuse_past(changes["due"])
-            except CommitmentError as exc:
-                raise MemoryServiceError(str(exc)) from exc
-        if content is not None:
-            text = " ".join(str(content).split())
-            if not text or find_secrets(text):
-                raise MemoryServiceError("content is empty or looks like a credential")
-            changes["content"] = text[:MAX_COMMITMENT_CHARS]
-        if not changes:
-            return current
-        updated = current.evolve(**changes, updated_at=self._stamp())
-        with self.store.transaction():
-            self.store.save_commitment(updated)
-            self._log(actor, "update", commitment_id, current.to_dict(), updated.to_dict())
-        self._bump()
-        return updated
-
-    def get_commitment(self, commitment_id: str) -> Commitment | None:
-        return self.store.get_commitment(commitment_id)
-
-    def list_commitments(self, *, space_ids: Sequence[str] | None = None, statuses: Sequence[str] | None = None) -> list[Commitment]:
-        return self.store.list_commitments(space_ids=space_ids, statuses=statuses)
-
-    def deliver_reminders(self, space_ids: Sequence[str], notify: Callable[[Commitment], bool]) -> None:
-        """Claim by deadline, then notify outside the database transaction."""
-        now = self.clock()
-        for item in self.store.pending_reminders(space_ids, now.timestamp()):
-            if not reminder_due(item, now):
-                continue
-            token = uuid.uuid4().hex
-            stamp = self.clock().timestamp()
-            if not self.store.claim_reminder(item, token, stamp, stamp + REMINDER_LEASE_SECONDS):
-                continue
-            delivered = False
-            try:
-                current = self.store.get_commitment(item.id)
-                if (
-                    current is not None and current.space_id == item.space_id
-                    and current.due == item.due and reminder_due(current, self.clock())
-                ):
-                    delivered = notify(current)
-            finally:
-                self.store.finish_reminder(token, delivered=delivered)
-
     # search and read ---------------------------------------------------
 
     def search(
@@ -1072,7 +932,7 @@ class MemoryService:
         query: str,
         *,
         space_ids: Sequence[str],
-        types: Sequence[str] = ("fact", "episode", "commitment"),
+        types: Sequence[str] = ("fact", "episode"),
         limit: int = 10,
         include_inactive: bool = False,
     ) -> list[SearchHit]:
@@ -1093,11 +953,6 @@ class MemoryService:
                 text = " ".join([episode.goal, episode.goal, episode.outcome, pieces["errors"], pieces["objects"], pieces["names"], pieces["lessons"]])
                 texts.update(embedded_texts((), [episode]))
                 documents.append((SearchHit(episode.id, "episode", episode.space_id, summary, 0.0, episode.created_at, episode.status), text))
-        if "commitment" in types:
-            statuses = None if include_inactive else ["open"]
-            for item in self.store.list_commitments(space_ids=space_set, statuses=statuses):
-                due = f" (due {item.due})" if item.due else ""
-                documents.append((SearchHit(item.id, "commitment", item.space_id, item.content[:110] + due, 0.0, item.created_at, item.status), item.content))
         if not documents:
             return []
         terms = tokenize(query or "")
@@ -1159,11 +1014,6 @@ class MemoryService:
                     self.store.save_episode(restored_episode)
                 else:
                     self.store.replace_episode(restored_episode)
-            elif target.startswith("c-"):
-                if change.before is None:
-                    self.store.delete_commitment(target)
-                else:
-                    self.store.save_commitment(Commitment.from_dict(change.before))
             else:
                 raise MemoryServiceError("this change cannot be reverted")
             self.store.mark_reverted(change_id)
@@ -1186,7 +1036,7 @@ class MemoryService:
         return self.consolidate()
 
     def consolidate(self) -> list[ChangeRecord]:
-        """Tier changes, expiry, duplicate merges, episode compaction, commitment expiry."""
+        """Tier changes, expiry, duplicate merges, episode compaction."""
         now = self.clock()
         stamp = _iso(now)
         changes: list[ChangeRecord] = []
@@ -1214,15 +1064,6 @@ class MemoryService:
                 )
                 self.store.replace_episode(compacted)
                 changes.append(self._log("consolidation", "compact", episode.id, episode.to_dict(), compacted.to_dict(), "older than 30 days"))
-            for item in self.store.list_commitments():
-                step = commitment_lifecycle(item, now)
-                if step == "expire":
-                    updated_item = item.evolve(status="expired", updated_at=stamp)
-                    self.store.save_commitment(updated_item)
-                    changes.append(self._log("consolidation", "expire", item.id, item.to_dict(), updated_item.to_dict(), "overdue"))
-                elif step == "delete":
-                    self.store.delete_commitment(item.id)
-                    changes.append(self._log("consolidation", "delete", item.id, item.to_dict(), None, "closed long ago"))
             self.store.set_meta("last_consolidated_at", stamp)
         if changes:
             self._bump(invalidate_resident=any(change.action in {"merge", "demote", "promote"} for change in changes))
@@ -1254,7 +1095,7 @@ def _decision_candidates(proposal: Fact, candidates: Sequence[Fact]) -> tuple[Fa
 
 
 def _scope_of(snapshot: dict[str, Any] | None) -> str:
-    """The space a fact, commitment or episode snapshot belongs to."""
+    """The space a fact or episode snapshot belongs to."""
     if not snapshot:
         return ""
     space = snapshot.get("space_id")

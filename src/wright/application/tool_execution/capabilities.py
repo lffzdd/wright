@@ -154,7 +154,6 @@ def assemble_tool_capabilities(
                 read_instructions or (services.read_instructions if services is not None else None),
                 runtime_resources,
             ),
-            loop_registry=services.loop_registry if services is not None else None,
             artifacts=(
                 ArtifactOperations(
                     register=services.artifact_store.register_bytes,

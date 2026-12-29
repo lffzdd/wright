@@ -6,7 +6,7 @@ import { dayHeading } from "./labels";
 import type { Change, MemorySnapshot, OpenMemory, RunAction } from "./types";
 
 const PAGE = 30;
-const KIND_OF = { fact: "facts", episode: "episodes", commitment: "commitments" } as const;
+const KIND_OF = { fact: "facts", episode: "episodes" } as const;
 
 /** The memory a change is about, when it is still there. */
 function targetOf(data: MemorySnapshot, change: Change): OpenMemory | null {

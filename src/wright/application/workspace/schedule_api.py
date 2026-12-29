@@ -14,14 +14,12 @@ from typing import Any
 
 from ...domain.gateway.scheduling import SchedulingError
 from ...domain.model.agent.control import AgentControlPlane
-from ...domain.model.scheduling import TriggerSpec
+from ...domain.model.scheduling import PROJECT_SOURCE, TriggerSpec
 from ..execution.identity import ExecutionKindMismatch, ExecutionNotFound, bind_identity
 from ..scheduling.service import SchedulingService
 
 # Opens the project's task store for one session id; the caller owns closing it.
 OpenStore = Callable[[Path, str], Any]
-# The source session of what is defined here, outside every conversation.
-PROJECT_SOURCE = "project"
 
 
 class ScheduleApiError(ValueError):
@@ -59,7 +57,8 @@ class LatestRuns:
 
 def latest_runs(open_store: OpenStore, project_root: Path, *, limit: int) -> list[LatestRuns]:
     """Every schedule that has run."""
-    jobs = list_project_schedules(open_store, project_root)
+    # A reminder has nothing to look at, and what goes on in a conversation is read there.
+    jobs = [job for job in list_project_schedules(open_store, project_root) if job["action"] == "new"]
     store = open_store(project_root, PROJECT_SOURCE)
     try:
         found = [
@@ -107,7 +106,7 @@ def run_schedule(open_store: OpenStore, project_root: Path, run_id: str) -> str 
 def create_schedule(
     open_store: OpenStore, project_root: Path, *, name: str, prompt: str, trigger: dict[str, Any],
     recovery_policy: str | None = None, max_retries: int | None = None, retry_delay_seconds: float | None = None,
-    work: str | None = None,
+    work: str | None = None, action: str = "new",
 ) -> dict[str, Any]:
     with _service(open_store, project_root) as service:
         return service.create_job(
@@ -118,6 +117,7 @@ def create_schedule(
             max_retries=max_retries or 0,
             retry_delay_seconds=30 if retry_delay_seconds is None else retry_delay_seconds,
             run_config={"work": work} if work else None,
+            action=action,
         ).to_dict()
 
 
@@ -152,6 +152,7 @@ def project_action(
                 max_retries=fields.get("max_retries"),
                 retry_delay_seconds=fields.get("retry_delay_seconds"),
                 work=fields.get("work"),
+                action=fields.get("new_action"),
             ).job.to_dict()
         raise ScheduleApiError("unsupported schedule action")
 

@@ -118,7 +118,7 @@ def test_a_part_of_the_bar_finds_its_brick_and_card(page):
     # The details have the switch too.
     card.get_by_role("button", name="Schedules").click()
     drawer = page.locator(".block-drawer")
-    drawer.get_by_role("switch", name="Schedules and loops", exact=True).click()
+    drawer.get_by_role("switch", name="Schedules and reminders", exact=True).click()
     expect(drawer).to_contain_text("Off")
     expect(board.locator("[data-brick=schedule]")).to_have_count(0)
     expect(part).to_have_count(0)

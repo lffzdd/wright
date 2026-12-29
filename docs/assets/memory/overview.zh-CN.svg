@@ -74,8 +74,7 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", 
 <circle class="fact-bg" cx="300" cy="200" r="32"/>
 <g class="ic fact-i" transform="translate(280.8,180.8) scale(1.6)"><ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></g>
 <text x="248" y="194" class="big" text-anchor="end">长期记忆</text>
-<text x="248" y="218" class="lead" text-anchor="end">事实、经历</text>
-<text x="248" y="238" class="lead" text-anchor="end">和承诺</text>
+<text x="248" y="218" class="lead" text-anchor="end">事实和经历</text>
 <circle class="ring" cx="470.0" cy="200" r="32"/>
 <g class="ic " transform="translate(450.8,180.8) scale(1.6)"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.6-4 3.6-6.3 7.5-6.3s6.9 2.3 7.5 6.3"/></g>
 <text x="470.0" y="258" class="big" text-anchor="middle">你</text>

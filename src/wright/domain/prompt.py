@@ -253,6 +253,8 @@ def build_system_prompt(
 MORE_TOOLS = "More tools"
 # A server can have hundreds. Those past this many are still found by what they do.
 _NAMES_PER_GROUP = 30
+# What the names alone do not say, for groups an agent otherwise takes as something it cannot do.
+_ABOUT_GROUP = {"schedule": "reminders; work at a later time, again and again, or whenever a file or a web page changes"}
 
 
 def _more_tools(names: Sequence[str]) -> str:
@@ -261,7 +263,7 @@ def _more_tools(names: Sequence[str]) -> str:
         group, short = group_of(name)
         groups.setdefault(group, []).append(short)
     lines = [
-        f"- {group}: {', '.join(own[:_NAMES_PER_GROUP])}"
+        f"- {group}{f' ({about})' if (about := _ABOUT_GROUP.get(group)) else ''}: {', '.join(own[:_NAMES_PER_GROUP])}"
         + (f" and {len(own) - _NAMES_PER_GROUP} more" if len(own) > _NAMES_PER_GROUP else "")
         for group, own in groups.items()
     ]

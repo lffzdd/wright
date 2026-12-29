@@ -12,13 +12,11 @@ from tests.memory.helpers import episode, make_service, write
 from wright.application.memory.service import MemoryServiceError
 from wright.application.workspace.memory_view import (
     MemoryViewError,
-    create_commitment,
     create_fact,
     forget,
     item_changes,
     project_memory,
     revert_change,
-    update_commitment,
 )
 from wright.domain.model.memory import GLOBAL_SPACE_ID, Lesson, repo_space_id
 from wright.infrastructure.persistence.memory import SqliteMemoryStore
@@ -120,20 +118,6 @@ def test_legacy_change_rows_get_a_scope(tmp_path):
     assert scopes[fact.id] == repo_space_id("proj-a")
     assert scopes[global_fact.id] == GLOBAL_SPACE_ID
     assert scopes["ep-x"] == repo_space_id("proj-a")
-
-
-def test_console_creates_and_reschedules_commitments(tmp_path):
-    service = make_service(tmp_path)
-    created = create_commitment(service, bound_project_id="proj-a", content="Ping the user about the release.", due="2026-12-01")
-    assert created["space_id"] == repo_space_id("proj-a")
-
-    moved = update_commitment(service, created["id"], bound_project_id="proj-a", due="2026-12-05")
-    assert moved["due"] == "2026-12-05"
-    assert moved["status"] == "open"
-
-    service.ensure_repo_space("proj-b", "/work/proj-b")
-    with pytest.raises(MemoryViewError, match="another project"):
-        update_commitment(service, created["id"], bound_project_id="proj-b", status="done")
 
 
 def test_an_episode_shows_what_it_taught(tmp_path):

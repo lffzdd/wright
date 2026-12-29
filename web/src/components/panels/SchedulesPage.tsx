@@ -1,11 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Clock, Plus } from "@phosphor-icons/react";
+import { Bell, ChatCircle, Clock, Plus } from "@phosphor-icons/react";
 import { confirmDialog } from "../ui/dialogs";
 import { shortTime } from "../inspector/Inspector";
 import { CapabilityPage, EmptyState, Row, Switch, Tag } from "./capability";
 import { describeTrigger, type Trigger } from "./trigger";
 import { RunList } from "./RunList";
-import { ScheduleForm, workOfSchedule } from "./ScheduleForm";
+import { ScheduleForm, actionOf, workOfSchedule } from "./ScheduleForm";
 import { WorkIcon } from "../works/WorkIcon";
 import { DEFAULT_WORK } from "../../app/useWorks";
 import type { Work } from "../../types";
@@ -13,7 +13,14 @@ import { PageNotice, noteOf, preview, stamp, type Notice } from "./shared";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 
+type ScheduleRows = Array<Record<string, unknown>>;
+
 const REFRESH_MS = 5_000;
+
+function finishedLast(rows: ScheduleRows): ScheduleRows {
+  const finished = (row: ScheduleRows[number]) => row.status === "completed";
+  return [...rows.filter((row) => !finished(row)), ...rows.filter(finished)];
+}
 
 export function SchedulesPage({ projectId, works, openSession, onChanged }: {
   projectId: string | null;
@@ -109,24 +116,30 @@ export function SchedulesPage({ projectId, works, openSession, onChanged }: {
       {form !== undefined && <ScheduleForm key={String(form?.id ?? "new")} projectId={projectId} row={form ?? undefined}
         works={works} onSaved={async () => { setForm(undefined); await load(); onChanged?.(); }}
         onClose={() => setForm(undefined)} onError={(error) => setNotice(noteOf(error))} />}
-      {rows.length ? <ul className="cap-list">{rows.map((row) => {
+      {rows.length ? <ul className="cap-list">{finishedLast(rows).map((row) => {
         const id = String(row.id);
-        const title = String(row.name ?? row.id);
+        const does = actionOf(row);
+        const title = does === "notify" ? String(row.prompt) : String(row.name ?? row.id);
+        const trigger = row.trigger as Trigger | undefined;
         const status = String(row.status ?? "");
         const next = stamp(row.next_run_at);
         const doneBy = workOfSchedule(row);
         const work = doneBy === DEFAULT_WORK ? undefined : works?.find((item) => item.id === doneBy);
         const toggleable = status === "active" || status === "paused";
-        return <Row key={id} title={title} preview={preview(row.prompt)}
+        return <Row key={id} title={title}
+          preview={does === "notify" || row.name === row.prompt ? undefined : preview(row.prompt)}
           meta={<>
             {work && <span className="schedule-work"><WorkIcon work={work} />{work.name}</span>}
-            <Tag>{describeTrigger(row.trigger as Trigger | undefined, tr)}</Tag>
+            <Tag>{describeTrigger(trigger, tr)}</Tag>
+            {does !== "new" && <span className="schedule-work">{does === "notify" ? <Bell size={13} /> : <ChatCircle size={13} />}
+              {tr(`web.panel.does.${does}`)}</span>}
             {status && status !== "active" && <Tag tone={status === "paused" ? "warning" : "neutral"}>{tr(`web.panel.schedule_status.${status}`)}</Tag>}
-            {next && status === "active" && <span className="cap-row-time">{tr("web.panel.next_run", { time: shortTime(next) })}</span>}
+            {next && status === "active" && trigger?.type !== "once" && <span className="cap-row-time">{tr("web.panel.next_run", { time: shortTime(next) })}</span>}
           </>}
           side={<Switch label={tr("web.panel.toggle_schedule", { name: title })} checked={status === "active"} disabled={!toggleable || busy} onChange={(on) => { act(id, on ? "resume" : "pause").catch(() => undefined); }} />}
           menu={[
             { label: tr("web.panel.run_now"), disabled: busy, onSelect: () => { runNow(id).catch(() => undefined); } },
+            ...(does === "here" ? [{ label: tr("web.panel.open_origin"), onSelect: () => { void openRun(String(row.session_id)); } }] : []),
             { label: tr("web.panel.edit"), disabled: busy, onSelect: () => setForm(row) },
             { label: tr(history?.id === id ? "web.panel.hide_history" : "web.panel.history"), onSelect: () => { showHistory(id).catch(() => undefined); } },
             "separator",

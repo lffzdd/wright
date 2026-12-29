@@ -11,7 +11,19 @@
 
 ![New schedule form with a one-hour interval and a read-only review prompt](assets/guides/schedules.en.png)
 
-An interval counts elapsed time. To run at 9:00 every morning, or on some weekdays only, choose **At a time of day**; it follows the clock of this computer. For anything else, ask Wright in a session, for example *“Every first of the month at 8:00, …”* or *“Whenever pyproject.toml changes, …”*. Test commands interactively before scheduling them. Unattended runs cannot answer approval prompts.
+## Reminders
+
+Say *“Remind me at 3 PM to push the code.”* Wright shows a notice at that time and does nothing else, so it costs no model call and is not written into any conversation. The notice appears in a terminal or web session of this project. If none is open, it comes once when you open one. Wright sends no system notification while it is closed.
+
+## Go on in the same conversation
+
+Say *“Look every 10 minutes whether that test is done.”* Wright then goes on in this conversation, with everything said in it, after a turn that is still going. While the conversation is closed nothing runs. What came due meanwhile is made up for once when you open it. `/loop 10m what to do` sets up the same thing by hand. Deleting the conversation ends it.
+
+You never have to name the kind. Wright picks it from what you say and tells you what it set up. The **Schedules** page lists all three kinds. Under **Edit** you can change the time, the text and what happens.
+
+## When it runs
+
+An interval counts elapsed time. To run at 9:00 every morning, or on some weekdays only, choose **At a time of day**, or **Once** for a single date and time; it follows the clock of this computer. For anything else, ask Wright in a session, for example *“Every first of the month at 8:00, …”* or *“Whenever pyproject.toml changes, …”*. Test commands interactively before scheduling them. Unattended runs cannot answer approval prompts.
 
 ## Run without a browser
 

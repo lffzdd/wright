@@ -61,13 +61,13 @@ Open **View model requests** under the reply to check which files the model saw.
 
 ## Long-term memory
 
-Ask a new session *“How did we get the tests to pass last time?”* and Wright can look up what it tried. It remembers three kinds of things.
+Ask a new session *“How did we get the tests to pass last time?”* and Wright can look up what it tried. It remembers two kinds of things.
 
-![Three kinds of memory. A fact is what is true, an episode is what happened and a commitment is what comes next.](docs/assets/memory/types.svg)
+![Two kinds of memory. A fact is what is true and an episode is what happened.](docs/assets/memory/types.svg)
 
 Each memory belongs to a space. Episodes stay with the project where the work happened.
 
-![Three spaces. Global and personal topics hold facts and commitments. A project also holds episodes.](docs/assets/memory/spaces.svg)
+![Three spaces. Global and personal topics hold facts. A project also holds episodes.](docs/assets/memory/spaces.svg)
 
 Each fact shows whether you said it or Wright inferred it. Facts taken from tool output wait for your confirmation.
 

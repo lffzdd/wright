@@ -12,13 +12,15 @@ from wright.application.session.dispatch import process_session_event
 from wright.application.session.history_projection import project_history, seed_ids
 from wright.application.session.notices import EndedMeanwhile
 from wright.application.session_runtime.events import SessionEvents
-from wright.application.session_runtime.loops import SessionLoopRegistry
+from wright.application.session_runtime.loops import SessionLoops
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.application.workspace.timeline import project_timeline
 from wright.domain.model.command import STOPPED_BY_USER
+from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolResult
 from wright.domain.model.tool_definition import Tool
+from wright.infrastructure.persistence.autonomy_store import AutonomyStore
 
 
 class Host:
@@ -61,7 +63,8 @@ class Host:
         idle = threading.Event()
         idle.set()
         self.due = queue.Queue()
-        self.loops = SessionLoopRegistry(self.due, idle, min_interval=0.05)
+        self.jobs = AutonomyStore(folder / "tasks.sqlite3", session_id=self.session.session_id, workspace_dir=folder)
+        self.loops = SessionLoops(self.jobs, self.due, idle, poll_interval=0.02)
         self.rt = SimpleNamespace(
             session_state=self.session, agent=self.agent, agent_idle=idle, publisher=self.publisher,
             cancellation_event=self.stop, event_queue=queue.Queue(), lifecycle=SimpleNamespace(has_context=lambda: False),
@@ -93,7 +96,7 @@ class Host:
     def loop(self, prompt):
         self.loops.start()
         try:
-            self.loops.create(prompt=prompt, interval_seconds=0.05)
+            self.jobs.create_job(name=prompt, prompt=prompt, trigger=TriggerSpec("once", run_at=1.0), action="here")
             process_session_event(self.rt, *self.due.get(timeout=10))
         finally:
             self.loops.close()

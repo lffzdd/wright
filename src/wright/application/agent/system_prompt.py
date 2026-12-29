@@ -105,7 +105,7 @@ def describe_environment(
           for folder, writable in folders),
         f"- Platform: {system}",
         *([f"{_INSTALLED}{programs}"] if programs else []),
-        f"- Date: {(today or date.today()).isoformat()}",
+        f"- Date: {today or date.today():%Y-%m-%d, %A}",
         f"{_BRANCH}{branch}" if branch else _NO_BRANCH,
     ]
     return "\n".join(lines)

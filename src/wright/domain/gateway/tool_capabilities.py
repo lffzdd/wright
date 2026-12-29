@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from .agent_worktrees import AgentWorktrees
-from .tool_ports import LoopOperations
 
 
 @dataclass(frozen=True)
@@ -135,7 +134,6 @@ class ToolCapabilities:
     agents: AgentOperations | None = None
     scheduling: SchedulingOperations | None = None
     delegation: DelegationOperations | None = None
-    loop_registry: LoopOperations | None = None
     artifacts: ArtifactOperations | None = None
 
     def restricted(self, required: frozenset[str]) -> ToolCapabilities:
@@ -148,7 +146,6 @@ class ToolCapabilities:
             agents=self.agents if "agents" in required else None,
             scheduling=self.scheduling if "scheduling" in required else None,
             delegation=self.delegation if "delegation" in required else None,
-            loop_registry=self.loop_registry if "loop" in required else None,
             artifacts=self.artifacts if "artifacts" in required else None,
         )
 

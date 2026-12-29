@@ -60,10 +60,8 @@
     "web.tools.each.wait_agent.hint": "Waits until a subagent is done, or reads its state and result right away.",
     "web.tools.each.cancel_agent": "Stop a subagent",
     "web.tools.each.cancel_agent.hint": "Stops a subagent and those it started.",
-    "web.tools.each.manage_loop": "Repeat a prompt",
-    "web.tools.each.manage_loop.hint": "Repeats a prompt within this conversation.",
     "web.tools.each.create_schedule": "Create schedules",
-    "web.tools.each.create_schedule.hint": "Sets up a task that runs at set times.",
+    "web.tools.each.create_schedule.hint": "Reminds you or does something at a set time, once or again and again.",
     "web.tools.each.update_schedule": "Change a schedule",
     "web.tools.each.update_schedule.hint": "Changes when a schedule runs and what it does, or pauses and resumes it.",
     "web.tools.each.list_schedules": "List schedules",
@@ -81,11 +79,7 @@
     "web.tools.each.memory_read": "Read a memory",
     "web.tools.each.memory_read.hint": "Reads one memory in full.",
     "web.tools.each.memory_space": "Memory spaces",
-    "web.tools.each.memory_space.hint": "Shows the memory spaces, or changes to another topic.",
-    "web.tools.each.commitment_create": "Set a reminder",
-    "web.tools.each.commitment_create.hint": "Notes something to be done, with a time if you like.",
-    "web.tools.each.commitment_update": "Update a reminder",
-    "web.tools.each.commitment_update.hint": "Moves a reminder, marks it done or changes its text."
+    "web.tools.each.memory_space.hint": "Shows the memory spaces, or changes to another topic."
   },
   "zh-CN": {
     "web.tools.each.read": "读取文件",
@@ -148,10 +142,8 @@
     "web.tools.each.wait_agent.hint": "等子 Agent 完成，也可以马上查看状态和结果。",
     "web.tools.each.cancel_agent": "停止子 Agent",
     "web.tools.each.cancel_agent.hint": "停止一个子 Agent，以及它启动的其他子 Agent。",
-    "web.tools.each.manage_loop": "循环执行",
-    "web.tools.each.manage_loop.hint": "在当前会话里反复执行同一段要求。",
     "web.tools.each.create_schedule": "创建定时任务",
-    "web.tools.each.create_schedule.hint": "设置按时间自动运行的任务。",
+    "web.tools.each.create_schedule.hint": "到点提醒你，或到点去做一件事，可以只一次，也可以重复。",
     "web.tools.each.update_schedule": "修改定时任务",
     "web.tools.each.update_schedule.hint": "修改运行时间和内容，也可以暂停和恢复。",
     "web.tools.each.list_schedules": "列出定时任务",
@@ -169,10 +161,6 @@
     "web.tools.each.memory_read": "读取记忆",
     "web.tools.each.memory_read.hint": "读取一条记忆的完整内容。",
     "web.tools.each.memory_space": "记忆空间",
-    "web.tools.each.memory_space.hint": "查看有哪些记忆空间，或切换主题。",
-    "web.tools.each.commitment_create": "创建提醒",
-    "web.tools.each.commitment_create.hint": "记下一件要做的事，可以设提醒时间。",
-    "web.tools.each.commitment_update": "更新提醒",
-    "web.tools.each.commitment_update.hint": "改提醒的时间或内容，或标记为完成。"
+    "web.tools.each.memory_space.hint": "查看有哪些记忆空间，或切换主题。"
   }
 }

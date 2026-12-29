@@ -7,8 +7,6 @@ import { useSubPage } from "../../ui/SubPage";
 import { EmptyState, Tabs } from "../capability";
 import { PageNotice } from "../shared";
 import { ChangesDrawer } from "./ChangesDrawer";
-import { CommitmentDetail } from "./CommitmentDetail";
-import { CommitmentsView } from "./CommitmentsView";
 import { EpisodeDetail } from "./EpisodeDetail";
 import { EpisodesView } from "./EpisodesView";
 import { FactDetail } from "./FactDetail";
@@ -45,7 +43,7 @@ export function MemorySection({ projectId, options, note = "", openSession }: {
   const spaces = (data?.spaces ?? []).filter((item) => facts.some((fact) => fact.space_id === item.id));
   const shownSpace = spaces.some((item) => item.id === space) ? space : "all";
   const waiting = facts.filter((item) => item.status === "quarantined").length;
-  const canAdd = data && !composing && (tab === "facts" || tab === "commitments");
+  const canAdd = data && !composing && tab === "facts";
   const listProps = { projectId: projectId ?? "", query, composing, onCloseComposer: () => setComposing(false), run };
   const view = () => {
     if (tab === "options") return <div className="mem-options">{options}</div>;
@@ -53,7 +51,6 @@ export function MemorySection({ projectId, options, note = "", openSession }: {
     if (!data) return null;
     const openItem = (id: string) => page.go({ kind: tab, id });
     if (tab === "episodes") return <EpisodesView episodes={data.episodes} query={query} onOpen={openItem} />;
-    if (tab === "commitments") return <CommitmentsView {...listProps} commitments={data.commitments} onOpen={openItem} />;
     return <FactsView {...listProps} facts={facts} changes={data.changes} spaces={data.spaces} space={shownSpace}
       onOpen={openItem} onExplain={() => setDrawer("kinds")} />;
   };
@@ -66,14 +63,12 @@ export function MemorySection({ projectId, options, note = "", openSession }: {
           { value: "facts", label: waiting ? tr("web.memory.tab.facts_pending", { count: waiting }) : tr("web.memory.tab.facts"),
             count: data ? facts.filter((item) => item.status === "active").length : undefined },
           { value: "episodes", label: tr("web.memory.tab.episodes"), count: data?.episodes.length },
-          { value: "commitments", label: tr("web.memory.tab.commitments"),
-            count: data?.commitments.filter((item) => item.status === "open").length },
           ...(options.length ? [{ value: "options" as const, label: tr("web.memory.tab.options") }] : []),
         ]} />
         {data && <button type="button" className="button" onClick={() => setDrawer("changes")}>
           <ClockCounterClockwise size={13} />{tr("web.memory.changes")}</button>}
         {canAdd && <button type="button" className="button primary" onClick={() => setComposing(true)}>
-          <Plus size={12} weight="bold" />{tr(tab === "facts" ? "web.memory.new_fact" : "web.memory.new_commitment")}</button>}
+          <Plus size={12} weight="bold" />{tr("web.memory.new_fact")}</button>}
       </div>
       <PageNotice notice={notice} />
       {data && tab !== "options" && <div className="mem-toolbar">
@@ -98,10 +93,6 @@ function Detail({ open, projectId, data, run, onBack, onOpen, openSession }: {
   if (open.kind === "episodes") {
     const episode = data.episodes.find((item) => item.id === open.id);
     return episode ? <EpisodeDetail {...shared} episode={episode} openSession={openSession} /> : null;
-  }
-  if (open.kind === "commitments") {
-    const item = data.commitments.find((entry) => entry.id === open.id);
-    return item ? <CommitmentDetail {...shared} item={item} /> : null;
   }
   const fact = data.facts.find((item) => item.id === open.id);
   return fact ? <FactDetail {...shared} fact={fact} openSession={openSession} onOpenFact={(id) => onOpen({ kind: "facts", id })} /> : null;

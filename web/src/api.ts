@@ -309,8 +309,6 @@ export const api = {
   updateFact: (projectId: string, factId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts/${factId}`, { method: "PATCH", body: JSON.stringify(body) }),
   confirmFact: (projectId: string, factId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts/${factId}/confirm`, { method: "POST" }),
   forgetMemory: (projectId: string, itemId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/items/${itemId}`, { method: "DELETE", body: JSON.stringify({ confirm: true }) }),
-  createCommitment: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/commitments`, { method: "POST", body: JSON.stringify(body) }),
-  updateCommitment: (projectId: string, commitmentId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/commitments/${commitmentId}`, { method: "PATCH", body: JSON.stringify(body) }),
   revertMemoryChange: (projectId: string, changeId: number) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/changes/${changeId}/revert`, { method: "POST" }),
   workspaceSearch: (projectId: string, q: string, kind: string) => json<{ kind: string; results: Array<Record<string, unknown>> }>(`/api/v1/workspaces/${projectId}/search?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}`),
   skillFiles: (projectId: string) => json<{ skills: SkillFileRow[]; errors: string[] }>(`/api/v1/workspaces/${projectId}/skills`),

@@ -178,6 +178,7 @@
 .interval-field { display: grid; grid-template-columns: max-content 84px minmax(0, 128px); justify-content: start; align-items: center; gap: 8px; }
 .clock-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dialog-field .clock-field input { width: 128px; }
+.dialog-field .clock-field .moment-input { width: 220px; }
 .dialog-field > .segmented-control { justify-self: start; align-self: flex-start; }
 .weekday-field { display: flex; flex-wrap: wrap; gap: 4px; }
 .weekday-field .button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }

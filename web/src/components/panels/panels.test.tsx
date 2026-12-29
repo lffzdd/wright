@@ -257,6 +257,58 @@ describe("workspace panels", () => {
     expect(bodies[0]).toMatchObject({ trigger: { type: "cron", cron: "30 8 * * 1,2,3,4,5" } });
   });
 
+  it("shows reminders, what goes on in a conversation and what starts a new one on one page", async () => {
+    const at = new Date();
+    at.setHours(23, 59, 0, 0);
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, statusText: "OK", json: async () => [
+      { id: "j1", name: "push", prompt: "Push the code", action: "notify", status: "active", trigger: { type: "once", run_at: at.getTime() / 1000 } },
+      { id: "j2", name: "CI", prompt: "Look at CI", action: "here", session_id: "s1", status: "active", trigger: { type: "interval", every_seconds: 600 } },
+      { id: "j3", name: "Docs", prompt: "Check the docs", action: "new", status: "active", trigger: { type: "interval", every_seconds: 7200 } },
+    ] })));
+    const openSession = vi.fn(async () => undefined);
+    render(<SchedulesPage projectId="p" openSession={openSession} />);
+    expect(await screen.findByText("Push the code")).toBeTruthy();
+    expect(screen.getByText(/^Today .*59/)).toBeTruthy();
+    expect(screen.getAllByText("Reminds you")).toHaveLength(1);
+    expect(screen.getAllByText("Goes on in its conversation")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for CI" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open its conversation" }));
+    await vi.waitFor(() => expect(openSession).toHaveBeenCalledWith("s1"));
+  });
+
+  it("puts what is done after what is still to come", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, statusText: "OK", json: async () => [
+      { id: "j1", name: "a", prompt: "Already said", action: "notify", status: "completed", trigger: { type: "once", run_at: 1 } },
+      { id: "j2", name: "b", prompt: "Still to come", action: "notify", status: "active", trigger: { type: "interval", every_seconds: 600 } },
+    ] })));
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
+    const later = await screen.findByText("Still to come");
+    expect(later.compareDocumentPosition(screen.getByText("Already said"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("adds a reminder for one moment, and refuses one that has passed", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") bodies.push(JSON.parse(String(init.body)));
+      return { ok: true, statusText: "OK", json: async () => (init?.method === "POST" ? {} : []) };
+    }));
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "New schedule" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Remind me" }));
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    fireEvent.change(screen.getByLabelText("What about"), { target: { value: "Push the code" } });
+    fireEvent.change(screen.getByLabelText("Date and time"), { target: { value: "2020-01-01T15:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+    expect(await screen.findByText("That time has passed.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Date and time"), { target: { value: "2099-01-01T15:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+    await vi.waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      name: "Push the code", prompt: "Push the code", action: "notify",
+      trigger: { type: "once", run_at: new Date("2099-01-01T15:00").getTime() / 1000 },
+    });
+  });
+
   it("saves settings from segmented controls", async () => {
     const save = vi.fn(async () => undefined);
     render(<SettingsPage theme="light" inspectorOpen save={save} />);

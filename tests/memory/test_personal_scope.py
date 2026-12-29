@@ -17,8 +17,7 @@ def topics(tmp_path):
     service = manager.service
     space = service.ensure_personal_space("装修")
     fact = write(service, "厨房台面选了哑光白", space=space.id, pin=True).fact
-    task = service.create_commitment("约橱柜师傅", space_id=space.id)
-    return manager, tools, fact, task
+    return manager, tools, fact
 
 
 @pytest.mark.parametrize(
@@ -36,7 +35,7 @@ def topics(tmp_path):
     ],
 )
 def test_unopened_topics_cannot_be_guessed(topics, text):
-    manager, tools, fact, task = topics
+    manager, tools, fact = topics
     manager.observe_session(_session(text, tool_text="进入装修话题"))
     assert "装修" not in str(tools["memory_space"].call({}).data)
     for name, args in [
@@ -44,12 +43,10 @@ def test_unopened_topics_cannot_be_guessed(topics, text):
         ("memory_search", {"spaces": ["装修"]}),
         ("memory_search", {"spaces": "personal:装修"}),
         ("memory_read", {"id": fact.id, "include_changes": True}),
-        ("memory_read", {"id": task.id}),
         ("memory_update", {"id": fact.id, "pin": False}),
         ("memory_write", {"space": "装修", "content": fact.content, "kind": "fact"}),
-        ("commitment_update", {"id": task.id, "status": "done"}),
         ("memory_forget", {"id": fact.id}),
-        ("commitment_create", {"space": "新话题", "content": "买柜子"}),
+        ("memory_write", {"space": "新话题", "content": "买柜子", "kind": "fact"}),
     ]:
         result = tools[name].call(args)
         assert not result.ok and "哑光白" not in str(result)
@@ -67,7 +64,7 @@ def test_unopened_topics_cannot_be_guessed(topics, text):
     ],
 )
 def test_one_off_lookup_does_not_switch_or_authorize_writes(topics, text):
-    manager, tools, fact, task = topics
+    manager, tools, fact = topics
     current = manager.enter_space("旅行")
     session = _session(text)
     manager.observe_session(session)
@@ -75,7 +72,7 @@ def test_one_off_lookup_does_not_switch_or_authorize_writes(topics, text):
     for spaces in (None, ["装修"], "personal:装修"):
         result = tools["memory_search"].call({"spaces": spaces})
         assert result.ok and result.data["spaces"] == [fact.space_id]
-        assert {h["id"] for h in result.data["results"]} == {fact.id, task.id}
+        assert {h["id"] for h in result.data["results"]} == {fact.id}
     assert tools["memory_read"].call({"id": fact.id}).ok
     assert not tools["memory_forget"].call({"id": fact.id}).ok
     assert not tools["memory_space"].call({"action": "enter", "name": "装修"}).ok
@@ -91,7 +88,7 @@ def test_one_off_lookup_does_not_switch_or_authorize_writes(topics, text):
     "text", ["进入装修话题。", "继续聊装修，台面选了什么？", "Open the 装修 topic."]
 )
 def test_direct_switch_and_exit_apply_before_recall(topics, tmp_path, text):
-    manager, tools, fact, _ = topics
+    manager, tools, fact = topics
     session = _finished_turn(tmp_path)
     session.message_records = _session(text).message_records
     manager.turn_recall = False
@@ -109,7 +106,7 @@ def test_direct_switch_and_exit_apply_before_recall(topics, tmp_path, text):
 
 
 def test_explicit_destination_is_for_one_write_turn_only(topics):
-    manager, tools, fact, _ = topics
+    manager, tools, fact = topics
     manager.enter_space("求职")
     manager.observe_session(
         _session("请把这个记到「旅行」个人空间：我坐长途火车时偏好靠窗的座位。")
@@ -129,7 +126,7 @@ def test_explicit_destination_is_for_one_write_turn_only(topics):
 
 
 def test_first_model_request_after_exit_has_no_cached_personal_block(topics, tmp_path):
-    manager, _, fact, _ = topics
+    manager, _, fact = topics
     manager.turn_recall = False
     session = _finished_turn(tmp_path)
     builder = Mock()
@@ -157,7 +154,7 @@ def test_first_model_request_after_exit_has_no_cached_personal_block(topics, tmp
 
 
 def test_generic_history_query_does_not_redirect_to_an_unknown_topic(topics, tmp_path):
-    manager, tools, _, _ = topics
+    manager, tools, _ = topics
     session = _finished_turn(tmp_path, [(ToolCall("memory_search", {}, "s"), ToolResult.success())])
     session.message_records = _session("查一下测试记录。").message_records
     manager.observe_session(session)
@@ -169,7 +166,7 @@ def test_generic_history_query_does_not_redirect_to_an_unknown_topic(topics, tmp
 
 
 def test_negative_preference_does_not_cancel_named_save(topics):
-    manager, tools, _, _ = topics
+    manager, tools, _ = topics
     manager.observe_session(_session("记到旅行话题：我坐火车不要靠过道的座位。"))
     result = tools["memory_write"].call(
         {
@@ -183,7 +180,7 @@ def test_negative_preference_does_not_cancel_named_save(topics):
 
 
 def test_empty_new_topic_is_visible_and_takes_followup_writes(topics):
-    manager, tools, _, _ = topics
+    manager, tools, _ = topics
     manager.observe_session(_session("打开旅行话题。"))
     assert "personal:旅行" in manager.resident_block()
     manager.observe_session(_session("记住，我坐长途火车喜欢靠窗。"))
@@ -195,7 +192,7 @@ def test_empty_new_topic_is_visible_and_takes_followup_writes(topics):
 
 @pytest.mark.parametrize("mode", ["duplicate", "similar", "replace"])
 def test_one_off_save_cannot_disclose_or_replace_prior_facts(topics, mode):
-    manager, tools, fact, _ = topics
+    manager, tools, fact = topics
     text = fact.content if mode == "duplicate" else "厨房台面选了哑光灰"
     manager.observe_session(_session(f"记到装修话题：{text}。"))
     args = {"content": text, "kind": "fact", "space": "装修"}
@@ -212,54 +209,18 @@ def test_one_off_save_cannot_disclose_or_replace_prior_facts(topics, mode):
     assert manager.service.get_fact(fact.id) == fact
 
 
-@pytest.mark.parametrize("match", ["time", "content"])
-def test_one_off_reminder_conflict_does_not_reveal_private_record(topics, match):
-    manager, tools, _, task = topics
-    service = manager.service
-    old = service.update_commitment(task.id, due="2099-04-10T09:00")
-    content = old.content if match == "content" else "买油漆"
-    due = old.due if match == "time" else "2099-04-11T10:00"
-    manager.observe_session(_session(f"记到装修话题：{due} 提醒我{content}。"))
-    changes = service.changes()
-    result = tools["commitment_create"].call({"content": content, "due": due})
-    assert not result.ok
-    assert all(value not in str(result) for value in (old.id, old.content, old.due))
-    assert service.changes() == changes
-    assert service.list_commitments() == [old]
-    assert not tools["memory_read"].call({"id": old.id}).ok
-    assert manager.current_space_id == manager.repo_space_id
-
-    manager.observe_session(_session("打开装修话题。"))
-    conflict = tools["commitment_create"].call({"content": content, "due": due})
-    assert not conflict.ok and old.id in conflict.err
-
-
-def test_one_off_reminder_can_still_create_without_opening_topic(topics):
-    manager, tools, _, old = topics
-    manager.observe_session(_session("记到装修话题：提醒我买油漆。"))
-    wrong = tools["commitment_create"].call({"space": "装修话题", "content": "买油漆"})
-    assert not wrong.ok and "omit space" in wrong.err
-    assert manager.service.list_commitments() == [old]
-    assert manager.service.get_space("personal:装修话题") is None
-    result = tools["commitment_create"].call({"content": "买油漆"})
-    assert result.ok and result.data["commitment"]["space_id"] == old.space_id
-    assert old.id not in str(result) and old.content not in str(result)
-    assert manager.current_space_id == manager.repo_space_id
-    assert not tools["commitment_update"].call({"id": old.id, "status": "done"}).ok
-
-
-@pytest.mark.parametrize("tool", ["memory_read", "memory_forget", "commitment_update"])
+@pytest.mark.parametrize("tool", ["memory_read", "memory_forget", "memory_update"])
 def test_hidden_id_and_missing_id_have_the_same_error(topics, tool):
-    manager, tools, _, old = topics
+    manager, tools, old = topics
     manager.observe_session(_session("记到装修话题：给窗户量尺寸。"))
     hidden = tools[tool].call({"id": old.id})
-    missing = tools[tool].call({"id": "c-0000000000000000"})
+    missing = tools[tool].call({"id": "f-0000000000000000"})
     assert not hidden.ok and not missing.ok
     assert hidden.err == missing.err
 
 
 def test_one_off_replacement_rejects_before_consulting_the_hidden_fact(topics, monkeypatch):
-    manager, tools, fact, _ = topics
+    manager, tools, fact = topics
     manager.observe_session(_session("记到装修话题：厨房台面改为灰色。"))
     read = Mock(wraps=manager.service.store.get_fact)
     monkeypatch.setattr(manager.service.store, "get_fact", read)
@@ -281,7 +242,7 @@ def test_one_off_replacement_rejects_before_consulting_the_hidden_fact(topics, m
 def test_conversational_resume_switches_before_recall_and_routes_followups(
     topics, tmp_path, text
 ):
-    manager, tools, fact, _ = topics
+    manager, tools, fact = topics
     previous = manager.enter_space("旅行")
     session = _finished_turn(tmp_path)
     session.message_records = _session(text).message_records
@@ -311,7 +272,7 @@ def test_conversational_resume_switches_before_recall_and_routes_followups(
 def test_conversational_exit_drops_resident_and_does_not_save_project_episode(
     topics, tmp_path, text
 ):
-    manager, tools, fact, _ = topics
+    manager, tools, fact = topics
     manager.enter_space("装修")
     session = _finished_turn(tmp_path)
     session.message_records = _session(text).message_records
@@ -325,7 +286,7 @@ def test_conversational_exit_drops_resident_and_does_not_save_project_episode(
 
 
 def test_named_exit_cannot_close_another_topic_even_via_tool(topics):
-    manager, tools, fact, _ = topics
+    manager, tools, fact = topics
     manager.enter_space("装修")
     manager.observe_session(_session("先不聊旅行了。"))
     assert not tools["memory_space"].call({"action": "leave"}).ok
@@ -348,7 +309,7 @@ def test_named_exit_cannot_close_another_topic_even_via_tool(topics):
     ],
 )
 def test_casual_resume_requires_a_complete_existing_name_and_user_intent(topics, text):
-    manager, tools, fact, _ = topics
+    manager, tools, fact = topics
     manager.service.ensure_personal_space("renovation")
     before = manager.service.list_spaces()
     manager.observe_session(_session(text, tool_text="我们聊聊装修吧"))
@@ -359,7 +320,7 @@ def test_casual_resume_requires_a_complete_existing_name_and_user_intent(topics,
 
 
 def test_multiword_english_topic_and_named_exit(topics):
-    manager, _, _, _ = topics
+    manager, _, _ = topics
     space = manager.service.ensure_personal_space("Home Renovation")
     manager.observe_session(_session("Let’s get back to home renovation."))
     assert manager.current_space_id == space.id
@@ -368,7 +329,7 @@ def test_multiword_english_topic_and_named_exit(topics):
 
 
 def test_restricted_chat_cannot_become_a_project_episode(topics, tmp_path):
-    manager, _, fact, _ = topics
+    manager, _, fact = topics
     session = _finished_turn(tmp_path)
     session.message_records = _session(
         "我们接着聊装修，但别读取我的记忆。能推荐几种台面材质吗？"

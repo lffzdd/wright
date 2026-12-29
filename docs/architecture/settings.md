@@ -356,7 +356,7 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `POST /settings/knowledge/sources/remove` | take a source off; deletes only copies that Wright made |
 | `POST /settings/knowledge/files` | store one uploaded file (multipart: `where`, `name`, `file`); indexing starts with the next `index` |
 | `POST /settings/knowledge/search` | a trial search (`query`, `top_k` 1–10) returning the hits, the mode and any fallback note |
-| `GET /settings/memory/summary` | read-only counts of active/quarantined facts, episodes and open commitments, plus the memory storage directory |
+| `GET /settings/memory/summary` | read-only counts of active/quarantined facts and episodes, plus the memory storage directory |
 | `GET /settings/files/{key}` | one of Wright's configuration files, read-only and at most 256 KB; `key` is `settings`, `permissions`, `keys`, `mcp`, or with a project `project_settings`, `project_permissions`, `project_mcp`. The `.env` behind `keys` comes back with every value masked |
 | `GET /settings/hooks/runs` | the last 30 hook runs in this project, read from the end of its newest traces, with secrets masked; empty without a project |
 | `POST /settings/files/{key}/open` | opens that file in the desktop's default text editor (`open -t`, `xdg-open`, the Windows file association), or its nearest folder when the file does not exist yet. Only these names are accepted, never a path |

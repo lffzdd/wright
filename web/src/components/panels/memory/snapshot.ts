@@ -1,4 +1,4 @@
-import type { Change, Commitment, Episode, Fact, MemorySnapshot } from "./types";
+import type { Change, Episode, Fact, MemorySnapshot } from "./types";
 
 type Raw = Record<string, unknown>;
 const list = (value: unknown): Raw[] => (
@@ -59,11 +59,6 @@ export function snapshotOf(raw: Raw): MemorySnapshot {
         })),
       };
     }),
-    commitments: list(raw.commitments).map((item): Commitment => ({
-      id: text(item.id), space_id: text(item.space_id), content: text(item.content),
-      status: (text(item.status) || "open") as Commitment["status"],
-      due: text(item.due), created_at: text(item.created_at), updated_at: text(item.updated_at || item.created_at),
-    })),
     changes: changesOf(raw.changes),
   };
 }

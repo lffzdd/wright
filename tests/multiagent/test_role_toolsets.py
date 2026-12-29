@@ -28,7 +28,6 @@ from wright.infrastructure.persistence.autonomy_store import AutonomyStore
 from wright.infrastructure.storage.skill_registry import SkillRegistry
 from wright.infrastructure.tools import ask_user_tool, tools
 from wright.infrastructure.tools.knowledge import build_knowledge_tools
-from wright.infrastructure.tools.loop_tools import manage_loop_tool
 from wright.infrastructure.tools.skill_tools import build_skill_tools
 
 # Commands do the searching, but not on Windows.
@@ -56,7 +55,7 @@ class RecordingLLM:
 def every_tool(tmp_path):
     """The shared tools plus ones only the main agent may have."""
     return [
-        *tools, *build_knowledge_tools(object()), ask_user_tool, manage_loop_tool,
+        *tools, *build_knowledge_tools(object()), ask_user_tool,
         *build_skill_tools(SkillRegistry(tmp_path / "skills")),
     ]
 
@@ -122,8 +121,8 @@ def test_root_tools(tmp_path, monkeypatch):
     finally:
         shutdown_runtime(runtime)
     # Memory owns its own tools and tests them.
-    assert {name for name in names if not name.startswith(("memory_", "commitment_"))} == BASE | {
-        "knowledge_search", "ask_user", "manage_loop", "report_findings", "generate_image", "git_push", "create_pull_request", "load_skill", "tool_search", "call_tool",
+    assert {name for name in names if not name.startswith("memory_")} == BASE | {
+        "knowledge_search", "ask_user", "report_findings", "generate_image", "git_push", "create_pull_request", "load_skill", "tool_search", "call_tool",
         "spawn_agent", "wait_agent", "cancel_agent", "message_agent", "merge_agent",
         "shell_output", "shell_kill",
         *(() if sys.platform == "win32" else {

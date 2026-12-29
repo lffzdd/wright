@@ -47,7 +47,7 @@ In the terminal and in an editor:
 - **Project instructions**: it does not see your own instructions, nor the `AGENTS.md` or `CLAUDE.md` of the project. An agent that does not change the project, such as one that answers letters, does well without them and costs less. The card names the files they come from.
 - **Memory**: nothing is recalled or saved, also not in the background. What is already saved stays.
 - **Background commands**: a command is stopped when its time is up, and no development server can be left running.
-- **Schedules and loops**: the agent cannot make new ones. Those that exist go on.
+- **Schedules and reminders**: the agent cannot make new ones. Those that exist go on.
 - **Task plan**: Plan mode brings it along anyway.
 
 Subagents and scheduled runs start from the same blocks.

@@ -17,7 +17,11 @@ from ....domain.model.execution import (
     ExecutionNotFound,
 )
 from ....domain.model.scheduling import JobDefinition, JobRun, TriggerSpec
+from ....domain.model.scheduling.cron import parse_cron
 from ....domain.model.tool_runtime import ToolRuntime
+
+# A time that was meant as now.
+_PAST_SECONDS = 60
 
 
 def scheduling(runtime: ToolRuntime):
@@ -31,9 +35,9 @@ def schedule_view(record: JobDefinition, *, summary: bool = False) -> dict[str, 
     row = record.to_dict()
     row["schedule_id"] = row.pop("id")
     # The model has no clock: it needs these to tell when that is, and whether it meant that.
-    row["local_time_now"] = local_time(time.time())
+    row["local_time_now"] = _with_weekday(time.time())
     if record.next_run_at is not None:
-        row["next_run_local"] = local_time(record.next_run_at)
+        row["next_run_local"] = _with_weekday(record.next_run_at)
     if summary:
         row["prompt"] = record.prompt[:500]
         row.pop("trigger_state", None)
@@ -108,9 +112,23 @@ def _local_epoch(value: float | str) -> float:
         raise ValueError(f"run_at {value!r} is not a time like 2026-05-01T09:00") from exc
 
 
+def _refuse_past(run_at: float, now: float) -> float:
+    """The model cannot see the clock, and a time that has passed would be due at once."""
+    if run_at < now - _PAST_SECONDS:
+        raise ValueError(
+            f"Nothing saved: {local_time(run_at)} has already passed (it is now {local_time(now)}, "
+            f"{datetime.fromtimestamp(now):%A}). Ask the user which later time they mean."
+        )
+    return run_at
+
+
 def local_time(epoch: float) -> str:
     # By way of UTC: Windows cannot tell the offset of a plain local time near 1970.
     return datetime.fromtimestamp(epoch, timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def _with_weekday(epoch: float) -> str:
+    return f"{local_time(epoch)} {datetime.fromtimestamp(epoch):%A}"
 
 
 def parse_trigger(arguments: dict[str, Any]) -> TriggerSpec:
@@ -119,7 +137,12 @@ def parse_trigger(arguments: dict[str, Any]) -> TriggerSpec:
     now = time.time()
     if trigger_type == "once":
         if "run_at" in value:
-            run_at = _local_epoch(value["run_at"])
+            run_at = _refuse_past(_local_epoch(value["run_at"]), now)
+        elif "cron" in value:
+            # The next match, so that the date of a weekday is worked out here and not by the model.
+            run_at = parse_cron(str(value["cron"])).next_after(now)
+            if run_at is None:
+                raise ValueError(f"cron: no date ever matches {value['cron']!r}")
         else:
             run_at = now + float(value.get("delay_seconds", 0))
         return TriggerSpec(type="once", run_at=run_at)
@@ -163,8 +186,13 @@ TRIGGER_SCHEMA = {
             "enum": [
                 "once", "interval", "cron", "file_change", "web_change", "event"
             ],
+            "description": "once for \"remind me at X\" or \"on Sunday, do Y\": it runs one time and is done. interval and cron "
+            "repeat until cancelled, only for \"every\", \"each\", \"daily\", \"weekdays\" (每天, 每周日)",
         },
-        "delay_seconds": {"type": "number", "minimum": 0},
+        "delay_seconds": {
+            "type": "number", "minimum": 0,
+            "description": "for once, counted from now, such as 1800 for \"in half an hour\"; you cannot see the clock",
+        },
         "run_at": {
             "type": ["string", "number"], "minimum": 0,
             "description": "local time such as 2026-05-01T09:00, or epoch seconds",
@@ -174,7 +202,8 @@ TRIGGER_SCHEMA = {
         "cron": {
             "type": "string", "minLength": 9, "maxLength": 200,
             "description": "minute hour day-of-month month day-of-week, in the local time of this computer; "
-            "'0 9 * * 1-5' is 09:00 on weekdays",
+            "'0 9 * * 1-5' is 09:00 on weekdays. With once it runs at the next match only: '0 14 * * 4' is this coming "
+            "Thursday at 14:00",
         },
         "path": {"type": "string", "minLength": 1, "maxLength": 2_000},
         "url": {"type": "string", "minLength": 1, "maxLength": 2_000},

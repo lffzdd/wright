@@ -46,6 +46,7 @@ class SchedulingService:
         max_retries: int = 0,
         retry_delay_seconds: float = 30,
         run_config: dict[str, Any] | None = None,
+        action: str = "new",
     ):
         record = self._catalog.create_job(
             name=name,
@@ -55,6 +56,7 @@ class SchedulingService:
             max_retries=max_retries,
             retry_delay_seconds=retry_delay_seconds,
             run_config=run_config,
+            action=action,
         )
         self._wake(True)
         return record
@@ -103,6 +105,7 @@ class SchedulingService:
         max_retries: int | None = None,
         retry_delay_seconds: float | None = None,
         work: str | None = None,
+        action: str | None = None,
     ) -> JobChange:
         """``work``: the id of the work its runs are done as; empty for Wright as the settings make it."""
         self._identity.require(job_id, "schedule")
@@ -115,6 +118,7 @@ class SchedulingService:
             max_retries=max_retries,
             retry_delay_seconds=retry_delay_seconds,
             work=work,
+            action=action,
         )
         self._wake(result.changed)
         return result

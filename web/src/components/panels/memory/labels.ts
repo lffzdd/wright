@@ -42,24 +42,6 @@ export function dayHeading(tr: Tr, iso: string, now = new Date()): string {
   return at.toLocaleDateString(getLocale(), { year: at.getFullYear() === now.getFullYear() ? undefined : "numeric", month: "long", day: "numeric", weekday: "short" });
 }
 
-export type DueState = { tone: "danger" | "warning" | "neutral"; text: string; days: number };
-
-/** How far a due date (YYYY-MM-DD or YYYY-MM-DDTHH:MM) is from today. */
-export function dueState(tr: Tr, due: string, now = new Date()): DueState | null {
-  if (!due) return null;
-  const day = due.slice(0, 10);
-  const [year, month, date] = day.split("-").map(Number);
-  if (!year || !month || !date) return { tone: "neutral", text: due, days: Infinity };
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const days = Math.round((new Date(year, month - 1, date).getTime() - today) / DAY);
-  const time = due.length > 10 ? ` ${due.slice(11, 16)}` : "";
-  if (days < 0) return { tone: "danger", text: tr("web.memory.due.overdue", { count: -days }), days };
-  if (days === 0) return { tone: "warning", text: tr("web.memory.due.today") + time, days };
-  if (days === 1) return { tone: "warning", text: tr("web.memory.due.tomorrow") + time, days };
-  if (days <= 7) return { tone: "warning", text: tr("web.memory.due.in_days", { count: days }), days };
-  return { tone: "neutral", text: tr("web.memory.due.on", { date: day }), days };
-}
-
 /** Case-insensitive match of every whitespace-separated word. */
 export function matches(query: string, ...texts: Array<string | undefined>): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);

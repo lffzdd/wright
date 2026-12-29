@@ -46,16 +46,6 @@ export type Episode = {
   lessons: Array<{ lesson: string; applies_when: string }>;
 };
 
-export type Commitment = {
-  id: string;
-  space_id: string;
-  content: string;
-  status: "open" | "done" | "dismissed" | "expired";
-  due: string;
-  created_at: string;
-  updated_at: string;
-};
-
 export type ChangeField = { name: string; before: unknown; after: unknown };
 
 export type Change = {
@@ -64,7 +54,7 @@ export type Change = {
   actor: "agent" | "user" | "extractor" | "consolidation";
   action: string;
   target_id: string;
-  target_type: "fact" | "episode" | "commitment" | "other";
+  target_type: "fact" | "episode" | "other";
   scope: string;
   summary: string;
   fields: ChangeField[];
@@ -82,14 +72,13 @@ export type MemorySnapshot = {
   spaces: Space[];
   facts: Fact[];
   episodes: Episode[];
-  commitments: Commitment[];
   changes: Change[];
 };
 
 /** Runs one console action, shows progress or the error, then reloads. */
 export type RunAction = (action: () => Promise<unknown>) => Promise<boolean>;
 
-export type MemoryKind = "facts" | "episodes" | "commitments";
+export type MemoryKind = "facts" | "episodes";
 export type MemoryTab = MemoryKind | "options";
 
 /** The memory that is open on its own page. */

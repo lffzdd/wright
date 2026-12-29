@@ -269,6 +269,7 @@ def test_cross_type_ids_fail_before_any_control(tmp_path):
     schedule = _call(
         executor,
         "create_schedule",
+        action="new",
         name="interval",
         prompt="later",
         trigger={"type": "interval", "every_seconds": 60, "start_in_seconds": 0},
@@ -301,6 +302,7 @@ def test_cross_type_ids_fail_before_any_control(tmp_path):
     fresh = _call(
         executor,
         "create_schedule",
+        action="new",
         name="again",
         prompt="again",
         trigger={"type": "interval", "every_seconds": 60, "start_in_seconds": 0},

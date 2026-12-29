@@ -1,3 +1,5 @@
+import { getLocale } from "../../i18n";
+
 export type IntervalUnit = "seconds" | "minutes" | "hours" | "days";
 
 export const INTERVAL_UNITS: IntervalUnit[] = ["minutes", "hours", "days", "seconds"];
@@ -29,7 +31,8 @@ export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0];
 export interface ClockTime { time: string; days: number[] }
 
 export interface Trigger {
-  type?: string; every_seconds?: number; cron?: string; path?: string; url?: string; event_name?: string;
+  type?: string; run_at?: number;
+  every_seconds?: number; cron?: string; path?: string; url?: string; event_name?: string;
 }
 
 function weekdays(field: string): number[] | null {
@@ -56,12 +59,25 @@ export function writeClock({ time, days }: ClockTime): string {
   return `${minute} ${hour} * * ${days.length === 7 ? "*" : [...days].sort().join(",")}`;
 }
 
+/** "Today 15:00", "Tomorrow 15:00", else the date. */
+export function describeMoment(
+  seconds: number, tr: (key: string, params?: Record<string, string | number>) => string, now = new Date(),
+): string {
+  const date = new Date(seconds * 1000);
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const time = date.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === now.toDateString()) return tr("web.panel.today_at", { time });
+  if (date.toDateString() === next.toDateString()) return tr("web.panel.tomorrow_at", { time });
+  const year = date.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  return date.toLocaleString(getLocale(), { year, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
 export function describeTrigger(
   trigger: Trigger | undefined, tr: (key: string, params?: Record<string, string | number>) => string,
 ): string {
   switch (trigger?.type) {
     case "interval": return describeInterval(trigger.every_seconds ?? 0, tr);
-    case "once": return tr("web.panel.trigger_once");
+    case "once": return trigger.run_at ? describeMoment(trigger.run_at, tr) : tr("web.panel.trigger_once");
     case "file_change": return tr("web.panel.trigger_change", { what: trigger.path ?? "" });
     case "web_change": return tr("web.panel.trigger_change", { what: trigger.url ?? "" });
     case "event": return tr("web.panel.trigger_event", { name: trigger.event_name ?? "" });

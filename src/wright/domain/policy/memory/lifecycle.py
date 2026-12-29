@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-from ...model.memory import Commitment, EpisodeRecord, Fact, space_type_of
+from ...model.memory import EpisodeRecord, Fact, space_type_of
 
 QUARANTINE_DAYS = 7
 INDEXED_IDLE_DAYS = 90
@@ -18,9 +18,6 @@ INFERRED_DELETE_DAYS = 180
 PROMOTE_SOURCES = 2
 PROMOTE_USES = 3
 EPISODE_COMPACT_DAYS = 30
-COMMITMENT_EXPIRE_DAYS = 14
-COMMITMENT_ARCHIVE_DAYS = 30
-COMMITMENT_HORIZON_DAYS = 7
 RECENCY_HALF_LIFE_DAYS = 30.0
 
 _ORIGIN_WEIGHT = {
@@ -95,73 +92,14 @@ def episode_should_compact(episode: EpisodeRecord, now: datetime) -> bool:
     return not episode.compacted and _age_days(episode.created_at, now) > EPISODE_COMPACT_DAYS
 
 
-def commitment_lifecycle(item: Commitment, now: datetime) -> str | None:
-    """Return "expire" or "delete" when a commitment should move on."""
-    if item.status == "open":
-        due = due_time(item.due)
-        if due is not None and now - due > timedelta(days=COMMITMENT_EXPIRE_DAYS):
-            return "expire"
-        return None
-    if _age_days(item.updated_at, now) > COMMITMENT_ARCHIVE_DAYS:
-        return "delete"
-    return None
-
-
-def relative_due(now: datetime, minutes: int) -> str:
-    """Add elapsed time on the UTC timeline, then render the destination's local time."""
-    local = (now.astimezone(timezone.utc) + timedelta(minutes=minutes)).astimezone()
-    wall = local.replace(tzinfo=None)
-    # The same local hour can occur twice. Retain its offset in that hour
-    # so the deadline still resolves to the correct occurrence after restart.
-    ambiguous = wall.replace(fold=0).timestamp() != wall.replace(fold=1).timestamp()
-    precision = "auto" if local.second or local.microsecond else "minutes"
-    offset_changed = now.astimezone().utcoffset() != local.utcoffset()
-    return (local if ambiguous or offset_changed else wall).isoformat(timespec=precision)
-
-
-def due_time(due: str) -> datetime | None:
-    if not due:
-        return None
-    # Naive due dates are local wall time. Resolve the offset on the due
-    # date itself, which can differ from today's offset across a DST change.
-    try:
-        moment = datetime.fromisoformat(due if "T" in due else f"{due}T23:59:59")
-        return moment.astimezone(timezone.utc)
-    except (ValueError, OverflowError, OSError):
-        return None
-
-
-def reminder_due(item: Commitment, now: datetime) -> bool:
-    due = due_time(item.due)
-    return (
-        item.status == "open" and due is not None
-        and timedelta(0) <= now - due <= timedelta(days=COMMITMENT_EXPIRE_DAYS)
-    )
-
-
-def is_due_soon(item: Commitment, now: datetime, *, horizon_days: int = COMMITMENT_HORIZON_DAYS) -> bool:
-    if item.status != "open":
-        return False
-    due = due_time(item.due)
-    if due is None:
-        return False
-    return due - now <= timedelta(days=horizon_days)
-
-
 __all__ = [
-    "COMMITMENT_HORIZON_DAYS",
     "EPISODE_COMPACT_DAYS",
     "INDEXED_IDLE_DAYS",
     "QUARANTINE_DAYS",
     "FactAction",
-    "commitment_lifecycle",
-    "due_time",
     "episode_should_compact",
     "fact_lifecycle",
     "index_score",
-    "is_due_soon",
     "last_touch",
     "parse_time",
-    "relative_due",
-    "reminder_due",
 ]

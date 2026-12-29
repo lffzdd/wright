@@ -97,7 +97,9 @@ def test_an_interval_keeps_its_beat_after_a_long_pause():
 def test_the_tool_takes_and_shows_local_time(tmp_path):
     once = parse_trigger({"trigger": {"type": "once", "run_at": "2036-05-01T09:00"}})
     assert once.run_at == datetime(2036, 5, 1, 9).timestamp()
-    assert parse_trigger({"trigger": {"type": "once", "run_at": "1970-01-02T00:00:00Z"}}).run_at == 86_400
+    assert parse_trigger({"trigger": {"type": "once", "run_at": "2096-01-02T00:00:00Z"}}).run_at == 3_976_300_800
+    with pytest.raises(ValueError, match="has already passed"):
+        parse_trigger({"trigger": {"type": "once", "run_at": "2020-01-02T09:00"}})
     with pytest.raises(ValueError, match="run_at"):
         parse_trigger({"trigger": {"type": "once", "run_at": "tomorrow"}})
     assert parse_trigger({"trigger": {"type": "cron", "cron": "0 9 * * *"}}).cron == "0 9 * * *"
@@ -105,5 +107,24 @@ def test_the_tool_takes_and_shows_local_time(tmp_path):
     store = _store(tmp_path)
     view = schedule_view(store.create_job(name="once", prompt="work", trigger=once))
     assert view["next_run_local"].startswith("2036-05-01T09:00:00")
-    assert datetime.fromisoformat(view["local_time_now"]).tzinfo is not None
+    assert datetime.fromisoformat(view["local_time_now"].split()[0]).tzinfo is not None
     store.close()
+
+
+@pytest.mark.parametrize(("cron", "date"), [
+    ("0 23 * * *", "2026-12-29T23:00"),
+    ("0 9 * * *", "2026-12-30T09:00"),
+    ("0 14 * * 4", "2026-12-31T14:00"),
+    ("0 18 * * 2", "2026-12-29T18:00"),
+    ("0 8 * * 2", "2027-01-05T08:00"),
+])
+def test_once_with_a_cron_expression_is_its_next_match(monkeypatch, cron, date):
+    now = datetime(2026, 12, 29, 15, 0)
+    monkeypatch.setattr("wright.application.tool_execution.schedule.convert.time.time", now.timestamp)
+    parsed = parse_trigger({"trigger": {"type": "once", "cron": cron}})
+    assert (parsed.type, parsed.run_at) == ("once", datetime.fromisoformat(date).timestamp())
+
+
+def test_once_with_a_cron_expression_that_never_matches_is_refused():
+    with pytest.raises(ValueError, match="no date ever matches"):
+        parse_trigger({"trigger": {"type": "once", "cron": "0 0 30 2 *"}})

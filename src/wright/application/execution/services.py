@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from ..agent import AgentBackgroundRuntime
     from ..scheduling.scheduler import JobScheduler
     from ..session_runtime.goal_clock import GoalClock
-    from ..session_runtime.loops import SessionLoopRegistry
+    from ..session_runtime.loops import SessionLoops
 
 
 @dataclass
@@ -24,7 +24,7 @@ class RuntimeServices:
     # Shared task database: job definitions, runs, commands, interactions, tool logs.
     durable_store: Any = None
     job_scheduler: JobScheduler | None = None
-    loop_registry: SessionLoopRegistry | None = None
+    loop_registry: SessionLoops | None = None
     goal_clock: GoalClock | None = None
     # Managed artifact store; tool output images are registered here.
     artifact_store: Any = None

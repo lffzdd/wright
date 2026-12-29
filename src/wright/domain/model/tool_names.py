@@ -62,9 +62,9 @@ LEGACY_TOOL_NAMES: dict[str, str] = {
 # Every tool Wright itself has, whether or not a session offers it. A permission rule for
 # another name never applies, and the person is told so.
 BUILTIN_TOOL_NAMES = frozenset({
-    "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "code_lookup", "cancel_agent", "cancel_schedule", "commitment_create",
-    "commitment_update", "create_pull_request", "create_schedule", "edit", "generate_image", "git_push", "glob", "grep", "knowledge_search",
-    "list_schedules", "load_skill", "manage_loop", "memory_forget",
+    "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "code_lookup", "cancel_agent", "cancel_schedule",
+    "create_pull_request", "create_schedule", "edit", "generate_image", "git_push", "glob", "grep", "knowledge_search",
+    "list_schedules", "load_skill", "memory_forget",
     "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "merge_agent", "message_agent", "notebook_edit", "read",
     "report_findings", "shell", "shell_kill", "shell_output", "spawn_agent", "submit_result", "suggest_blocks", "suggest_instructions", "tool_search", "update_plan", "update_schedule",
     "wait_agent", "web_fetch", "web_search", "write",
@@ -73,6 +73,7 @@ BUILTIN_TOOL_NAMES = frozenset({
 # Tools that Wright no longer has. A rule for one is no mistake, there is just nothing left for it to do.
 RETIRED_TOOL_NAMES = frozenset({
     "http_request", "get_agent_tree", "pause_schedule", "resume_schedule", "cancel_schedule_run",
+    "commitment_create", "commitment_update", "manage_loop",
 })
 
 # What does the work of a retired tool now, and more. A rule that forbids or asks for the old one holds for it;
@@ -81,6 +82,9 @@ WIDER_TOOL_NAMES = {
     "pause_schedule": "update_schedule",
     "resume_schedule": "update_schedule",
     "cancel_schedule_run": "cancel_schedule",
+    "commitment_create": "create_schedule",
+    "commitment_update": "update_schedule",
+    "manage_loop": "create_schedule",
 }
 
 # The tools that have subagents work, or take over what they did.
@@ -93,12 +97,12 @@ FILE_CHANGE_TOOLS = frozenset({EDIT, WRITE, NOTEBOOK_EDIT})
 # when that is certain: an agent with none but these works beside others in the same directory.
 FILE_SAFE_TOOLS = frozenset({
     "ask_user", "browser_act", "browser_eval", BROWSER_OPEN, "browser_read", "browser_screenshot", CALL_TOOL,
-    CODE_LOOKUP, "commitment_create", "commitment_update", GENERATE_IMAGE, "glob", "grep",
+    CODE_LOOKUP, GENERATE_IMAGE, "glob", "grep",
     KNOWLEDGE_SEARCH, "load_skill", "memory_forget", "memory_read", "memory_search", "memory_space",
     "memory_update", "memory_write", READ, REPORT_FINDINGS, SUGGEST_BLOCKS, SUGGEST_INSTRUCTIONS, TOOL_SEARCH,
     UPDATE_PLAN, WEB_FETCH, "web_search",
     # They only plan work. What is planned waits for the directory itself, as far as it needs it.
-    "cancel_schedule", "create_schedule", "list_schedules", "manage_loop", "update_schedule",
+    "cancel_schedule", "create_schedule", "list_schedules", "update_schedule",
 })
 
 

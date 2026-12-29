@@ -11,12 +11,14 @@ import os
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from ...common.errors import coded, error_display
 from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
 from ...domain.model.attachment import MAX_ATTACHMENTS_PER_TURN, AttachmentError
 from ...domain.model.command import STOPPED_BY_USER
+from ...domain.model.scheduling import JobDefinition
 from ...domain.model.session.goal import GoalError, parse_goal_command
 from ...domain.model.session.quotes import with_quotes
 from ...domain.model.session.side import is_side_session
@@ -34,7 +36,7 @@ from ..execution.directory import (
 from ..session_runtime.attachments import public_attachment
 from ..session_runtime.events import session_status
 from ..session_runtime.loops import (
-    SessionLoopRegistry,
+    SessionLoops,
     parse_loop_command,
     short_interval,
 )
@@ -124,7 +126,17 @@ def _parse_external_event_command(value: str) -> tuple[str, dict]:
     return parts[1], payload
 
 
-def _handle_loop_command(value: str, registry: SessionLoopRegistry, rt: WrightRuntime) -> None:
+def describe_when(job: JobDefinition) -> str:
+    """When it is due, the way one would type it."""
+    trigger = job.trigger
+    if trigger.every_seconds:
+        return short_interval(trigger.every_seconds)
+    if trigger.run_at is not None:
+        return f"{datetime.fromtimestamp(trigger.run_at):%Y-%m-%d %H:%M}"
+    return trigger.cron or trigger.path or trigger.event_name
+
+
+def _handle_loop_command(value: str, registry: SessionLoops, rt: WrightRuntime) -> None:
     action, payload = parse_loop_command(value)
     if action == "list":
         records = registry.list_loops()
@@ -132,11 +144,12 @@ def _handle_loop_command(value: str, registry: SessionLoopRegistry, rt: WrightRu
             _notice(rt, "No loop is running", code="notice.no_loops")
             return
         for record in records:
-            every = short_interval(record.interval_seconds)
+            every = describe_when(record)
+            count = registry.times_run(record.id)
             _notice(
                 rt,
-                f"  {record.id}  every {every}  tick={record.tick_count}  {record.name}",
-                code="notice.loop_row", loop_id=record.id, interval=every, count=record.tick_count, name=record.name,
+                f"  {record.id}  every {every}  tick={count}  {record.name}",
+                code="notice.loop_row", loop_id=record.id, interval=every, count=count, name=record.name,
             )
         return
     if action == "stop":
@@ -151,7 +164,7 @@ def _handle_loop_command(value: str, registry: SessionLoopRegistry, rt: WrightRu
         return
     interval, prompt = payload
     record = registry.create(prompt=prompt, interval_seconds=interval)
-    every = short_interval(record.interval_seconds)
+    every = describe_when(record)
     _notice(
         rt,
         f"loop {record.id} every {every}: {record.prompt}",
@@ -554,6 +567,38 @@ def _wake(rt: WrightRuntime, event: dict) -> None:
     _run_turn(rt, lambda: rt.agent.run_runtime_event(event), {"prompt": "", "wake": wake_fields(event)})
 
 
+def _go_on_by_schedule(rt: WrightRuntime, loops: SessionLoops, run_id: str) -> None:
+    rt.agent_idle.clear()
+    try:
+        run = loops.begin(run_id)
+        if run is None:
+            return
+        first_message = len(rt.session_state.message_records)
+        status, error = "failed", "the turn did not run"
+        try:
+            _wake(rt, loops.runtime_event(run))
+            # Without a message of its own it never got the directory: it was stopped while it waited.
+            ended = rt.session_state.current_run_status()
+            status = ended if ended in {"completed", "failed"} else "cancelled"
+            if len(rt.session_state.message_records) == first_message:
+                status = "cancelled"
+            error = ""
+        finally:
+            loops.finish(run_id, status=status, result=_last_answer(rt, first_message), error=error)
+    except Exception:
+        logger.exception("a schedule of the conversation failed: %s", run_id)
+    finally:
+        rt.agent_idle.set()
+
+
+def _last_answer(rt: WrightRuntime, first_message: int) -> str:
+    for record in reversed(rt.session_state.message_records[first_message:]):
+        content = record.message.get("content")
+        if record.message.get("role") == "assistant" and isinstance(content, str) and content.strip():
+            return content.strip()
+    return ""
+
+
 def _tell_later(rt: WrightRuntime, identifier: str) -> None:
     """The agent hears of it with the next message, or it would still count on the task."""
     keep = getattr(getattr(rt.agent, "ended_meanwhile", None), "keep", None)
@@ -773,21 +818,8 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
         return False
 
     if event_type == "LOOP_DUE":
-        agent_idle.clear()
-        try:
-            record = (
-                loop_registry.begin_tick(str(payload))
-                if loop_registry is not None
-                else None
-            )
-            if record is not None and loop_registry is not None:
-                _wake(rt, loop_registry.runtime_event(record))
-        except Exception:
-            logger.exception("session loop execution failed: %s", payload)
-        finally:
-            if loop_registry is not None:
-                loop_registry.finish_tick(str(payload))
-            agent_idle.set()
+        if loop_registry is not None:
+            _go_on_by_schedule(rt, loop_registry, str(payload))
         return False
 
     if event_type == "GOAL_DUE":

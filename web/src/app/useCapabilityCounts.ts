@@ -33,18 +33,14 @@ export function useCapabilityCounts(
       if (!current) return;
       const memory = memoryResult.status === "fulfilled" ? memoryResult.value : null;
       const facts = Array.isArray(memory?.facts) ? memory.facts as Array<Record<string, unknown>> : [];
-      const commitments = Array.isArray(memory?.commitments)
-        ? memory.commitments as Array<Record<string, unknown>>
-        : [];
       setCounts({
         memory: memoryResult.status === "fulfilled"
           ? facts.filter((fact) => fact.status === "active" || fact.status === "quarantined").length
-            + commitments.filter((item) => item.status === "open").length
           : null,
         skills: skillsResult.status === "fulfilled"
           ? (skillsResult.value.skills ?? []).filter((skill) => skill.enabled && !skill.shadowed && !skill.error).length
           : null,
-        schedules: schedulesResult.status === "fulfilled" ? schedulesResult.value.length : null,
+        schedules: schedulesResult.status === "fulfilled" ? schedulesResult.value.filter((row) => row.status !== "completed").length : null,
       });
     };
     void loadCounts();

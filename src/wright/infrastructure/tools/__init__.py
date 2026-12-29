@@ -5,7 +5,6 @@ from . import (
     file,
     human_input,
     knowledge,
-    loop_tools,
     mcp_client,
     skill_tools,
 )
@@ -62,7 +61,6 @@ __all__ = [
     "human_input",
     "is_execute_command_concurrency_safe",
     "knowledge",
-    "loop_tools",
     "mcp_client",
     "notebook_edit_tool",
     "plan_tools",

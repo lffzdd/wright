@@ -144,7 +144,7 @@ it("shows what is remembered in the memory section, and keeps it there while mem
   expect(await screen.findByRole("tab", { name: /^Facts/ })).toBeTruthy();
   expect(screen.getByRole("switch", { name: "Memory" }).getAttribute("aria-checked")).toBe("false");
   fireEvent.click(screen.getByRole("button", { name: "How memory works" }));
-  expect(screen.getByRole("dialog", { name: "How memory works" }).textContent).toContain("From a week before it is due");
+  expect(screen.getByRole("dialog", { name: "How memory works" }).textContent).toContain("Facts");
   expect(screen.getByText(/Memory is off/)).toBeTruthy();
   expect(screen.queryByRole("tab", { name: "Options" })).toBeNull();
 });

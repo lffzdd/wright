@@ -169,7 +169,7 @@
 .work-schedule-open { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 10px 12px; border: 0; background: none; color: var(--text); font: 400 13px var(--font-sans); text-align: left; cursor: pointer; }
 .work-schedule-open b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .work-schedule-open span { flex: none; color: var(--text-2); }
-.schedule-work { display: inline-flex; align-items: center; gap: 5px; }
+.schedule-work { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-size: var(--text-xs); }
 
 .work-schedules > .cap-form { margin-top: 8px; }
 .shared-work { display: grid; gap: 12px; max-height: 60vh; overflow: auto; }

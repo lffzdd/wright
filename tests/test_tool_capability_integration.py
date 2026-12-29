@@ -1,31 +1,26 @@
 import queue
-import threading
 
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.execution.services import RuntimeServices
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.scheduling.scheduler import JobScheduler
-from wright.application.session_runtime.loops import SessionLoopRegistry
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.application.tool_execution.schedule import schedule_tools
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolCall
 from wright.domain.policy import PermissionResponse
 from wright.infrastructure.persistence.autonomy_store import AutonomyStore
-from wright.infrastructure.tools.loop_tools import manage_loop_tool
 
 
 def test_registered_management_tools_work_through_capability_restriction(tmp_path):
     store = AutonomyStore(tmp_path / "tasks.db", session_id="session", workspace_dir=tmp_path)
     events = queue.Queue()
-    idle = threading.Event()
-    loops = SessionLoopRegistry(events, idle)
     scheduler = JobScheduler(store, events)
-    services = RuntimeServices(durable_store=store, job_scheduler=scheduler, loop_registry=loops)
+    services = RuntimeServices(durable_store=store, job_scheduler=scheduler)
     session = Session.create("management", tmp_path, session_id="session")
     session.begin_user_turn("management")
     executor = ToolDispatchService(
-        {t.name: t for t in [*schedule_tools, manage_loop_tool]},
+        {t.name: t for t in schedule_tools},
         assemble_tool_capabilities(session, services, None, expose_scheduling=True),
         session=session,
         permission_workflow=AuthorizationWorkflow(
@@ -41,9 +36,10 @@ def test_registered_management_tools_work_through_capability_restriction(tmp_pat
     try:
         schedule = call(
             "create_schedule",
+            action="new",
             name="once",
             prompt="work",
-            trigger={"type": "once", "run_at": 0},
+            trigger={"type": "once", "delay_seconds": 0},
         )
         schedule_id = schedule["schedule_id"]
         assert "id" not in schedule
@@ -66,10 +62,6 @@ def test_registered_management_tools_work_through_capability_restriction(tmp_pat
         assert cancelled["status"] == "cancelled"
         assert cancelled["schedule_status"] != "cancelled"
         assert call("cancel_schedule", schedule_id=schedule_id)["status"] == "cancelled"
-        loop = call("manage_loop", action="create", interval_seconds=60, prompt="work")
-        assert call("manage_loop", action="list")["count"] == 1
-        call("manage_loop", action="stop", loop_id=loop["id"])
     finally:
-        loops.close()
         scheduler.close()
         store.close()

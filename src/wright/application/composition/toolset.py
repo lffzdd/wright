@@ -23,7 +23,6 @@ from ...infrastructure.browser import why_unavailable
 from ...infrastructure.tools import tools as base_tools
 from ...infrastructure.tools.browser_tools import browser_tools
 from ...infrastructure.tools.human_input import ask_user_tool
-from ...infrastructure.tools.loop_tools import manage_loop_tool
 from ...infrastructure.tools.publish_tools import publish_tools
 from ...infrastructure.tools.review_tools import report_findings_tool
 from ...infrastructure.tools.skill_tools import resident_skill_tools
@@ -64,7 +63,6 @@ def main_agent_tools(
     tools = [
         *delegating,
         ask_user_tool,
-        manage_loop_tool,
         report_findings_tool,
         # 推送和拉取请求每次都要问人，所以也只给主 Agent。
         *(publish_tools if mode != GENERAL else ()),

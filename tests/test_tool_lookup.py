@@ -69,7 +69,7 @@ def test_the_request_only_names_them():
     assert [schema["name"] for schema in schemas] == ["read", "tool_search"]
     assert names["mcp__pay__refund"] == "mcp__pay__refund"  # called directly once it is loaded
     prompt = build_system_prompt(TOOLS, lookup=True)
-    assert "# More tools" in prompt and "- chat: post_message, set_status\n- pay: refund\n- schedule: create_schedule" in prompt
+    assert "# More tools" in prompt and "- chat: post_message, set_status\n- pay: refund\n- schedule (reminders; work at a later time, again and again, or whenever a file or a web page changes): create_schedule" in prompt
     assert "listed with one sentence" not in prompt
     assert "# More tools" not in build_system_prompt(TOOLS[:1], lookup=True) + build_system_prompt(TOOLS)
 

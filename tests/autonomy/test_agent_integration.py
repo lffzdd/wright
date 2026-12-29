@@ -258,7 +258,6 @@ def test_durable_session_omits_ask_user_and_schedule_tools(tmp_path):
     assert "shell_output" not in names
     assert "memory_write" not in names
     assert "memory_search" not in names
-    assert "commitment_create" not in names
     assert "knowledge_search" in names
     assert "skill" not in names
     assert "list_skills" not in names

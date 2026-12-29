@@ -13,13 +13,10 @@ from typing import Any
 from ...domain.model.memory import (
     FACT_KINDS,
     FACT_SUBJECTS,
-    Commitment,
-    EpisodeRecord,
     Fact,
 )
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
-from ...domain.policy.memory import due_time
 from .dto import WriteOutcome, WriteRequest
 from .manager import MemoryManager
 from .service import MemoryServiceError
@@ -31,7 +28,7 @@ _KIND_HELP = (
     "reference: where an external resource lives and what it is for."
 )
 
-_SEARCH_TYPES = ("fact", "episode", "commitment")
+_SEARCH_TYPES = ("fact", "episode")
 
 
 def _read_access(arguments: dict[str, Any]) -> ToolAccess:
@@ -243,12 +240,10 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             payload: dict[str, Any] = {"fact": item.to_dict()}
             if args.get("include_changes"):
                 payload["changes"] = [change.to_dict() for change in service.changes(target_id=item_id, limit=20)]
-        elif isinstance(item, EpisodeRecord):
+        else:
             payload = {"episode": item.to_dict()}
             if args.get("include_evidence"):
                 payload["evidence"] = [read.to_dict() for read in service.read_evidence(item)]
-        else:
-            payload = {"commitment": item.to_dict()}
         return read_result(payload, [item.space_id])
 
     def space(args: dict[str, Any], runtime: Any = None) -> ToolResult:
@@ -267,65 +262,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             "readable": list(manager.readable_space_ids),
             "spaces": [item.to_dict() for item in spaces],
         }, [item.id for item in spaces])
-
-    def _requested_due(args: dict[str, Any]) -> str:
-        if args.get("in_minutes") is None:
-            return str(args.get("due") or "")
-        if args.get("due"):
-            raise ValueError("Pass due or in_minutes, not both")
-        minutes = args["in_minutes"]
-        if isinstance(minutes, str) and minutes.strip().isdecimal():
-            minutes = int(minutes)
-        return manager.service.due_in(minutes)
-
-    def _commitment_result(item: Commitment) -> ToolResult:
-        # Keep UTC audit timestamps out of the local-time confirmation.
-        now = manager.service.local_now()
-        precision = "seconds" if now.second or now.microsecond else "minutes"
-        local_now = now.replace(tzinfo=None).isoformat(timespec=precision)
-        data: dict[str, Any] = {
-            "commitment": {
-                "id": item.id, "space_id": item.space_id, "content": item.content,
-                "status": item.status, "due": item.due,
-            },
-            "now": f"{local_now} {now:%A}",
-        }
-        moment = due_time(item.due)
-        if item.status == "open" and moment is not None:
-            local = moment.astimezone()
-            data["due_weekday"] = f"{local:%A}"
-            summary = f"Reminder saved for {local.isoformat(timespec='seconds')} local time."
-        else:
-            summary = f"Commitment saved ({item.status}). No reminder scheduled."
-        return ToolResult.success(data, summary=summary)
-
-    def commitment_create(args: dict[str, Any], runtime: Any = None) -> ToolResult:
-        del runtime
-        try:
-            space_id = manager.tool_write_space(str(args.get("space") or "").strip())
-            item = manager.service.create_commitment(
-                str(args.get("content") or ""), space_id=space_id, due=_requested_due(args),
-                separate=bool(args.get("separate", False)), model_checks=True,
-                readable_space_ids=manager.readable_space_ids,
-            )
-        except (MemoryServiceError, ValueError) as exc:
-            return _fail(str(exc))
-        return _commitment_result(item)
-
-    def commitment_update(args: dict[str, Any], runtime: Any = None) -> ToolResult:
-        del runtime
-        try:
-            current = manager.tool_item(str(args.get("id") or ""), write=True)
-            item = manager.service.update_commitment(
-                current.id,
-                status=args.get("status"),
-                due=_requested_due(args) if "in_minutes" in args else args.get("due"),
-                content=args.get("content"),
-                model_checks=True,
-            )
-        except (MemoryServiceError, ValueError) as exc:
-            return _fail(str(exc))
-        return _commitment_result(item)
 
     space_help = (
         'Where it applies: "current" (default: the entered personal space, else this project), '
@@ -421,7 +357,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         Tool(
             name="memory_forget",
             description=(
-                "Permanently remove a fact (f-), episode (ep-) or commitment (c-) and dependent inferences. "
+                "Permanently remove a fact (f-) or episode (ep-) and dependent inferences. "
                 "For a fact this includes its earlier versions and linked memory-only episodes. "
                 "Independent work episodes and chat history remain. Pass only the target ID."
             ),
@@ -437,7 +373,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_search",
-            description="Search facts, past episodes and commitments. Defaults to the readable spaces of this session. A result marked match=meaning shares no words with the query and may be unrelated.",
+            description="Search facts and past episodes. Defaults to the readable spaces of this session. A result marked match=meaning shares no words with the query and may be unrelated.",
             parameters={
                 "type": "object",
                 "properties": {
@@ -464,7 +400,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_read",
-            description="Read one fact, episode or commitment in full.",
+            description="Read one fact or episode in full.",
             parameters={
                 "type": "object",
                 "properties": {
@@ -495,52 +431,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             access_descriptor=_read_access,
             defer_to_model=True,
         ),
-        Tool(
-            name="commitment_create",
-            description="Create a commitment or one-time in-app reminder. A due time triggers a notice in an open matching session.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "content": {"type": "string"},
-                    "due": {"type": "string", "description": "Local YYYY-MM-DDTHH:MM, or YYYY-MM-DD for end of day. Omit for no alert."},
-                    "in_minutes": {
-                        "type": "integer",
-                        "description": "Instead of due, only for a duration counted from now, such as \"in two hours\" "
-                        "(120) or \"in 30 minutes\" (30). You cannot see the clock, so use it for those. A clock time "
-                        "on a day, such as \"tomorrow at 3pm\", goes in due. Check the returned due before confirming.",
-                    },
-                    "separate": {
-                        "type": "boolean", "default": False,
-                        "description": "Only after a refusal naming an open reminder, when this one is different.",
-                    },
-                    "space": {"type": "string", "description": space_help},
-                },
-                "required": ["content"],
-                "additionalProperties": False,
-            },
-            call=commitment_create,
-            access_descriptor=_write_access,
-            defer_to_model=True,
-        ),
-        Tool(
-            name="commitment_update",
-            description="Reschedule an existing reminder, dismiss it to cancel, mark it done or edit the text.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "id": {"type": "string"},
-                    "status": {"type": "string", "enum": ["open", "done", "dismissed"]},
-                    "due": {"type": "string", "description": "Local date or datetime. Empty clears the alert."},
-                    "in_minutes": {"type": "integer", "description": "Instead of due: reschedule to this many minutes from now."},
-                    "content": {"type": "string"},
-                },
-                "required": ["id"],
-                "additionalProperties": False,
-            },
-            call=commitment_update,
-            access_descriptor=_write_access,
-            defer_to_model=True,
-        ),
     ]
     for tool in tools:
         tool.call = guarded(tool.call)
@@ -548,6 +438,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
 
 
 MEMORY_READ_TOOLS = frozenset({"memory_search", "memory_read", "memory_space"})
-MEMORY_WRITE_TOOLS = frozenset({"memory_write", "memory_update", "memory_forget", "commitment_create", "commitment_update"})
+MEMORY_WRITE_TOOLS = frozenset({"memory_write", "memory_update", "memory_forget"})
 
 __all__ = ["MEMORY_READ_TOOLS", "MEMORY_WRITE_TOOLS", "build_memory_tools"]

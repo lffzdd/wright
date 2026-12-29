@@ -54,8 +54,6 @@ MEMORY_TOOL_NAMES = frozenset({
     "memory_search",
     "memory_read",
     "memory_space",
-    "commitment_create",
-    "commitment_update",
 })
 JUDGE_FACT_LIMIT = 40
 JUDGE_TEXT_LIMIT = 12_000

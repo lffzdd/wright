@@ -74,7 +74,7 @@ class WriteOutcome:
 @dataclass(frozen=True)
 class SearchHit:
     id: str
-    type: str  # fact | episode | commitment
+    type: str  # fact | episode
     space_id: str
     summary: str
     score: float
@@ -98,12 +98,11 @@ class SearchHit:
 
 @dataclass(frozen=True)
 class ResidentView:
-    """The block every request carries: pinned facts, the index, due commitments."""
+    """The block every request carries: pinned facts and the index."""
 
     text: str = ""
     pinned_ids: tuple[str, ...] = ()
     indexed_ids: tuple[str, ...] = ()
-    commitment_ids: tuple[str, ...] = ()
     estimated_tokens: int = 0
 
 

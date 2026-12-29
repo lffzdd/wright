@@ -11,6 +11,7 @@ from __future__ import annotations
 from ._automations import _AutomationsMixin
 from ._base import AutonomyNotFoundError, AutonomyStoreError, _StoreBase
 from ._commands import _CommandsMixin
+from ._deliveries import _DeliveriesMixin
 from ._history import _HistoryMixin
 from ._interactions import _InteractionsMixin
 from ._migrations import _MigrationsMixin
@@ -27,6 +28,7 @@ class AutonomyStore(
     _ToolExecutionsMixin,
     _HistoryMixin,
     _SchedulingMixin,
+    _DeliveriesMixin,
     _RunsMixin,
     _StoreBase,
 ):

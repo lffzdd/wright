@@ -16,6 +16,9 @@ from .cron import parse_cron
 TriggerType = Literal[
     "once", "interval", "cron", "file_change", "web_change", "event"
 ]
+# What happens when a job is due: only tell the person, go on in the conversation that defined it,
+# or work in a new conversation each time.
+JobAction = Literal["notify", "here", "new"]
 JobStatus = Literal["active", "paused", "completed", "cancelled"]
 RecoveryPolicy = Literal["manual", "retry"]
 JobRunStatus = Literal[
@@ -131,11 +134,13 @@ class JobDefinition:
     run_config: dict[str, Any] = field(default_factory=dict)
     # Where its runs work. Empty in definitions of older versions.
     workspace_dir: str = ""
+    action: JobAction = "new"
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "session_id": self.session_id,
+            "action": self.action,
             "workspace_dir": self.workspace_dir,
             "name": self.name,
             "prompt": self.prompt,
@@ -177,6 +182,7 @@ class JobRun:
     occurrence_key: str = ""
     owner_id: str = ""
     run_config: dict[str, Any] = field(default_factory=dict)
+    action: JobAction = "new"
 
     @property
     def terminal(self) -> bool:
@@ -190,6 +196,7 @@ class JobRun:
             "automation_id": self.job_id,
             "session_id": self.session_id,
             "automation_name": self.job_name,
+            "action": self.action,
             "prompt": self.prompt,
             "trigger_type": self.trigger_type,
             "trigger_payload": dict(self.trigger_payload),

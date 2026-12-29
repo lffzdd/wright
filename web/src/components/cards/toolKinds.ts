@@ -1,4 +1,4 @@
-import { ArrowsClockwise, ArrowsSplit, BookOpen, Brain, ChatCircleDots, Eye, FilePlus, FolderSimple, Globe, ListChecks, MagnifyingGlass, PencilSimple, TerminalWindow, Wrench, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { ArrowsSplit, BookOpen, Brain, ChatCircleDots, Eye, FilePlus, FolderSimple, Globe, ListChecks, MagnifyingGlass, PencilSimple, TerminalWindow, Wrench, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 /** Display titles aligned with backend tool names where possible. */
 const REFERENCE_TOOL_LABELS: Record<string, string> = {
@@ -107,7 +107,7 @@ export function toolCategory(name: string, kind?: string): StepCategory {
   // Follow-ups on a background command: shell_output, shell_kill (and older names).
   if (lowered.startsWith("shell_") || /_commands?$/.test(lowered)) return "background";
   // Memory and knowledge lookups are recall, not code search, even when named "search_*".
-  if (/memory|episode|knowledge|commitment/.test(lowered)) return "memory";
+  if (/memory|episode|knowledge/.test(lowered)) return "memory";
   if (lowered.includes("plan")) return "plans";
   if (isDirectoryTool(lowered)) return "directories";
   if (/grep|glob|search|code_lookup/.test(lowered)) return "searches";
@@ -137,7 +137,6 @@ export function toolIcon(name: string, category: StepCategory, refKind?: string)
     default:
       if (lowered === "spawn_agent") return ArrowsSplit;
       if (lowered === "ask_user") return ChatCircleDots;
-      if (lowered.includes("loop")) return ArrowsClockwise;
       return Wrench;
   }
 }

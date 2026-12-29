@@ -12,76 +12,44 @@ from ._helpers import _dump, _hash_payload, _load_object
 
 class _SchedulingMixin(_StoreBase):
     def materialize_due(self, *, now: float | None = None) -> list[str]:
+        """Turn what is due into runs, for the definitions of this session."""
         now = time.time() if now is None else float(now)
         created: list[str] = []
         with self._write():
+            created += self._materialize_timed_locked("1 = 1", now)
             rows = self._conn.execute(
                 """SELECT * FROM automations
-                   WHERE session_id = ? AND status = 'active'
+                   WHERE session_id = ? AND status = 'active' AND trigger_type = 'file_change'
                    ORDER BY created_at""",
                 (self.session_id,),
             ).fetchall()
             for row in rows:
                 job = self._job_from_row(row)
                 trigger = job.trigger
-                if trigger.type in {"once", "interval", "cron"}:
-                    due = job.next_run_at
-                    if due is None or due > now:
-                        continue
-                    created_run = False
-                    if not self._has_live_run_locked(job.id):
-                        created.append(self._insert_run_locked(
-                            job,
-                            scheduled_for=due,
-                            trigger_payload={"scheduled_for": due},
-                            occurrence_key=f"{trigger.type}:{due:.6f}",
-                            now=now,
-                        ))
-                        created_run = True
-                    if trigger.type == "once":
-                        self._conn.execute(
-                            """UPDATE automations
-                               SET status = 'completed', next_run_at = NULL,
-                                   last_run_at = ?, updated_at = ? WHERE id = ?""",
-                            (now, now, job.id),
-                        )
-                    else:
-                        next_run = next_run_after(trigger, due, now)
-                        self._conn.execute(
-                            """UPDATE automations SET next_run_at = ?,
-                               updated_at = ?,
-                               last_run_at = CASE WHEN ? THEN ? ELSE last_run_at END
-                               WHERE id = ?""",
-                            (
-                                next_run, now, int(created_run), now,
-                                job.id,
-                            ),
-                        )
-                elif trigger.type == "file_change":
-                    snapshot = self._file_snapshot(trigger.path, job)
-                    if snapshot == job.trigger_state:
-                        continue
-                    # Coalesce, but do not lose, a change while the previous
-                    # run is live. Keeping the old baseline makes the next poll
-                    # materialize one follow-up after that run terminates.
-                    if self._has_live_run_locked(job.id):
-                        continue
-                    self._conn.execute(
-                        """UPDATE automations SET trigger_state_json = ?,
-                           updated_at = ?, last_run_at = ? WHERE id = ?""",
-                        (_dump(snapshot), now, now, job.id),
-                    )
-                    created.append(self._insert_run_locked(
-                        job,
-                        scheduled_for=now,
-                        trigger_payload={
-                            "path": trigger.path,
-                            "before": job.trigger_state,
-                            "after": snapshot,
-                        },
-                        occurrence_key=f"file:{snapshot.get('mtime_ns')}:{snapshot.get('size')}",
-                        now=now,
-                    ))
+                snapshot = self._file_snapshot(trigger.path, job)
+                if snapshot == job.trigger_state:
+                    continue
+                # Coalesce, but do not lose, a change while the previous
+                # run is live. Keeping the old baseline makes the next poll
+                # materialize one follow-up after that run terminates.
+                if self._has_live_run_locked(job.id):
+                    continue
+                self._conn.execute(
+                    """UPDATE automations SET trigger_state_json = ?,
+                       updated_at = ?, last_run_at = ? WHERE id = ?""",
+                    (_dump(snapshot), now, now, job.id),
+                )
+                created.append(self._insert_run_locked(
+                    job,
+                    scheduled_for=now,
+                    trigger_payload={
+                        "path": trigger.path,
+                        "before": job.trigger_state,
+                        "after": snapshot,
+                    },
+                    occurrence_key=f"file:{snapshot.get('mtime_ns')}:{snapshot.get('size')}",
+                    now=now,
+                ))
 
             events = self._conn.execute(
                 """SELECT * FROM external_events
@@ -130,6 +98,49 @@ class _SchedulingMixin(_StoreBase):
                     (now, int(event["id"])),
                 )
             self._flush_pending_events_locked(created, now)
+        return created
+
+    def _materialize_timed_locked(self, which: str, now: float) -> list[str]:
+        created: list[str] = []
+        rows = self._conn.execute(
+            f"""SELECT * FROM automations
+                WHERE session_id = ? AND status = 'active' AND next_run_at <= ? AND {which}
+                  AND trigger_type IN ('once', 'interval', 'cron')
+                ORDER BY created_at""",
+            (self.session_id, now),
+        ).fetchall()
+        for row in rows:
+            job = self._job_from_row(row)
+            trigger, due = job.trigger, float(row["next_run_at"])
+            created_run = False
+            if not self._has_live_run_locked(job.id):
+                created.append(self._insert_run_locked(
+                    job,
+                    scheduled_for=due,
+                    trigger_payload={"scheduled_for": due},
+                    occurrence_key=f"{trigger.type}:{due:.6f}",
+                    now=now,
+                ))
+                created_run = True
+            if trigger.type == "once":
+                self._conn.execute(
+                    """UPDATE automations
+                       SET status = 'completed', next_run_at = NULL,
+                           last_run_at = ?, updated_at = ? WHERE id = ?""",
+                    (now, now, job.id),
+                )
+            else:
+                next_run = next_run_after(trigger, due, now)
+                self._conn.execute(
+                    """UPDATE automations SET next_run_at = ?,
+                       updated_at = ?,
+                       last_run_at = CASE WHEN ? THEN ? ELSE last_run_at END
+                       WHERE id = ?""",
+                    (
+                        next_run, now, int(created_run), now,
+                        job.id,
+                    ),
+                )
         return created
 
     def list_due_web_probes(
