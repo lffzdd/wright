@@ -205,8 +205,11 @@ it("shows a website in the panel, apart from Wright", async () => {
   const page = await open("--no-proxy-server", `--host-resolver-rules=MAP site.example 127.0.0.1:${port}`);
   await page.getByText("Written.").first().waitFor();
   const add = page.getByRole("button", { name: "Open in a tab" });
-  // A small screen has the panel folded.
-  if (!await add.isVisible()) await page.locator("[aria-controls=workspace-inspector]").click();
+  // A small screen has the panel folded, and it may be about to open by itself.
+  await expect.poll(async () => {
+    if (!await add.isVisible()) await page.locator("[aria-controls=workspace-inspector]").click();
+    return add.isVisible();
+  }, { interval: 1000, timeout: 20_000 }).toBe(true);
   await add.click();
   await page.getByRole("menuitem", { name: "Page" }).click();
   const address = page.locator(".page-bar input");
