@@ -203,8 +203,12 @@ class SignIn:
                 self._auth._refresh(profile)
             target = home / "chatgpt"
             target.mkdir(parents=True, mode=0o700)
-            for name in ("profile.json", "host.json"):
-                shutil.copy2(self._store.root() / name, target / name)
+            shutil.copy2(self._store.root() / "host.json", target / "host.json")
+            # A refresh token works once. Without one, a copy that outlives its access token only stops working.
+            copied = json.loads((self._store.root() / "profile.json").read_text())
+            copied["refresh_token"] = ""
+            (target / "profile.json").touch(mode=0o600)
+            (target / "profile.json").write_text(json.dumps(copied))
         (home / "providers.json").write_text(json.dumps({"providers": {"openai": {"enabled": True}}}))
 
 
