@@ -187,6 +187,19 @@
 - 为什么没做：手边没有这两种机器，流水线的机器没有完整桌面。
 - 什么时候做：第一次对外发布前，各找一台真机试一遍。
 
+## 内置工具
+
+### 服务商自带的网页搜索只接了 ChatGPT 登录
+
+- 现状：没有 Tavily 或 Brave Key 时，只有 ChatGPT 登录能搜网页。OpenAI、Anthropic、Google 的 API Key 也各有自带搜索，还没接。每次搜索在单独的请求里消耗约 0.5～2 万 token。
+- 为什么没做：这几家按次收费，要先想好怎么提示费用；手上也没有这些 Key 可以实测。
+- 什么时候做：有了 Key，或有人只用 API Key 又需要搜索时。先看 `infrastructure/tools/hosted_search.py`，加请求和解析即可。
+
+### 去掉 `glob` 和 `grep` 只在 macOS 上用 gpt-6-luna 对比过
+
+- 现状：同样 10 次任务，新版对 9 次、旧版对 8 次，输入少约 12%。样本小，其他模型和 Linux 没有对比。
+- 什么时候做：换默认模型，或发现某个模型不会用 `rg` 搜文件时。退回只需改 `application/agent/assembly.py` 的 `shell_searches`。
+
 ## MCP
 
 ### 取消 MCP 调用依赖 SDK 的私有字段
