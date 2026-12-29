@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { LOCAL_DRAFT } from "../../app/useDrafts";
 import { focusComposer } from "../../app/useWorkspaceLayout";
 import { useT } from "../../i18n";
 import { Composer, ComposerHints } from "../composer/Composer";
@@ -22,6 +23,15 @@ function ConnectModel({ onConnect }: { onConnect?: () => void }) {
     <div><b>{tr("web.connect_model_title")}</b><p>{tr("web.connect_model_help")}</p></div>
     <button type="button" className="button primary" onClick={onConnect}>{tr("web.connect_model")}</button>
   </section>;
+}
+
+/** A box for each project. The one shown before the project was known goes on, so that no key pressed then is lost. */
+function useComposerKey(owner: string): string {
+  const [box, setBox] = useState({ owner, key: owner });
+  if (box.owner === owner) return box.key;
+  const next = { owner, key: box.owner === LOCAL_DRAFT ? box.key : owner };
+  setBox(next);
+  return next.key;
 }
 
 /** The new-session screen: starters, where the work runs, and the first prompt. Nothing is created until it is sent. */
@@ -52,6 +62,7 @@ export function WelcomePane({
     | "interactionMode" | "permissionMode" | "onPolicy" | "submit" | "blocks">;
 }) {
   const tr = useT();
+  const composerKey = useComposerKey(draftKey);
   const chosen = composer.currentModel;
   const lately = useWorkRecent(work, composer.projectId ?? null, recent);
   const used = !picker && lately.rows.length > 0;
@@ -91,7 +102,7 @@ export function WelcomePane({
               <ProjectHooksApproval projectId={composer.projectId ?? null} />
               {isolated && <WorktreeSetupApproval setup={setup} />}
               <Composer
-                key={draftKey}
+                key={composerKey}
                 {...composer}
                 effort={draftEffort(view, chosen, effort)}
                 sessionId={draftKey}

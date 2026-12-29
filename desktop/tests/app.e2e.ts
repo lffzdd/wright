@@ -151,6 +151,7 @@ it("tells of a question while the window is away, and leads to it", async () => 
   await app!.evaluate(({ BrowserWindow, Notification }) => {
     const said: { title: string; body: string }[] = [];
     Object.assign(globalThis, { said });
+    Notification.isSupported = () => true;  // a machine that only tests has nothing to show them with
     Notification.prototype.show = function show(this: Electron.Notification) {
       said.push({ title: this.title, body: this.body });
       Object.assign(globalThis, { last: this });

@@ -79,6 +79,8 @@ describe("web startup", () => {
     await waitFor(() => expect(create).toBeTruthy());
     answer!(jsonResponse({ project_id: "p", name: "demo", project_root: "/tmp/demo" }));
     await screen.findByText("No conversations yet.");
+    // The same box: a key pressed while a new one took its place would be lost.
+    expect(composer.isConnected).toBe(true);
     // Not an empty box that hides what is on its way.
     expect((screen.getByRole("textbox", { name: /instruct|message/i }) as HTMLTextAreaElement).value).toBe("at once");
     create!(jsonResponse({ session: { session_id: "early", active: true } }));
