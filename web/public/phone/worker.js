@@ -29,7 +29,7 @@ async function throughPage(clientId, path) {
 self.addEventListener("push", (event) => {
   const said = event.data ? event.data.json() : {};
   event.waitUntil(self.registration.showNotification(said.title || "Wright", {
-    body: said.body || "", tag: said.session, icon: "/phone/icon-192.png", badge: "/phone/icon-192.png",
+    body: said.body || "", tag: said.tag || said.session, icon: "/phone/icon-192.png", badge: "/phone/icon-192.png",
     data: { session: said.session },
   }));
 });

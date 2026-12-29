@@ -16,6 +16,7 @@ from .phone_notices import PhoneNotices
 
 def create_desktop_router(
     require: Callable[[Request], None], sessions: Callable[[], Iterable[RunningSession]] = running_sessions,
+    *, reminders: Callable[[], list[dict[str, Any]]] = list,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
     found: list[RunningSession] = []
@@ -30,7 +31,7 @@ def create_desktop_router(
             found[:] = sessions()
             return {
                 "sessions": [{**item.to_dict(), "own": item.owner.pid == os.getpid()} for item in found],
-                "notices": notices.look(),
+                "notices": [*notices.look(), *reminders()],
                 "language": get_locale(),
             }
 

@@ -72,8 +72,10 @@ export class MainWindow {
     void this.window?.loadURL(url);
   }
 
+  /** Without an id, as for a reminder made outside every conversation, only the window comes up. */
   openSession(id: string): void {
     this.show();
+    if (!id) return;
     const contents = this.window?.webContents;
     void contents?.executeJavaScript(`location.hash = ${JSON.stringify(`session=${encodeURIComponent(id)}`)}`);
   }

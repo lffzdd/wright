@@ -4,7 +4,7 @@ import { extensionsApi } from "./api/extensions";
 import { knowledgeApi } from "./api/knowledge";
 import { json, readFailure, settingsPath } from "./api/request";
 import type {
-  BranchView,
+  BranchView, Reminder,
   ChatGPTLogin, ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView,
   ChangeActionResult, ChangePatch, ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope,
   GitStatus, Grants, HookRun, HooksView, ModelUsageView, PermissionDefaultsView, BackgroundView, PhoneInvitation,
@@ -328,6 +328,11 @@ export const api = {
   renameTerminal: (terminalId: string, title: string) => json<UserTerminal>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "PATCH", body: JSON.stringify({ title }) }),
   closeTerminal: (terminalId: string) => json<{ closed: boolean }>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "DELETE" }),
   terminalStreamUrl: (terminalId: string) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/v1/terminals/${encodeURIComponent(terminalId)}/stream`,
+  reminders: () => json<Reminder[]>("/api/v1/reminders"),
+  /** `againAt`, in epoch seconds, tells it again then; without it the person knows. */
+  answerReminder: (projectId: string, runId: string, againAt?: number) => json<{ answered: boolean }>(
+    `/api/v1/reminders/${projectId}/${runId}`, { method: "POST", body: JSON.stringify({ again_at: againAt }) },
+  ),
   projectSchedules: (projectId: string) => json<Array<Record<string, unknown>>>(`/api/v1/workspaces/${projectId}/schedules`),
   createSchedule: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/schedules`, { method: "POST", body: JSON.stringify(body) }),
   scheduleAction: (projectId: string, scheduleId: string, action: string, body: Record<string, unknown> = {}) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/schedules/${scheduleId}/${action}`, { method: "POST", body: JSON.stringify(body) }),

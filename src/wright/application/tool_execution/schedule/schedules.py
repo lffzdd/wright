@@ -29,8 +29,9 @@ _WHEN_IT_RUNS = {
     "Tell the user what you set up, that it works in a new conversation each time, and this.",
     "here": "It goes on in this conversation while that is open, and after a turn that is still going. What came due "
     f"while it was closed is made up for once. What repeats ends after {HERE_DAYS} days. Tell the user what you set up and this.",
-    "notify": "Shown inside Wright while this project is open, or as soon as it is opened again; not sent anywhere else. "
-    "Tell the user the time you set and this.",
+    "notify": "Shown in the Web console and the desktop app whatever is open there, on a phone that was paired, and in a "
+    "terminal session of this project. If no Wright is running then, it comes when one is opened. "
+    "Tell the user the time you set and this in one sentence.",
 }
 
 

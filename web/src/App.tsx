@@ -5,7 +5,6 @@ import { useT } from "./i18n";
 import { onPhone } from "./transport";
 import { draftComposer } from "./app/draftComposer";
 import { closeIf, composerConnection, useTabTitle } from "./app/browser";
-import { useConsoleNotifications } from "./app/useConsoleNotifications";
 import { consoleSettings, useDocumentStyle } from "./app/consoleSettings";
 import {
   Inspector, SearchDialog, SettingsPage, usePartsAhead,
@@ -61,6 +60,7 @@ import { GoneNotice } from "./components/composer/GoneNotice";
 import { holderOf, sessionTitle } from "./components/session/session";
 import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
 import { DialogHost } from "./components/ui/dialogs";
+import { Notices } from "./components/reminders/Notices";
 import { Toasts } from "./components/ui/Toasts";
 import { TooltipHost } from "./components/ui/TooltipHost";
 import { InteractionDock, Timeline } from "./components/timeline/Timeline";
@@ -113,7 +113,6 @@ export default function App() {
   const ui = consoleSettings(settingsView);
   const defaultModel = useDefaultModel(project, settingsView);
   useDocumentStyle(ui);
-  useConsoleNotifications(sessions, ui.notifications, ui.approvalSound);
   const serverLatency = useServerLatency(booted);
   const selectedProjectId = String(workspaceId.current || project?.project_id || "");
   const { counts: capabilityCounts, refresh: refreshCounts } = useCapabilityCounts(
@@ -393,6 +392,7 @@ export default function App() {
     </SideChatScope>
     {railOpen && <button className="sidebar-backdrop" aria-label={tr("web.close_sessions")} onClick={() => setRailOpen(false)} />}
     {state && selected && inspectorOpen && narrowInspector && inspectorCompact && <button className="inspector-backdrop" aria-label={tr("web.close_inspector")} onClick={closeInspector} tabIndex={-1} />}
+    <Notices ready={booted} ui={ui} project={selectedProjectId} {...{ sessions, openSession }} onError={fail} />
     <Toasts error={project ? fatal : ""} done={toast} onDismiss={() => setFatal("")} />
     {panel === "search" && <SearchDialog sessionId={selected} projectId={state?.session.project_id || workspaceId.current || String(project?.project_id ?? "") || null} previewFiles={!selected} close={() => setPanel(null)}
       openFile={(path) => { setPanel(null); openFileAt(path); }} openSession={openSession} openSettings={openSettings}

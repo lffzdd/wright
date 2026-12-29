@@ -118,7 +118,7 @@ def test_the_answer_says_what_happens_when_it_is_due(tmp_path):
     store, runtime = _runtime(tmp_path)
     notes = {action: _create(runtime, action).data for action in ("notify", "here", "new")}
     assert {data["action"] for data in notes.values()} == set(notes)
-    assert "Shown inside Wright" in notes["notify"]["note"]
+    assert "on a phone that was paired" in notes["notify"]["note"]
     assert "goes on in this conversation" in notes["here"]["note"]
     assert "new conversation each time" in notes["new"]["note"]
     assert list_schedules_tool.call({}, runtime).data["count"] == 3

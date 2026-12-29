@@ -43,6 +43,7 @@ from .errors import error_detail
 from .local_page import FRAME_SOURCES, create_local_page_router
 from .page_proxy import PageProxies
 from .phone_notices import PhoneNotices
+from .reminders import create_reminder_router, reminder_notices
 from .routes import create_api_router
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 from .terminal_routes import create_terminal_router, handle_terminal_stream
@@ -115,7 +116,8 @@ def create_app(
         terminals, require, lambda registered_id: resolve_project_root(manager, registered_id)))
 
     app.include_router(create_local_page_router(require, pages))
-    app.include_router(create_desktop_router(require))
+    app.include_router(create_desktop_router(require, reminders=lambda: reminder_notices(manager, "desktop")))
+    app.include_router(create_reminder_router(manager, require))
 
     @app.get(CALLBACK_PATH)
     def chatgpt_callback(request: Request) -> HTMLResponse:
@@ -269,9 +271,10 @@ def run_web(args: Any) -> None:
         in_use=lambda: bool(server.server_state.connections) or terminals.any_open(), end=end,
     )
 
+    noticed = PhoneNotices()
     phones = RemoteHost(
         f"http://127.0.0.1:{listener.getsockname()[1]}", f"{auth.cookie_name}={auth.exchange(auth.bootstrap_token)}",
-        version=release_name(), look=PhoneNotices().look,
+        version=release_name(), look=lambda: [*noticed.look(), *reminder_notices(manager, "phone")],
     )
     phones.start()
 

@@ -124,6 +124,8 @@ class _SchedulingMixin(_StoreBase):
                     now=now,
                 ))
                 created_run = True
+            elif job.action == "notify":
+                self._renew_reminder_locked(job.id, due)
             if trigger.type == "once" or (last and created_run):
                 self._conn.execute(
                     """UPDATE automations

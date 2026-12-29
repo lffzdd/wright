@@ -1253,6 +1253,19 @@ export type WorkUsageRow = {
   output_tokens: number;
 };
 
+/** One that is due and not answered yet, of any project. Times are epoch seconds. */
+export type Reminder = {
+  run_id: string;
+  schedule_id: string;
+  project_id: string;
+  project: string;
+  session_id: string;
+  text: string;
+  /** When it was meant for; `told_at` moves when the person wants to hear of it again. */
+  due_at: number;
+  told_at: number;
+};
+
 /** How a schedule went last, while nobody has looked at it. `count`: so many times it went wrong in a row. */
 export type RunNews = {
   kind: "failed" | "refused" | "done";

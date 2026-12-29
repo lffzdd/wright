@@ -13,7 +13,7 @@
 
 ## Reminders
 
-Say *“Remind me at 3 PM to push the code.”* Wright shows a notice at that time and does nothing else, so it costs no model call and is not written into any conversation. The notice appears in a terminal or web session of this project. If none is open, it comes once when you open one. Wright sends no system notification while it is closed.
+Say *“Remind me at 3 PM to push the code.”* Wright shows a notice at that time and does nothing else, so it costs no model call and is not written into any conversation. In the Web console and the desktop app it appears at the top right, whichever project or conversation is open, and stays until you answer it: **Got it**, **Later** (in 10 minutes, in an hour, tomorrow at 9:00) or **Open its conversation**. A [paired phone](phone.md) and the desktop app also get a notification, and so does the browser when notifications are on in the settings. A terminal shows the reminders of its own project once. If no Wright was running at that time, the reminder comes when you open one and says when it was due. A repeated one that you did not answer is told again at its next time, not twice.
 
 ## Go on in the same conversation
 

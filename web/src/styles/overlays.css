@@ -17,6 +17,15 @@
 .dialog-field > span { color: var(--text-secondary); font-size: var(--text-sm); font-weight: 500; }
 .dialog-actions { justify-content: flex-end; }
 
+/* ── reminders ── */
+.reminders { position: fixed; right: 8px; top: 52px; padding: 8px 12px 24px; z-index: var(--z-dialog); display: flex; flex-direction: column; gap: 10px; width: min(364px, calc(100vw - 16px)); max-height: 70vh; overflow: auto; }
+.reminder { display: flex; gap: 10px; padding: 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg-panel); box-shadow: var(--shadow-lg); animation: pop-in var(--dur-base) var(--ease-out); }
+.reminder > svg { flex: none; margin-top: 2px; color: var(--accent); }
+.reminder-body { flex: 1; min-width: 0; }
+.reminder-text { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.reminder-when { margin: 2px 0 10px; color: var(--text-muted); font-size: var(--text-xs); }
+.reminder-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
 /* ── .toast ── */
 .toast {
   position: fixed; left: 50%; bottom: 24px; z-index: var(--z-toast); width: max-content; max-width: calc(100vw - 32px);

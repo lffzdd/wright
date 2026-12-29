@@ -47,12 +47,17 @@ queued → dispatched → running → completed
 
 | action | 到期时 | 谁领取 |
 |---|---|---|
-| `notify` | 只显示文字，不调用模型，不写进任何会话 | 任一有人在看的会话 |
+| `notify` | 只显示文字，不调用模型，不写进任何会话 | 用户自己：处理之前一直算到期 |
 | `here` | 在创建它的会话里接着做一轮 | 打开着这个会话的进程 |
 | `new` | 新建独立会话运行，见下文 | 持有目录锁的宿主 |
 
 - `action` 是 `create_schedule` 的必填参数，没有默认值，由模型按用户的话选择。说明里的规则：只需要知道选 `notify`；要接着前面的话选 `here`；能独立完成或拿不准选 `new`，因为 `here` 每次都带着整段对话。
-- **提醒**：宿主生成到期的运行；订阅通知的会话每 5 秒最多检查一次（`SCHEDULE_NOTICES_DUE`，等待中的检查合并），在自己的事件线程里领取并发布 `system.notice`（kind 为 `reminder_due`）。领取是原子的，多个进程只有一个会显示。发布失败会放回，之后再试。没有界面时不领取，留到有人打开时补。
+- **提醒**：宿主生成到期的运行，状态停在 `queued`，直到用户处理。
+  - 网页和桌面端：`GET /reminders` 读出所有已登记项目里到期未处理的（`application/workspace/reminder_api.py`），和打开着哪个项目、哪个会话无关。「知道了」把运行记为 `completed`；「晚点再说」只推后 `scheduled_for`，原定时间留在 `trigger_payload.scheduled_for`，所以能写明本来是几点的。
+  - 手机推送和桌面端系统通知：`announce_reminders(channel)` 把已告知的渠道记在 `trigger_payload.told`，每个渠道一次，重启后也不重复。只在终端显示过的，2 分钟内仍会发给手机，因为人可能不在电脑前。
+  - 终端：订阅通知的会话每 5 秒最多检查一次（`SCHEDULE_NOTICES_DUE`），原子地领取自己项目的提醒并发布 `system.notice`（kind 为 `reminder_due`），领取即算处理。发布失败会放回。网页不算终端的观看者，不参与领取。
+  - 重复的提醒没处理就到了下一次：更新同一条运行的时间并重新告知，不另加一条。
+  - ACP 不启动宿主，编辑器里没有提醒。
 - **在原会话接着做**：`SessionLoops`（`application/session_runtime/loops.py`）只读自己会话的定义。会话空闲时才生成运行并排入 `LOOP_DUE`，所以忙的时候不会堆积。间隔从上一轮结束时算起。会话没打开就没有人生成，再次打开时补一次。进程中断时正在进行的那次记为 `unknown`，不重跑。
 - `/loop` 建立的就是 `here` + `interval` 的定义。一个会话最多 20 个，间隔至少 5 秒。
 - 重复的 `here` 定义（`interval`、`cron`）从创建起 30 天到期（`ends_at`）：到期后的那次照常运行，事件里带 `last`，由 Agent 告诉用户，然后定义变为 `completed`。做法与 Claude Code 的会话内任务相同，避免忘掉的任务一直用模型。

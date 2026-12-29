@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import queue
 import sqlite3
+import time
 from datetime import datetime
 
 import pytest
 
 from wright.application.scheduling.reminders import deliver_reminders, reminder_text
 from wright.application.scheduling.scheduler import JobScheduler
+from wright.application.workspace.reminder_api import ReminderProject, answer, waiting
 from wright.domain.model.scheduling import TriggerSpec
 from wright.infrastructure.persistence.autonomy_store import (
     AutonomyStore,
@@ -141,3 +143,82 @@ def test_schedules_of_an_older_version_still_work_in_new_conversations(tmp_path,
     database.commit()
     database.close()
     assert opened().get_job(job.id).action == "new"
+
+
+# On a page, a phone and the desktop app ----------------------------------
+
+
+def _project(tmp_path):
+    return ReminderProject("p", "shop", tmp_path)
+
+
+def test_it_waits_until_someone_answers_it(opened, tmp_path):
+    store = opened("another")
+    _reminder(store)
+    store.materialize_due()
+    [row] = waiting(lambda _root: opened(), [_project(tmp_path)])
+    assert (row["text"], row["project_id"], row["session_id"], row["due_at"]) == ("push the code", "p", "another", 1_000_000_000.0)
+    assert waiting(lambda _root: opened(), [_project(tmp_path)]) == [row]
+    assert answer(lambda _root: opened(), tmp_path, row["run_id"])
+    assert not answer(lambda _root: opened(), tmp_path, row["run_id"])
+    assert waiting(lambda _root: opened(), [_project(tmp_path)]) == []
+
+
+def test_later_tells_it_again_then_and_keeps_when_it_was_meant_for(opened):
+    store = opened()
+    _reminder(store)
+    store.materialize_due()
+    [run] = store.announce_reminders("phone")
+    now = time.time()
+    assert store.answer_reminder(run.id, again_at=now + 600)
+    assert store.waiting_reminders(now=now + 599) == []
+    [again] = store.waiting_reminders(now=now + 600)
+    assert again.trigger_payload["scheduled_for"] == 1_000_000_000.0
+    assert [item.id for item in store.announce_reminders("phone", now=now + 600)] == [run.id]
+
+
+def test_later_cannot_be_in_the_past(opened, tmp_path):
+    with pytest.raises(ValueError, match="future"):
+        answer(lambda _root: opened(), tmp_path, "run", again_at=1.0)
+
+
+def test_each_channel_is_told_once_also_after_a_restart(opened):
+    store = opened()
+    _reminder(store)
+    store.materialize_due()
+    assert len(store.announce_reminders("phone")) == 1
+    restarted = opened("elsewhere")
+    assert restarted.announce_reminders("phone") == []
+    assert len(restarted.announce_reminders("desktop")) == 1
+
+
+def test_a_phone_hears_of_what_only_a_terminal_showed_but_not_of_what_was_answered(opened):
+    store = opened()
+    _reminder(store, "in a terminal")
+    store.materialize_due()
+    deliver_reminders(store, Screen())
+    assert [run.prompt for run in store.announce_reminders("phone")] == ["in a terminal"]
+    _reminder(store, "on the page")
+    store.materialize_due()
+    [run] = store.waiting_reminders()
+    store.answer_reminder(run.id)
+    assert store.announce_reminders("phone") == []
+
+
+def test_a_repeated_one_that_was_not_answered_is_told_again_at_its_next_time(opened):
+    store = opened()
+    _reminder(store, "stand up", TriggerSpec("interval", every_seconds=60, start_at=100.0))
+    store.materialize_due(now=100.0)
+    [first] = store.announce_reminders("phone", now=100.0)
+    store.materialize_due(now=160.0)
+    [second] = store.announce_reminders("phone", now=160.0)
+    assert (second.id, second.scheduled_for, second.trigger_payload["scheduled_for"]) == (first.id, 160.0, 160.0)
+
+
+def test_work_that_waits_is_no_reminder_and_cannot_be_answered_as_one(opened):
+    store = opened()
+    store.create_job(name="docs", prompt="check the docs", trigger=DUE, action="new")
+    [run_id] = store.materialize_due()
+    assert store.waiting_reminders() == store.announce_reminders("phone") == []
+    assert not store.answer_reminder(run_id)
+    assert store.get_run(run_id).status == "queued"
