@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from difflib import get_close_matches
 from typing import Any
 
+from ....core.alike_text import plain
 from ....core.text_lines import bare_lines
 
 # A blank line or a closing bracket is everywhere and says nothing about the place.
@@ -23,7 +24,7 @@ _SHOWN_CHARS = 300
 
 
 def _bare(line: str) -> str:
-    return re.sub(r"[\s\\]+", "", line)
+    return re.sub(r"[\s\\]+", "", plain(line))
 
 
 def _short(line: str) -> str:

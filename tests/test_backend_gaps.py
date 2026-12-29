@@ -114,8 +114,7 @@ def test_successful_edit_result_and_bytes_agree(tmp_path, newline):
     assert "@@ -1,3 +1,4 @@" in result.display["diff"]
     assert result.display["additions"] == 2 and result.display["deletions"] == 1
     no_change = edit_file("file.txt", "new", "new", runtime=runtime)
-    assert no_change.ok and no_change.display["diff"] == ""
-    assert "diff" not in no_change.data
+    assert not no_change.ok and "the same" in no_change.err and path.read_bytes() == after.encode()
     failure = edit_file("file.txt", "missing", "new", runtime=runtime)
     assert not failure.ok and "diff" not in (failure.data or {}) and "diff" not in failure.display
 

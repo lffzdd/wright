@@ -55,7 +55,7 @@ def test_a_new_file_stays_in_the_folder_the_model_is_in(project, inside):
 def test_a_missing_file_says_where_it_was_looked_for(project, inside):
     here = project.resolve() / "packages/web/src"
     for failed in (read_file("src/main.py", runtime=inside), edit_file("src/main.py", "1", "2", runtime=inside)):
-        assert failed.err == f"Not a file: {here / 'main.py'} does not exist."
+        assert failed.err == f"Not a file: {here / 'main.py'} does not exist. Did you mean src/main.py?"
     assert grep_files("x", path="lib", runtime=inside).err.endswith(f"{here.parent / 'lib'} does not exist.")
     assert read_file("src", runtime=inside).err == f"Not a file: {here} is a directory."
     assert glob_files(directory="src/a.ts", runtime=inside).err == f"Not a directory: {here / 'a.ts'} is a file."

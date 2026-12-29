@@ -29,6 +29,7 @@ from .common import (
     _remember_file_view,
     _remembered_file_view,
     _safe_path,
+    _shown_path,
     _stamp_read_view,
     _unchanged_read_view,
     page_range,
@@ -45,10 +46,28 @@ DEFAULT_READ_CHARS = 30_000
 RANGE_READ_CHARS = 100_000
 
 
+# As much as Git and ripgrep look at to tell a binary file.
+_BINARY_HEAD = 8_000
+_UTF16 = (b"\xff\xfe", b"\xfe\xff")
 _CUT_TO_FIT = (
     "Cut here so that the results of this reply fit in the context window. "
-    "Go on from next_start_line, or use grep to find the lines you need."
+    "Go on from next_start_line, or search for the lines you need."
 )
+
+
+def _nothing_there(content: str, start_line: int, large: bool) -> str:
+    if large:
+        return f"The file ends before line {start_line}."
+    count = len(file_lines(content))
+    return f"The file has only {count:,} {'line' if count == 1 else 'lines'}." if count else "The file is empty."
+
+
+def _for_model(data: dict[str, Any]) -> dict[str, Any]:
+    """Without the fields that say nothing: the lines carry their numbers."""
+    return {
+        key: value for key, value in data.items()
+        if value is not None and value is not False and (key, value) not in {("start_line", 1), ("start_column", 1)}
+    }
 
 
 def _is_image(head: bytes) -> bool:
@@ -168,11 +187,17 @@ def read_file(
         max_chars = max(0, min(max_chars, MAX_READ_CHARS))
         room = result_room(runtime, MAX_READ_CHARS)
 
-        head = _backend(runtime).read_bytes(safe_path, 16)
+        head = _backend(runtime).read_bytes(safe_path, _BINARY_HEAD)
         if _is_image(head):
             return _read_image(safe_path, runtime)
         if head.startswith(b"%PDF-"):
             return read_pdf(safe_path, runtime, pages, min(max_chars, room), bool(images))
+
+        if not head.startswith(_UTF16) and b"\0" in head:
+            return ToolResult.fail(
+                f"Cannot read binary file: {file} ({now.size:,} bytes). Use a command or a script that knows its format.",
+                data={"content": ""}, code="error.file_binary", params={"path": _shown_path(safe_path, runtime)},
+            )
 
         start_line = max(1, int(start_line))
         start_column = max(1, int(start_column))
@@ -281,7 +306,7 @@ def read_file(
                 next_start_line=next_start_line,
                 next_start_column=next_start_column,
             )
-        return ToolResult.success({
+        data = {
             "content": _numbered_content(content, start_line),
             "start_line": start_line,
             "start_column": start_column,
@@ -291,8 +316,10 @@ def read_file(
             "truncated": truncated,
             # An edit keeps it; a script that writes the file has to name it.
             **({"encoding": encoding} if encoding not in {"utf-8", "utf-8-sig"} else {}),
-            **({"note": _CUT_TO_FIT} if truncated and fitting < max_chars else {}),
-        })
+            **({"note": note} if (note := _CUT_TO_FIT if truncated and fitting < max_chars else (
+                "" if selected else _nothing_there(source_content, start_line, large))) else {}),
+        }
+        return ToolResult.success(data, model_data=_for_model(data))
     except Exception as e:
         return ToolResult.fail(str(e), data={"content": ""})
 

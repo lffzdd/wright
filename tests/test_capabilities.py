@@ -224,7 +224,7 @@ def test_file_tool_uses_injected_execution_backend(tmp_path):
         session=session,
     ).execute([ToolCall("read", {"file": "report.txt"}, "call")])[0]
     assert outcome.result.ok
-    # A short header read detects images and PDFs before the text read.
+    # A header read detects images, PDFs and binary files before the text read.
     assert backend.reads == [("bytes", "report.txt"), ("bytes", "report.txt"), ("text", "report.txt")]
 
 

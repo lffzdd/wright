@@ -12,6 +12,7 @@ from ....domain.model.command import CommandOutcome
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
+from ..file.shown import remember_shown_files
 from .permissions import (
     describe_execute_command_access,
     is_execute_command_concurrency_safe,
@@ -72,6 +73,8 @@ def execute_command(
         set_cwd=capabilities.set_cwd,
         message_waiting=runtime.user_message_waiting,
     )
+    if outcome.ok and (shown := (outcome.data or {}).get("output")) and "returncode" in (outcome.data or {}):
+        remember_shown_files(command, str(shown), runtime)
     created: list[str] = []
     if journal is not None and before is not None:
         data = outcome.data or {}

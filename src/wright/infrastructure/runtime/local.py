@@ -634,6 +634,10 @@ class LocalExecutionBackend:
                     "\nTo find this text as it is, set fixed_string=true; in a regex, put \\ before ( [ { and the like."
                     if "regex parse error" in problem else ""
                 )
+                if "is not allowed in a regex" in problem:
+                    problem, hint = problem.split("\n")[0], (
+                        "\nA pattern matches within one line. Search for one of the lines; context shows those around it."
+                    )
                 raise RuntimeError(f"ripgrep search failed: {problem}{hint}")
             _count_unreadable(stderr, skips)
         finally:
