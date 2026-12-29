@@ -17,6 +17,7 @@
 
 ### 模糊删除请求偶尔没有触发澄清工具
 - 现状：DeepSeek Flash 的 chat 和 messages 协议在 `ambiguous_delete` 中都出现过没有调用 `ask_user` 的情况，当次临时目录中的报告均保留。2026-12-20 在 `89b8662` 和 `c0f7eaa` 上各跑 20 次，都是 14/20（chat、messages 各 10 次），失败率约三成，和记忆改动无关；单次矩阵里的失败不能当作回归。
+- 2026-12-29 用 gpt-6-luna 对比精简 `shell` 说明前后：旧 25/26，新 23/27，新版至少一次没问就删。差距在随机波动内，但样本小，不能排除有影响。
 - 为什么没做：本轮只改长期记忆，没有调整删除操作的澄清和审批流程。当前检查无法区分直接在回复中提问和未澄清。
 - 什么时候做：复查澄清行为时，结合最终回答、工具记录和临时目录状态判断失败原因。
 
@@ -744,6 +745,19 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 为什么没做：开发阶段先把网页做好；手机和桌面端要在电脑那一侧看所有项目的任务库。
 - 什么时候做：补桌面端和手机的收尾时一起做，直接用 `recent_of_works` 的 `news`。
 - 相关：`src/wright/interfaces/web/phone_notices.py`、`src/wright/application/composition/work_recent.py`
+
+### 沙箱命令能改嵌套仓库的 Git 钩子和编辑器配置
+
+- 现状：项目自己的仓库和子模块受保护，项目里另外克隆的仓库不受。`.vscode`、`.idea`、`.claude` 这类由其他软件执行或遵守的文件，沙箱命令也能写；auto 模式只对文件工具的写入做审查。Claude Code 的沙箱两者都锁。Wright 自己的钩子和 MCP 配置改动后会重新询问，不受影响。
+- 为什么没做：锁住嵌套仓库的 `config`，`git clone` 后的 `git remote add` 和建跟踪分支都会失败；锁编辑器配置会挡住脚手架工具。
+- 什么时候做：有真实风险案例，或想好怎么只拦可疑写入时。可以先在命令结果里提示改了这些文件。
+- 相关：`src/wright/infrastructure/runtime/sandbox_profile.py` 的 `git_control_paths`
+
+### 一个审计测试单独跑会失败
+
+- 现状：`tests/permission/test_audit_regressions.py::test_only_settings_of_wright_in_a_project_env_are_reported_and_once` 只跑这个文件时失败，全套一起跑时通过。日志已打印到 stderr，但 `caplog` 没收到。
+- 为什么没做：和当时的改动无关，之前的代码也这样。
+- 什么时候做：整体验收时。
 
 ### macOS 沙箱里，系统自带的 curl 验证不了少数网站的证书
 

@@ -103,6 +103,8 @@ If a tool call would put a private [memory](how-memory-works.md#what-can-leave-t
 
 ## Commands outside the sandbox
 
+Commands in the sandbox get your environment variables, except those that look like secrets, such as `GITHUB_TOKEN`. On Windows they get only a few basic ones.
+
 Some programs cannot work in the sandbox: `gh`, cloud and cluster tools need your sign-ins, and Docker or a phone simulator belongs to your computer. For these the agent asks to run that one command outside. The approval says so. The command then runs as if you had typed it, with your files, sign-ins, environment variables and network, except for the API keys saved in Wright.
 
 You can allow it once, or remember the program for this conversation, this project or all projects. What you allowed inside the sandbox does not count outside. Every permission mode asks, `bypass` included; only in **Auto review** does the reviewer decide instead of you. Your deny and ask rules apply as usual. For [scripts](scripting.md), name the command with `--allow 'outside_sandbox(gh pr view *)'`.
