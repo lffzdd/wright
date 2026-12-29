@@ -70,7 +70,7 @@ def test_looking_starts_nothing_and_asking_or_changing_does(stack, console):
     page.locator("#inspector-panel-changes").get_by_text("made.txt").first.wait_for()
     _shot(page, "changes")
     show("Permissions")
-    network = page.locator("#inspector-panel-permissions").get_by_role("switch").first
+    network = page.locator("#inspector-panel-permissions").get_by_role("switch", name="Network access")
     network.wait_for()
     _shot(page, "permissions")
     show("Side chat")
