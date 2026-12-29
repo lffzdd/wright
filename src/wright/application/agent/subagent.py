@@ -31,7 +31,6 @@ from ..tool_execution.agent_tools import (
     AGENT_ID,
     agent_execution_view,
     agent_tools,
-    public_agent_tree,
 )
 from ..tool_execution.command_control import command_tools
 from ..tool_execution.schedule import schedule_tools
@@ -93,7 +92,7 @@ SPAWN_AGENT_DESCRIPTION = (
     "subtasks together. "
     "The child shares the workspace and permission boundary, but not your "
     "history, long-term memory, or ask_user: put everything it needs in the task. "
-    "Use get_agent, wait_agent, or cancel_agent with its agent_task_id, and message_agent to have it go on, "
+    "Use wait_agent or cancel_agent with its agent_task_id, and message_agent to have it go on, "
     "also after it has ended. "
     "run_in_background=true is root-only; you are told when it ends, with its result, both while you work and after your reply."
 )
@@ -469,43 +468,6 @@ def make_spawn_agent_tool(
     ).spawn_tool()
 
 
-def _get_agent_tree(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
-    capabilities = runtime.capabilities
-    delegation = capabilities.delegation if capabilities is not None else None
-    if capabilities is None or delegation is None:
-        return ToolResult.fail("get_agent_tree requires delegation capability")
-    include_all = bool(arguments.get("include_all_turns", False))
-    return ToolResult.success({
-        "root_turn_id": capabilities.scope.root_turn_id,
-        "limits": delegation.limits(),
-        "tasks": public_agent_tree(delegation.tree(
-            None if include_all else capabilities.scope.root_turn_id
-        )),
-    })
-
-
-get_agent_tree_tool = Tool(
-    name="get_agent_tree",
-    description=(
-        "Read the child-Agent control-plane tree: lifecycle, usage, and result summaries. "
-        "Defaults to the current user turn; include all turns when debugging history."
-    ),
-    parameters={
-        "type": "object",
-        "properties": {"include_all_turns": {"type": "boolean", "default": False}},
-        "required": [],
-        "additionalProperties": False,
-    },
-    call=_get_agent_tree,
-    access_descriptor=lambda args: ToolAccess.internal_read(
-        reason="read the Agent control-plane tree"
-    ),
-    is_concurrency_safe=lambda args: True,
-    required_capabilities=frozenset({"delegation"}),
-    defer_to_model=True,
-)
-
-
 def build_agent_tools(
     llm: ILLMProvider,
     base_tools: Sequence[Tool],
@@ -535,12 +497,11 @@ def build_agent_tools(
         # Only the main agent goes on with what it started: a subagent has the result of its own at once.
         if depth == 0:
             tools += [children.message_tool(), merge_agent_tool]
-    # 只有 root 读取全树；子 Agent 只通过自己的 spawn 结果观察直接孩子。
+    # 只有 root 能等待和取消；子 Agent 只通过自己的 spawn 结果观察直接孩子。
     if depth == 0:
         tools.extend(agent_tools)
         tools.extend(command_tools)
         if enable_scheduling:
             # Rarely used: named by tool_search, not stubbed on every request.
             tools.extend(replace(tool, defer_to_model=True, stub_to_model=False) for tool in schedule_tools)
-        tools.append(get_agent_tree_tool)
     return tools

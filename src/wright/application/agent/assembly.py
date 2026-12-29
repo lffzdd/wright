@@ -106,7 +106,7 @@ def prepare_model_tools(
     runtime_tools = [
         tool for tool in capabilities.tools
         if (resolved.allow_interaction or not tool.requires_user_interaction)
-        and (resolved.allow_delegation or tool.name not in {"spawn_agent", "get_agent_tree"})
+        and (resolved.allow_delegation or tool.name != "spawn_agent")
     ]
     if any(tool.expose_to_model and tool.defer_to_model for tool in runtime_tools):
         runtime_tools.append(make_tool_search_tool(

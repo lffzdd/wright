@@ -78,7 +78,6 @@ class SchedulingOperations:
     delete_job: Callable[..., Any]
     list_runs: Callable[..., Any]
     get_run: Callable[..., Any]
-    wait_run: Callable[..., Any]
     cancel_run: Callable[..., Any]
 
 

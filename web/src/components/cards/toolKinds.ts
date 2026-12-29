@@ -104,7 +104,7 @@ export function toolCategory(name: string, kind?: string): StepCategory {
   if (lowered.startsWith("web_") || lowered.startsWith("http")) return "web";
   // Most often a page of this computer, so it is not "the web".
   if (lowered.startsWith("browser_")) return "browser";
-  // Follow-ups on a background command: shell_output, shell_kill, list_commands (and older names).
+  // Follow-ups on a background command: shell_output, shell_kill (and older names).
   if (lowered.startsWith("shell_") || /_commands?$/.test(lowered)) return "background";
   // Memory and knowledge lookups are recall, not code search, even when named "search_*".
   if (/memory|episode|knowledge|commitment/.test(lowered)) return "memory";

@@ -136,7 +136,6 @@ def assemble_tool_capabilities(
             delete_job=service.delete_job,
             list_runs=service.list_runs,
             get_run=service.get_run,
-            wait_run=service.wait_run,
             cancel_run=service.cancel_run,
         )
     return CapabilityAssembly(

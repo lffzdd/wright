@@ -11,6 +11,10 @@
    读入时换成新名，只输出新名。旧规则按新名匹配，范围不变，不会因改名失效。
    后台命令的 `get_command`、`wait_command` 合并为 `shell_output`（带 `timeout`
    时先等待），`terminate_command` 改为 `shell_kill`，同样登记在这张表里。
+   `list_commands` 并入 `shell_output`，`get_agent` 并入 `wait_agent`，定时任务的读取和等待并入 `list_schedules`，也在表里。
+   `pause_schedule`、`resume_schedule`、`cancel_schedule_run` 的参数或范围不同，不做别名：接替它们的
+   `update_schedule`、`cancel_schedule` 能做得更多，所以旧的“禁止”和“询问”规则照样管住新工具（`WIDER_TOOL_NAMES`），
+   旧的“允许”规则不放行新工具。
    计划工具 `create_plan`、`replan`、`get_plan` 已删除，`update_plan` 改为提交
    完整的步骤列表，每步只有标题和状态，新列表直接换掉旧的（与 Codex 一致）；不要的步骤从列表里去掉。
    标题没变的步骤沿用原来的计时，没有一个标题相同就算新计划。未完成的计划会带到下一轮用户消息，

@@ -193,7 +193,7 @@ class ChildRun:
         except Exception as exc:
             return self._could_not_start(str(exc))
         launched["message"] = (
-            "Delegation is running in the background. You are told when it ends. Use get_agent, "
+            "Delegation is running in the background. You are told when it ends. Use "
             "wait_agent, message_agent, or cancel_agent with this agent_task_id before that."
         )
         return ToolResult.success(launched)

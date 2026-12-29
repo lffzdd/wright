@@ -5,7 +5,7 @@ import { Expandable, RawData } from "./StructuredOutput";
 import { failureText } from "./values";
 
 /** Tools that start or look at a subagent; each returns the same view of it. */
-export const AGENT_TOOLS = new Set(["spawn_agent", "get_agent", "wait_agent", "cancel_agent", "message_agent", "merge_agent"]);
+export const AGENT_TOOLS = new Set(["spawn_agent", "wait_agent", "cancel_agent", "message_agent", "merge_agent"]);
 
 const STATUSES = new Set(["running", "completed", "failed", "cancelled", "timed_out", "rejected"]);
 

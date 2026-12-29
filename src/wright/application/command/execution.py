@@ -433,7 +433,7 @@ class CommandExecution:
         own = self.served_ports()
         names = ", ".join(map(str, taken))
         if own.issuperset(taken):
-            return f"Port {names} is served by a command you already started. Use it, or stop that command first (list_commands, shell_kill)."
+            return f"Port {names} is served by a command you already started. Use it, or stop that command first (shell_output without a command_id lists them, shell_kill stops one)."
         return f"Port {names} is in use by another program on this computer. Choose another port."
 
     @staticmethod

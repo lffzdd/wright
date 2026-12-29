@@ -70,3 +70,12 @@ def test_persisted_legacy_grants_load_under_current_names():
     command.validate_grant()
     assert command.tool_name == "shell"
     assert command.to_persistent()["tool_name"] == "shell"
+
+
+def test_forbidding_a_retired_tool_holds_for_the_one_that_does_its_work():
+    for old, new in (("pause_schedule", "update_schedule"), ("cancel_schedule_run", "cancel_schedule")):
+        assert PermissionRule.parse(old, effect="deny").matches(new, "id")
+        assert PermissionRule.parse(old, effect="ask").matches(new, "id")
+        # Whoever allowed only this did not allow what the new tool can do besides.
+        assert not PermissionRule.parse(old).matches(new, "id")
+    assert PermissionRule.parse("get_schedule_run").matches("list_schedules", "id")

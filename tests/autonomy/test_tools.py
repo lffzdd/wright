@@ -3,11 +3,8 @@ from wright.application.execution.services import RuntimeServices
 from wright.application.tool_execution.schedule import (
     cancel_schedule_tool,
     create_schedule_tool,
-    get_schedule_tool,
-    list_schedule_runs_tool,
     list_schedules_tool,
-    pause_schedule_tool,
-    resume_schedule_tool,
+    update_schedule_tool,
 )
 from wright.domain.model.session import Session
 from wright.infrastructure.persistence.autonomy_store import AutonomyStore
@@ -43,20 +40,49 @@ def test_schedule_tools_cover_definition_lifecycle_and_history(tmp_path):
     assert created.ok
     schedule_id = created.data["schedule_id"]
     assert "id" not in created.data
-    assert get_schedule_tool.call({"schedule_id": schedule_id}, runtime).ok
+    assert list_schedules_tool.call({"schedule_id": schedule_id}, runtime).data["schedule_id"] == schedule_id
     assert list_schedules_tool.call({}, runtime).data["count"] == 1
 
-    paused = pause_schedule_tool.call({"schedule_id": schedule_id}, runtime)
+    paused = update_schedule_tool.call({"schedule_id": schedule_id, "paused": True}, runtime)
     assert paused.ok and paused.data["status"] == "paused"
-    resumed = resume_schedule_tool.call({"schedule_id": schedule_id}, runtime)
+    resumed = update_schedule_tool.call({"schedule_id": schedule_id, "paused": False}, runtime)
     assert resumed.ok and resumed.data["status"] == "active"
     cancelled = cancel_schedule_tool.call(
         {"schedule_id": schedule_id, "reason": "changed mind"}, runtime
     )
     assert cancelled.ok and cancelled.data["status"] == "cancelled"
-    assert list_schedule_runs_tool.call(
-        {"schedule_id": schedule_id}, runtime
-    ).data["count"] == 0
+    assert list_schedules_tool.call({"schedule_id": schedule_id}, runtime).data["runs"] == []
+    store.close()
+
+
+def test_a_schedule_is_changed_in_place(tmp_path):
+    store, runtime = _runtime(tmp_path)
+    created = create_schedule_tool.call(
+        {"name": "tests", "prompt": "run the tests", "trigger": {"type": "cron", "cron": "0 9 * * *"}, "max_retries": 2,
+         "recovery_policy": "retry"},
+        runtime,
+    ).data
+
+    def change(**values):
+        return update_schedule_tool.call({"schedule_id": created["schedule_id"], **values}, runtime)
+
+    changed = change(trigger={"type": "cron", "cron": "30 18 * * *"}, paused=True)
+    assert changed.ok and changed.data["changed"] is True
+    assert changed.data["trigger"]["cron"] == "30 18 * * *"
+    assert changed.data["status"] == "paused"
+    # What was left out stays.
+    assert (changed.data["name"], changed.data["prompt"], changed.data["max_retries"]) == ("tests", "run the tests", 2)
+
+    assert "Nothing to change" in change().err
+    assert "every_seconds" in change(trigger={"type": "interval"}, paused=False).err
+    assert list_schedules_tool.call({"schedule_id": created["schedule_id"]}, runtime).data["status"] == "paused"
+    store.close()
+
+
+def test_cancel_takes_a_schedule_or_a_run(tmp_path):
+    store, runtime = _runtime(tmp_path)
+    for arguments in ({}, {"schedule_id": "a", "run_id": "b"}):
+        assert "schedule_id to end a schedule" in cancel_schedule_tool.call(arguments, runtime).err
     store.close()
 
 
@@ -83,7 +109,8 @@ def test_create_schedule_reports_trigger_shape_error_cleanly(tmp_path):
 
 def test_durable_mutations_require_explicit_permission(tmp_path):
     store, _runtime_context = _runtime(tmp_path)
-    decision = create_schedule_tool.describe_access({})
-    assert decision.operations == frozenset({"persistent_write"})
-    assert "persistent_automation" in decision.risk_flags
+    for tool in (create_schedule_tool, update_schedule_tool, cancel_schedule_tool):
+        decision = tool.describe_access({})
+        assert decision.operations == frozenset({"persistent_write"})
+        assert "persistent_automation" in decision.risk_flags
     store.close()

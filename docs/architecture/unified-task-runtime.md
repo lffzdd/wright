@@ -6,8 +6,8 @@ Agent、Shell 和持久化任务共用控制入口，各后端分别管理执行
 
 ```text
 Model
-    ├── agent_task_id  → get_agent / wait_agent / cancel_agent / message_agent / merge_agent
-    ├── command_id     → shell_output / shell_kill / list_commands
+    ├── agent_task_id  → wait_agent / cancel_agent / message_agent / merge_agent
+    ├── command_id     → shell_output / shell_kill
     └── schedule_id / run_id → schedule tools
               │
               ▼
@@ -25,7 +25,7 @@ Model
 
 子 Agent 委派：
 
-- `spawn_agent` / `wait_agent` / `message_agent` / `merge_agent` 常驻；`get_agent_tree`、`get_agent`、`cancel_agent` 延迟加载（`tools` 里只有占位），经 `tool_search` 拿到 schema 后按名称调用；参数是 `agent_task_id`
+- `spawn_agent` 常驻；`wait_agent`、`message_agent`、`merge_agent`、`cancel_agent` 延迟加载，参数是 `agent_task_id`
 
 命令执行：
 
@@ -35,7 +35,7 @@ Model
 - `shell_output` 读取输出；带 `timeout` 时先等待命令结束（超时不终止命令）
 - `timeout` 是模型愿意等多久，最多 600 秒：`shell` 默认 20 秒，到时转后台；子 Agent 和定时任务没有后台，到时会终止命令，
   所以默认 120 秒，错误里会说明可以加长。执行器不改工具自己的 `timeout` 参数（MCP 工具可能以毫秒计）
-- 等待期间用户发来能并入本回合的消息时，`shell_output`、`wait_agent`、`wait_schedule_run` 立刻返回，被等的工作继续运行；
+- 等待期间用户发来能并入本回合的消息时，`shell_output`、`wait_agent` 立刻返回，被等的工作继续运行；
   前台命令运行满 10 秒后转后台。没有后台的 Agent 不受影响
 - 输出太长时，`shell` 和不带 `offset` 的 `shell_output` 返回开头和结尾，中间用一行注明省略的字节数；
   从 `next_offset` 起按页读取被省略的部分
@@ -47,8 +47,7 @@ Model
 - `shell_kill` 终止命令及其进程组
 - 命令结束后要做的事用 `CommandOperations.at_end` 登记，在宣布结束之前执行。转后台的命令写的文件由此记入会话改动，
   等到结束的一方（`shell_output`、`wright -p` 的结果）一定能看到；这些改动可能混有用户自己的编辑，不自动撤销；
-- `list_commands`（延迟加载）默认只列当前 user turn 的后台命令，可按状态过滤；
-  `include_all_turns=true` 只扩展到当前 session
+- `shell_output` 不带 `command_id` 时列出当前 session 的命令，新的在前，最多 50 条
 
 用户在终端用 `/tasks`、在 Web 的概览页查看和停止后台任务（`SessionService.background_tasks` / `stop_background`，
 `POST /sessions/{id}/background/{task_id}/stop`）。

@@ -50,22 +50,38 @@ LEGACY_TOOL_NAMES: dict[str, str] = {
     "get_command": "shell_output",
     "wait_command": "shell_output",
     "terminate_command": "shell_kill",
+    # Each took the same ids as the tool that does its work now.
+    "list_commands": "shell_output",
+    "get_agent": "wait_agent",
+    "get_schedule": "list_schedules",
+    "list_schedule_runs": "list_schedules",
+    "get_schedule_run": "list_schedules",
+    "wait_schedule_run": "list_schedules",
 }
 
 # Every tool Wright itself has, whether or not a session offers it. A permission rule for
 # another name never applies, and the person is told so.
 BUILTIN_TOOL_NAMES = frozenset({
-    "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "code_lookup", "cancel_agent", "cancel_schedule", "cancel_schedule_run", "commitment_create",
-    "commitment_update", "create_pull_request", "create_schedule", "edit", "generate_image", "get_agent", "get_agent_tree",
-    "get_schedule", "get_schedule_run", "git_push", "glob", "grep", "knowledge_search",
-    "list_commands", "list_schedule_runs", "list_schedules", "load_skill", "manage_loop", "memory_forget",
-    "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "merge_agent", "message_agent", "notebook_edit", "pause_schedule", "read",
-    "report_findings", "resume_schedule", "shell", "shell_kill", "shell_output", "spawn_agent", "submit_result", "suggest_blocks", "suggest_instructions", "tool_search", "update_plan",
-    "wait_agent", "wait_schedule_run", "web_fetch", "web_search", "write",
+    "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "code_lookup", "cancel_agent", "cancel_schedule", "commitment_create",
+    "commitment_update", "create_pull_request", "create_schedule", "edit", "generate_image", "git_push", "glob", "grep", "knowledge_search",
+    "list_schedules", "load_skill", "manage_loop", "memory_forget",
+    "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "merge_agent", "message_agent", "notebook_edit", "read",
+    "report_findings", "shell", "shell_kill", "shell_output", "spawn_agent", "submit_result", "suggest_blocks", "suggest_instructions", "tool_search", "update_plan", "update_schedule",
+    "wait_agent", "web_fetch", "web_search", "write",
 })
 
 # Tools that Wright no longer has. A rule for one is no mistake, there is just nothing left for it to do.
-RETIRED_TOOL_NAMES = frozenset({"http_request"})
+RETIRED_TOOL_NAMES = frozenset({
+    "http_request", "get_agent_tree", "pause_schedule", "resume_schedule", "cancel_schedule_run",
+})
+
+# What does the work of a retired tool now, and more. A rule that forbids or asks for the old one holds for it;
+# one that allows the old one does not, since it would allow more than the person said.
+WIDER_TOOL_NAMES = {
+    "pause_schedule": "update_schedule",
+    "resume_schedule": "update_schedule",
+    "cancel_schedule_run": "cancel_schedule",
+}
 
 # The tools that have subagents work, or take over what they did.
 AGENT_WORK_TOOLS = frozenset({SPAWN_AGENT, MESSAGE_AGENT, MERGE_AGENT})
@@ -82,8 +98,7 @@ FILE_SAFE_TOOLS = frozenset({
     "memory_update", "memory_write", READ, REPORT_FINDINGS, SUGGEST_BLOCKS, SUGGEST_INSTRUCTIONS, TOOL_SEARCH,
     UPDATE_PLAN, WEB_FETCH, "web_search",
     # They only plan work. What is planned waits for the directory itself, as far as it needs it.
-    "cancel_schedule", "cancel_schedule_run", "create_schedule", "get_schedule", "get_schedule_run",
-    "list_schedule_runs", "list_schedules", "manage_loop", "pause_schedule", "resume_schedule", "wait_schedule_run",
+    "cancel_schedule", "create_schedule", "list_schedules", "manage_loop", "update_schedule",
 })
 
 
@@ -139,6 +154,7 @@ __all__ = [
     "SUBMIT_RESULT",
     "SUGGEST_BLOCKS",
     "SUGGEST_INSTRUCTIONS",
+    "WIDER_TOOL_NAMES",
     "WRITE",
     "api_tool_name",
     "called_tool",

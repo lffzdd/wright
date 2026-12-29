@@ -34,13 +34,9 @@ ASK_TOOLS = frozenset({
     "tool_search",
     # The wrapper is visible; the dispatcher gates the tool it unwraps to.
     "call_tool",
-    "get_agent",
+    "wait_agent",
     "shell_output",
-    "list_commands",
-    "get_schedule",
     "list_schedules",
-    "list_schedule_runs",
-    "get_schedule_run",
 })
 
 PLAN_TOOLS = ASK_TOOLS | frozenset({

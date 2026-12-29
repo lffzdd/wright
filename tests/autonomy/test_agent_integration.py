@@ -251,16 +251,11 @@ def test_durable_session_omits_ask_user_and_schedule_tools(tmp_path):
     assert "ask_user" not in names
     assert "create_task" not in names
     assert "create_schedule" not in names
-    assert "pause_schedule" not in names
-    assert "resume_schedule" not in names
+    assert "update_schedule" not in names
     assert "cancel_schedule" not in names
-    assert "get_schedule" not in names
     assert "list_schedules" not in names
-    assert "list_schedule_runs" not in names
-    assert "get_schedule_run" not in names
-    assert "cancel_schedule_run" not in names
-    assert "get_agent" not in names
-    assert "list_commands" not in names
+    assert "wait_agent" not in names
+    assert "shell_output" not in names
     assert "memory_write" not in names
     assert "memory_search" not in names
     assert "commitment_create" not in names

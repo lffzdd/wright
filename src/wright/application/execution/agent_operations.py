@@ -109,7 +109,7 @@ def agent_completion_notice(control, agent_task_id: str) -> dict | None:
         "type": "task_notification",
         "follow_up": (
             "This is its whole result." if len(record.result) <= _NOTICE_RESULT
-            else "The result is cut here. Read all of it with get_agent and this agent_task_id."
+            else "The result is cut here. Read all of it with wait_agent and this agent_task_id."
         ),
         "task": body,
     }

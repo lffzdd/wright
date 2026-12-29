@@ -15,7 +15,6 @@ from ....domain.gateway.scheduling import SchedulingError
 from ....domain.model.execution import (
     ExecutionKindMismatch,
     ExecutionNotFound,
-    ExecutionWaitCancelled,
 )
 from ....domain.model.scheduling import JobDefinition, JobRun, TriggerSpec
 from ....domain.model.tool_runtime import ToolRuntime
@@ -87,10 +86,6 @@ def run_failure(exc: Exception, *, run_id: str):
         return ToolResult.fail(str(exc))
     if isinstance(exc, ExecutionNotFound):
         return ToolResult.fail(f"Unknown run_id: {run_id}")
-    if isinstance(exc, ExecutionWaitCancelled):
-        return ToolResult.fail(
-            "This wait was cancelled. The schedule run was not cancelled."
-        )
     return ToolResult.fail(str(exc))
 
 
@@ -159,6 +154,7 @@ def parse_trigger(arguments: dict[str, Any]) -> TriggerSpec:
     raise ValueError(f"unsupported trigger type: {trigger_type}")
 
 
+# What each type needs is told by parse_trigger when it is missing.
 TRIGGER_SCHEMA = {
     "type": "object",
     "properties": {
@@ -186,26 +182,4 @@ TRIGGER_SCHEMA = {
     },
     "required": ["type"],
     "additionalProperties": False,
-    "allOf": [
-        {
-            "if": {"properties": {"type": {"const": "interval"}}},
-            "then": {"required": ["every_seconds"]},
-        },
-        {
-            "if": {"properties": {"type": {"const": "cron"}}},
-            "then": {"required": ["cron"]},
-        },
-        {
-            "if": {"properties": {"type": {"const": "file_change"}}},
-            "then": {"required": ["path"]},
-        },
-        {
-            "if": {"properties": {"type": {"const": "web_change"}}},
-            "then": {"required": ["url", "every_seconds"]},
-        },
-        {
-            "if": {"properties": {"type": {"const": "event"}}},
-            "then": {"required": ["event_name"]},
-        },
-    ],
 }

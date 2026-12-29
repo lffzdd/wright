@@ -6,8 +6,6 @@ after a change and returns that transition's snapshot.
 
 from __future__ import annotations
 
-import time
-from collections.abc import Callable
 from typing import Any
 
 from ...domain.gateway.scheduling import (
@@ -21,7 +19,6 @@ from ...domain.gateway.scheduling import (
 from ...domain.model.scheduling import TriggerSpec
 from ..execution.identity import (
     ExecutionIdentity,
-    ExecutionWaitCancelled,
 )
 from .scheduler import JobScheduler
 
@@ -163,29 +160,6 @@ class SchedulingService:
     def get_run(self, run_id: str) -> JobRun:
         self._identity.require(run_id, "run")
         return self._runs.get_run(run_id)
-
-    def wait_run(
-        self,
-        run_id: str,
-        *,
-        timeout: float,
-        cancellation_check: Callable[[], bool] | None = None,
-        message_waiting: Callable[[], bool] | None = None,
-    ) -> JobRun:
-        if timeout < 0:
-            raise ValueError("timeout must be >= 0")
-        self._identity.require(run_id, "run")
-        deadline = time.monotonic() + timeout
-        while True:
-            run = self._runs.get_run(run_id)
-            if run.terminal:
-                return run
-            if cancellation_check is not None and cancellation_check():
-                raise ExecutionWaitCancelled(run_id)
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or (message_waiting is not None and message_waiting()):
-                return run
-            time.sleep(min(0.05, remaining))
 
     def cancel_run(self, run_id: str, reason: str) -> tuple[RunCancelResult, str]:
         self._identity.require(run_id, "run")

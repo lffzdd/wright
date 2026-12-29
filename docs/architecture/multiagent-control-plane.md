@@ -123,8 +123,8 @@ running ──成功──→ completed
 - 没有正常完成的子 Agent 不显示“回答”：`result` 里的进度摘要是给父 Agent 的，界面只写停下的原因。被停止的
   委派不标红；用完步数的在控制面里仍是 `failed`，界面显示“步数用完”，也不标红。子 Agent 自己的审批记录只作为
   它的步骤出现，不进父对话。
-- Root 可调用 `get_agent_tree` 查看当前 user turn 的 Agent 树。单次委派的读取、等待与
-  协作取消走 `get_agent`、`wait_agent`、`cancel_agent`，标识是 `agent_task_id`。
+- 单次委派的读取和等待走 `wait_agent`（`timeout=0` 立即返回当前状态和完整结果），协作取消走
+  `cancel_agent`，标识是 `agent_task_id`。
 - 树视图是有硬截断的摘要，避免把整棵树的完整输出重新灌入上下文。
 - 完整单任务结果只通过对应 `spawn_agent` 返回，并受 `max_result_chars` 限制。
 - Episodic Memory 会保存紧凑的子 Agent 执行摘要，供以后回忆执行经验。
