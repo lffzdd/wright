@@ -276,6 +276,17 @@ describe("workspace panels", () => {
     await vi.waitFor(() => expect(openSession).toHaveBeenCalledWith("s1"));
   });
 
+  it("says that one waits when its conversation was closed at the time", async () => {
+    const now = Date.now() / 1000;
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, statusText: "OK", json: async () => [
+      { id: "j1", name: "CI", prompt: "a", action: "here", session_id: "s", status: "active", next_run_at: now - 3600, trigger: { type: "interval", every_seconds: 600 } },
+      { id: "j2", name: "Docs", prompt: "b", action: "here", session_id: "s", status: "active", next_run_at: now + 600, trigger: { type: "interval", every_seconds: 600 } },
+    ] })));
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
+    expect(await screen.findAllByText("Due, made up for when its conversation is open and free")).toHaveLength(1);
+    expect(screen.getAllByText(/^Next /)).toHaveLength(1);
+  });
+
   it("puts what is done after what is still to come", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, statusText: "OK", json: async () => [
       { id: "j1", name: "a", prompt: "Already said", action: "notify", status: "completed", trigger: { type: "once", run_at: 1 } },

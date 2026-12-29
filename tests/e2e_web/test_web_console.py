@@ -389,3 +389,19 @@ def test_a_side_chat_works_beside_the_task_and_both_quote_each_other(stack, cons
     listed.wait_for(state="detached")
     assert side.count() == 0
     page.get_by_role("tab", name="Overview").click()
+
+
+def test_deleting_a_conversation_names_the_schedules_that_end_with_it(stack, console):
+    console.new_task()
+    stack.script([{"content": "hello", "finish_reason": "stop"}])
+    console.send("keep an eye on it")
+    console.send("/loop 10m look at CI", wait_ms=2000)
+    page = console.page
+    row = page.locator(".session-row", has_text="keep an eye on it").first
+    row.click(button="right")
+    page.get_by_role("menuitem", name="Delete", exact=False).click()
+    dialog = page.get_by_role("alertdialog")
+    dialog.get_by_text("What goes on in it ends too: look at CI.").wait_for()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    page.wait_for_timeout(1500)
+    assert page.locator(".session-row", has_text="keep an eye on it").count() == 0

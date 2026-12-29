@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ....domain.model.scheduling import same_plan
+from ....domain.model.scheduling import HERE_DAYS, same_plan
 from ....domain.model.tool import ToolAccess, ToolResult
 from ....domain.model.tool_definition import Tool
 from ....domain.model.tool_runtime import ToolRuntime
@@ -28,7 +28,7 @@ _WHEN_IT_RUNS = {
     "`wright --ui headless`, which needs no browser. A run that came due before starts once when one opens. "
     "Tell the user what you set up, that it works in a new conversation each time, and this.",
     "here": "It goes on in this conversation while that is open, and after a turn that is still going. What came due "
-    "while it was closed is made up for once. Tell the user what you set up and this.",
+    f"while it was closed is made up for once. What repeats ends after {HERE_DAYS} days. Tell the user what you set up and this.",
     "notify": "Shown inside Wright while this project is open, or as soon as it is opened again; not sent anywhere else. "
     "Tell the user the time you set and this.",
 }

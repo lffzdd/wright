@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from ....domain.model.scheduling import JobDefinition, next_run_after
+from ....domain.model.scheduling import JobDefinition, ends_at, next_run_after
 from ._base import AutonomyStoreError, _StoreBase
 from ._helpers import _dump, _hash_payload, _load_object
 
@@ -113,16 +113,18 @@ class _SchedulingMixin(_StoreBase):
             job = self._job_from_row(row)
             trigger, due = job.trigger, float(row["next_run_at"])
             created_run = False
+            end = ends_at(job)
+            last = end is not None and now >= end
             if not self._has_live_run_locked(job.id):
                 created.append(self._insert_run_locked(
                     job,
                     scheduled_for=due,
-                    trigger_payload={"scheduled_for": due},
+                    trigger_payload={"scheduled_for": due, **({"last": True} if last else {})},
                     occurrence_key=f"{trigger.type}:{due:.6f}",
                     now=now,
                 ))
                 created_run = True
-            if trigger.type == "once":
+            if trigger.type == "once" or (last and created_run):
                 self._conn.execute(
                     """UPDATE automations
                        SET status = 'completed', next_run_at = NULL,

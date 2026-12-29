@@ -20,6 +20,7 @@ from ...domain.gateway.scheduling import (
     SchedulingError,
 )
 from ...domain.model.scheduling import (
+    HERE_DAYS,
     MAX_HERE_JOBS,
     MIN_HERE_SECONDS,
     JobDefinition,
@@ -134,6 +135,8 @@ class SessionLoops:
 
     @staticmethod
     def _cause(run: JobRun) -> dict[str, Any]:
+        if run.trigger_payload.get("last"):
+            return {"last": f"It ran for {HERE_DAYS} days and has ended with this. Say so, and that it can be set up again."}
         if run.trigger_type in {"file_change", "web_change", "event"}:
             return {"trigger": run.trigger_type, "trigger_payload": run.trigger_payload}
         return {}

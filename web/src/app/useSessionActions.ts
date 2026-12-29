@@ -8,6 +8,7 @@ import type { Quote } from "../components/quote/quotes";
 import { sessionTitle } from "../components/session/session";
 import type { MessageActions } from "../components/timeline/Timeline";
 import { confirmDialog } from "../components/ui/dialogs";
+import { endingSchedules } from "./endingSchedules";
 import { isRun } from "./useRunOnScreen";
 import type { DraftPolicy, UpdateDraft } from "./useDrafts";
 import { withLocalFiles } from "./localFiles";
@@ -212,12 +213,16 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
 
   const deleteSession = async (session: SessionSummary) => {
     const label = sessionTitle(summaryOf(session), tr);
+    const owner = session.project_id || listed(session.session_id)?.project_id || workspaceId.current || undefined;
+    // Deleting works without this too, so a list that cannot be read does not stand in the way.
+    const schedules = owner ? await api.projectSchedules(owner).catch(() => []) : [];
+    const names = endingSchedules(schedules, session.session_id).join(tr("web.delete_session_schedules_join"));
     const ok = await confirmDialog({
-      title: tr("web.delete_session_title", { label }), message: tr("web.delete_session_help"),
+      title: tr("web.delete_session_title", { label }),
+      message: [tr("web.delete_session_help"), names && tr("web.delete_session_schedules", { names })].filter(Boolean).join(" "),
       confirmLabel: tr("web.delete_session"), danger: true,
     });
     if (!ok) return false;
-    const owner = session.project_id || listed(session.session_id)?.project_id || workspaceId.current || undefined;
     await api.deleteSession(session.session_id, owner);
     leaveIfShown(session.session_id);
     await refreshSessions();

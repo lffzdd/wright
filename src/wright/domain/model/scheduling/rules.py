@@ -16,6 +16,8 @@ PROJECT_SOURCE = "project"
 # Each of these is a turn in someone's conversation, with everything said before it.
 MIN_HERE_SECONDS = 5.0
 MAX_HERE_JOBS = 20
+# One that was forgotten would go on using the model for as long as the conversation exists.
+HERE_DAYS = 30
 
 
 def checked_action(action: str, trigger: TriggerSpec, session_id: str) -> JobAction:
@@ -32,6 +34,13 @@ def checked_action(action: str, trigger: TriggerSpec, session_id: str) -> JobAct
     if action == "new":
         return "new"
     raise ValueError("action must be notify, here or new")
+
+
+def ends_at(job: JobDefinition) -> float | None:
+    """When a repeating job in a conversation runs for the last time; None for one that has no such end."""
+    if job.action != "here" or job.trigger.type not in {"interval", "cron"}:
+        return None
+    return job.created_at + HERE_DAYS * 86_400
 
 
 def same_plan(job: JobDefinition, action: str, prompt: str, trigger: TriggerSpec) -> bool:

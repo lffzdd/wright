@@ -16,7 +16,7 @@ from ....domain.model.execution import (
     ExecutionKindMismatch,
     ExecutionNotFound,
 )
-from ....domain.model.scheduling import JobDefinition, JobRun, TriggerSpec
+from ....domain.model.scheduling import JobDefinition, JobRun, TriggerSpec, ends_at
 from ....domain.model.scheduling.cron import parse_cron
 from ....domain.model.tool_runtime import ToolRuntime
 
@@ -38,6 +38,8 @@ def schedule_view(record: JobDefinition, *, summary: bool = False) -> dict[str, 
     row["local_time_now"] = _with_weekday(time.time())
     if record.next_run_at is not None:
         row["next_run_local"] = _with_weekday(record.next_run_at)
+    if (end := ends_at(record)) is not None:
+        row["ends_local"] = local_time(end)
     if summary:
         row["prompt"] = record.prompt[:500]
         row.pop("trigger_state", None)

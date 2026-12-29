@@ -19,7 +19,7 @@ from wright.application.session_runtime.loops import (
     parse_loop_command,
     short_interval,
 )
-from wright.domain.model.scheduling import TriggerSpec
+from wright.domain.model.scheduling import TriggerSpec, ends_at
 from wright.domain.model.session import Session
 from wright.infrastructure.persistence.autonomy_store import AutonomyStore
 from wright.interfaces.i18n import present, set_locale
@@ -92,6 +92,32 @@ def test_it_goes_on_in_the_conversation_without_resetting_goal_or_plan(tmp_path,
     [run] = talk.store.list_runs(created.id).records
     assert (run.status, run.result) == ("completed", "the deploy is fine")
     assert talk.idle.is_set()
+
+
+def test_what_repeats_ends_after_thirty_days_and_the_agent_is_told(talk):
+    job = talk.store.create_job(name="CI", prompt="Look at CI", trigger=TriggerSpec("interval", every_seconds=600), action="here")
+    end = job.created_at + 30 * 86_400
+    [run_id] = talk.store.due_here(now=end - 700)
+    assert "last" not in talk.loops.runtime_event(talk.store.start_here(run_id))["loop"]
+    talk.store.finish_here(run_id, status="completed", now=end - 600)
+
+    [run_id] = talk.store.due_here(now=end + 5)
+    assert "30 days" in talk.loops.runtime_event(talk.store.start_here(run_id))["loop"]["last"]
+    talk.store.finish_here(run_id, status="completed", now=end + 6)
+
+    assert talk.store.get_job(job.id).status == "completed"
+    assert talk.store.due_here(now=end + 90 * 86_400) == []
+
+
+def test_only_what_repeats_in_a_conversation_ends_by_itself(talk):
+    daily = TriggerSpec("cron", cron="0 9 * * *")
+    later = time.time() + 40 * 86_400
+    reminder = talk.store.create_job(name="a", prompt="a", trigger=daily, action="notify")
+    alone = talk.store.create_job(name="b", prompt="b", trigger=daily, action="new")
+    once = talk.store.create_job(name="c", prompt="c", trigger=TriggerSpec("once", run_at=later), action="here")
+    assert [ends_at(job) for job in (reminder, alone, once)] == [None, None, None]
+    [run_id] = talk.store.due_here(now=later)
+    assert "last" not in talk.store.get_run(run_id).trigger_payload
 
 
 def test_a_busy_conversation_makes_up_for_what_it_missed_once(talk):

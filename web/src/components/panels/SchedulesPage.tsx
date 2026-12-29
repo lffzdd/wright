@@ -16,6 +16,8 @@ import { useT } from "../../i18n";
 type ScheduleRows = Array<Record<string, unknown>>;
 
 const REFRESH_MS = 5_000;
+/** An open conversation takes what is due within a second, or when its turn ends. */
+const LATE_MS = 60_000;
 
 function finishedLast(rows: ScheduleRows): ScheduleRows {
   const finished = (row: ScheduleRows[number]) => row.status === "completed";
@@ -125,6 +127,8 @@ export function SchedulesPage({ projectId, works, openSession, onChanged }: {
         const next = stamp(row.next_run_at);
         const doneBy = workOfSchedule(row);
         const work = doneBy === DEFAULT_WORK ? undefined : works?.find((item) => item.id === doneBy);
+        // While its conversation is closed nobody works on it, and the time stays in the past.
+        const waits = does === "here" && status === "active" && row.next_run_at != null && Number(row.next_run_at) * 1000 < Date.now() - LATE_MS;
         const toggleable = status === "active" || status === "paused";
         return <Row key={id} title={title}
           preview={does === "notify" || row.name === row.prompt ? undefined : preview(row.prompt)}
@@ -134,7 +138,8 @@ export function SchedulesPage({ projectId, works, openSession, onChanged }: {
             {does !== "new" && <span className="schedule-work">{does === "notify" ? <Bell size={13} /> : <ChatCircle size={13} />}
               {tr(`web.panel.does.${does}`)}</span>}
             {status && status !== "active" && <Tag tone={status === "paused" ? "warning" : "neutral"}>{tr(`web.panel.schedule_status.${status}`)}</Tag>}
-            {next && status === "active" && trigger?.type !== "once" && <span className="cap-row-time">{tr("web.panel.next_run", { time: shortTime(next) })}</span>}
+            {waits && <span className="cap-row-time">{tr("web.panel.waits_for_conversation")}</span>}
+            {next && !waits && status === "active" && trigger?.type !== "once" && <span className="cap-row-time">{tr("web.panel.next_run", { time: shortTime(next) })}</span>}
           </>}
           side={<Switch label={tr("web.panel.toggle_schedule", { name: title })} checked={status === "active"} disabled={!toggleable || busy} onChange={(on) => { act(id, on ? "resume" : "pause").catch(() => undefined); }} />}
           menu={[

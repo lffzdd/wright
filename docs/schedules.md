@@ -17,7 +17,7 @@ Say *“Remind me at 3 PM to push the code.”* Wright shows a notice at that ti
 
 ## Go on in the same conversation
 
-Say *“Look every 10 minutes whether that test is done.”* Wright then goes on in this conversation, with everything said in it, after a turn that is still going. While the conversation is closed nothing runs. What came due meanwhile is made up for once when you open it. `/loop 10m what to do` sets up the same thing by hand. Deleting the conversation ends it.
+Say *“Look every 10 minutes whether that test is done.”* Wright then goes on in this conversation, with everything said in it, after a turn that is still going. While the conversation is closed nothing runs. What came due meanwhile is made up for once when you open it. `/loop 10m what to do` sets up the same thing by hand. What repeats ends after 30 days: it runs one last time and says so. Deleting the conversation ends it too, and the console names what would stop before you confirm.
 
 You never have to name the kind. Wright picks it from what you say and tells you what it set up. The **Schedules** page lists all three kinds. Under **Edit** you can change the time, the text and what happens.
 
