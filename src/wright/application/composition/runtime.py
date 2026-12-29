@@ -48,6 +48,7 @@ from ...domain.model.settings import (
     WrightSettings,
 )
 from ...domain.model.tool_definition import Tool
+from ...domain.model.work import DEFAULT_WORK
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.policy import (
     PermissionRequest,
@@ -539,6 +540,7 @@ def _create_llm_clients(
         client.price_book = llm_client.price_book
         client.usage_ledger = usage_ledger()
         client.session_id = session_state.session_id
+        client.current_work = lambda: (session_state.work or {}).get("id") or DEFAULT_WORK
         client.monthly_budget = monthly_model_budget
         client.max_output_tokens = llm.output_limit
         client.idle_timeout = float(llm.idle_timeout)

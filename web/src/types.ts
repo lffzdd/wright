@@ -1235,10 +1235,31 @@ export type ModelUsageRow = {
   unknown: number;
 };
 
+/** Without a work: requests of older versions, and those that no conversation made. */
+export type WorkUsageRow = {
+  work: string;
+  requests: number;
+  tokens: number;
+  input_tokens: number;
+  cache_read_tokens: number;
+  output_tokens: number;
+};
+
+export type WorksRecent = {
+  /** This month's tokens by work, over all projects as on the usage page. */
+  tokens: Record<string, number>;
+  /** Every schedule that has run, with its last run. `at` is in seconds. */
+  schedules: Array<{
+    id: string; name: string; work: string;
+    run: { id: string; status: string; error: string; at: number; openable: boolean; refused: number };
+  }>;
+};
+
 export type ModelUsageView = {
   month: string;
   days: ModelUsageDay[];
   models?: ModelUsageRow[];
+  works?: WorkUsageRow[];
   recent_days?: Array<{ day: string; cost_usd: number; tokens: number; requests: number }>;
   totals?: {
     cost_usd: number;

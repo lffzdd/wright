@@ -11,6 +11,7 @@ import type { Draft } from "../composer/draft";
 import { draftEffort } from "../composer/effort";
 import type { ReasoningEffort, RuntimeSettingsView, Work } from "../../types";
 import { WorkFront, WorkStarters } from "../works/WorkFront";
+import { useWorkRecent, WorkRecent, type RecentSource } from "../works/WorkRecent";
 
 type ComposerProps = ComponentProps<typeof Composer>;
 
@@ -26,13 +27,15 @@ function ConnectModel({ onConnect }: { onConnect?: () => void }) {
 /** The new-session screen: starters, where the work runs, and the first prompt. Nothing is created until it is sent. */
 export function WelcomePane({
   draftKey, draft, updateDraft, projectName, railToggle, branchChip, git, workLabel, composer, view, effort, work,
-  onEditWork, picker,
+  onEditWork, picker, recent, onError,
 }: {
   /** Who will answer. */
   work: Work;
   onEditWork?: () => void;
   /** Stands in for the work until one was chosen for the first time. */
   picker?: ReactNode;
+  recent: RecentSource;
+  onError: (error: unknown) => void;
   draftKey: string;
   draft: Draft;
   updateDraft: ComposerProps["updateDraft"];
@@ -50,6 +53,8 @@ export function WelcomePane({
 }) {
   const tr = useT();
   const chosen = composer.currentModel;
+  const lately = useWorkRecent(work, composer.projectId ?? null, recent.sessions);
+  const used = !picker && lately.rows.length > 0;
   const isolated = draft.environment === "worktree";
   const setup = useWorktreeSetup(composer.projectId ?? null, isolated);
   // The complaint about a missing model is over once there is one.
@@ -73,9 +78,11 @@ export function WelcomePane({
         <div className="conversation-main">
           <div className="timeline welcome-pane empty">
             {picker || <WorkFront work={work} projectName={projectName} onEdit={onEditWork} />}
+            {used && <WorkRecent {...lately} projectId={composer.projectId ?? null} openSession={recent.openSession}
+              onEdit={onEditWork} onError={onError} />}
             {composer.modelOverview && !chosen && !composer.models?.length
               ? <ConnectModel onConnect={composer.onManageModels} />
-              : !picker && <WorkStarters work={work} onPick={applyStarter} />}
+              : !picker && <WorkStarters work={work} compact={used} onPick={applyStarter} />}
             <EnvironmentChoice sessionId={draftKey} draft={draft} updateDraft={updateDraft}
               git={git} workLabel={workLabel} setup={setup} />
           </div>

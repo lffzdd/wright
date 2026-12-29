@@ -25,4 +25,14 @@ def client_for_model(llm: ILLMProvider, model: str) -> ILLMProvider:
     return client
 
 
-__all__ = ["client_for_model"]
+def client_for_work(llm: ILLMProvider, work: str) -> ILLMProvider:
+    """A copy of ``llm`` whose requests, also those of its helpers, count as made for ``work``."""
+    client = copy(llm)
+    client.current_work = lambda: work
+    for name in ("fast_client", "plan_client", "compact_client", "fallback_client"):
+        if getattr(client, name, None) is not None:
+            setattr(client, name, client_for_work(getattr(client, name), work))
+    return client
+
+
+__all__ = ["client_for_model", "client_for_work"]

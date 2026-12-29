@@ -36,8 +36,17 @@ export function WorkBlocks({ work, most = Infinity }: { work: Work; most?: numbe
   </>;
 }
 
-export function WorkStarters({ work, onPick }: { work: Work; onPick: (prompt: string) => void }) {
+/** Ways to begin; only their names for a work that has something to go on with. */
+export function WorkStarters({ work, compact, onPick }: {
+  work: Work; compact?: boolean; onPick: (prompt: string) => void;
+}) {
   if (!work.starters.length) return null;
+  if (compact) {
+    return <div className="work-begin">{work.starters.map(({ title, prompt }, index) => (
+      <button type="button" key={`${title}-${index}`} className="button" title={prompt} onClick={() => onPick(prompt)}>
+        {title}</button>
+    ))}</div>;
+  }
   return <div className="welcome-starters sugs">
     {work.starters.map(({ title, prompt }, index) => {
       const StarterIcon = STARTER_ICONS[index % STARTER_ICONS.length];

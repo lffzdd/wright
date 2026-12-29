@@ -10,12 +10,14 @@ const work: Work = {
   builtin: true, changed: false,
 };
 
+const nothing = { recent: { sessions: [], openSession: async () => undefined }, onError: () => undefined };
+
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("WelcomePane", () => {
   it("lets the model be picked before the session exists", () => {
     const onModel = vi.fn();
-    render(<WelcomePane work={work} draftKey="draft:p" draft={emptyDraft()} updateDraft={() => undefined} projectName="p"
+    render(<WelcomePane work={work} {...nothing} draftKey="draft:p" draft={emptyDraft()} updateDraft={() => undefined} projectName="p"
       railToggle={null} branchChip={null} git={false} workLabel="/p"
       composer={{ projectId: null, models: ["model-a", "model-b"], currentModel: "model-a", onModel,
         interactionMode: "agent", permissionMode: "default", onPolicy: async () => undefined,
@@ -26,7 +28,7 @@ describe("WelcomePane", () => {
   });
 
   const overview = { providers: [], models: [], config: { path: "", error: "" }, templates: [] } as unknown as ModelOverview;
-  const pane = (updateDraft: () => void, onManageModels: () => void, currentModel = "") => <WelcomePane work={work}
+  const pane = (updateDraft: () => void, onManageModels: () => void, currentModel = "") => <WelcomePane work={work} {...nothing}
     draftKey="draft:p" draft={{ ...emptyDraft(), phase: "rejected", reason: "No model" }} updateDraft={updateDraft}
     projectName="p" railToggle={null} branchChip={null} git={false} workLabel="/p"
     composer={{ projectId: null, models: [], currentModel, onModel: vi.fn(), modelOverview: overview, onManageModels,

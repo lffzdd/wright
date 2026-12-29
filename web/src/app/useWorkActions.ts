@@ -3,6 +3,7 @@ import { api } from "../api";
 import { confirmDialog } from "../components/ui/dialogs";
 import { SharedWorkView } from "../components/works/SharedWorkView";
 import { WorkPicker } from "../components/works/WorkPicker";
+import type { RecentSource } from "../components/works/WorkRecent";
 import { useT } from "../i18n";
 import { onPhone } from "../transport";
 import type { DraftPolicy } from "./useDrafts";
@@ -10,9 +11,10 @@ import type { Works } from "./useWorks";
 
 /** Who an empty conversation shows; at the very first one, all there are to choose from. */
 const frontOf = (works: Works, onStart: (id: string) => void, onNew?: () => void, onEditWork?: () => void) => (
-  (begun: boolean) => ({
-    work: works.current, onEditWork,
-    picker: works.first && !begun ? createElement(WorkPicker, { works: works.works, onStart, onNew }) : undefined,
+  (recent: RecentSource, onError: (error: unknown) => void) => ({
+    work: works.current, onEditWork, recent, onError,
+    picker: works.first && !recent.sessions.length
+      ? createElement(WorkPicker, { works: works.works, onStart, onNew }) : undefined,
   }));
 
 /** What the works in the sidebar and on the front page do. */

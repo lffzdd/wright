@@ -240,7 +240,7 @@ export default function App() {
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
     draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName} view={settingsView}
     railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
-    effort={drafts.draftPolicy.effort ?? works.effort} {...workActions.front(sessions.length > 0)}
+    effort={drafts.draftPolicy.effort ?? works.effort} {...workActions.front({ sessions, openSession }, fail)}
     workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
     composer={{
       ...draftComposer(drafts, projectKey() || null, defaultModel, settingsView, openSettings, fail,

@@ -129,6 +129,8 @@ class LLMClient(ILLMProvider):
         self.price_book: PriceBook | None = None
         self.usage_ledger: UsageLedger | None = None
         self.session_id: str | None = None
+        # Which work the requests are made for, for the usage ledger.
+        self.current_work: Callable[[], str] = str
         self.monthly_budget: Callable[[], int] = lambda: 0
         self.max_output_tokens = 0
         self.reasoning_effort = "default"
@@ -313,6 +315,7 @@ class LLMClient(ILLMProvider):
         identity = ledger.begin(
             budget, bound if budget else None, session_id=self.session_id,
             model=model, provider=self._route.provider if self._route else None, billing=self._billing(),
+            work=self.current_work(),
         )
         cost = None
         tokens = 0

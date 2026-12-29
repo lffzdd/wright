@@ -38,6 +38,12 @@ While you try an agent on the workbench, point at the end of an answer and choos
 - They use as many tokens as asking in earnest. The button says about how many.
 - They stay on this computer and are not part of an exported agent.
 
+## See how it is doing
+
+Once a work has done something in a project, its front page lists the last few things: conversations and scheduled runs. What waits for you comes first, then scheduled runs that failed, with the reason. A run that ended but was not allowed to do something says so. Click a row to open it and go on from there; the workbench is one click away on the same page.
+
+The number at the top right is what the work used this month in all projects. **Settings > Usage** shows the same number for every work under **By agent**. What a work asks of other works and subagents counts as its own.
+
 ## Use several at once
 
 A work that cannot touch your files starts at any time. It does not wait for other conversations in the same directory, and they do not wait for it. That is every work without the blocks **Change files**, **Run commands**, **Push and review** and **Subagents**, such as the ready-made one that answers questions. With **MCP** it depends on the servers: remote ones make no difference, while one that runs on this computer may change files, so the work still waits.

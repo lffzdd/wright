@@ -46,6 +46,17 @@ def list_runs(open_store: OpenStore, project_root: Path, schedule_id: str) -> li
         return [record.to_dict() for record in service.list_runs(schedule_id).records]
 
 
+def latest_runs(open_store: OpenStore, project_root: Path) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Every schedule that has run, with its newest run."""
+    found = []
+    jobs = list_project_schedules(open_store, project_root)
+    with _service(open_store, project_root) as service:
+        for job in jobs:
+            for run in service.list_runs(job["id"], limit=1).records:
+                found.append((job, run.to_dict()))
+    return found
+
+
 def create_schedule(
     open_store: OpenStore, project_root: Path, *, name: str, prompt: str, trigger: dict[str, Any],
     recovery_policy: str | None = None, max_retries: int | None = None, retry_delay_seconds: float | None = None,
@@ -123,6 +134,7 @@ __all__ = [
     "PROJECT_SOURCE",
     "ScheduleApiError",
     "create_schedule",
+    "latest_runs",
     "list_project_schedules",
     "list_runs",
     "project_action",

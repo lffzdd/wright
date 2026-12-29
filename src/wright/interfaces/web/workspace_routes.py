@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from ...application.composition.memory_assembly import assemble_memory_service
 from ...application.composition.settings import open_in_editor, skill_switches
 from ...application.composition.stores import open_autonomy_store, skill_store
+from ...application.composition.work_recent import recent_of_works
 from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session_runtime.errors import SessionServiceError
 from ...application.workspace.catalog import WorkspaceCatalogError
@@ -427,6 +428,15 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         except ScheduleApiError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return [{**run, "openable": manager.can_open_run(registered_id, str(run["id"]))} for run in runs]
+
+    @router.get("/workspaces/{registered_id}/works/recent")
+    def works_recent(registered_id: str, request: Request) -> dict[str, Any]:
+        """What the works did lately, besides the conversations that are listed anyway."""
+        require(request)
+        try:
+            return recent_of_works(resolve_project_root(manager, registered_id))
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.post("/workspaces/{registered_id}/runs/{run_id}/open")
     def open_scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:

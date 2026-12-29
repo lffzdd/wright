@@ -33,10 +33,10 @@ class _Replies(ScriptLLM):
 def runs(tmp_path):
     workspace, store, session, scheduler, events, background, services = _runtime(tmp_path)
 
-    def run(llm):
+    def run(llm, tools=()):
         launch = launch_job_run(
             run_id=_claim_run(store), execution=store, root_session=session, scheduler=scheduler, llm=llm,
-            base_tools=[], permission_service=memory_permissions(PermissionSettings(), workspace),
+            base_tools=list(tools), permission_service=memory_permissions(PermissionSettings(), workspace),
             background_runtime=background, services=services,
         )
         events.get(timeout=5)

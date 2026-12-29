@@ -27,7 +27,7 @@ from ...domain.model.llm.model_errors import resolve_transport
 from ...domain.model.scheduling import JobRun
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
-from ...domain.model.work import WorkError
+from ...domain.model.work import DEFAULT_WORK, WorkError
 from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ...infrastructure.tools.mcp_client import McpManager
 from ..agent import (
@@ -48,7 +48,7 @@ from ..execution.identity import bind_identity
 from ..execution.roles import tools_for_role
 from ..execution.services import RuntimeServices
 from ..memory.egress import LazyEgressGuard
-from ..models.selection import client_for_model
+from ..models.selection import client_for_model, client_for_work
 from ..scheduling.scheduler import JobScheduler
 from ..session_runtime.live_resources import RuntimeResources
 from ..session_runtime.publisher import open_session_events
@@ -335,6 +335,7 @@ def launch_job_run(
         scheduler.finish_run(run_id, status="failed", error=f"model unavailable: {exc}")
         release_directory()
         return None
+    run_llm = client_for_work(run_llm, work_id or DEFAULT_WORK)
     if work is not None and work.effort:
         run_llm.reasoning_effort = work.effort
     configured_transport = run.run_config.get("transport")
@@ -552,9 +553,8 @@ def launch_job_run(
                 )
             elif final_answer is None:
                 task_status = "failed"
-                error = (
-                    "autonomous Agent ended with session status="
-                    f"{child_session.current_run_status()}"
+                error = child_agent.last_error or (
+                    f"autonomous Agent ended with session status={child_session.current_run_status()}"
                 )
                 failure = child_session.run_failure()
             else:

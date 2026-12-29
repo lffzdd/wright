@@ -1,4 +1,4 @@
-import type { SharedWork, Work, WorkChecks, WorkDraft, WorkPatch } from "../types";
+import type { SharedWork, Work, WorkChecks, WorkDraft, WorkPatch, WorksRecent } from "../types";
 import { json } from "./request";
 
 /** The test questions of a work, or one thing to do with them. Each answers with how they are then. */
@@ -9,6 +9,8 @@ const checks = (work: string, projectId: string | null, action = "", init?: Requ
 /** The agents someone put together from blocks, as part of `api`. */
 export const worksApi = {
   works: () => json<{ works: Work[] }>("/api/v1/works"),
+  /** What each did last in a project, besides its conversations, and its tokens of this month. */
+  worksRecent: (projectId: string) => json<WorksRecent>(`/api/v1/workspaces/${encodeURIComponent(projectId)}/works/recent`),
   newWork: (values: WorkPatch) => json<Work>("/api/v1/works", { method: "POST", body: JSON.stringify(values) }),
   /** Only the fields given change. */
   saveWork: (id: string, values: WorkPatch) => json<Work>(
