@@ -18,6 +18,7 @@ from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord
 from ...domain.model.session.quotes import for_model
 from ...utils import estimate_message_tokens, estimate_tools_tokens
 from .reminders import PlacedReminder
+from .tool_changes import ToolChange
 
 
 def _is_persisted_memory_recall(message: dict[str, Any]) -> bool:
@@ -126,6 +127,9 @@ class ContextView:
         return (*groups[-2:], len(self.entries))
 
 
+# The source of an entry that changes the tools partway.
+TOOL_CHANGE_SOURCE = "tools"
+
 # Room kept for the reply: an eighth of the window, but no more than a long
 # reply needs. Without the cap a 1M window would hold back 125K tokens.
 MAX_OUTPUT_RESERVE = 32_000
@@ -228,6 +232,10 @@ def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = Fal
         }
     replacement = json.dumps(body, ensure_ascii=False)
     return replacement if len(replacement) < len(content) else None
+
+
+def _change_entry(change: ToolChange) -> ContextEntry:
+    return ContextEntry(None, deepcopy(change.message), TOOL_CHANGE_SOURCE)
 
 
 def _reminder_entry(note: PlacedReminder) -> ContextEntry:
@@ -415,6 +423,7 @@ class ContextBuilder:
         *,
         tools: Sequence[dict[str, Any]],
         reminders: Sequence[PlacedReminder] = (),
+        tool_changes: Sequence[ToolChange] = (),
         optional_reminders: Collection[str] = (),
         system_prompt: str | None = None,
         context_limit: int | None = None,
@@ -425,6 +434,7 @@ class ContextBuilder:
             records,
             tools=tools,
             reminders=reminders,
+            tool_changes=tool_changes,
             system_prompt=system_prompt,
             context_limit=context_limit,
             output_reserve_tokens=output_reserve_tokens,
@@ -437,6 +447,7 @@ class ContextBuilder:
                 records,
                 tools=tools,
                 reminders=[note for note in reminders if note.text not in optional_reminders],
+                tool_changes=tool_changes,
                 system_prompt=system_prompt,
                 context_limit=context_limit,
                 output_reserve_tokens=output_reserve_tokens,
@@ -451,6 +462,7 @@ class ContextBuilder:
         *,
         tools: Sequence[dict[str, Any]],
         reminders: Sequence[PlacedReminder],
+        tool_changes: Sequence[ToolChange],
         system_prompt: str | None,
         context_limit: int | None,
         output_reserve_tokens: int | None,
@@ -462,6 +474,7 @@ class ContextBuilder:
             if not _is_persisted_memory_recall(record.message) and not _is_persisted_skill_catalog(record.message):
                 history.append(ContextEntry(record.id, deepcopy(for_model(record.message)), record.source))
             history.extend(_reminder_entry(note) for note in reminders if note.after == record.id)
+            history.extend(_change_entry(change) for change in tool_changes if change.after == record.id)
         history.extend(_reminder_entry(note) for note in reminders if not note.after)
         # Apply the current system context before budgeting and compaction.
         # Only this request's copies change; durable records retain history.

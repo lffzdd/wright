@@ -50,6 +50,7 @@ from .parse import reply_was_cut, unwrap_calls
 from .prompt import AgentPromptManager
 from .reminders import PlacedReminder, place_reminders
 from .reply_draft import ReplyDraft
+from .tool_changes import ConversationTools, follow_tools
 
 logger = get_logger(__name__)
 
@@ -101,6 +102,8 @@ class ModelTurnRunner:
         self.last_request: LastRequest | None = None
         # Where the last request had its reminders; the next one keeps them there.
         self._placed: tuple[PlacedReminder, ...] = ()
+        # The tools and instructions the conversation began with, and what changed since.
+        self._tools: ConversationTools | None = None
         self._partial_content: list[str] = []
         self._partial_reasoning: list[str] = []
         self.request_log = request_log
@@ -478,12 +481,13 @@ class ModelTurnRunner:
         schemas, _ = encode_tools(self._prompt_manager.visible_schema_tools())
         # A copy: the detail view may be asked for while a turn appends records.
         records = list(self.session_state.message_records)
-        system_prompt = self._system_prompt(records)
+        followed = self._follow_tools(records, schemas)
         return ContextBuilder(self.compactor.detached()).build(
             records,
-            tools=schemas,
+            tools=followed.tools,
+            tool_changes=followed.changes,
             reminders=self._place_reminders(records, self._prompt_manager.ephemeral_reminders()),
-            system_prompt=system_prompt,
+            system_prompt=self._with_memory(followed.prompt),
             context_limit=self.context_limit,
             output_reserve_tokens=self._output_reserve(),
         )
@@ -491,22 +495,31 @@ class ModelTurnRunner:
     def _output_reserve(self) -> int:
         return default_output_reserve(self.context_limit, getattr(self.llm, "output_limit", None))
 
-    def _system_prompt(self, records) -> str | None:
-        """This request's system prompt; None keeps the stored one unchanged.
+    def _follow_tools(self, records: Sequence[MessageRecord], schemas: list[dict]) -> ConversationTools:
+        """What this request says at its start and later about the tools the agent has now."""
+        return follow_tools(
+            self._tools, since_last_summary(records), schemas, self._instructions(records),
+            model=str(getattr(self.llm, "model", "")), midway=bool(getattr(self.llm, "takes_tool_changes", False)),
+        )
+
+    def _instructions(self, records: Sequence[MessageRecord]) -> str | None:
+        """The system prompt without resident memory; None keeps the stored one unchanged.
 
         It is rendered from the current tools, so a resumed session is not
-        told about tools it no longer has. Resident memory goes last.
+        told about tools it no longer has.
         """
         if self._render_system_prompt is not None:
-            base_prompt = self._render_system_prompt()
-        elif self.memory is not None:
-            base_prompt = next(
-                (record.message["content"] for record in records if record.message.get("role") == "system"),
-                "",
-            )
-        else:
-            return None
+            return self._render_system_prompt()
         if self.memory is None:
+            return None
+        return next(
+            (record.message["content"] for record in records if record.message.get("role") == "system"),
+            "",
+        )
+
+    def _with_memory(self, base_prompt: str | None) -> str | None:
+        """The system prompt with resident memory, which goes last."""
+        if base_prompt is None or self.memory is None:
             return base_prompt
         if not callable(getattr(self.memory, "resident_block", None)):
             # A memory without its own block decides on its own.
@@ -548,15 +561,16 @@ class ModelTurnRunner:
             if text:
                 reminders = [*reminders, {"role": "user", "content": text}]
         # Recall applies a user-requested topic change before the resident block is projected.
-        system_prompt = self._system_prompt(self.session_state.message_records)
         records = self.session_state.message_records
+        self._tools = self._follow_tools(records, self.tool_schemas)
         self._placed = self._place_reminders(records, reminders, optional)
         view = self.context_builder.build(
             records,
-            tools=self.tool_schemas,
+            tools=self._tools.tools,
+            tool_changes=self._tools.changes,
             reminders=self._placed,
             optional_reminders=optional,
-            system_prompt=system_prompt,
+            system_prompt=self._with_memory(self._tools.prompt),
             context_limit=self.context_limit,
             conversation_key=self.session_state.session_id,
             output_reserve_tokens=self._output_reserve(),
@@ -649,7 +663,7 @@ class ModelTurnRunner:
             request = self._request_of(view, wire_messages)
             # Another client may answer in the end, or the pictures may be left out.
             request.metadata["on_sent"] = self._note_sent
-            stream = self.llm(request, tools=self.tool_schemas)
+            stream = self.llm(request, tools=list(request.tools))
             for event in stream:
                 # A complete response that already arrived is kept: the normal
                 # cancellation path records it and closes its tool calls.

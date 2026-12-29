@@ -30,6 +30,8 @@ anthropic = lazy_module("anthropic")
 # Lets a request that replays thinking blocks after a client-side edit (the
 # context compactor folding old tool results) drop those blocks instead of
 # failing with a 400.
+# Lets a message in the conversation define tools or take them away.
+INLINE_TOOLS_BETA = "inline-tools-2026-09-15"
 THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 STREAM_MAX_TOKENS = 64_000
 ONCE_MAX_TOKENS = 16_000
@@ -96,6 +98,8 @@ class AnthropicMessagesClient:
             if checks_thinking_binding(model):
                 params["thinking"]["block_binding"] = {"prefix_mismatch_behavior": "drop_block"}
                 params["betas"] = [THINKING_BINDING_BETA]
+        if any(turn["role"] == "system" for turn in wire):
+            params["betas"] = [*params.get("betas", []), INLINE_TOOLS_BETA]
         schema = _json_schema(response_format)
         if schema is not None:
             params["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
@@ -144,4 +148,4 @@ def _dump(value: Any) -> Any:
     return value
 
 
-__all__ = ["AnthropicMessagesClient", "sdk_base_url"]
+__all__ = ["INLINE_TOOLS_BETA", "AnthropicMessagesClient", "sdk_base_url"]

@@ -14,6 +14,7 @@ from typing import Any
 from ...domain.model.llm.anthropic_adapter import MessagesAdapter
 from ...domain.model.llm.images import without_images
 from ...domain.model.llm.model_adapters import ChatAdapter, ResponsesAdapter
+from ...domain.model.llm.tool_changes import with_tools_upfront
 from ...utils.token_counter import tool_image_references
 
 
@@ -43,6 +44,7 @@ class SentRequest:
         self.transport = str(described.get("transport") or "")
         self.params = dict(described.get("params") or {})
         self.images = described.get("images") is not False
+        self.tools_midway = described.get("tools_midway") is True
         points = described.get("cache_breakpoints")
         self.cache_breakpoints = tuple(points) if points is not None else None
         kind = _ADAPTERS.get(self.transport)
@@ -52,6 +54,8 @@ class SentRequest:
         """The whole request as JSON."""
         if not self.images:
             messages = without_images(messages)
+        if self.transport and not self.tools_midway:
+            messages, tools = with_tools_upfront(messages, tools)
         encoded = self.tools(tools)
         listed = {"tools": encoded} if encoded else {}
         if self.transport == "messages":
@@ -119,6 +123,14 @@ class SentRequest:
                 return f"role: user · type: tool_result · tool_use_id: {call}"
             return f"role: {role} · type: text"
         return ""
+
+    def added_tool_frame(self) -> str:
+        """The fields around tools that joined partway."""
+        if not self.tools_midway:
+            return ""
+        return {
+            "responses": "type: additional_tools · role: developer", "messages": "role: system · type: tool_addition",
+        }.get(self.transport, "")
 
     def picture_frame(self) -> str:
         """The fields around the pictures of a user message, which follow its text."""

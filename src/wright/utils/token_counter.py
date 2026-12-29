@@ -60,6 +60,8 @@ def estimate_message_tokens(message: dict) -> int:
             for part in parts
         )
     count += 1024 * len(tool_image_references(message))
+    if message.get("tools_added"):
+        count += estimate_tools_tokens(message["tools_added"])
     return count
 
 

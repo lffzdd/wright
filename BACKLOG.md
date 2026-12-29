@@ -21,7 +21,7 @@
 - 什么时候做：复查澄清行为时，结合最终回答、工具记录和临时目录状态判断失败原因。
 
 ### 原生 Anthropic Messages 传输没在 Anthropic 自家 API 上测过
-- 现状：在 SiliconFlow 的 Anthropic 兼容端点上，DeepSeek-V4-Flash、GLM-5.3、Kimi-K2.6、Qwen3.6-35B-A3B 都通过了全部场景（含多步工具调用和 thinking 回放）；缓存读取占比 84–93%（Qwen 为 0%，它在 chat 协议下也只有 14%，是服务商侧的差异）。Anthropic 自家 API 特有的部分没验证：`thinking-binding-controls` beta 头、adaptive thinking、折叠后丢弃 thinking 块
+- 现状：在 SiliconFlow 的 Anthropic 兼容端点上，DeepSeek-V4-Flash、GLM-5.3、Kimi-K2.6、Qwen3.6-35B-A3B 都通过了全部场景（含多步工具调用和 thinking 回放）；缓存读取占比 84–93%（Qwen 为 0%，它在 chat 协议下也只有 14%，是服务商侧的差异）。Anthropic 自家 API 特有的部分没验证：`thinking-binding-controls` beta 头、adaptive thinking、折叠后丢弃 thinking 块、工具中途增减（`inline-tools` beta）
 - 为什么没做：没有 Anthropic API Key，用户不打算为此开通
 - 什么时候做：有 Anthropic Key 时，用 `scripts/live_models.py` 加一个 anthropic 服务商跑一遍，并造一次折叠看请求是否被接受
 - 相关：`src/wright/infrastructure/llm/anthropic_client.py`、`src/wright/domain/model/llm/anthropic_adapter.py`
@@ -201,6 +201,12 @@
 **为什么没做**：放进列表也用不了。装了 Figma 桌面版的人可以手动添加它在本机开的地址。
 
 **什么时候做**：Wright 进了 Figma 的客户端名单，或 Figma 取消这个限制。加到 `web/src/components/panels/settings/knownMcp.ts`。
+
+### 重启后，中途加的工具会挪到请求开头
+- 现状：工具中途增减的位置只存在内存里。重启 Wright 再续聊时，全部工具放回开头，这一次请求可能用不上之前的缓存
+- 为什么没做：重启后通常已隔了一段时间，缓存多半已过期；存下来要处理回退、分叉和压缩
+- 什么时候做：测过空闲 10、30、60 分钟后的缓存，发现重启后仍经常能命中时
+- 相关：`src/wright/application/agent/tool_changes.py`
 
 ### 正在运行的子 Agent 不会换上新的 MCP 工具
 - 现状：主 Agent 在两次模型请求之间换上新的工具列表，新派出的子 Agent 也用新列表；已在运行的子 Agent 保持启动时的列表，调用已撤下的工具会收到失败结果

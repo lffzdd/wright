@@ -180,6 +180,10 @@ class ResponsesAdapter:
                 if isinstance(content, str) and content:
                     items.append({"role": "assistant", "content": content})
                 continue
+            if raw.get("tools_added"):
+                items.append({
+                    "type": "additional_tools", "role": "developer", "tools": self.encode_tools(raw["tools_added"]),
+                })
             content_parts: list[dict[str, Any]] = []
             parts = raw.get("parts")
             if isinstance(parts, list):

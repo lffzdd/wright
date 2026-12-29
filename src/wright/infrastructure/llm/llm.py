@@ -24,6 +24,9 @@ from ...domain.gateway.credentials import API_KEY, NO_CREDENTIAL
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.model.llm import ModelRequest
 from ...domain.model.llm.anthropic_adapter import MessagesAdapter
+from ...domain.model.llm.anthropic_adapter import (
+    takes_tool_changes as claude_takes_changes,
+)
 from ...domain.model.llm.catalog import (
     ModelCatalog,
     ModelRoute,
@@ -54,12 +57,19 @@ from ...domain.model.llm.model_errors import (
 from ...domain.model.llm.model_names import effort_levels_by_name, nearest_effort
 from ...domain.model.llm.pricing import PriceBook
 from ...domain.model.llm.provider_usage import usage_from_provider
+from ...domain.model.llm.tool_changes import (
+    gpt_takes_changes,
+    is_tool_change,
+    refuses_changes,
+    with_tools_upfront,
+)
 from ...domain.model.tool import ArtifactRef
 from ..storage.artifacts import ArtifactStore
 from ..storage.attachments import AttachmentError, AttachmentStore
 from ..storage.images import data_url
 from .anthropic_client import (
     CONNECT_TIMEOUT,
+    INLINE_TOOLS_BETA,
     STREAM_MAX_TOKENS,
     AnthropicMessagesClient,
 )
@@ -151,6 +161,8 @@ class LLMClient(ILLMProvider):
         self.messages_adapter = MessagesAdapter(self._attachment_data_url, self._artifact_data_url)
         # Created on first use for the current endpoint (see _messages_client).
         self._anthropic: AnthropicMessagesClient | None = None
+        # Endpoint and model of requests that were refused because tools joined partway.
+        self._tools_first: set[tuple[str, str]] = set()
         # Tests inject an httpx2 client with a mock transport here.
         self.anthropic_http_client: Any = None
 
@@ -299,10 +311,12 @@ class LLMClient(ILLMProvider):
         """How ``request`` would go out: everything about it except its messages and tools."""
         client, selected = self._answering(request)
         model = client._api_name(selected.model or client.model)
+        transport = selected.transport or client.transport_name
         budget = client.monthly_budget() if client.usage_ledger else 0
         return client._described(
-            selected.response_format, model, selected.transport or client.transport_name, selected.cache_breakpoints,
+            selected.response_format, model, transport, selected.cache_breakpoints,
             str(selected.metadata.get("cache_key") or ""), client._output_limit(budget), images=client._sees_images(model),
+            midway=any(map(is_tool_change, selected.messages)) and client._takes_tool_changes(model, transport),
         )
 
     def _output_limit(self, budget: int) -> int:
@@ -398,29 +412,55 @@ class LLMClient(ILLMProvider):
             raise ValueError(
                 "Responses continuation state cannot be sent through Chat transport"
             )
-        pictures = has_images(messages)
         seen = self._sees_images(model)
+        pictures = has_images(messages)
         if pictures and not seen:
             messages, pictures = without_images(messages), False
+        midway = any(is_tool_change(message) for message in messages)
 
-        def send(messages: list[dict[str, Any]], images: bool = True) -> Iterator[LLMEvent]:
+        def upfront() -> None:
+            nonlocal messages, tools, cache_breakpoints, midway
+            messages, tools = with_tools_upfront(messages, tools or [])
+            # They were counted with the messages that are gone now.
+            cache_breakpoints, midway = None, False
+
+        if midway and not self._takes_tool_changes(model, transport):
+            upfront()
+        while True:
             if on_sent is not None:
                 on_sent(self._described(
-                    response_format, model, transport, cache_breakpoints, cache_key, output_limit, images=images,
+                    response_format, model, transport, cache_breakpoints, cache_key, output_limit,
+                    images=seen, midway=midway,
                 ))
-            return self._send(
-                messages, tools, response_format, model, transport, cache_breakpoints, cache_key,
-                budgeted=budgeted, output_limit=output_limit,
-            )
+            try:
+                yield from self._send(
+                    messages, tools, response_format, model, transport, cache_breakpoints, cache_key,
+                    budgeted=budgeted, output_limit=output_limit,
+                )
+                return
+            except Exception as exc:
+                # Refused before any answer, so nothing was shown yet.
+                if midway and refuses_changes(exc):
+                    self._tools_first.add((self.base_url, model))
+                    upfront()
+                elif pictures and takes_no_images(exc):
+                    self._text_only.add((self.base_url, model))
+                    messages, pictures, seen = without_images(messages), False, False
+                else:
+                    raise
 
-        try:
-            yield from send(messages, seen)
-        except Exception as exc:
-            # Refused before any answer, so nothing was shown yet.
-            if not pictures or not takes_no_images(exc):
-                raise
-            self._text_only.add((self.base_url, model))
-            yield from send(without_images(messages), False)
+    @property
+    def takes_tool_changes(self) -> bool:
+        """Whether tools can join a conversation partway, in the provider's own form for it."""
+        return self._takes_tool_changes(self.api_model, self.transport_name)
+
+    def _takes_tool_changes(self, model: str, transport: str) -> bool:
+        if (self.base_url, model) in self._tools_first:
+            return False
+        if transport == "responses":
+            return self._openai_host() and gpt_takes_changes(model)
+        host = urlparse(self.base_url or "").hostname
+        return transport == "messages" and host == "api.anthropic.com" and claude_takes_changes(model)
 
     def _sees_images(self, model: str) -> bool:
         """False only when the model's metadata or an earlier refusal says so."""
@@ -491,20 +531,22 @@ class LLMClient(ILLMProvider):
 
     def _described(
         self, response_format: dict | None, model: str, transport: str, cache_breakpoints: tuple[int, ...] | None,
-        cache_key: str, output_limit: int, *, images: bool,
+        cache_key: str, output_limit: int, *, images: bool, midway: bool = False,
     ) -> dict[str, Any]:
         if transport == "messages":
             params = self._messages_params(
                 [], None, response_format or self.response_format, model, cache_breakpoints,
                 output_limit=output_limit, effort=self._effort(model, transport),
             )
+            if midway:
+                params["betas"] = [*params.get("betas", []), INLINE_TOOLS_BETA]
         else:
             options = self._options(None, response_format, model, transport, cache_key, output_limit)
             params = (self._responses_params if transport == "responses" else self._chat_params)(options, model)
         # Headers are not part of what the model gets.
         left_out = {"messages", "system", "tools", "extra_headers"}
         return {
-            "transport": transport, "images": images, "cache_breakpoints": cache_breakpoints,
+            "transport": transport, "images": images, "tools_midway": midway, "cache_breakpoints": cache_breakpoints,
             "params": {
                 key: value for key, value in params.items() if key not in left_out and value is not openai.omit
             },

@@ -103,10 +103,10 @@
    包一个 `tools` 里已有的工具，含义都很明确，检查也完全相同。名称未知、指向 `call_tool`
    自身或 `expose_to_model=False` 的工具时，只让这一个调用失败。
 
-为什么这样做：`tools` 参数排在服务商前缀缓存的最前面，任何改动都让整段缓存失效。
+为什么这样做：`tools` 参数排在服务商前缀缓存的最前面，改动它可能让整段缓存失效。
 占位 schema 在整个会话里固定不变，发现新工具只往 transcript 末尾追加内容，不改 `tools`，
 也不需要"已激活集合"、上限和淘汰。模型用原生方式调用真实名称，比间接的 `call_tool`
-更稳；`call_tool` 只兜底超出上限的部分。这一方案不依赖任何服务商的 beta 能力。
+更稳；`call_tool` 只兜底超出上限的部分。占位和查找不依赖任何服务商的 beta 能力。
 参数校验本来就由 Wright 在执行前用 jsonschema 完成（请求里发的是 `strict: false`），
 所以占位 schema 不会让校验变弱。
 
@@ -134,7 +134,33 @@ Plan 模式下，计划里留着没做的步骤就可以结束回合，完成检
 
 代价是模型仍能看到被禁止工具的名字，偶尔会去试一次；安全性不受影响。关掉 server
 也不再省掉它的占位 token（MCP 页的 token 数照实计入）。于是 `tools` 在整个会话里
-保持逐字节不变，唯一的例外是 MCP server 的工具真的变了。
+保持逐字节不变，例外是换了积木，或 MCP server 的工具真的变了，见下一节。
+
+## 工具中途增减
+
+服务商按请求开头匹配缓存，开头就是工具列表和 system prompt。所以这两样保持会话开始时的样子，
+后来的变化写成一条消息，接在当时最新的消息之后，以后每次请求都留在原位。
+`application/agent/tool_changes.py` 的 `follow_tools` 比较上一次和现在，决定写什么：
+
+- 新增或定义变了的工具带上完整定义（延迟工具仍是占位）；拿掉的工具只说明不能再用，
+  模型仍去调用时由分发层拒绝。
+- 随工具出现的说明段落、新出现的带标题的节（如 Skills）也放在这条消息里。原来就有的节变了或
+  没了，在开头就地更新：旧的项目指令不能留在请求里。常驻记忆块照旧在开头。
+- `suggest_blocks` 只是少列几块时不重发。
+- 还没有回复、刚压缩过、换了模型，或服务商不支持时，全部重新放到开头。变化只存在内存里，
+  重启后也从头开始。回退时，跟着被撤消息的变化一起撤掉，再按现状重算。
+
+内部消息是带 `tools_added`、`tools_removed` 的 system 消息（`domain/model/llm/tool_changes.py`），
+不写入 transcript，由各传输层编码成服务商自己的格式：
+
+| 传输 | 条件 | 发出的格式 |
+|---|---|---|
+| `responses` | OpenAI，GPT-5.4 及以上 | `additional_tools` 输入项，后面跟一条 developer 消息 |
+| `messages` | `api.anthropic.com`，Opus 4.8 和 5 及以上 | `role: system` 消息里的 `tool_addition`、`tool_removal`，beta `inline-tools-2026-09-15` |
+| 其他 | | `with_tools_upfront` 并进开头的 `tools` 和 system prompt |
+
+Claude 要求这条消息在用户回合之后、下一次回复之前，编码时会挪到这个位置。服务商以 400 拒绝时，
+记住这个地址和模型，改成放在开头重发；用户看不到这次失败。
 
 ## MCP server 的工具可以中途变化
 
@@ -142,7 +168,7 @@ Plan 模式下，计划里留着没做的步骤就可以结束回合，完成检
 `tools/list_changed` 时，`composition/mcp_tools.py` 的 `SessionMcpTools` 在两次模型请求
 之间换上新列表，从不在一次请求或一批工具调用中间换：
 
-- 只有名称、描述或 schema 真的变了才换，所以断线重连不影响缓存；换一次就损失一次缓存。
+- 只有名称、描述或 schema 真的变了才换，所以断线重连不影响请求；真的变了见[工具中途增减](#工具中途增减)。
 - MCP 工具放回原来的位置，设置里关掉的工具仍然去掉，子 Agent 从同一份列表开始。
   已在运行的子 Agent 不会中途换。
 - 有 server 连不上时，请求里有临时提醒 `<mcp-servers-unavailable>`，只含配置里的名字和
@@ -192,8 +218,8 @@ schema 由 server 提供，所以校验不能被它拖住（`application/tool_ex
 恢复的会话因此跟着当前配置走：换了 MCP server、开了知识检索、关掉了
 `memory.enabled`，提示里的 "Always available" 和记忆说明都会对上实际的工具。
 
-渲染是确定的，同一个 Agent 的每次请求逐字节相同，不影响提示缓存；只有配置变了
-提示才变，而那时 `tools` 也变了，缓存本来就要失效一次。
+渲染是确定的，同一个 Agent 的每次请求逐字节相同，不影响提示缓存；会话中途配置变了，
+多出来的部分放在哪里见[工具中途增减](#工具中途增减)。
 
 各节按变化频率从低到高排：角色、工具说明、通用规则（含行为指引）、记忆说明、
 `# Skills`（技能目录）、`# Project instructions`（AGENTS.md，包在
@@ -240,7 +266,7 @@ schema 由 server 提供，所以校验不能被它拖住（`application/tool_ex
 
 - `tools` 按会话固定的顺序编码为 `name`/`description`/`input_schema`，不发 `strict`；
   延迟工具照样只发占位（`input_schema` 为 `{"type": "object"}`），超出上限的经
-  `call_tool` 调用，请求里的工具数组只在 MCP server 的工具真的变了时才变。
+  `call_tool` 调用。中途增减的写法见[工具中途增减](#工具中途增减)。
 - 第一条 system 消息成为顶层 `system`；连续的 `role=tool` 合成一条带 `tool_result`
   的 user 消息，工具图片放在同一条消息里。
 - 来自该 API 的 assistant 回合把原始内容块存进 `provider_state["anthropic_content"]`，

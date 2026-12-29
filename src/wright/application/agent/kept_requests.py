@@ -5,11 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from ...domain.gateway.request_log import RequestLog
+from ...domain.model.llm.tool_changes import is_tool_change
 from ...domain.model.session import Session
 from ..workspace.context_usage import classify_context
 from ..workspace.sent_request import SentRequest
 from .context import ContextBuilder, ContextCompactor, view_from_request
 from .reminders import PlacedReminder
+from .tool_changes import ToolChange
 
 
 def recorded_request(log: RequestLog | None, request_id: str) -> dict[str, Any] | None:
@@ -38,13 +40,14 @@ def saved_context(session: Session, log: RequestLog | None) -> dict[str, Any]:
     """
     stored = _last_request(session, log)
     before = session.request_context_breakdown
-    system, reminders = _around_the_conversation(stored or {})
+    system, reminders, changes = _around_the_conversation(stored or {})
     watermark = (stored or {}).get("watermark")
     limit = (stored or {}).get("context_limit") or before.get("limit")
     reserve = int(((stored or {}).get("numbers") or {}).get("output_reserve_tokens") or 0)
     compactor = ContextCompactor(watermark) if watermark is not None else ContextCompactor(float("inf"))
     view = ContextBuilder(compactor).build(
-        session.message_records, tools=(stored or {}).get("tools") or (), reminders=reminders, system_prompt=system,
+        session.message_records, tools=(stored or {}).get("tools") or (), reminders=reminders,
+        tool_changes=changes, system_prompt=system,
         context_limit=limit, output_reserve_tokens=reserve,
     )
     sent = _as_sent(stored or {})
@@ -74,20 +77,23 @@ def _last_request(session: Session, log: RequestLog | None) -> dict[str, Any] | 
     return None
 
 
-def _around_the_conversation(stored: dict[str, Any]) -> tuple[str | None, list[PlacedReminder]]:
-    """The system prompt of a stored request, and its reminders after the messages they followed."""
+def _around_the_conversation(stored: dict[str, Any]) -> tuple[str | None, list[PlacedReminder], list[ToolChange]]:
+    """The system prompt of a stored request, its reminders and the changes of its tools after the messages they followed."""
     system: str | None = None
     reminders: list[PlacedReminder] = []
+    changes: list[ToolChange] = []
     after = ""
     for entry in stored.get("entries") or ():
         message = entry.get("message") or {}
         content = message.get("content")
-        if message.get("role") == "system":
+        if is_tool_change(message):
+            changes.append(ToolChange(after, message))
+        elif message.get("role") == "system":
             system = content if isinstance(content, str) and system is None else system
         elif entry.get("source") == "transient" and isinstance(content, str):
             reminders.append(PlacedReminder(after, content))
         after = str(entry.get("record_id") or after)
-    return system, reminders
+    return system, reminders, changes
 
 
 __all__ = ["recorded_request", "saved_context"]

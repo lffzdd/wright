@@ -62,7 +62,7 @@ def build_system_prompt(
     paragraphs.append(role)
 
     if baseline:
-        paragraphs.append("Always available: " + ", ".join(baseline) + ".")
+        paragraphs.append(f"{TOOL_LIST_LINE} " + ", ".join(baseline) + ".")
     if len(baseline) > 1:
         # Left to themselves models send one call per reply, and each reply sends the whole conversation again.
         together = (
@@ -281,8 +281,13 @@ _QUOTED_SECTIONS = {
 }
 
 
+# Opens the line that names the tools.
+TOOL_LIST_LINE = "Always available:"
+# The names ``system_prompt_parts`` gives to text without a heading.
+PLAIN_PARTS = frozenset({"role", "tools", "rules"})
+
 # Opening words of the tool-usage paragraphs ``build_system_prompt`` writes.
-_TOOL_GUIDANCE = ("Always available:", "Send tool calls", "Prefer edit", "shell keeps", "Specialized tools")
+_TOOL_GUIDANCE = (TOOL_LIST_LINE, "Send tool calls", "Prefer edit", "shell keeps", "Specialized tools")
 
 
 def system_prompt_parts(prompt: str) -> list[tuple[str, str]]:
@@ -332,6 +337,8 @@ def system_prompt_sections(prompt: str) -> list[tuple[str, str]]:
 __all__ = [
     "DEFAULT_CODING_ROLE",
     "DEFAULT_GENERAL_ROLE",
+    "PLAIN_PARTS",
+    "TOOL_LIST_LINE",
     "build_system_prompt",
     "get_role_instruction",
     "system_prompt_parts",

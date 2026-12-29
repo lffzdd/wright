@@ -274,6 +274,35 @@ def test_a_turn_keeps_the_blocks_it_began_with(opened):
     assert offered[2] == BASIC | {"suggest_blocks"}
 
 
+def test_a_block_put_on_partway_leaves_the_start_of_the_request_as_it_was(opened):
+    runtime = opened()
+    service = SessionService(runtime)
+    service.set_blocks(["minimal"])
+    sent = []
+
+    class Model:
+        context_limit = 128_000
+        model = "one"
+        takes_tool_changes = True
+
+        def __call__(self, request, *, tools):
+            sent.append((tools, list(request.messages)))
+            yield event(response(content="done"))
+
+    runtime.agent.llm = runtime.agent._model_turn.llm = Model()
+    runtime.agent.run("hello")
+    service.set_blocks(["minimal", "plan"])
+    runtime.agent.run("plan it")
+    runtime.agent.run("again")
+    (tools, first), (later_tools, second), (_, third) = sent
+    assert later_tools == tools and second[0] == first[0]
+    assert next(message for message in second if message["role"] == "user") == first[1]
+    [change] = [message for message in second if "tools_added" in message]
+    assert [tool["name"] for tool in change["tools_added"]] == ["update_plan"]
+    assert third[:len(second)] == second
+    assert "update_plan" in runtime.agent._tool_names
+
+
 def test_plan_mode_brings_the_plan(opened):
     runtime = opened()
     service = SessionService(runtime)

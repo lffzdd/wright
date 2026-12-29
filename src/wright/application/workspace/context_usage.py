@@ -22,6 +22,7 @@ import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from ...domain.model.llm.tool_changes import is_tool_change
 from ...domain.model.mcp import mcp_server_of
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
 from ...domain.prompt import system_prompt_parts
@@ -218,8 +219,11 @@ def classify_context(
             walk.begin_turn(walk.base, _first_line(_text(message)) or "Turn")
         elif walk.turn is None and walk.turns:
             walk.turn = len(walk.turns) - 1
-        walk.slot = 0 if message.get("role") == "system" else 2
-        _classify(message, source, walk)
+        walk.slot = 0 if message.get("role") == "system" and not is_tool_change(message) else 2
+        if is_tool_change(message):
+            _tool_change(message, walk)
+        else:
+            _classify(message, source, walk)
     walk.slot = 1
     _tool_schemas(walk, getattr(view, "tools", ()) or (), int(getattr(view, "tool_schema_tokens", 0) or 0))
     reserve = int(getattr(view, "output_reserve_tokens", 0) or 0)
@@ -517,9 +521,22 @@ def _tool_result(message: dict[str, Any], tokens: int, walk: _Pass) -> None:
     walk.tallies[target].add_tool(name, tokens)
 
 
-def _tool_schemas(walk: _Pass, schemas: Any, total: int) -> None:
+def _tool_change(message: dict[str, Any], walk: _Pass) -> None:
+    """Tools that joined partway, and what was said about it. They are sent where they stand."""
+    place, added = walk.base, message.get("tools_added") or []
+    if added:
+        _tool_schemas(walk, added, estimate_tools_tokens(added), place=f"{place}:", frame=walk.sent.added_tool_frame())
+    walk.base = place
+    walk.add(
+        "system_prompt", estimate_message_tokens({**message, "tools_added": None}), "Added instructions", ":added",
+        key="system_added", frame=walk.sent.frame(message), content=lambda: walk.sent.text(message),
+    )
+
+
+def _tool_schemas(walk: _Pass, schemas: Any, total: int, *, place: str = "", frame: str = "") -> None:
     tally = walk.tallies["tool_schemas"]
     mcp = walk.tallies["mcp_schemas"]
+    before = tally.tokens, mcp.tokens
     walk.turn = None
     # In the order of the list; the tools of a server stand where its first one is.
     groups: dict[str, list[dict[str, Any]]] = {}
@@ -529,18 +546,19 @@ def _tool_schemas(walk: _Pass, schemas: Any, total: int) -> None:
             server = mcp_server_of(name)
             groups.setdefault(f"schema:{name}" if server is None else f"mcp:{server}", []).append(dict(schema))
     for base, members in groups.items():
-        walk.base = base
+        walk.base = place + base
         kind, _, name = base.partition(":")
         size = estimate_tools_tokens(members)
         if kind == "mcp":
-            walk.add("mcp_schemas", size, name, mcp=name, count=len(members),
+            walk.add("mcp_schemas", size, name, mcp=name, count=len(members), frame=frame,
                      content=lambda members=members: _pretty(walk.sent.tools(members)))
         else:
-            walk.add("tool_schemas", size, name, content=lambda members=members: _pretty(walk.sent.tools(members)[0]))
+            walk.add("tool_schemas", size, name, frame=frame, content=lambda members=members: _pretty(walk.sent.tools(members)[0]))
     # The whole-list estimate is what the request budget uses; items are per
     # tool. MCP servers keep their own sums and built-in tools get the rest.
-    mcp.tokens = min(total, mcp.tokens)
-    tally.tokens = total - mcp.tokens
+    of_servers = min(total, mcp.tokens - before[1])
+    mcp.tokens = before[1] + of_servers
+    tally.tokens = before[0] + total - of_servers
 
 
 def _schema_name(schema: Mapping[str, Any]) -> str:
