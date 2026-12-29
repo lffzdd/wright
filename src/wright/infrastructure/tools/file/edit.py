@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import Any
 
 from ....core.alike_text import ends_alike, keep_marks, plain, typed_alike
@@ -104,6 +105,7 @@ def _ambiguous_data(content: str, old_text: str, count: int) -> dict[str, Any]:
 MAX_EDITS = 50
 # A shorter text may well be in a file by chance.
 _TELLING_CHARS = 20
+_LINE_PREFIX = re.compile(r"^\d+\|", re.MULTILINE)
 _CHANGED_SINCE = "the file had changed since you last read it; read it again before you rely on its other parts"
 _NOTEBOOK_HINT = "a notebook is stored as JSON: change its cells with notebook_edit"
 
@@ -174,6 +176,8 @@ def _apply_edits(
                 hint = f"; {_NOTEBOOK_HINT}"
             elif old in content:
                 hint = "; an earlier edit of this call had already changed it"
+            elif (bare := _LINE_PREFIX.sub("", old)) != old and bare.strip() and bare in updated:
+                hint = "; it has the N| prefixes of read, which are not in the file: leave them out of old_text and new_text"
             elif len(new.strip()) >= _TELLING_CHARS and plain(new) in plain(content):
                 hint = "; new_text is in the file already, so this edit may have been made before"
             else:
@@ -274,40 +278,22 @@ edit_file_tool = Tool(
     roles=ALL_ROLES,
     proposed_change=_proposed_change,
     description=(
-        "Replace exact text in an existing file. old_text must occur exactly once "
-        "unless replace_all is true, and must not include the N| prefixes from "
-        "read. The text may come from read or from a search result. A failed match returns the places it could mean in "
-        "data.occurrences, or the nearest text in data.closest: correct old_text from it. For several changes "
-        "to one file, pass edits (applied in order, all or nothing) instead of "
-        "old_text/new_text. new_errors in the result lists errors this edit caused, also in other "
-        "files: fix them, unless a later edit will. Prefer this for in-place edits. Use write to create a "
-        "file or rewrite it whole. Both keep the encoding and the line endings a file has."
+        "Replace text in an existing file. old_text must match exactly, and only once unless replace_all is true. "
+        "Copy it without the N| prefixes of read. For several changes to one file, pass edits instead: applied in order, "
+        "all or nothing. If the match fails, correct old_text from the places the error shows. "
+        "new_errors in the result are errors this edit caused, also in other files: fix them, unless a later edit will."
     ),
     parameters={
         "type": "object",
         "properties": {
-            "file": {
-                "type": "string",
-                "description": "Path relative to the session's current working directory",
-            },
-            "old_text": {
-                "type": "string",
-                "description": "The exact text to replace; must match once unless replace_all is true",
-            },
-            "new_text": {
-                "type": "string",
-                "description": "The replacement text",
-            },
-            "replace_all": {
-                "type": "boolean",
-                "default": False,
-                "description": "Replace every occurrence instead of requiring a unique match",
-            },
+            "file": {"type": "string"},
+            "old_text": {"type": "string"},
+            "new_text": {"type": "string"},
+            "replace_all": {"type": "boolean", "default": False},
             "edits": {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": MAX_EDITS,
-                "description": "Several replacements in one file, applied in order; if any fails nothing is written",
                 "items": {
                     "type": "object",
                     "properties": {
