@@ -55,6 +55,39 @@ describe("web startup", () => {
     expect(snapshots).toBeGreaterThan(1);
   });
 
+  it("sends what was sent before the page had signed in", async () => {
+    vi.stubGlobal("WebSocket", class { close() {} });
+    window.location.hash = "#bootstrap=once";
+    let signIn: (() => void) | null = null;
+    let signedIn = false;
+    let created = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+      const path = String(input);
+      if (path.includes("/auth/exchange")) {
+        await new Promise<void>((resolve) => { signIn = resolve; });
+        signedIn = true;
+        return jsonResponse({});
+      }
+      if (!signedIn) return jsonResponse({ detail: "authentication required" }, 401);
+      if (idleAnswer(path)) return jsonResponse(idleAnswer(path));
+      if (path.endsWith("/sessions") && options?.method === "POST") {
+        created += 1;
+        return jsonResponse({ session: { session_id: "early", active: true } });
+      }
+      if (path.includes("/workspaces")) return jsonResponse({ selected_project_id: "p", projects: [] });
+      if (path.includes("/project")) return jsonResponse({ project_id: "p", name: "demo", project_root: "/tmp/demo" });
+      if (path.includes("/sessions?")) return jsonResponse([]);
+      return jsonResponse({});
+    }));
+    render(<App />);
+    fireEvent.change(screen.getByRole("textbox", { name: /instruct|message/i }), { target: { value: "at once" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(signIn).toBeTruthy());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    signIn!();
+    await waitFor(() => expect(created).toBe(1));
+  });
+
   it("stays with what was sent before the page had loaded", async () => {
     vi.stubGlobal("WebSocket", class { close() {} });
     let answer: ((response: Response) => void) | null = null;

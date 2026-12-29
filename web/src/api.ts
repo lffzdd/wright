@@ -2,7 +2,7 @@ import { blocksApi } from "./api/blocks";
 import { worksApi } from "./api/works";
 import { extensionsApi } from "./api/extensions";
 import { knowledgeApi } from "./api/knowledge";
-import { json, readFailure, settingsPath } from "./api/request";
+import { json, readFailure, settingsPath, signIn } from "./api/request";
 import type {
   BranchView, Reminder,
   ChatGPTLogin, ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView,
@@ -30,7 +30,7 @@ export async function bootstrap(): Promise<boolean> {
   const params = new URLSearchParams(location.hash.slice(1));
   const token = params.get("bootstrap");
   if (!token) return false;
-  await json("/api/v1/auth/exchange", { method: "POST", body: JSON.stringify({ token }) });
+  await signIn(token);
   params.delete("bootstrap");
   setFragment(params);
   return true;
