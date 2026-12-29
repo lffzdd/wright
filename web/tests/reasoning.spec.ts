@@ -1,4 +1,5 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { idleAnswer } from "../src/testing/idleAnswer";
 
 test("reasoning stays ordered, and a thought opened while running stays open after completion", async ({ page }) => {
   const session = { session_id: "reasoning", user_goal: "Inspect reasoning", status: "idle", active: true, recoverable: true, environment: "local" };
@@ -12,7 +13,7 @@ test("reasoning stays ordered, and a thought opened while running stays open aft
       ["/preferences", { interface_language: "en" }],
       ["/workspaces", { projects: [] }],
     ];
-    const json = responses.find(([suffix]) => path.endsWith(suffix))?.[1] ?? {};
+    const json = responses.find(([suffix]) => path.endsWith(suffix))?.[1] ?? idleAnswer(path) ?? {};
     await route.fulfill({ json });
   });
   let socket: WebSocketRoute | undefined;

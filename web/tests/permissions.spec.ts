@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { idleAnswer } from "../src/testing/idleAnswer";
 
 const contract = JSON.parse(readFileSync(new URL("./fixtures/permission-contract.json", import.meta.url), "utf8"));
 
@@ -41,7 +42,7 @@ async function permissionPage(page: Page, kind: "file" | "shell" | "python" | "h
     else if (path.endsWith("/snapshot")) body = { stream_id: "permission-stream", last_seq: 0, session, history: [], timeline: [], pending_interactions: kind === "policy" ? [] : [{ ...contract.prompts[kind], execution_mode: executionMode }], active_turn: null, plan: {}, usage: {}, notices: [] };
     else if (path.endsWith("/grants")) body = grants();
     else if (path.endsWith("/sandbox")) { available = true; body = status(); }
-    else if (path.endsWith("/schedules")) body = [];
+    else body = idleAnswer(path) ?? {};
     await route.fulfill({ json: body });
   });
   await page.goto("/");
