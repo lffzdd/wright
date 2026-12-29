@@ -81,7 +81,7 @@ def _choose_session(page, title: str) -> None:
 def test_a_reload_keeps_messages_added_mid_turn_and_how_long_steps_took(stack, console, other):
     console.new_task()
     stack.script([
-        {"reasoning": "Look around.", "content": "Working on it", "hold": "added-1", "tool_calls": [tool_call("q1", "glob", {})]},
+        {"reasoning": "Look around.", "content": "Working on it", "hold": "added-1", "tool_calls": [tool_call("q1", "read", {"file": "hello.txt"})]},
         {"content": "Taking both in", "hold": "added-2"},
     ])
     console.send("start the work", wait_ms=0)
@@ -96,7 +96,7 @@ def test_a_reload_keeps_messages_added_mid_turn_and_how_long_steps_took(stack, c
     _wait_text(console.page, "Taking both in")
     _open(stack, other, "Taking both in")
     _assert_same(console.page, other)
-    assert "TIME" in _view(other)[_view(other).index("Glob"):][:3]
+    assert "TIME" in _view(other)[_view(other).index("Read"):][:4]
 
     stack.release("added-2")
     _wait_text(console.page, "Done")

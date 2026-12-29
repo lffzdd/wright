@@ -56,7 +56,7 @@ def test_openai_compatible_stream_variants(stack, console, case, reply):
 def test_live_timeline_matches_history(stack, console):
     console.new_task()
     stack.script([
-        {"content": "Step one narration.", "tool_calls": [tool_call("m1", "glob", {})]},
+        {"content": "Step one narration.", "tool_calls": [tool_call("m1", "read", {"file": "hello.txt"})]},
         {"content": "Step two narration.", "tool_calls": [tool_call("m2", "read", {"file": "hello.txt"})]},
         {"content": "Final summary.", "finish_reason": "stop"},
     ])
@@ -68,7 +68,7 @@ def test_live_timeline_matches_history(stack, console):
 
     live = segment()
     assert live.index("Step one narration.") < live.index("Step two narration.") < live.index("Final summary.")
-    assert "2 matches" in live  # glob without a pattern lists the folder
+    assert "1 lines" in live and "failed" not in live
     console.page.reload()
     console.page.wait_for_timeout(2500)
     replay = segment()
