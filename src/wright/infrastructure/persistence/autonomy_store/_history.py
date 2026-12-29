@@ -83,7 +83,7 @@ class _HistoryMixin(_StoreBase):
         # session_id.
         with self._read():
             row = self._conn.execute(
-                """SELECT r.*, a.name AS automation_name, a.prompt AS prompt
+                """SELECT r.*, a.name AS automation_name, a.prompt AS prompt, a.action AS action
                    FROM durable_runs r JOIN automations a ON a.id = r.automation_id
                    WHERE r.id = ?""",
                 (run_id,),

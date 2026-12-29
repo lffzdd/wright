@@ -13,7 +13,23 @@ export async function readFailure(response: Response): Promise<{ message: string
   return { message: present(detail?.code, detail?.params, message), latest: detail?.latest };
 }
 
+// A message can be sent while the page still signs in; without this it would be turned away.
+let signingIn: Promise<unknown> | null = null;
+
+/** Exchanges the token of the address for a session. Other requests wait until that is done. */
+export async function signIn(token: string): Promise<void> {
+  const exchange = request("/api/v1/auth/exchange", { method: "POST", body: JSON.stringify({ token }) });
+  const over = exchange.catch(() => undefined);
+  signingIn = over;
+  try { await exchange; } finally { if (signingIn === over) signingIn = null; }
+}
+
 export async function json<T>(path: string, init?: RequestInit): Promise<T> {
+  if (signingIn) await signingIn;
+  return request<T>(path, init);
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await transport().request(path, {
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },

@@ -5,6 +5,7 @@
 - `application/settings/releases.py` 从 GitHub 找正式版本，`updates.py` 决定装什么，`infrastructure/runtime/installation.py` 用当初安装 Wright 的工具（uv tool、pipx 或 pip）执行。
 - 安装包来自 Release 附带的 wheel，地址里带 `sha256`，安装工具会核对。
 - 装完先运行一次 `wright --version`。启动不了就装回原来的来源，原来的来源读自 `direct_url.json`。
+- 桌面 app 里的 Wright 不替换自己，由 app 整体更新，见 [桌面 app](desktop.md#更新)。
 - 每 20 小时最多问一次 GitHub，在后台线程里问，结果记在 `~/.wright/updates.json`。界面只读这个文件，启动不等网络。不会自动安装。
 - 推送 `v*` 标签会触发 `.github/workflows/release.yml`。标签必须与 `src/wright/__init__.py` 的版本一致，`CHANGELOG.md` 必须有这一版的内容。
 

@@ -15,7 +15,7 @@ from wright.infrastructure.tools.plan_tools import update_plan_tool
 def _plan_call():
     return response(content=None, calls=[{
         "name": "update_plan",
-        "arguments": {"objective": "goal", "steps": [{"title": "work", "status": "in_progress"}]},
+        "arguments": {"steps": [{"title": "work", "status": "in_progress"}]},
     }])
 
 

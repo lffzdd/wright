@@ -107,7 +107,7 @@ describe("summarizeSteps", () => {
 
 describe("stepCategory", () => {
   it("keeps web, memory and plan tools out of code search", () => {
-    const names = ["grep", "glob", "web_search", "http_request", "browser_open", "memory_search", "memory_read", "knowledge_search", "memory_write", "update_plan", "replan", "ask_user", "manage_loop", "mcp_tool"];
+    const names = ["grep", "glob", "web_search", "http_request", "browser_open", "memory_search", "memory_read", "knowledge_search", "memory_write", "update_plan", "replan", "ask_user", "create_schedule", "mcp_tool"];
     const steps = names.map((name) => stepFromItem(item(name, "tool", { name })));
     expect(steps.map(stepCategory)).toEqual(["searches", "searches", "web", "web", "browser", "memory", "memory", "memory", "memory", "plans", "plans", "tools", "tools", "tools"]);
   });

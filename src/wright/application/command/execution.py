@@ -36,11 +36,15 @@ from ..execution.identity import (
 from ..execution.paging import bounded_page_limit, decode_cursor, encode_cursor
 from .output_log import DEFAULT_MAX_BYTES, CommandOutputLog, OutputSlice
 from .sandbox_denial import (
+    already_there_message,
     describe_sandbox_denial,
     needs_outside_message,
     network_denial_message,
     other_process_message,
+    refusal_message,
+    refused_file,
     sandbox_denial_message,
+    withheld_message,
 )
 
 logger = get_logger(__name__)
@@ -141,6 +145,7 @@ class CommandExecution:
         command: str,
         timeout: int,
         run_in_background: bool,
+        elsewhere: bool = False,
         execution,
         allow_background: bool,
         keep_leftovers: bool = False,
@@ -197,6 +202,10 @@ class CommandExecution:
         live = _LiveCommand(
             process, log, threading.Event(), ports=ports, search_text=getattr(execution, "search_text", None),
         )
+        if elsewhere:
+            # In a folder chosen for this command alone: the session stays where it is.
+            set_cwd = None
+            live.cwd = ExecutionPath(execution.cwd().environment_id, str(self._session.get_cwd()))
         with self._lock:
             self._live[command_id] = live
         live.reader = threading.Thread(
@@ -258,7 +267,7 @@ class CommandExecution:
                 return CommandOutcome(
                     False,
                     "The command was cancelled before it ended. The output is what it had printed until then.",
-                    {**self._output_fields(page), **self._cwd_payload(execution), "returncode": process.returncode},
+                    {**self._output_fields(page), **self._cwd_payload(execution, live.cwd), "returncode": process.returncode},
                     cancelled=True,
                 )
             remaining = deadline - time.monotonic()
@@ -284,7 +293,7 @@ class CommandExecution:
                     False,
                     f"Command was stopped after {timeout}s: this Agent cannot use the background. If it needs "
                     f"longer, run it again with a larger timeout (up to {MAX_TOOL_WAIT_SECONDS}).",
-                    {**self._output_fields(page), **self._cwd_payload(execution), "timed_out": True},
+                    {**self._output_fields(page), **self._cwd_payload(execution, live.cwd), "timed_out": True},
                 )
             self._publish(command_id, record, live)
             data = self._background_payload(command_id, execution, timed_out=not for_message)
@@ -349,7 +358,7 @@ class CommandExecution:
             data["command_id"] = record.command_id
         if record.disposition == "unknown":
             data["outcome"] = "unconfirmed"
-        network_denials = _network_denials(process)
+        network_denials = _told_by(process, "network_denials")
         if network_denials:
             data["network_denials"] = network_denials
             data["message"] = network_denial_message(network_denials, succeeded=process.returncode == 0)
@@ -359,10 +368,19 @@ class CommandExecution:
         if process_hint := other_process_message(page.text, grant, self._left_running(), record.command):
             data["message"] = process_hint
         elif (denial := describe_sandbox_denial(page.text, grant)) is not None:
+            refusals = _told_by(process, "sandbox_refusals")
+            if not denial["path"] and (path := refused_file(refusals)):
+                # The output does not say what it was; the system does.
+                denial = describe_sandbox_denial(page.text, grant, path) or denial
             data["sandbox_denial"] = denial
             data["message"] = sandbox_denial_message(denial)
-        elif outside := needs_outside_message(page.text, grant):
-            data["message"] = outside
+        elif hint := (
+            needs_outside_message(page.text, grant)
+            or already_there_message(record.command, page.text, self._cwd_payload(execution)["cwd"])
+            or withheld_message(page.text, _told_by(process, "withheld_variables"))
+            or (not network_denials and refusal_message(_told_by(process, "sandbox_refusals"), page.text))
+        ):
+            data["message"] = hint
         return CommandOutcome(
             False,
             f"Command exited with code {process.returncode}",
@@ -415,7 +433,7 @@ class CommandExecution:
         own = self.served_ports()
         names = ", ".join(map(str, taken))
         if own.issuperset(taken):
-            return f"Port {names} is served by a command you already started. Use it, or stop that command first (list_commands, shell_kill)."
+            return f"Port {names} is served by a command you already started. Use it, or stop that command first (shell_output without a command_id lists them, shell_kill stops one)."
         return f"Port {names} is in use by another program on this computer. Choose another port."
 
     @staticmethod
@@ -882,7 +900,7 @@ class CommandExecution:
             view["outcome"] = status
         else:
             view["outcome"] = "waiting"
-        denials = _network_denials(live.process) if live is not None else []
+        denials = _told_by(live.process, "network_denials") if live is not None else []
         if denials:
             view["network_denials"] = denials
             if not summary:
@@ -926,7 +944,7 @@ class CommandExecution:
                 "You are told when it ends. Use shell_output to look at it before (set timeout to wait), or shell_kill."
             ),
             **self._output_fields(page),
-            **self._cwd_payload(execution),
+            **self._cwd_payload(execution, live.cwd),
         }
         return data
 
@@ -956,8 +974,9 @@ class CommandExecution:
         return {"cwd": execution.display_path(now or execution.cwd())}
 
 
-def _network_denials(process) -> list[dict]:
-    collect = getattr(process, "network_denials", None)
+def _told_by(process, name: str) -> list:
+    """What a backend may tell about a command; empty for one that cannot."""
+    collect = getattr(process, name, None)
     try:
         return list(collect()) if callable(collect) else []
     except Exception:

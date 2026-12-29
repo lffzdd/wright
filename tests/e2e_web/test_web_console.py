@@ -39,10 +39,10 @@ def test_a_refused_key_is_explained_with_the_next_step_and_never_shown(stack, co
 
 
 @pytest.mark.parametrize(("case", "reply"), [
-    ("empty_args", {"tool_calls": [tool_call("b1", "ls", "")]}),
-    ("repeat_id_name", {"tool_calls": [tool_call("c1", "ls", {})], "quirk": "repeat_id_name"}),
+    ("empty_args", {"tool_calls": [tool_call("b1", "glob", "")]}),
+    ("repeat_id_name", {"tool_calls": [tool_call("c1", "glob", {})], "quirk": "repeat_id_name"}),
     ("no_index", {"tool_calls": [tool_call("i1", "read", {"file": "hello.txt"}),
-                                 tool_call("i2", "ls", {})], "quirk": "no_index"}),
+                                 tool_call("i2", "glob", {})], "quirk": "no_index"}),
 ])
 def test_openai_compatible_stream_variants(stack, console, case, reply):
     console.new_task()
@@ -56,7 +56,7 @@ def test_openai_compatible_stream_variants(stack, console, case, reply):
 def test_live_timeline_matches_history(stack, console):
     console.new_task()
     stack.script([
-        {"content": "Step one narration.", "tool_calls": [tool_call("m1", "ls", {})]},
+        {"content": "Step one narration.", "tool_calls": [tool_call("m1", "read", {"file": "hello.txt"})]},
         {"content": "Step two narration.", "tool_calls": [tool_call("m2", "read", {"file": "hello.txt"})]},
         {"content": "Final summary.", "finish_reason": "stop"},
     ])
@@ -68,7 +68,7 @@ def test_live_timeline_matches_history(stack, console):
 
     live = segment()
     assert live.index("Step one narration.") < live.index("Step two narration.") < live.index("Final summary.")
-    assert "entries" in live  # list_directory reports its entry count
+    assert "1 lines" in live and "failed" not in live
     console.page.reload()
     console.page.wait_for_timeout(2500)
     replay = segment()
@@ -389,3 +389,19 @@ def test_a_side_chat_works_beside_the_task_and_both_quote_each_other(stack, cons
     listed.wait_for(state="detached")
     assert side.count() == 0
     page.get_by_role("tab", name="Overview").click()
+
+
+def test_deleting_a_conversation_names_the_schedules_that_end_with_it(stack, console):
+    console.new_task()
+    stack.script([{"content": "hello", "finish_reason": "stop"}])
+    console.send("keep an eye on it")
+    console.send("/loop 10m look at CI", wait_ms=2000)
+    page = console.page
+    row = page.locator(".session-row", has_text="keep an eye on it").first
+    row.click(button="right")
+    page.get_by_role("menuitem", name="Delete", exact=False).click()
+    dialog = page.get_by_role("alertdialog")
+    dialog.get_by_text("What goes on in it ends too: look at CI.").wait_for()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    page.wait_for_timeout(1500)
+    assert page.locator(".session-row", has_text="keep an eye on it").count() == 0

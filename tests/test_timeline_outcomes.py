@@ -81,6 +81,58 @@ def test_a_move_after_a_turn_leaves_its_totals_with_the_answer(tmp_path):
     assert "turn_elapsed_ms" in answered and "turn_elapsed_ms" not in moved
 
 
+def _answered(session, prompt, tokens):
+    session.begin_user_turn(prompt)
+    session.append_user_message(prompt)
+    turn = session.record_assistant_turn(f"to {prompt}", {"final_answer": prompt}, "final")
+    session.record_usage_for_turn(turn, UsageRecord(prompt_tokens=tokens, completion_tokens=1, total_tokens=tokens + 1))
+    session.mark_completed()
+
+
+def _tokens(session, **options):
+    return {
+        item["text"]: item["turn_usage"]["input_tokens"]
+        for item in project_timeline(session, **options) if "turn_usage" in item
+    }
+
+
+def test_totals_stay_with_their_turn_while_a_new_one_starts(tmp_path):
+    session = Session.create("goal", tmp_path)
+    _answered(session, "first", 100)
+    _answered(session, "second", 200)
+    # The run is there before its message: a page that opens now must not move the totals up by one.
+    session.begin_user_turn("third")
+    expected = {"to first": 100, "to second": 200}
+    assert _tokens(session) == expected
+    assert _tokens(session, live_turn={"message_index": len(session.message_records), "timeline": []}) == expected
+    session.append_user_message("third")
+    assert _tokens(session) == expected
+
+
+def test_a_failed_turn_keeps_its_place_while_a_new_one_starts(tmp_path):
+    session = Session.create("goal", tmp_path)
+    _turn(session, "first")
+    session.mark_failed(error="no answer")
+    session.begin_user_turn("second")
+    assert [(item["kind"], item["text"]) for item in project_timeline(session)] == [("text", "first"), ("status", "no answer")]
+
+
+def test_a_turn_refused_before_it_was_written_down_moves_no_totals(tmp_path):
+    session = Session.create("goal", tmp_path)
+    _answered(session, "first", 100)
+    _answered(session, "second", 200)
+    session.begin_user_turn("refused")
+    session.mark_failed(error="A lifecycle hook rejected the request")
+    assert _tokens(session) == {"to first": 100, "to second": 200}
+    # Its time is not that of the turn it is shown after.
+    assert "turn_elapsed_ms" not in project_timeline(session)[-1]
+    assert [item["text"] for item in project_timeline(session)][-1] == "A lifecycle hook rejected the request"
+    _answered(session, "third", 300)
+    assert _tokens(session) == {"to first": 100, "to second": 200, "to third": 300}
+    texts = [item["text"] for item in project_timeline(session)]
+    assert texts[4:6] == ["A lifecycle hook rejected the request", "third"]
+
+
 def test_completed_run_stamps_elapsed_usage_and_rounds_on_the_last_item(tmp_path):
     session = Session.create("goal", tmp_path)
     session.begin_user_turn("prompt")

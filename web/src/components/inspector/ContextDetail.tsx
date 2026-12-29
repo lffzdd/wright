@@ -1,11 +1,11 @@
 import { formatTokens } from "../../numbers";
 import { ArrowSquareOut, CaretLeft, CaretRight, ListMagnifyingGlass, MagnifyingGlass } from "@phosphor-icons/react";
-import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import type { ContextCategory, ContextDetail, ContextDetailQuery, ContextItem, ContextTurn } from "../../types";
-import { useHighlight } from "../code/highlight";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { isImeComposing } from "../ui/keyboard";
+import { ItemContent, marked } from "./ItemContent";
 
 export const exact = new Intl.NumberFormat();
 
@@ -51,8 +51,9 @@ function rememberSort(query: ContextDetailQuery, sort: Sort) {
 
 /** One category or turn in full: every item, searchable, each opening to its content. */
 export function ContextDetailView({
-  query, category, turn, label, load, onBack, conversation, onLocate, onOpenRequest,
+  query, category, turn, label, load, onBack, conversation, onLocate, onOpenRequest, sessionId,
 }: {
+  sessionId?: string;
   query: ContextDetailQuery;
   /** What the snapshot already knows, shown until the full list arrives or when it cannot. */
   category?: ContextCategory;
@@ -141,7 +142,7 @@ export function ContextDetailView({
       {items.slice(0, shown).map((item, index) => {
         const key = itemKey(item, index);
         const toggle = detail ? () => setOpen(open === key ? null : key) : undefined;
-        return <ItemRow key={key} item={item} open={open === key} onToggle={toggle}
+        return <ItemRow key={key} item={item} sessionId={sessionId} open={open === key} onToggle={toggle}
           categoryLabel={headTurn && item.category ? label(item.category) : undefined}
           onConversation={conversation?.(item)} onLocate={item.id && onLocate ? () => onLocate(item.id!) : undefined}
           highlight={filter.trim().toLowerCase() || undefined} />;
@@ -149,22 +150,6 @@ export function ContextDetailView({
     </ul>
     {items.length > shown ? <button type="button" className="button ghost ctx-more" onClick={() => setShown(shown + PAGE)}>{tr("web.context.show_more", { count: Math.min(PAGE, items.length - shown) })}</button> : null}
   </div>;
-}
-
-/** `text` with every case-insensitive hit of `needle` marked. */
-function marked(text: string, needle?: string): ReactNode {
-  if (!needle) return text;
-  const lower = text.toLowerCase();
-  const out: ReactNode[] = [];
-  let from = 0;
-  for (let at = lower.indexOf(needle); at >= 0; at = lower.indexOf(needle, at + needle.length)) {
-    if (at > from) out.push(text.slice(from, at));
-    out.push(<mark key={at} className="ctx-mark">{text.slice(at, at + needle.length)}</mark>);
-    from = at + needle.length;
-  }
-  if (!out.length) return text;
-  if (from < text.length) out.push(text.slice(from));
-  return out;
 }
 
 /** A line of `content` around the first hit, for an item that matched only in its body. */
@@ -194,8 +179,12 @@ export function itemName(item: ContextItem, tr: ReturnType<typeof useT>): string
   return keyed && keyed !== `web.context_item.${item.key}` ? keyed : item.label;
 }
 
-export function ItemRow({ item, open, onToggle, categoryLabel, onConversation, onLocate, anchor, highlight }: {
+export function ItemRow({
+  item, open, onToggle, categoryLabel, onConversation, onLocate, anchor, highlight, sessionId,
+}: {
   item: ContextItem;
+  /** Whose pictures the item shows. */
+  sessionId?: string;
   open: boolean;
   /** Absent until the full content has been fetched. */
   onToggle?: () => void;
@@ -223,6 +212,7 @@ export function ItemRow({ item, open, onToggle, categoryLabel, onConversation, o
       {detail ? <span className={item.mcp || item.key === "skill_catalog" || item.key === "image" || item.loaded ? "ctx-item-detail" : "ctx-item-detail mono"}>{marked(detail, highlight)}</span> : null}
       {snippet ? <span className="ctx-item-snippet">{marked(snippet, highlight)}</span> : null}
     </span>
+    {categoryLabel && item.category === "mcp_schemas" ? <span className="ctx-badge">MCP</span> : null}
     {item.folded ? <span className="ctx-badge">{tr("web.context.folded_badge")}</span> : null}
     <span className="ctx-legend-tokens" title={`${exact.format(item.tokens)} tok`}>{formatTokens(item.tokens)}</span>
   </>;
@@ -232,49 +222,8 @@ export function ItemRow({ item, open, onToggle, categoryLabel, onConversation, o
       {onLocate ? <button type="button" className="icon-button ctx-jump" title={tr("web.context.locate")} aria-label={tr("web.context.locate")} onClick={onLocate}><ListMagnifyingGlass size={13} aria-hidden="true" /></button> : null}
       {onConversation ? <button type="button" className="icon-button ctx-jump" title={tr("web.context.show_call")} aria-label={tr("web.context.show_call")} onClick={onConversation}><ArrowSquareOut size={13} aria-hidden="true" /></button> : null}
     </div>
-    {open ? <div className="ctx-content">
-      {item.content ? <ContentBody text={item.content} prose={item.prose} highlight={highlight} /> : <p className="hint">{tr("web.context.no_content")}</p>}
-      {item.truncated ? <p className="hint">{tr("web.context.truncated")}</p> : null}
-    </div> : null}
+    {open ? <ItemContent item={item} sessionId={sessionId} highlight={highlight} /> : null}
   </li>;
-}
-
-const looksLikeJson = (text: string) => /^\s*[[{]/.test(text);
-const TAG = /(<\/?[A-Za-z][\w:.-]*(?:\s[^<>\n]*)?\/?>)/g;
-
-/** Wrapper tags such as `<MEMORY_CONTEXT>` dimmed, the text between them as is. */
-function tagged(line: string, needle?: string): ReactNode {
-  const parts = line.split(TAG);
-  return parts.length === 1 ? marked(line, needle) : parts.map((part, index) => index % 2 ? <span key={index} className="ctx-tag">{marked(part, needle)}</span> : <Fragment key={index}>{marked(part, needle)}</Fragment>);
-}
-
-/**
- * An item's content exactly as sent, only colored: JSON by its grammar; other
- * text with wrapper tags dimmed and Markdown headings and fences tinted.
- */
-function ContentBody({ text, prose, highlight }: { text: string; prose?: boolean; highlight?: string }) {
-  const json = looksLikeJson(text);
-  const tokens = useHighlight(text, json ? "json" : undefined);
-  const lines = text.split("\n");
-  let fenced = false;
-  const body = lines.map((line, index) => {
-    const tokenLine = tokens?.[index];
-    let content: ReactNode;
-    if (tokenLine?.length) {
-      content = tokenLine.map((token, at) => <span key={at} className="cv-tok" style={token.style as CSSProperties}>{marked(token.content, highlight)}</span>);
-    } else if (json) {
-      content = marked(line, highlight);
-    } else {
-      const fence = /^\s*```/.test(line);
-      const inside = fenced || fence;
-      if (fence) fenced = !fenced;
-      if (inside) content = <span className="ctx-md-code">{marked(line, highlight)}</span>;
-      else if (/^#{1,6}\s/.test(line)) content = <span className="ctx-md-head">{marked(line, highlight)}</span>;
-      else content = tagged(line, highlight);
-    }
-    return <Fragment key={index}>{content}{index < lines.length - 1 ? "\n" : null}</Fragment>;
-  });
-  return <pre className={prose && !json ? "prose" : undefined}>{body}</pre>;
 }
 
 export const TURN_PARTS = ["text", "reasoning", "tool_calls", "tool_results"] as const;

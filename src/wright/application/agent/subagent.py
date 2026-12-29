@@ -31,7 +31,6 @@ from ..tool_execution.agent_tools import (
     AGENT_ID,
     agent_execution_view,
     agent_tools,
-    public_agent_tree,
 )
 from ..tool_execution.command_control import command_tools
 from ..tool_execution.schedule import schedule_tools
@@ -93,7 +92,7 @@ SPAWN_AGENT_DESCRIPTION = (
     "subtasks together. "
     "The child shares the workspace and permission boundary, but not your "
     "history, long-term memory, or ask_user: put everything it needs in the task. "
-    "Use get_agent, wait_agent, or cancel_agent with its agent_task_id, and message_agent to have it go on, "
+    "Use wait_agent or cancel_agent with its agent_task_id, and message_agent to have it go on, "
     "also after it has ended. "
     "run_in_background=true is root-only; you are told when it ends, with its result, both while you work and after your reply."
 )
@@ -106,6 +105,8 @@ _MIN_DESCRIPTION_CHARS = 20
 
 def _tools_of(definition: AgentDefinition | None, tools: Sequence[Tool]) -> list[Tool]:
     """The tools a subagent gets, never more than its definition names."""
+    if definition is not None and definition.offered is not None:
+        tools = definition.offered
     if definition is None or definition.tools is None:
         return tools_for_role(tools, "child")
     only = set(definition.tools)
@@ -120,8 +121,8 @@ def _definition_catalog(
 ) -> str:
     """The subagents spawn_agent can start by name; "" when none are defined.
 
-    Read once, when the tool is built, so the tool list stays the same for the
-    whole session. Broken ones are named too: asked for one, the model gets the
+    Read when the tool is built, so the tool list stays the same for the whole
+    session, unless it goes on as another work. Broken ones are named too: asked for one, the model gets the
     reason instead of quietly starting an ordinary subagent.
     """
     usable: list[tuple[str, str]] = []
@@ -153,6 +154,18 @@ def _definition_catalog(
         lines.append(f"Defined but not usable (asking for one returns the reason): {', '.join(broken)}")
     lines.append("</subagents>")
     return "\n".join(lines)
+
+
+def with_agents(tool: Tool, definitions: IAgentDefinitions | None, child_tools: Sequence[Tool]) -> Tool:
+    """``spawn_agent``, naming the subagents there are."""
+    catalog = _definition_catalog(definitions, child_tools)
+    return replace(
+        tool, description=SPAWN_AGENT_DESCRIPTION + catalog,
+        parameters=SPAWN_AGENT_PARAMETERS if not catalog else {
+            **SPAWN_AGENT_PARAMETERS,
+            "properties": {"agent": _AGENT_PARAMETER, **SPAWN_AGENT_PARAMETERS["properties"]},
+        },
+    )
 
 
 _AGENT_PARAMETER = {
@@ -352,8 +365,7 @@ class _Children:
         record = delegation.reopen_task(
             ended.id, root_turn_id=runtime.capabilities.scope.root_turn_id, requested_steps=self._child_max_steps, model=model,
         )
-        if by_user:
-            delegation.note_user_message(ended.id, text)
+        delegation.note_next_round(ended.id, text, by_user)
         emit_task(runtime, record)
         depth = self._depth + 1
         max_depth = min(self._max_depth, delegation.limits()["max_depth"])
@@ -372,14 +384,10 @@ class _Children:
         ).start(background=delegation.submit_background is not None)
 
     def spawn_tool(self) -> Tool:
-        catalog = _definition_catalog(self._definitions, self._base_tools)
-        return Tool(
+        tool = Tool(
             name=SPAWN_AGENT,
-            description=SPAWN_AGENT_DESCRIPTION + catalog,
-            parameters=SPAWN_AGENT_PARAMETERS if not catalog else {
-                **SPAWN_AGENT_PARAMETERS,
-                "properties": {"agent": _AGENT_PARAMETER, **SPAWN_AGENT_PARAMETERS["properties"]},
-            },
+            description=SPAWN_AGENT_DESCRIPTION,
+            parameters=SPAWN_AGENT_PARAMETERS,
             call=self.spawn,
             access_descriptor=lambda args: ToolAccess(
                 frozenset({"execution_control"}),
@@ -394,6 +402,7 @@ class _Children:
             execution_timeout=self._child_timeout,
             required_capabilities=frozenset({"execution", "delegation"}),
         )
+        return with_agents(tool, self._definitions, self._base_tools)
 
     def message_tool(self) -> Tool:
         return Tool(
@@ -402,7 +411,7 @@ class _Children:
                 "Tell a subagent you started something more: a correction, or further work. A running one reads it "
                 "after its current step. One that has ended, in whatever way, goes on in the background with everything "
                 "it did and read before, and you are told when it ends. Prefer this to a new subagent when "
-                "the work builds on what that one already knows."
+                "the work builds on what that one already knows. When you need its answer in this reply, wait for it with wait_agent."
             ),
             parameters={
                 "type": "object",
@@ -417,6 +426,7 @@ class _Children:
                 "additionalProperties": False,
             },
             call=self.message,
+            defer_to_model=True,
             access_descriptor=lambda args: ToolAccess(
                 frozenset({"execution_control"}),
                 subject=str(args.get("message") or ""),
@@ -458,43 +468,6 @@ def make_spawn_agent_tool(
     ).spawn_tool()
 
 
-def _get_agent_tree(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
-    capabilities = runtime.capabilities
-    delegation = capabilities.delegation if capabilities is not None else None
-    if capabilities is None or delegation is None:
-        return ToolResult.fail("get_agent_tree requires delegation capability")
-    include_all = bool(arguments.get("include_all_turns", False))
-    return ToolResult.success({
-        "root_turn_id": capabilities.scope.root_turn_id,
-        "limits": delegation.limits(),
-        "tasks": public_agent_tree(delegation.tree(
-            None if include_all else capabilities.scope.root_turn_id
-        )),
-    })
-
-
-get_agent_tree_tool = Tool(
-    name="get_agent_tree",
-    description=(
-        "Read the child-Agent control-plane tree: lifecycle, usage, and result summaries. "
-        "Defaults to the current user turn; include all turns when debugging history."
-    ),
-    parameters={
-        "type": "object",
-        "properties": {"include_all_turns": {"type": "boolean", "default": False}},
-        "required": [],
-        "additionalProperties": False,
-    },
-    call=_get_agent_tree,
-    access_descriptor=lambda args: ToolAccess.internal_read(
-        reason="read the Agent control-plane tree"
-    ),
-    is_concurrency_safe=lambda args: True,
-    required_capabilities=frozenset({"delegation"}),
-    defer_to_model=True,
-)
-
-
 def build_agent_tools(
     llm: ILLMProvider,
     base_tools: Sequence[Tool],
@@ -524,12 +497,11 @@ def build_agent_tools(
         # Only the main agent goes on with what it started: a subagent has the result of its own at once.
         if depth == 0:
             tools += [children.message_tool(), merge_agent_tool]
-    # 只有 root 读取全树；子 Agent 只通过自己的 spawn 结果观察直接孩子。
+    # 只有 root 能等待和取消；子 Agent 只通过自己的 spawn 结果观察直接孩子。
     if depth == 0:
         tools.extend(agent_tools)
         tools.extend(command_tools)
         if enable_scheduling:
             # Rarely used: named by tool_search, not stubbed on every request.
             tools.extend(replace(tool, defer_to_model=True, stub_to_model=False) for tool in schedule_tools)
-        tools.append(get_agent_tree_tool)
     return tools

@@ -18,6 +18,7 @@ export function useStableActions(actions: MessageActions | undefined): MessageAc
   latest.current = actions;
   const offered = actions !== undefined;
   const forks = actions?.fork !== undefined;
+  const keep = actions?.keep !== undefined;
   const toMain = actions?.toMain !== undefined;
   return useMemo(() => offered ? {
     regenerate: (id) => latest.current?.regenerate(id),
@@ -25,8 +26,9 @@ export function useStableActions(actions: MessageActions | undefined): MessageAc
     edit: (id, text) => latest.current?.edit(id, text),
     fork: forks ? (id) => latest.current?.fork?.(id) : undefined,
     toMain: toMain ? (reply, id) => latest.current?.toMain?.(reply, id) : undefined,
+    keep: keep ? (id) => latest.current?.keep?.(id) : undefined,
     modelSettings: () => latest.current?.modelSettings?.(),
-  } : undefined, [offered, forks, toMain]);
+  } : undefined, [offered, forks, toMain, keep]);
 }
 
 /** The previous list while the new one holds the same values. */

@@ -16,7 +16,6 @@ from wright.domain.model.session import Session
 from wright.infrastructure.tools.file import (
     glob_files,
     grep_files,
-    list_directory,
     read_file,
 )
 from wright.infrastructure.tools.file import read as read_module
@@ -89,8 +88,8 @@ def test_a_grep_out_of_time_without_a_match_does_not_look_like_no_match(tmp_path
 
 @pytest.mark.parametrize("search", [
     lambda runtime: grep_files("needle", runtime=runtime), lambda runtime: glob_files("**/*.txt", runtime=runtime),
-    lambda runtime: list_directory(runtime=runtime),
-], ids=["grep", "glob", "ls"])
+    lambda runtime: glob_files(runtime=runtime),
+], ids=["grep", "glob", "folder"])
 def test_a_finished_search_has_no_note(tmp_path, runtime, search):
     (tmp_path / "a.txt").write_text("needle\n")
     result = search(runtime)
@@ -309,8 +308,6 @@ def test_cut_globs_and_listings_say_how_many_there_were(tmp_path, runtime):
     found = glob_files("many/*.txt", max_results=5, runtime=runtime)
     assert [match["path"] for match in found.data["matches"]] == [f"many/{number:02}.txt" for number in range(5)]
     assert found.data["truncated"] is True and "30 paths match; only the first 5 are listed" in found.data["note"]
-    listed = list_directory("many", max_entries=5, runtime=runtime)
-    assert len(listed.data["entries"]) == 5 and "30 entries; only the first 5 are listed" in listed.data["note"]
 
 
 @not_root
@@ -320,7 +317,7 @@ def test_a_folder_that_cannot_be_read(tmp_path, runtime):
     (tmp_path / "folder").chmod(0)
     try:
         found = glob_files("**/*.txt", runtime=runtime)
-        listed = list_directory("folder", runtime=runtime)
+        listed = glob_files(directory="folder", runtime=runtime)
     finally:
         (tmp_path / "folder").chmod(0o700)
     assert [match["path"] for match in found.data["matches"]] == ["a.txt"]

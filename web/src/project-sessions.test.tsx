@@ -1,5 +1,6 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { idleAnswer } from "./testing/idleAnswer";
 import App from "./App";
 import type { SessionSummary } from "./types";
 
@@ -24,6 +25,7 @@ function setup(options: { resumeGate?: Promise<void>; failFirstSubmit?: boolean 
   const snapshot = (session: SessionSummary) => ({ stream_id: "s", last_seq: 0, session, history: [], timeline: [{ id: `prior-${session.session_id}`, kind: "text", role: "assistant", text: `Prior context for ${session.session_id}` }], active_turn: null, plan: {}, pending_interactions: [], usage: {} });
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input), method = init?.method ?? "GET", body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (idleAnswer(path)) return json(idleAnswer(path));
     calls.push({ path, method, body });
     if (path.includes("/preferences")) return json({ interface_language: "en", theme: "dark", inspector_open: false });
     if (path === "/api/v1/workspaces") return json({ selected_project_id: "one", projects: [{ project_id: "one", name: "One", root: "/one" }, { project_id: "two", name: "Two", root: "/two" }] });
@@ -47,6 +49,9 @@ function setup(options: { resumeGate?: Promise<void>; failFirstSubmit?: boolean 
   return { calls, sessions };
 }
 
+/** The list at the side: the start page shows the latest ones too. */
+const listed = () => within(screen.getByRole("navigation", { name: "Recent sessions" }));
+
 const switchProject = (from: string, to: string) => {
   fireEvent.click(screen.getByRole("button", { name: `Switch project: ${from}` }));
   fireEvent.click(screen.getByRole("menuitemradio", { name: new RegExp(`^${to}`) }));
@@ -58,19 +63,19 @@ it("lists only the current project's history, isolates session drafts, and resum
   await screen.findByRole("heading", { name: "Alpha conversation" });
   expect(screen.queryByRole("button", { name: /Beta conversation/ })).toBeNull();
   switchProject("One", "Two");
-  fireEvent.click(screen.getByRole("button", { name: /Beta conversation/ }));
+  fireEvent.click(listed().getByRole("button", { name: /Beta conversation/ }));
   await screen.findByRole("heading", { name: "Beta conversation" });
   expect(document.querySelector(".crumb")?.textContent).toBe("Two");
   expect(calls.some((call) => call.path === "/api/v1/sessions/b/preview?project_id=two")).toBe(true);
   expect(calls.filter((call) => call.body.resume)).toHaveLength(0);
   fireEvent.change(screen.getByLabelText("Message Wright"), { target: { value: "Draft for Beta" } });
   switchProject("Two", "One");
-  fireEvent.click(screen.getByRole("button", { name: /Alpha conversation/ }));
+  fireEvent.click(listed().getByRole("button", { name: /Alpha conversation/ }));
   await screen.findByRole("heading", { name: "Alpha conversation" });
   expect((screen.getByLabelText("Message Wright") as HTMLTextAreaElement).value).toBe("");
   fireEvent.change(screen.getByLabelText("Message Wright"), { target: { value: "Draft for Alpha" } });
   switchProject("One", "Two");
-  fireEvent.click(screen.getByRole("button", { name: /Beta conversation/ }));
+  fireEvent.click(listed().getByRole("button", { name: /Beta conversation/ }));
   await screen.findByRole("heading", { name: "Beta conversation" });
   expect((screen.getByLabelText("Message Wright") as HTMLTextAreaElement).value).toBe("Draft for Beta");
   fireEvent.click(screen.getByRole("button", { name: "Send" }));

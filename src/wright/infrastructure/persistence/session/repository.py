@@ -22,6 +22,7 @@ from ....domain.gateway.session_repository import ISessionRepository
 from ....domain.model.session import INTERACTIVE_SESSION_LABEL, Session
 from ....domain.model.session.errors import CheckpointError as _CheckpointError
 from ....domain.model.session.side import is_side_session, main_session_id
+from ....domain.model.session.trial import is_trial_session
 from ....domain.model.session.user_text import request_title
 from ...permission_transaction import (
     atomic_write,
@@ -261,7 +262,14 @@ class FileSessionRepository(ISessionRepository):
             if _SESSION_ID_PATTERN.fullmatch(path.stem)
             and path.stem not in _NON_CHECKPOINT_STEMS
             and not is_side_session(path.stem)  # reached through its main session only
+            and not is_trial_session(path.stem)  # nobody means to go back to it
         ]
+
+    def trial_session_ids(self) -> list[str]:
+        """What is still saved of conversations on the workbench."""
+        if not self.directory.is_dir():
+            return []
+        return [path.stem for path in self.directory.glob("*.json") if is_trial_session(path.stem)]
 
     def side_session_ids(self, session_id: str) -> list[str]:
         """The saved side conversations of a session, the last used first."""
@@ -362,6 +370,7 @@ class FileSessionRepository(ISessionRepository):
                     "status": _checkpoint_run_status(session_info),
                     "user_goal": _checkpoint_title(session_info),
                     "environment": session_info.get("environment", "local"),
+                    "work": (session_info.get("work") or {}).get("id", ""),
                     "branch_name": session_info.get("branch_name"),
                     "git_branch": _saved_branch(session_info, saved_time),
                     "execution_root": session_info.get("workspace_dir", ""),

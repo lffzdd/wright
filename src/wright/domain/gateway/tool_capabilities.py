@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from .agent_worktrees import AgentWorktrees
-from .tool_ports import LoopOperations
 
 
 @dataclass(frozen=True)
@@ -78,7 +77,6 @@ class SchedulingOperations:
     delete_job: Callable[..., Any]
     list_runs: Callable[..., Any]
     get_run: Callable[..., Any]
-    wait_run: Callable[..., Any]
     cancel_run: Callable[..., Any]
 
 
@@ -113,7 +111,7 @@ class DelegationOperations:
     transcript: Callable[[str], Any] | None = None
     reopen_task: Callable[..., Any] | None = None
     send_message: Callable[..., bool] | None = None
-    note_user_message: Callable[[str, str], None] | None = None
+    note_next_round: Callable[[str, str, bool], None] | None = None
     take_messages: Callable[..., list[str]] = lambda task_id, last=False: []
     message_waiting: Callable[[str], bool] = lambda task_id: False
     stop_listening: Callable[[str], int] = lambda task_id: 0
@@ -136,7 +134,6 @@ class ToolCapabilities:
     agents: AgentOperations | None = None
     scheduling: SchedulingOperations | None = None
     delegation: DelegationOperations | None = None
-    loop_registry: LoopOperations | None = None
     artifacts: ArtifactOperations | None = None
 
     def restricted(self, required: frozenset[str]) -> ToolCapabilities:
@@ -149,7 +146,6 @@ class ToolCapabilities:
             agents=self.agents if "agents" in required else None,
             scheduling=self.scheduling if "scheduling" in required else None,
             delegation=self.delegation if "delegation" in required else None,
-            loop_registry=self.loop_registry if "loop" in required else None,
             artifacts=self.artifacts if "artifacts" in required else None,
         )
 

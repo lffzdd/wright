@@ -20,22 +20,18 @@ from wright.domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
 REPO = repo_space_id("proj-a")
 
 
-def test_resident_block_has_pinned_index_and_due_commitments(tmp_path):
+def test_resident_block_has_pinned_facts_and_an_index(tmp_path):
     clock = Clock()
     service = make_service(tmp_path, clock=clock)
     pinned = write(service, "Always answer in Chinese.", space=GLOBAL_SPACE_ID, pin=True).fact
     indexed = write(service, "Run docker compose up db before pytest.", kind="constraint").fact
     archived = write(service, "CI might be flaky on Mondays.", actor="agent").fact
-    service.create_commitment("Remind the user to renew the passport", space_id=GLOBAL_SPACE_ID, due="2026-11-03")
-    service.create_commitment("Far away", space_id=GLOBAL_SPACE_ID, due="2027-06-01")
     view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO, now=clock())
     assert view.text.startswith("<MEMORY_CONTEXT>")
     assert f"[{pinned.id}]" in view.text and "Always answer in Chinese." in view.text
     assert f"[{indexed.id}]" in view.text
     assert archived.id not in view.text
     assert "1 more facts are reachable" in view.text
-    assert "renew the passport" in view.text
-    assert "Far away" not in view.text
 
 
 def test_resident_block_only_reads_readable_spaces(tmp_path):
@@ -161,7 +157,7 @@ def test_skipped_turn_avoids_candidate_reads_and_does_not_suppress_the_next_turn
     )
     with monkeypatch.context() as patch:
         reads = Mock()
-        for name in ("list_facts", "list_episodes", "list_commitments"):
+        for name in ("list_facts", "list_episodes"):
             patch.setattr(service, name, getattr(reads, name))
         first = manager.recall_for_turn(session)
         assert manager.recall_for_turn(session) is first

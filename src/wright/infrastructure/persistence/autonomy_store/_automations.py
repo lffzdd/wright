@@ -10,8 +10,10 @@ from typing import Any
 
 from ....domain.gateway.scheduling import JobChange, RecordPage
 from ....domain.model.scheduling import (
+    MAX_HERE_JOBS,
     JobDefinition,
     TriggerSpec,
+    checked_action,
     checked_recovery,
     initial_next_run,
     resume_next_run,
@@ -35,7 +37,15 @@ def _recovery(policy: str, max_retries: int, retry_delay_seconds: float):
         raise AutonomyStoreError(str(exc)) from exc
 
 
-_NEEDS_SCHEDULER = """(a.status = 'active' OR EXISTS (
+def _action(action: str, trigger: TriggerSpec, session_id: str) -> str:
+    try:
+        return checked_action(action, trigger, session_id)
+    except ValueError as exc:
+        raise AutonomyStoreError(str(exc)) from exc
+
+
+# What goes on in a conversation waits for that conversation to be open, not for a scheduler.
+_NEEDS_SCHEDULER = """a.action != 'here' AND (a.status = 'active' OR EXISTS (
     SELECT 1 FROM durable_runs r WHERE r.automation_id = a.id
     AND r.status IN ('queued', 'dispatched', 'running', 'waiting_retry')))"""
 
@@ -51,8 +61,11 @@ class _AutomationsMixin(_StoreBase):
         max_retries: int = 0,
         retry_delay_seconds: float = 30,
         run_config: dict[str, Any] | None = None,
+        action: str = "new",
+        job_id: str = "",
         now: float | None = None,
     ) -> JobDefinition:
+        """``job_id``: for a definition that comes from elsewhere and must not come twice."""
         name = _bounded(name, "name", 200)
         prompt = _bounded(prompt, "prompt", 8_000)
         recovery_policy, max_retries, retry_delay_seconds = _recovery(
@@ -61,27 +74,30 @@ class _AutomationsMixin(_StoreBase):
         now = time.time() if now is None else float(now)
         config_json = _dump(_safe_run_config(run_config or {}))
         trigger = self._normalize_trigger(trigger)
+        action = _action(action, trigger, self.session_id)
         next_run_at = initial_next_run(trigger, now)
         trigger_state = (
             self._file_snapshot(trigger.path)
             if trigger.type == "file_change" else {}
         )
-        job_id = f"job_{secrets.token_hex(6)}"
+        job_id = job_id or f"job_{secrets.token_hex(6)}"
         with self._write():
+            if action == "here":
+                self._require_room_here_locked(self.session_id)
             self._conn.execute(
                 """
-                INSERT INTO automations (
+                INSERT OR IGNORE INTO automations (
                     id, session_id, name, prompt, trigger_type, trigger_json,
                     trigger_state_json, status, recovery_policy, max_retries,
                     retry_delay_seconds, created_at, updated_at, next_run_at,
-                    run_config_json, workspace_dir
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)
+                    run_config_json, workspace_dir, action
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job_id, self.session_id, name, prompt, trigger.type,
                     _dump(trigger.to_dict()), _dump(trigger_state), recovery_policy,
                     int(max_retries), float(retry_delay_seconds), now, now,
-                    next_run_at, config_json, str(self.workspace_dir),
+                    next_run_at, config_json, str(self.workspace_dir), action,
                 ),
             )
         return self.get_job(job_id)
@@ -154,7 +170,7 @@ class _AutomationsMixin(_StoreBase):
         with self._read():
             row = self._conn.execute(
                 """SELECT 1 FROM automations
-                   WHERE session_id = ? AND status = 'active' LIMIT 1""",
+                   WHERE session_id = ? AND status = 'active' AND action != 'here' LIMIT 1""",
                 (self.session_id,),
             ).fetchone()
         return row is not None
@@ -169,6 +185,8 @@ class _AutomationsMixin(_StoreBase):
         recovery_policy: str | None = None,
         max_retries: int | None = None,
         retry_delay_seconds: float | None = None,
+        work: str | None = None,
+        action: str | None = None,
         now: float | None = None,
     ) -> JobChange:
         now = time.time() if now is None else float(now)
@@ -181,6 +199,9 @@ class _AutomationsMixin(_StoreBase):
             next_name = current.name if name is None else _bounded(name, "name", 200)
             next_prompt = current.prompt if prompt is None else _bounded(prompt, "prompt", 8_000)
             next_trigger = current.trigger if trigger is None else self._normalize_trigger(trigger, current)
+            next_action = _action(current.action if action is None else action, next_trigger, current.session_id)
+            if next_action == "here" != current.action:
+                self._require_room_here_locked(current.session_id)
             next_policy, next_retries, next_delay = _recovery(
                 current.recovery_policy if recovery_policy is None else recovery_policy,
                 current.max_retries if max_retries is None else max_retries,
@@ -188,6 +209,9 @@ class _AutomationsMixin(_StoreBase):
                 if retry_delay_seconds is None
                 else retry_delay_seconds,
             )
+            run_config = {key: value for key, value in current.run_config.items() if key != "work" or work is None}
+            if work:
+                run_config["work"] = work
             next_run = current.next_run_at
             if trigger is not None and current.status == "active":
                 next_run = initial_next_run(next_trigger, now)
@@ -195,11 +219,12 @@ class _AutomationsMixin(_StoreBase):
                 """UPDATE automations
                    SET name = ?, prompt = ?, trigger_type = ?, trigger_json = ?,
                        recovery_policy = ?, max_retries = ?, retry_delay_seconds = ?,
-                       next_run_at = ?, updated_at = ?
+                       next_run_at = ?, run_config_json = ?, updated_at = ?, action = ?
                    WHERE id = ? AND status IN ('active', 'paused')""",
                 (
                     next_name, next_prompt, next_trigger.type, _dump(next_trigger.to_dict()),
-                    next_policy, int(next_retries), float(next_delay), next_run, now,
+                    next_policy, int(next_retries), float(next_delay), next_run,
+                    _dump(_safe_run_config(run_config)), now, next_action,
                     job_id,
                 ),
             )
@@ -328,6 +353,14 @@ class _AutomationsMixin(_StoreBase):
             if not changed and current.status == "cancelled":
                 return JobChange(updated, changed=False)
             return JobChange(updated, changed=changed)
+
+    def _require_room_here_locked(self, session_id: str) -> None:
+        count = self._conn.execute(
+            "SELECT COUNT(*) FROM automations WHERE session_id = ? AND action = 'here' AND status = 'active'",
+            (session_id,),
+        ).fetchone()[0]
+        if count >= MAX_HERE_JOBS:
+            raise AutonomyStoreError(f"at most {MAX_HERE_JOBS} schedules can go on in one conversation")
 
     def _job_for_update(self, job_id: str) -> JobDefinition:
         row = self._conn.execute(
@@ -481,4 +514,5 @@ class _AutomationsMixin(_StoreBase):
             trigger_state=_load_object(row["trigger_state_json"]),
             run_config=_load_object(row["run_config_json"]),
             workspace_dir=str(row["workspace_dir"]),
+            action=row["action"],
         )

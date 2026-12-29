@@ -1,0 +1,33 @@
+import type { SessionSummary } from "../../types";
+
+// States that are still moving: they get a coloured dot and a word instead of a time.
+const LIVE = ["running", "queued", "waiting_for_input", "cancelling"];
+
+/** What a row should say about itself: a live state, a bad outcome, or nothing. */
+export function rowState(session: SessionSummary): string {
+  const execution = session.execution || "";
+  if (session.active && LIVE.includes(execution)) return execution;
+  const outcome = session.agent_status || (session.active ? execution : session.status) || "";
+  return outcome === "failed" || outcome === "interrupted" ? outcome : "";
+}
+
+export function isWorking(session: SessionSummary): boolean {
+  return Boolean(session.pending_interactions) || LIVE.includes(rowState(session));
+}
+
+/** When it was last talked to; one that has never been saved is newer than any saved one. */
+export const talkedAt = (session: SessionSummary) => (
+  session.talked_at ? Date.parse(session.talked_at) || 0 : Number.POSITIVE_INFINITY
+);
+
+export type RowStatus = "running" | "waiting" | "queued" | "error" | "interrupted" | "idle";
+
+export function sessStatus(state: string, pending?: boolean): RowStatus {
+  if (pending) return "waiting";
+  if (state === "running" || state === "cancelling") return "running";
+  if (state === "waiting_for_input") return "waiting";
+  if (state === "queued") return "queued";
+  if (state === "failed") return "error";
+  if (state === "interrupted") return "interrupted";
+  return "idle";
+}

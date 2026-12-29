@@ -5,7 +5,7 @@ import { consoleSettings } from "./consoleSettings";
 import type { useConsolePreferences } from "./useConsolePreferences";
 import type { useDrafts } from "./useDrafts";
 import { focusComposer } from "./useWorkspaceLayout";
-import { restorableSession, type useSessionList } from "./useSessionList";
+import { restorableRun, restorableSession, type useSessionList } from "./useSessionList";
 import type { useWorkspaces } from "./useWorkspaces";
 
 function startFailure(error: unknown): string {
@@ -63,7 +63,12 @@ export function useConsoleBoot({ preferences, workspaces, list, drafts, setProje
       return;
     }
     const restore = consoleSettings(runtimeSettings).restoreSession;
-    const match = restore ? restorableSession(items, workspaces.projectKey()) : undefined;
+    const run = restore ? await restorableRun(items, workspaces.projectKey()) : undefined;
+    if (cancelled() || list.viewChosen()) {
+      setBooted(!cancelled());
+      return;
+    }
+    const match = run ?? (restore ? restorableSession(items, workspaces.projectKey()) : undefined);
     if (match) list.showSession(match.session_id, Boolean(match.active));
     else list.showDraft();
     setBooted(true);

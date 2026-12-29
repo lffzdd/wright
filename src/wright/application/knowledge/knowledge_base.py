@@ -51,6 +51,8 @@ from ...domain.gateway.knowledge_store import KnowledgeStore
 from ...domain.gateway.path_watch import PathWatch
 from ...domain.gateway.reranker import IReranker
 from ...domain.model.knowledge import (
+    EVERYWHERE_SCOPE,
+    PROJECT_SCOPE,
     KnowledgeChunk,
     KnowledgeHit,
     KnowledgeSource,
@@ -148,6 +150,21 @@ class _Candidate:
     methods: tuple[str, ...]
 
 
+class _Kept:
+    """A knowledge base of which only some sources are searched."""
+
+    def __init__(self, base: KnowledgeBase, sources: Sequence[str]) -> None:
+        self._base, self._sources, self._note = base, tuple(sources), ""
+
+    def search(self, query: str, top_k: int = 3) -> list[KnowledgeHit]:
+        hits = self._base.search(query, top_k, self._sources)
+        self._note = self._base.search_note()
+        return hits
+
+    def search_note(self) -> str:
+        return self._note
+
+
 class KnowledgeBase:
     """Implements ``KnowledgeProvider`` over a ``KnowledgeStore``."""
 
@@ -241,18 +258,37 @@ class KnowledgeBase:
         finally:
             self._lock.release()
 
-    def search(self, query: str, top_k: int = 3) -> list[KnowledgeHit]:
+    def only(self, sources: Sequence[str]) -> _Kept:
+        return _Kept(self, sources)
+
+    def _within(self, chosen: Sequence[str]) -> dict[KnowledgeBase, list[str] | None]:
+        """The indexes to search, each with the keys to stay inside."""
+        scopes = {PROJECT_SCOPE: self} if self.shared is None else {PROJECT_SCOPE: self, EVERYWHERE_SCOPE: self.shared}
+        if not chosen:
+            return dict.fromkeys(scopes.values())
+        found = {
+            base: [source.key for source in base.sources() if source.ok and f"{scope}:{source.id}" in chosen]
+            for scope, base in scopes.items()
+        }
+        return {base: keys for base, keys in found.items() if keys}
+
+    def search(self, query: str, top_k: int = 3, sources: Sequence[str] = ()) -> list[KnowledgeHit]:
+        """``sources``: look only in these; without any, in all of them."""
         text = query.strip()
         if not text:
             return []
-        bases = [self] if self.shared is None else [self, self.shared]
+        within = self._within(sources)
+        bases = list(within)
+        if not bases:
+            self._note = "None of the documents chosen for this work are here, so nothing was searched."
+            return []
         behind = [base for base in bases if not base._update()]
         pool = max(top_k * 4, 20)
-        rankings = [("keyword", [(base, *found) for found in base.store.keyword_search(text, pool)]) for base in bases]
+        rankings = [("keyword", [(base, *found) for found in base.store.keyword_search(text, pool, within[base])]) for base in bases]
         query_vector = self._query_vector(text, bases)
         if query_vector is not None:
             # One scale for all, unlike keyword scores.
-            near = [(base, *found) for base in bases for found in base.store.vector_search(query_vector, pool)]
+            near = [(base, *found) for base in bases for found in base.store.vector_search(query_vector, pool, within[base])]
             rankings.append(("vector", sorted(near, key=lambda item: item[2], reverse=True)[:pool]))
         self.last_mode = "keyword" if query_vector is None else "hybrid"
         ranked, rerank_note = self._rerank(text, _fuse([ranking for ranking in rankings if ranking[1]]))

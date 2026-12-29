@@ -92,11 +92,11 @@
 .search-results .cv-body { padding: 3px 0; }
 
 /* ── .cap-page ── */
-.cap-page textarea, .cap-page input:not([type="checkbox"]), .cap-page .field-select {
+:is(.cap-page, .work-schedules) textarea, :is(.cap-page, .work-schedules) input:not([type="checkbox"]), :is(.cap-page, .work-schedules) .field-select {
   width: 100%; border: 1px solid var(--border-subtle); background: var(--bg-main); color: var(--text-primary);
   border-radius: var(--radius-md); padding: 7px 9px; font: inherit; font-size: var(--text-md);
 }
-.cap-page textarea:focus, .cap-page input:focus, .cap-page .field-select[aria-expanded="true"] { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
+:is(.cap-page, .work-schedules) textarea:focus, :is(.cap-page, .work-schedules) input:focus, :is(.cap-page, .work-schedules) .field-select[aria-expanded="true"] { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
 
 /* ── .cap-notice ── */
 .cap-notice.error { background: color-mix(in srgb, var(--danger) 8%, transparent); }
@@ -178,13 +178,15 @@
 .interval-field { display: grid; grid-template-columns: max-content 84px minmax(0, 128px); justify-content: start; align-items: center; gap: 8px; }
 .clock-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dialog-field .clock-field input { width: 128px; }
+.dialog-field .clock-field .moment-input { width: 220px; }
 .dialog-field > .segmented-control { justify-self: start; align-self: flex-start; }
 .weekday-field { display: flex; flex-wrap: wrap; gap: 4px; }
 .weekday-field .button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .run-list { list-style: none; margin: 10px 0 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; border-radius: var(--radius-md); background: var(--bg-card-secondary); }
 .run-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .run-open { margin-left: auto; }
-.run-outcome { flex-basis: 100%; margin: 0; max-height: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.run-outcome { flex-basis: 100%; min-width: 0; margin: 0; max-height: 16em; overflow: auto; overflow-wrap: anywhere; }
+p.run-outcome { white-space: pre-wrap; }
 
 /* ── .settings-row ── */
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; }

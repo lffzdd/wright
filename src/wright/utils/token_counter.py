@@ -60,9 +60,13 @@ def estimate_message_tokens(message: dict) -> int:
             for part in parts
         )
     count += 1024 * len(tool_image_references(message))
+    if message.get("tools_added"):
+        count += estimate_tools_tokens(message["tools_added"])
     return count
 
 
 def estimate_tools_tokens(tools: tuple[dict, ...] | list[dict]) -> int:
     """Estimate request schema input separately from history and actual usage."""
-    return estimate_tokens(json.dumps(tools, ensure_ascii=False, sort_keys=True))
+    # The model does not see those that are held back until it looks for them.
+    seen = [tool for tool in tools if not tool.get("deferred")]
+    return estimate_tokens(json.dumps(seen, ensure_ascii=False, sort_keys=True))

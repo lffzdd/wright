@@ -10,6 +10,10 @@ class InstallError(RuntimeError):
 
 
 class Installer(Protocol):
+    def in_app(self) -> bool:
+        """Whether this copy is a part of the desktop app, which is replaced as a whole and by itself."""
+        ...
+
     def requirement(self) -> str:
         """What installs the copy that runs now once more; empty when nothing says so."""
         ...

@@ -25,7 +25,6 @@ from wright.infrastructure.tools.file import (
     edit_file_tool,
     glob_files,
     grep_files,
-    list_directory,
     read_file,
     read_file_tool,
     write_file,
@@ -39,16 +38,16 @@ def _runtime(tmp_path):
     )
 
 
-def test_list_directory_is_sorted_bounded_and_hides_dotfiles(tmp_path):
+def test_a_folder_is_listed_sorted_bounded_and_hides_dotfiles(tmp_path):
     (tmp_path / "b.txt").write_text("b", encoding="utf-8", newline="")
     (tmp_path / "a.txt").write_text("a", encoding="utf-8", newline="")
     (tmp_path / ".secret").write_text("x", encoding="utf-8", newline="")
     (tmp_path / "dir").mkdir()
 
-    result = list_directory(runtime=_runtime(tmp_path), max_entries=2)
+    result = glob_files(runtime=_runtime(tmp_path), max_results=2)
 
     assert result.ok
-    assert [entry["name"] for entry in result.data["entries"]] == ["a.txt", "b.txt"]
+    assert [entry["path"] for entry in result.data["matches"]] == ["a.txt", "b.txt"]
     assert result.data["truncated"] is True
 
 

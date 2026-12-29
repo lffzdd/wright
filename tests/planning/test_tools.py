@@ -8,107 +8,39 @@ def _runtime(tmp_path):
     return session, tool_runtime_for_session(session, workspace_dir=tmp_path)
 
 
-def _plan_steps(runtime):
-    return runtime.capabilities.plan_manager.snapshot()["steps"]
-
-
 def _steps(*pairs):
     return [{"title": title, "status": status} for title, status in pairs]
 
 
-def test_one_plan_tool_writes_the_whole_list(tmp_path):
+def test_one_plan_tool_takes_the_whole_list(tmp_path):
     session, runtime = _runtime(tmp_path)
     assert [tool.name for tool in plan_tools] == ["update_plan"]
 
-    created = update_plan(_steps(("inspect", "in_progress"), ("implement", "pending")), objective="goal", runtime=runtime)
-    assert created.ok
-    assert created.data == "Plan updated: 0/2 steps done, step_1 in progress."
-
-    moved = update_plan(_steps(("inspect", "completed"), ("implement", "in_progress")), runtime=runtime)
-    assert moved.ok
-    assert moved.data == "Plan updated: 1/2 steps done, step_2 in progress."
+    created = update_plan(_steps(("inspect", "in_progress"), ("implement", "pending")), runtime)
+    assert created.data == "Plan updated: 0/2 done."
+    moved = update_plan(_steps(("inspect", "completed"), ("implement", "in_progress")), runtime)
+    assert moved.data == "Plan updated: 1/2 done."
     assert [step["id"] for step in session.plan_manager.snapshot()["steps"]] == ["step_1", "step_2"]
 
 
-def test_plan_tool_acknowledges_without_echoing_the_plan(tmp_path):
-    _, runtime = _runtime(tmp_path)
-    update_plan(_steps(("a", "pending"), ("b", "pending")), objective="goal", runtime=runtime)
-
-    blocked = update_plan(_steps(("a", "blocked"), ("b", "pending")), runtime=runtime)
-    waiting = update_plan(_steps(("a", "skipped"), ("b", "pending")), runtime=runtime)
-    done = update_plan(_steps(("a", "skipped"), ("b", "completed")), runtime=runtime)
-
-    assert blocked.data == "Plan updated: 0/2 steps done, step_1 blocked, step_2 next."
-    assert waiting.data == "Plan updated: 0/2 steps done, 1 skipped, step_2 next."
-    assert done.data == "Plan updated: plan finished, 1/2 steps done, 1 skipped."
-
-
-def test_plan_tool_errors_are_data_not_exceptions(tmp_path):
-    _, runtime = _runtime(tmp_path)
-
-    missing_objective = update_plan(_steps(("a", "pending")), runtime=runtime)
-    two_active = update_plan(_steps(("a", "in_progress"), ("b", "in_progress")), objective="goal", runtime=runtime)
-    twice = update_plan([{"id": "step_1", "status": "completed"}] * 2, runtime=runtime)
-
-    assert not missing_objective.ok and "objective" in missing_objective.err
-    assert two_active.ok and "step_1 and step_2 in progress" in two_active.data
-    assert not twice.ok and "more than once" in twice.err
-
-
-def test_changing_the_list_keeps_omitted_steps_and_finished_history(tmp_path):
-    _, runtime = _runtime(tmp_path)
-    update_plan(_steps(("first", "completed"), ("old second", "pending")), objective="goal", runtime=runtime)
-
-    result = update_plan(_steps(("first", "completed"), ("new second", "in_progress")), runtime=runtime)
-
+def test_ids_and_notes_that_older_conversations_still_send_are_left_aside(tmp_path):
+    session, runtime = _runtime(tmp_path)
+    result = plan_tools[0].call({"steps": [
+        {"id": "step_7", "title": "a", "status": "completed", "note": "fine"},
+    ]}, runtime)
     assert result.ok
-    assert [(step["title"], step["status"]) for step in _plan_steps(runtime)] == [
-        ("first", "completed"), ("new second", "in_progress"), ("old second", "pending"),
-    ]
-    dropped = update_plan(_steps(("new second", "completed"), ("old second", "skipped")), runtime=runtime)
-    assert dropped.ok and dropped.data == "Plan updated: plan finished, 2/3 steps done, 1 skipped."
-    assert [(step["title"], step["status"]) for step in _plan_steps(runtime)] == [
-        ("first", "completed"), ("new second", "completed"), ("old second", "skipped"),
-    ]
-    reopened = update_plan(_steps(("first", "pending")), runtime=runtime)
-    assert reopened.ok and reopened.data == "Plan updated: 1/3 steps done, 1 skipped, step_1 next."
-
-
-def test_plan_tool_schema_accepts_step_ids():
-    schema = plan_tools[0].parameters["properties"]["steps"]["items"]
-
-    assert "id" in schema["properties"]
-    assert "default" not in schema["properties"]["status"]
+    [step] = session.plan_manager.snapshot()["steps"]
+    assert (step["id"], step["title"], step["status"], step["note"]) == ("step_1", "a", "completed", "")
 
 
 def test_sessions_have_isolated_plans(tmp_path):
     first = Session.create("first", tmp_path)
     second = Session.create("second", tmp_path)
 
-    first.plan_manager.apply_steps(_steps(("a", "pending")), objective="only first")
+    first.plan_manager.apply_steps(_steps(("a", "pending")))
 
     assert first.plan_manager.has_plan
     assert not second.plan_manager.has_plan
-
-
-def test_plan_tool_reports_a_replaced_plan(tmp_path):
-    _, runtime = _runtime(tmp_path)
-    update_plan(_steps(("a", "in_progress")), objective="old goal", runtime=runtime)
-
-    replaced = update_plan(_steps(("x", "pending")), objective="new goal", runtime=runtime)
-
-    assert replaced.data == "New plan started (the previous unfinished plan was replaced): 0/1 steps done, step_1 next."
-
-
-def test_acknowledgement_counts_skipped_steps_apart_from_done(tmp_path):
-    _, runtime = _runtime(tmp_path)
-    update_plan(_steps(("a", "pending"), ("b", "pending"), ("c", "pending"), ("d", "pending")), objective="goal", runtime=runtime)
-
-    partial = update_plan(_steps(("a", "blocked"), ("b", "completed"), ("c", "skipped")), runtime=runtime)
-    closed = update_plan(_steps(("a", "skipped"), ("d", "completed")), runtime=runtime)
-
-    assert partial.data == "Plan updated: 1/4 steps done, 1 skipped, step_1 blocked, step_4 next."
-    assert closed.data == "Plan updated: plan finished, 2/4 steps done, 2 skipped."
 
 
 def test_plan_tool_attaches_the_full_plan_for_display_only(tmp_path):
@@ -116,36 +48,30 @@ def test_plan_tool_attaches_the_full_plan_for_display_only(tmp_path):
     from wright.domain.protocol import build_tool_results_messages
 
     _, runtime = _runtime(tmp_path)
-    result = update_plan(_steps(("a", "completed"), ("b", "in_progress")), objective="goal", runtime=runtime)
+    result = update_plan(_steps(("a", "completed"), ("b", "in_progress")), runtime=runtime)
 
-    assert result.display["objective"] == "goal"
     assert [(s["id"], s["title"], s["status"]) for s in result.display["steps"]] == [
         ("step_1", "a", "completed"), ("step_2", "b", "in_progress"),
     ]
     assert result.to_dict()["display"] == result.display
     assert "display" not in result.to_model_dict()
     message = build_tool_results_messages([(ToolCall("update_plan", {}, "c1"), result)])[0]
-    assert "display" not in message["content"] and "step_2" not in message["content"].replace("step_2 in progress", "")
+    assert "display" not in message["content"] and "step_2" not in message["content"]
 
 
 def test_rejected_update_shows_the_unchanged_plan_and_why(tmp_path):
     _, runtime = _runtime(tmp_path)
-    update_plan(_steps(("a", "completed"), ("b", "in_progress"), ("c", "pending")), objective="goal", runtime=runtime)
+    update_plan(_steps(("a", "completed"), ("b", "in_progress")), runtime)
 
-    rejected = update_plan([{"id": "step_3", "status": "in_progress"}] * 2, runtime=runtime)
+    rejected = update_plan([{"title": "b", "status": "done"}], runtime)
 
-    assert not rejected.ok and "step_3 appears more than once" in rejected.err
-    assert [(s["id"], s["status"]) for s in rejected.display["steps"]] == [
-        ("step_1", "completed"), ("step_2", "in_progress"), ("step_3", "pending"),
-    ]
-    assert rejected.display["rejected"] == {
-        "code": "plan.duplicate_step",
-        "params": {"step_id": "step_3"},
-    }
+    assert not rejected.ok and "Invalid step status" in rejected.err
+    assert [(s["id"], s["status"]) for s in rejected.display["steps"]] == [("step_1", "completed"), ("step_2", "in_progress")]
+    assert rejected.display["rejected"] == {"code": "plan.bad_status", "params": {}}
     assert "display" not in rejected.to_model_dict()
 
 
 def test_plan_failures_outside_the_rules_carry_no_display():
-    failed = update_plan(_steps(("a", "pending")), objective="goal", runtime=None)
+    failed = update_plan(_steps(("a", "pending")), runtime=None)
 
     assert not failed.ok and failed.display is None

@@ -154,38 +154,45 @@ class SqliteKnowledgeStore:
             db.execute("DELETE FROM chunks WHERE path = ?", (path,))
             db.execute("DELETE FROM documents WHERE path = ?", (path,))
 
-    def keyword_search(self, query: str, limit: int) -> list[tuple[KnowledgeChunk, float]]:
+    def keyword_search(
+        self, query: str, limit: int, within: Sequence[str] | None = None,
+    ) -> list[tuple[KnowledgeChunk, float]]:
         terms = query_terms(query)
+        inside, keys = _inside(within)
         if not terms:
             return []
         with self._connect() as db:
             rows = db.execute(
                 "SELECT c.path, c.idx, c.line, c.page, c.content, -bm25(chunks_fts) FROM chunks_fts "
-                "JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? "
+                f"JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? AND {inside} "
                 "ORDER BY bm25(chunks_fts) LIMIT ?",
-                (" OR ".join(f'"{term}"' for term in terms), limit),
+                (" OR ".join(f'"{term}"' for term in terms), *keys, limit),
             ).fetchall()
             if not rows:
                 words = _WORDS.findall(query)
                 clauses = " AND ".join("content LIKE ? ESCAPE '\\'" for _ in words)
                 rows = db.execute(
-                    f"SELECT path, idx, line, page, content, 1.0 FROM chunks WHERE {clauses} ORDER BY path, idx LIMIT ?",
-                    (*(f"%{_escape_like(word)}%" for word in words), min(limit, _LIKE_LIMIT)),
+                    f"SELECT path, idx, line, page, content, 1.0 FROM chunks WHERE {clauses} AND {inside} "
+                    "ORDER BY path, idx LIMIT ?",
+                    (*(f"%{_escape_like(word)}%" for word in words), *keys, min(limit, _LIKE_LIMIT)),
                 ).fetchall()
             return [
                 (KnowledgeChunk(path, idx, content, line, page=page), score)
                 for path, idx, line, page, content, score in rows
             ]
 
-    def vector_search(self, vector: Sequence[float], limit: int) -> list[tuple[KnowledgeChunk, float]]:
+    def vector_search(
+        self, vector: Sequence[float], limit: int, within: Sequence[str] | None = None,
+    ) -> list[tuple[KnowledgeChunk, float]]:
         query = list(vector)
         query_norm = math.sqrt(sum(value * value for value in query))
         if not query_norm:
             return []
         scored: list[tuple[KnowledgeChunk, float]] = []
+        inside, keys = _inside(within)
         with self._connect() as db:
             for path, idx, line, page, content, blob in db.execute(
-                "SELECT path, idx, line, page, content, embedding FROM chunks WHERE embedding IS NOT NULL"
+                f"SELECT path, idx, line, page, content, embedding FROM chunks WHERE embedding IS NOT NULL AND {inside}", keys,
             ):
                 stored = array("f")
                 stored.frombytes(blob)
@@ -215,6 +222,16 @@ class SqliteKnowledgeStore:
     def set_meta(self, key: str, value: str) -> None:
         with self._connect() as db:
             db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+
+
+def _inside(within: Sequence[str] | None) -> tuple[str, list[str | int]]:
+    """A condition on ``path``, and what goes into it."""
+    if within is None or "" in within:
+        return "1", []
+    values: list[str | int] = []
+    for key in within:
+        values += [key, len(key) + 1, f"{key}/"]
+    return f"({' OR '.join('path = ? OR substr(path, 1, ?) = ?' for _ in within) or '0'})", values
 
 
 def _escape_like(term: str) -> str:

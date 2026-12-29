@@ -61,7 +61,7 @@ def test_pause_bypasses_resident_and_recall_then_restores_the_open_topic(
     _turn(session, "这轮别用记忆，厨房台面是什么？")
     with monkeypatch.context() as patch:
         reads = Mock()
-        for name in ("list_facts", "list_episodes", "list_commitments", "get_fact"):
+        for name in ("list_facts", "list_episodes", "get_fact"):
             patch.setattr(service, name, getattr(reads, name))
         for _ in range(2):
             _, recall, reminders = runner._build_turn_view([])
@@ -87,7 +87,6 @@ def test_pause_guards_every_memory_tool_before_it_can_read_or_mutate(tmp_path):
     manager, tools = _setup(tmp_path)
     service = manager.service
     fact = write(service, "Alpha", space=manager.repo_space_id).fact
-    commitment = service.create_commitment("agenda", space_id=manager.repo_space_id)
     session = _session("这次不要使用长期记忆。")
     manager.observe_session(session)
     args = {
@@ -97,15 +96,12 @@ def test_pause_guards_every_memory_tool_before_it_can_read_or_mutate(tmp_path):
         "memory_update": {"id": fact.id, "pin": True},
         "memory_write": {"kind": "fact", "content": "Beta"},
         "memory_forget": {"id": fact.id},
-        "commitment_create": {"content": "new agenda"},
-        "commitment_update": {"id": commitment.id, "status": "done"},
     }
     assert set(tools) == set(args)
     for name, values in args.items():
         result = tools[name].call(values, None)
         assert not result.ok and "paused" in result.err and "Alpha" not in str(result)
     assert service.get_fact(fact.id) == fact
-    assert service.get_commitment(commitment.id) == commitment
     _turn(session, "查查 Alpha")
     manager.observe_session(session)
     assert tools["memory_read"].call(args["memory_read"]).ok

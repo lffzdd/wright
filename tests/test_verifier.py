@@ -31,7 +31,7 @@ class ScriptLLM:
 
 def test_incomplete_plan_blocks_final_and_returns_to_agent_loop(tmp_path):
     session = Session.create("goal", tmp_path)
-    session.plan_manager.apply_steps([{"title": "implement", "status": "pending"}], objective="deliver")
+    session.plan_manager.apply_steps([{"title": "implement", "status": "pending"}])
     llm = ScriptLLM([
         _final("done too early"),
         _tool("update_plan", {"steps": [{"title": "implement", "status": "completed"}]}),
@@ -62,7 +62,7 @@ def test_a_step_at_work_is_done_when_the_answer_is_given(tmp_path):
     """Sending it back only made the model tick the step and say the same answer again."""
     session = Session.create("goal", tmp_path)
     llm = ScriptLLM([
-        _tool("update_plan", {"objective": "deliver", "steps": [
+        _tool("update_plan", {"steps": [
             {"title": "implement", "status": "completed"}, {"title": "test", "status": "in_progress"},
         ]}),
         _final("all of it works"),
@@ -78,7 +78,7 @@ def test_a_step_at_work_is_done_when_the_answer_is_given(tmp_path):
 def test_a_step_at_work_beside_one_never_started_is_sent_back(tmp_path):
     session = Session.create("goal", tmp_path)
     session.plan_manager.apply_steps(
-        [{"title": "implement", "status": "in_progress"}, {"title": "test", "status": "pending"}], objective="deliver",
+        [{"title": "implement", "status": "in_progress"}, {"title": "test", "status": "pending"}],
     )
 
     found = Verifier().verify(session, "done")
@@ -94,7 +94,7 @@ def test_a_step_that_waits_for_a_subagent_stays_open(tmp_path):
         root_turn_id=session.agent_root_turn_id, parent_id=None, tool_call_id="call_agent", depth=1, task="look", requested_steps=5,
     )
     llm = ScriptLLM([
-        _tool("update_plan", {"objective": "look", "steps": [{"title": "review", "status": "in_progress"}]}),
+        _tool("update_plan", {"steps": [{"title": "review", "status": "in_progress"}]}),
         _final("the review runs, I report when it ends"),
     ])
     agent = create_agent(llm, [update_plan_tool], session, verifier=Verifier())
@@ -134,7 +134,7 @@ def test_a_scratch_file_the_agent_removed_again_does_not_hold_back_the_answer(tm
 
 def test_verifier_and_stop_hook_retries_are_independent(tmp_path):
     session = Session.create("goal", tmp_path)
-    session.plan_manager.apply_steps([{"title": "implement", "status": "pending"}], objective="deliver")
+    session.plan_manager.apply_steps([{"title": "implement", "status": "pending"}])
     main_llm = ScriptLLM([
         _final("too early"),
         _tool("update_plan", {"steps": [{"title": "implement", "status": "completed"}]}),
@@ -181,7 +181,6 @@ def test_blocked_plan_may_end_the_turn(tmp_path):
     session.plan_manager.apply_steps(
         [{"title": "deploy", "status": "blocked", "note": "needs credentials"},
          {"title": "verify", "status": "pending"}],
-        objective="ship",
     )
 
     assert Verifier().verify(session, "blocked on credentials").approved
@@ -192,11 +191,11 @@ def test_plan_carried_from_an_earlier_turn_does_not_block_until_updated(tmp_path
 
     session = Session.create("goal", tmp_path)
     session.plan_manager.apply_steps(
-        [{"title": "implement", "status": "in_progress"}, {"title": "test", "status": "pending"}], objective="deliver",
+        [{"title": "implement", "status": "in_progress"}, {"title": "test", "status": "pending"}],
     )
     session.plan_manager.begin_turn()
 
     assert Verifier().verify(session, "answered a side question").approved
 
-    session.plan_manager.apply_steps([{"title": "implement", "status": "in_progress"}])
+    session.plan_manager.apply_steps([{"title": "implement", "status": "in_progress"}, {"title": "test", "status": "pending"}])
     assert not Verifier().verify(session, "too early").approved

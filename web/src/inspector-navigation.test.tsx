@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { idleAnswer } from "./testing/idleAnswer";
 import App from "./App";
 import { openPanel } from "./testing/inspectorPanel";
 
@@ -44,7 +45,7 @@ function boot(compact: boolean, permission = false, changedFile = false, timelin
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input); calls.push({ path, init });
-    const body = responseFor(path, init);
+    const body = idleAnswer(path) ?? responseFor(path, init);
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   }));
   render(<App />);

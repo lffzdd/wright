@@ -149,6 +149,9 @@ class AgentTaskRecord:
     earlier_tokens: int = 0
     # What the user told it directly in this round, which the agent that started it did not hear.
     user_messages: list[str] = field(default_factory=list)
+    # What the agent that started it gave it to do in this round, after an earlier one had ended: the
+    # result answers this and no longer the task.
+    last_message: str = ""
     # Set for one with a directory of its own, whose changes come back by a merge.
     isolated: bool = False
     # That directory with its branch and first commit, while it exists.
@@ -200,6 +203,7 @@ class AgentTaskRecord:
             "earlier_steps": self.earlier_steps,
             "earlier_tokens": self.earlier_tokens,
             "user_messages": list(self.user_messages),
+            "last_message": self.last_message,
             "isolated": self.isolated,
             "worktree": self.worktree,
             "branch": self.branch,
@@ -321,6 +325,7 @@ class AgentTaskRecord:
             earlier_steps=_nonnegative_int(value.get("earlier_steps", 0), "earlier_steps"),
             earlier_tokens=_nonnegative_int(value.get("earlier_tokens", 0), "earlier_tokens"),
             user_messages=_strings(value.get("user_messages", []), "user_messages"),
+            last_message=str(value.get("last_message", "")),
             isolated=value.get("isolated") is True,
             worktree=_bounded_string(value.get("worktree", ""), "worktree", 4_000, allow_empty=True),
             branch=_bounded_string(value.get("branch", ""), "branch", 300, allow_empty=True),
@@ -493,7 +498,7 @@ class AgentControlPlane:
             record.step_budget = record.steps_used + allocation
             record.rounds += 1
             record.model = model or record.model
-            record.result = record.error = record.error_code = record.cancel_reason = ""
+            record.result = record.error = record.error_code = record.cancel_reason = record.last_message = ""
             record.error_params, record.user_messages = {}, []
             record.cancel_requested = False
             self._cancel_events[task_id] = threading.Event()
@@ -518,9 +523,14 @@ class AgentControlPlane:
         self._notify_change()
         return True
 
-    def note_user_message(self, task_id: str, text: str) -> None:
+    def note_next_round(self, task_id: str, text: str, *, by_user: bool = False) -> None:
+        """What an agent that goes on was given to do."""
         with self._lock:
-            self._note_user_message_unlocked(self._require(task_id), text)
+            record = self._require(task_id)
+            if by_user:
+                self._note_user_message_unlocked(record, text)
+            else:
+                record.last_message = text[:USER_MESSAGE_CHARS]
         self._notify_change()
 
     @staticmethod

@@ -88,7 +88,7 @@ def test_host_network_and_http_approval_stay_independent(stack, console):
     try:
         url = f"http://127.0.0.1:{server.server_port}/"
         stack.script([
-            {"tool_calls": [tool_call("settings-http", "http_request", {"url": url})]},
+            {"tool_calls": [tool_call("settings-http", "web_fetch", {"url": url})]},
             {"content": "HTTP approval path finished.", "finish_reason": "stop"},
         ])
         console.send("try the controlled HTTP service")

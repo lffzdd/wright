@@ -138,23 +138,6 @@ def test_tool_protocol_does_not_depend_on_runtime_assembly() -> None:
     )
 
 
-def test_loop_tool_depends_on_a_port_not_the_engine() -> None:
-    modules = _collect_modules()
-    known = set(modules)
-    graph = {
-        name: _runtime_edges(name, path, known) for name, path in modules.items()
-    }
-
-    loop_mod = "infrastructure.tools.loop_tools" if "infrastructure.tools.loop_tools" in graph else "tools.loop_tools"
-    ports_mod = "domain.gateway.tool_ports"
-
-    assert ports_mod in graph[loop_mod]
-    assert not any(
-        target == "engine" or target.startswith(("engine.", "application"))
-        for target in graph[loop_mod]
-    )
-
-
 def test_permission_resolver_does_not_depend_on_tools() -> None:
     modules = _collect_modules()
     known = set(modules)

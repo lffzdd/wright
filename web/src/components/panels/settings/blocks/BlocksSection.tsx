@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fixedTokens, LOOKUP, PRESETS, presetBlocks, presetOf, sameSet, savedName, shares } from "../../../../blocks";
 import { useT } from "../../../../i18n";
 import type { BlocksView } from "../../../../types";
 import { promptDialog } from "../../../ui/dialogs";
 import { Icon } from "../../../ui/Icon";
+import { isWork } from "../../../works/workBricks";
 import { MenuButton, type MenuEntry } from "../../../ui/Menu";
 import { SegmentedControl } from "../../../ui/SegmentedControl";
 import type { Entry, SectionContext, SectionId } from "../entries";
@@ -49,7 +50,12 @@ function FoundBlock({ id, blocks, openSection }: SectionProps & { id: string }) 
 /** How long the drop of a brick shows. */
 const LANDING_MS = 260;
 
-function BlocksSection({ blocks, openSection }: SectionProps) {
+/** The board with its cards: that of the settings, or of a work, which has bricks of its own in front. */
+export function BlocksSection({ blocks, openSection, head, looseOnly = false }: SectionProps & {
+  head?: ReactNode;
+  /** Only what is not on has a card, so a click on a brick shows its details at once. */
+  looseOnly?: boolean;
+}) {
   const tr = useT();
   const board = useRef<HTMLDivElement>(null);
   /** Under the pointer, and chosen with a click: both light up in the bar, on the board and among the cards. */
@@ -82,23 +88,33 @@ function BlocksSection({ blocks, openSection }: SectionProps) {
   };
   const next = drag ? dropped(on, drag) : on;
   const lit = pointed || picked;
-  const pick = (id: string) => setPicked((before) => (before === id ? "" : id));
+  const pick = (id: string) => looseOnly ? setOpened(id) : setPicked((before) => (before === id ? "" : id));
+  const loose = view.blocks.filter(({ id }) => !on.includes(id));
+  const cards = (shown: BlocksView["blocks"]) => <BlockCards blocks={blocks} view={{ ...view, blocks: shown }} on={on}
+    lit={lit} disabled={disabled} onToggle={toggle} onOpen={setOpened} onGrab={begin} openSection={openSection} />;
   return <div className="blocks">
     <div className="blocks-top">
-      <BlocksTotal view={view} next={next} />
-      <UsageBar view={view} next={next} lit={lit} onPick={pick} onPoint={setPointed} />
-      <BlockBoard ref={board} view={view} on={on} drag={drag} lit={lit} fresh={fresh} disabled={disabled} onGrab={begin}
+      <div className="blocks-weight">
+        <BlocksTotal view={view} next={next} />
+        <UsageBar view={view} next={next} lit={lit} onPick={pick} onPoint={setPointed} />
+      </div>
+      <BlockBoard ref={board} view={view} on={on} drag={drag} lit={lit} fresh={fresh} disabled={disabled} head={head}
+        onGrab={begin}
         onOpen={setOpened} onPick={pick} onRemove={(id) => toggle(id, false)} onPoint={setPointed} />
     </div>
-    {disabled
+    {looseOnly && !disabled && <h2 className="blocks-loose">{tr("web.work.loose")}</h2>}
+    {!looseOnly && (disabled
       ? <p className="blocks-legend hint">{tr("web.blocks.locked", { name: view.locked ?? "" })}</p>
       : <p className="blocks-legend hint"><span className="for-mouse">{tr("web.blocks.how")}</span>
         <span className="for-mouse">{tr("web.blocks.order")}</span>
-        <span className="for-touch">{tr("web.blocks.how_touch")}</span></p>}
-    <BlockCards blocks={blocks} view={view} on={on} lit={lit} disabled={disabled} onToggle={toggle}
-      onOpen={setOpened} onGrab={begin} openSection={openSection} />
+        <span className="for-touch">{tr("web.blocks.how_touch")}</span></p>)}
+    {cards(looseOnly ? loose.filter(({ id }) => !isWork(id)) : view.blocks)}
+    {looseOnly && loose.some(({ id }) => isWork(id)) && <>
+      <h2 className="blocks-loose">{tr("web.work.others")}</h2>
+      {cards(loose.filter(({ id }) => isWork(id)))}</>}
     {opened && <BlockDrawer id={opened} blocks={blocks} on={on.includes(opened)} disabled={disabled} onToggle={toggle}
-      onClose={() => setOpened("")} openSection={openSection} />}
+      onClose={() => setOpened("")} openSection={openSection}
+      note={looseOnly ? tr("web.work.tools_everywhere") : undefined} />}
   </div>;
 }
 

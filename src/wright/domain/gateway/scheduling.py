@@ -55,6 +55,7 @@ class JobCatalog(Protocol):
         max_retries: int = 0,
         retry_delay_seconds: float = 30,
         run_config: dict[str, Any] | None = None,
+        action: str = "new",
     ) -> JobDefinition: ...
 
     def get_job(self, job_id: str) -> JobDefinition: ...
@@ -73,6 +74,8 @@ class JobCatalog(Protocol):
         recovery_policy: str | None = None,
         max_retries: int | None = None,
         retry_delay_seconds: float | None = None,
+        work: str | None = None,
+        action: str | None = None,
     ) -> JobChange: ...
 
     def pause_job(self, job_id: str) -> JobChange: ...
@@ -150,6 +153,58 @@ class JobDispatch(Protocol):
     def has_active_job(self) -> bool: ...
 
 
+class ReminderSource(Protocol):
+    """The reminders of a project that nobody was told yet."""
+
+    @property
+    def closed(self) -> bool: ...
+
+    def close(self) -> None: ...
+
+    def take_reminders(self, *, now: float | None = None) -> list[JobRun]: ...
+
+    def return_reminder(self, run_id: str) -> None: ...
+
+    def waiting_reminders(self, *, now: float | None = None) -> list[JobRun]: ...
+
+    def announce_reminders(self, channel: str, *, now: float | None = None) -> list[JobRun]: ...
+
+    def answer_reminder(
+        self, run_id: str, *, told_at: float | None = None, again_at: float | None = None, now: float | None = None,
+    ) -> bool: ...
+
+
+class ConversationJobs(Protocol):
+    """The jobs that go on in one conversation, for the process that has it open."""
+
+    session_id: str
+
+    @property
+    def closed(self) -> bool: ...
+
+    def create_job(self, *, name: str, prompt: str, trigger: TriggerSpec, action: str = "new") -> JobDefinition: ...
+
+    def get_job(self, job_id: str) -> JobDefinition: ...
+
+    def cancel_job(self, job_id: str, reason: str) -> JobChange: ...
+
+    def jobs_here(self) -> list[JobDefinition]: ...
+
+    def due_here(self, *, now: float | None = None) -> list[str]: ...
+
+    def start_here(self, run_id: str, *, now: float | None = None) -> JobRun | None: ...
+
+    def finish_here(
+        self, run_id: str, *, status: str, result: str = "", error: str = "", now: float | None = None
+    ) -> JobRun: ...
+
+    def recover_here(self) -> None: ...
+
+    def is_cancel_requested(self, run_id: str) -> bool: ...
+
+    def count_runs(self, job_id: str) -> int: ...
+
+
 class RunExecution(Protocol):
     """Start one claimed run and append its tool log. Not the job catalog."""
 
@@ -193,12 +248,14 @@ class RunExecution(Protocol):
 
 
 __all__ = [
+    "ConversationJobs",
     "JobCatalog",
     "JobChange",
     "JobDispatch",
     "JobNotFoundError",
     "JobRunLedger",
     "RecordPage",
+    "ReminderSource",
     "RunCancelResult",
     "RunExecution",
     "SchedulingError",

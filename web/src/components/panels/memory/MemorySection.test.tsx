@@ -20,7 +20,7 @@ function show(memory: Item, { changes = [], openSession }: More = {}) {
   calls = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ method: init?.method ?? "GET", url, body: init?.body ? JSON.parse(String(init.body)) as Item : undefined });
-    const answer = url.endsWith("/changes") ? changes : { facts: [], episodes: [], commitments: [], changes: [], ...memory };
+    const answer = url.endsWith("/changes") ? changes : { facts: [], episodes: [], changes: [], ...memory };
     return { ok: true, statusText: "OK", json: async () => answer };
   }));
   return render(<MemorySection projectId="ws" options={[<p key="o">The options</p>]} openSession={openSession} />);
@@ -126,21 +126,6 @@ describe("episodes", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: "Search all 46 episodes" }), { target: { value: "--group" } });
     fireEvent.click(screen.getByText("Old task 44"));
     expect(screen.getByText("Applies when: running tests/e2e_web")).toBeTruthy();
-  });
-});
-
-describe("commitments", () => {
-  it("adds one with a due date, and opens one to finish it", async () => {
-    show({ commitments: [{ id: "c-1", content: "Tidy the docs", status: "open", due: "", space_id: "global", created_at: "2026-12-01T10:00:00Z" }] });
-    fireEvent.click(await screen.findByRole("tab", { name: /Commitments/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "New commitment" }));
-    fireEvent.change(screen.getByLabelText("Commitment"), { target: { value: "Rotate staging keys" } });
-    fireEvent.change(screen.getByLabelText("Due date"), { target: { value: "2026-12-01" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    await waitFor(() => expect(sent("POST").map((call) => call.body)).toEqual([{ content: "Rotate staging keys", due: "2026-12-01" }]));
-    fireEvent.click(await screen.findByText("Tidy the docs"));
-    fireEvent.click(screen.getByRole("button", { name: "Mark done" }));
-    await waitFor(() => expect(sent("PATCH").map((call) => call.body)).toEqual([{ status: "done" }]));
   });
 });
 

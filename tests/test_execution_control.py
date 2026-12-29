@@ -32,7 +32,7 @@ def _executor(session, services=None, **commands):
     )
     session.authorization.set_modes(permission_mode="bypass", interaction_mode="agent")
     # Durable schedule changes are never a bypass default; grant them explicitly.
-    for tool_name in ("create_schedule", "pause_schedule", "resume_schedule", "cancel_schedule", "cancel_schedule_run"):
+    for tool_name in ("create_schedule", "update_schedule", "cancel_schedule"):
         session.authorization.add_rule(PermissionRule(tool_name, id=f"allow-{tool_name}"))
     return ToolDispatchService(
         {
@@ -168,24 +168,17 @@ def test_wait_timeout_does_not_terminate_and_list_stays_in_session(tmp_path):
 
     finished = _call(current, "shell_output", command_id=command_id, timeout=2)
     assert finished.data["status"] == "completed"
-    current_only = _call(current, "list_commands")
-    assert current_only.data["scope"] == "current_user_turn"
-    assert [row["command_id"] for row in current_only.data["commands"]] == [command_id]
-    whole_session = _call(current, "list_commands", scope="session")
-    assert whole_session.data["scope"] == "session"
-    assert {row["command_id"] for row in whole_session.data["commands"]} == {
-        first.data["command_id"],
-        command_id,
+    listed = _call(current, "shell_output").data
+    assert "message" not in listed
+    assert {row["command_id"]: row["status"] for row in listed["commands"]} == {
+        first.data["command_id"]: "running",
+        command_id: "completed",
     }
-    assert _call(other, "list_commands", scope="session").data["count"] == 0
-    running = _call(current, "list_commands", status="running", scope="session")
-    assert [row["command_id"] for row in running.data["commands"]] == [
-        first.data["command_id"]
-    ]
+    assert _call(other, "shell_output").data["commands"] == []
     _call(current, "shell_kill", command_id=first.data["command_id"])
 
 
-def test_list_commands_caps_count_and_output(tmp_path):
+def test_listing_commands_caps_count_and_output(tmp_path):
     session = _session(tmp_path)
     turn_id = session.agent_root_turn_id
     for index in range(101):
@@ -193,12 +186,13 @@ def test_list_commands_caps_count_and_output(tmp_path):
             command_id=f"cmd_{index:03d}",
             command="x" * 2_000,
             root_turn_id=turn_id,
-            created_at=index,
+            created_at=index + 1,  # 0 means now
         ))
-    listed = _call(_executor(session), "list_commands")
+    listed = _call(_executor(session), "shell_output")
     assert listed.ok
-    assert listed.data["count"] == 100
-    assert listed.data["next_cursor"]
+    assert listed.data["count"] == len(listed.data["commands"]) == 50
+    assert listed.data["message"] == "Only the newest 50 are listed."
+    assert listed.data["commands"][0]["command_id"] == "cmd_100"
     sample = listed.data["commands"][0]
     assert len(sample["description"]) <= 500
     assert len(sample["output"]) <= 500
@@ -275,6 +269,7 @@ def test_cross_type_ids_fail_before_any_control(tmp_path):
     schedule = _call(
         executor,
         "create_schedule",
+        action="new",
         name="interval",
         prompt="later",
         trigger={"type": "interval", "every_seconds": 60, "start_in_seconds": 0},
@@ -285,7 +280,7 @@ def test_cross_type_ids_fail_before_any_control(tmp_path):
 
     wrong_agent = _call(executor, "cancel_agent", agent_task_id=command_id)
     wrong_command = _call(executor, "shell_kill", command_id=agent.id)
-    wrong_run = _call(executor, "cancel_schedule_run", run_id=agent.id)
+    wrong_run = _call(executor, "cancel_schedule", run_id=agent.id)
     assert not wrong_agent.ok and "command execution" in wrong_agent.err
     assert not wrong_command.ok and "delegated agent execution" in wrong_command.err
     assert not wrong_run.ok and "delegated agent execution" in wrong_run.err
@@ -295,18 +290,19 @@ def test_cross_type_ids_fail_before_any_control(tmp_path):
     assert store.get_run(run_id).status == "queued"
     assert store.get_job(schedule_id).status == "active"
 
-    paused = _call(executor, "pause_schedule", schedule_id=schedule_id)
+    paused = _call(executor, "update_schedule", schedule_id=schedule_id, paused=True)
     assert paused.ok and paused.data["status"] == "paused"
     assert store.get_run(run_id).status == "queued"
-    cancelled_run = _call(executor, "cancel_schedule_run", run_id=run_id)
+    cancelled_run = _call(executor, "cancel_schedule", run_id=run_id)
     assert cancelled_run.ok
     assert cancelled_run.data["status"] == "cancelled"
-    assert cancelled_run.data["schedule_changed"] is False
+    assert cancelled_run.data["schedule_status"] == "paused"
     assert store.get_job(schedule_id).status == "paused"
 
     fresh = _call(
         executor,
         "create_schedule",
+        action="new",
         name="again",
         prompt="again",
         trigger={"type": "interval", "every_seconds": 60, "start_in_seconds": 0},
@@ -315,7 +311,7 @@ def test_cross_type_ids_fail_before_any_control(tmp_path):
     fresh_run = store.materialize_due()[0]
     claimed = store.claim_next_run(owner_id="test")
     assert claimed is not None and claimed.status == "dispatched"
-    seen = _call(executor, "get_schedule_run", run_id=claimed.id)
+    seen = _call(executor, "list_schedules", run_id=claimed.id)
     assert seen.data["status"] == "dispatched"
     assert seen.data["outcome"] == "waiting"
     rule = _call(executor, "cancel_schedule", schedule_id=fresh_id)

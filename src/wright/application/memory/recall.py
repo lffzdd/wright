@@ -3,7 +3,7 @@
 Two pieces:
 
 - The resident block, prefixed to the system prompt of every request:
-  pinned facts in full, an index line per indexed fact, due commitments.
+  pinned facts in full, an index line per indexed fact.
 - Turn recall, computed once per user turn: a selector picks facts
   (full text) and past episodes that matter for this task.
 """
@@ -27,9 +27,7 @@ from ...domain.model.memory import (
 from ...domain.policy.memory import (
     EpisodePolicy,
     bm25_scores,
-    due_time,
     index_score,
-    is_due_soon,
     tokenize,
 )
 from ...domain.policy.memory.lexical import expansion_tokens
@@ -248,17 +246,7 @@ def build_resident(
         index_ids.append(fact.id)
         used += cost
 
-    commitments = [
-        item for item in service.list_commitments(space_ids=list(space_ids), statuses=["open"])
-        if is_due_soon(item, now)
-    ]
-    commitment_lines: list[str] = []
-    for item in commitments[:10]:
-        due = due_time(item.due)
-        state = "overdue" if due is not None and due < now else "due soon"
-        commitment_lines.append(f"- [{item.id}] {item.content} — due {item.due} ({state})")
-
-    if not (pinned_lines or index_lines or commitment_lines or archived_count or skipped
+    if not (pinned_lines or index_lines or archived_count or skipped
             or current_space.startswith("personal:")):
         return ResidentView()
     sections = [
@@ -278,8 +266,6 @@ def build_resident(
     hidden = archived_count + skipped
     if hidden:
         sections.append(f"({hidden} more facts are reachable with memory_search.)")
-    if commitment_lines:
-        sections += ["## Upcoming or overdue commitments (snapshot, verify before use; the app sends reminders)", *commitment_lines]
     if has_defaults:
         sections.append(REPLY_STYLE_GUIDANCE)
         sections.append(f"Active reply scope: {_space_label(current_space, current_space)}. Apply its preferences now.")
@@ -289,7 +275,6 @@ def build_resident(
         text=text,
         pinned_ids=tuple(pinned_ids),
         indexed_ids=tuple(index_ids),
-        commitment_ids=tuple(item.id for item in commitments[:10]),
         estimated_tokens=estimate_tokens(text),
     )
 

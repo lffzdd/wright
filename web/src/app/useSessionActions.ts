@@ -8,6 +8,8 @@ import type { Quote } from "../components/quote/quotes";
 import { sessionTitle } from "../components/session/session";
 import type { MessageActions } from "../components/timeline/Timeline";
 import { confirmDialog } from "../components/ui/dialogs";
+import { endingSchedules } from "./endingSchedules";
+import { isRun } from "./useRunOnScreen";
 import type { DraftPolicy, UpdateDraft } from "./useDrafts";
 import { withLocalFiles } from "./localFiles";
 import { useMessageRewrite } from "./useMessageRewrite";
@@ -85,6 +87,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
           client_request_id: clientRequestId,
           interaction_mode: drafts.draftPolicy.interaction_mode,
           permission_mode: drafts.draftPolicy.permission_mode,
+          ...(drafts.draftPolicy.work ? { work: drafts.draftPolicy.work } : {}),
           ...(drafts.draftPolicy.model ? { model: drafts.draftPolicy.model } : {}),
         });
         sessionId = created.session.session_id;
@@ -99,7 +102,9 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
       updateDraft(owner, (item) => ({ ...item, reason: tr("web.sending_message") }));
       const files = await withLocalFiles(sessionId, current.localFiles, { attachmentIds, documentIds, quotes });
       const accepted = await api.submitTurn(sessionId, { prompt, command_id: commandId, references, ...files });
-      if (projectKey() === surface && epoch.current === generation) list.showSession(sessionId, true);
+      // Sent before the page knew its project: that is where the session began.
+      const here = !surface || projectKey() === surface;
+      if (here && epoch.current === generation) list.showSession(sessionId, true);
       refreshLater();
       if (accepted && (accepted as { duplicate?: boolean }).duplicate !== true) drafts.resetDraft(owner);
       return "accepted";
@@ -208,12 +213,16 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
 
   const deleteSession = async (session: SessionSummary) => {
     const label = sessionTitle(summaryOf(session), tr);
+    const owner = session.project_id || listed(session.session_id)?.project_id || workspaceId.current || undefined;
+    // Deleting works without this too, so a list that cannot be read does not stand in the way.
+    const schedules = owner ? await api.projectSchedules(owner).catch(() => []) : [];
+    const names = endingSchedules(schedules, session.session_id).join(tr("web.delete_session_schedules_join"));
     const ok = await confirmDialog({
-      title: tr("web.delete_session_title", { label }), message: tr("web.delete_session_help"),
+      title: tr("web.delete_session_title", { label }),
+      message: [tr("web.delete_session_help"), names && tr("web.delete_session_schedules", { names })].filter(Boolean).join(" "),
       confirmLabel: tr("web.delete_session"), danger: true,
     });
     if (!ok) return false;
-    const owner = session.project_id || listed(session.session_id)?.project_id || workspaceId.current || undefined;
     await api.deleteSession(session.session_id, owner);
     leaveIfShown(session.session_id);
     await refreshSessions();
@@ -254,9 +263,12 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     list.showSession(session.session_id, Boolean(session.active));
   };
 
-  /** Finds a session that may not be listed yet, refreshing the list once. */
+  /** Finds a session that may not be listed yet, refreshing the list once. A run that is only read never is. */
   const findSession = async (sessionId: string) => listed(sessionId)
-    ?? (await refreshSessions()).find((item) => item.session_id === sessionId);
+    ?? (await refreshSessions()).find((item) => item.session_id === sessionId)
+    ?? (isRun(sessionId)
+      ? { session_id: sessionId, active: false, project_id: workspaceId.current ?? undefined } as SessionSummary
+      : undefined);
 
   /** A history preview runs nothing; rewinding one resumes the session first, keeping its id. */
   const ensureLive = async (sessionId: string) => {

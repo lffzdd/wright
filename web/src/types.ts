@@ -13,7 +13,75 @@ export type FileReference = {
   external?: boolean;
 };
 
+/** An agent put together from blocks, with a name, to start conversations with. */
+export type Work = {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  instructions: string;
+  instruction_tokens: number;
+  /** Empty: the model new conversations use. */
+  model: string;
+  effort: string;
+  /** null follows the settings. */
+  blocks: string[] | null;
+  /** Ids of the works fitted into it. */
+  works: string[];
+  /** What its knowledge block looks in, as `project:` or `everywhere:` and the id of a source. None is all. */
+  knowledge: string[];
+  /** What naming it costs the work it is fitted into. */
+  mention_tokens: number;
+  starters: Array<{ title: string; prompt: string }>;
+  /** Comes with Wright; `changed` when the person has a version of their own. */
+  builtin: boolean;
+  changed: boolean;
+};
+/** What a file with a work would bring: the work, those that come with it, and ids it names that are not there. */
+/** One answer to a test question, with what the work was made of when it gave it. */
+export type CheckAnswer = {
+  text: string;
+  made: Pick<Work, "instructions" | "works" | "knowledge" | "model" | "effort"> & { blocks: string[] };
+  /** The model that answered. */
+  model: string;
+  tokens: number | null;
+  seconds: number | null;
+  /** What it did to the files, in a copy of the project that is gone; `patch` is empty for a long or binary one. */
+  changes?: Array<{ path: string; additions: number; deletions: number; patch: string }>;
+  /** Why a work that changes files could only read here. */
+  read_only?: "" | "large" | "system" | "failed" | "hooks";
+  /** What it wanted to do and could not. */
+  refused: Array<{ tool: string; subject: string }>;
+  project: string;
+};
+
+/** A question kept for a work: the answer that counts so far, and the newest one to compare with it. */
+export type WorkCheck = {
+  id: string; prompt: string; base: CheckAnswer | null; latest: CheckAnswer | null; error: string;
+  state: "" | "waiting" | "running";
+};
+
+export type WorkChecks = { checks: WorkCheck[]; made: CheckAnswer["made"] | null; project: string };
+
+export type SharedWork = { work: Work; includes: Work[]; missing: string[] };
+export type WorkPatch = Partial<Omit<Work, "id" | "builtin" | "changed" | "instruction_tokens" | "mention_tokens">>;
+/** What a model puts together from one sentence. */
+export type WorkDraft = {
+  work: Pick<Work, "name" | "description" | "icon" | "color" | "instructions" | "starters"> & { blocks: string[] };
+  /** Why each block; one that is not ready has to be set up first and is not on. */
+  reasons: Array<{ id: string; why: string; ready: boolean }>;
+  /** When it is to start by itself, in the user's words. */
+  when: string;
+  /** The same for a schedule; empty when it cannot be said like that. */
+  cron: string;
+  /** What only the user can say. */
+  questions: string[];
+};
+
 export type SessionSummary = {
+  /** The work it runs as; empty for Wright as the settings make it. */
+  work?: string;
   session_id: string;
   project_id?: string;
   project_root?: string;
@@ -159,6 +227,8 @@ export type AgentView = {
   status: string;
   /** From the parent's lifecycle updates (task.updated `agent_task`). */
   task?: string;
+  /** The work or the definition it runs as. */
+  agent?: string;
   /** A few words naming the job, when the model gave them. */
   title?: string;
   tool_call_id?: string;
@@ -361,8 +431,12 @@ export type ContextItem = {
   /** Detail view only: position in the request, the full content, its category. */
   seq?: number;
   content?: string;
-  truncated?: boolean;
   category?: string;
+  /** Detail view only: the fields sent around the content, such as its role. */
+  frame?: string;
+  /** Kept by Wright, but not sent to the current provider. */
+  unsent?: boolean;
+  pictures?: Array<{ attachment?: string; artifact?: string; text?: string }>;
 };
 
 /** Tokens one turn adds, split by kind. */
@@ -387,8 +461,10 @@ export type ContextRequest = {
   turns?: ContextTurn[];
   /** Set for a session that does not run: put together from its last request, or from the conversation alone. */
   saved?: "request" | "conversation";
-  /** Only when asked for: the messages and tools as they go on the wire. */
-  request?: { messages: unknown[]; tools: unknown[] };
+  /** Everything sent besides the messages and tools, such as the model and its effort. */
+  params?: Record<string, unknown>;
+  /** Only when asked for: the whole request as it goes out, with pictures named. */
+  request?: Record<string, unknown>;
 };
 
 /** A model request kept in the session's request log, and what came back. */
@@ -605,7 +681,7 @@ export type Snapshot = {
   timeline?: TimelineItem[];
   subagents?: Array<{
     task_id?: string; parent_id?: string | null; tool_call_id?: string; depth?: number; status?: string;
-    task?: string; title?: string;
+    task?: string; title?: string; agent?: string;
     started_at?: number | null; ended_at?: string | number | null;
     steps_used?: number; step_budget?: number; total_tokens?: number | null;
     prompt_tokens?: number | null; cache_read_tokens?: number | null;
@@ -700,6 +776,12 @@ export type BlockTool = {
 };
 /** What the model is told about a tool, word for word. */
 export type ToolText = { name: string; description: string; parameters: Record<string, unknown>; on_demand: boolean };
+/** A file with standing instructions, such as AGENTS.md. */
+export type InstructionFile = {
+  path: string; tokens: number;
+  /** The user's own, which applies in every project. */
+  personal: boolean;
+};
 /** One block of an agent, and what it adds to every request. */
 export type BlockView = {
   id: string; group: string; tokens: number; prompt_tokens: number; tools: BlockTool[];
@@ -709,6 +791,8 @@ export type BlockView = {
   needs: "" | "model" | "server" | "setup" | "system" | "tools";
   /** The environment variable that decides that setting. */
   locked?: string;
+  /** The files that the project's instructions come from. */
+  files?: InstructionFile[];
   /** Its cost shows only once a session has used it. */
   unmeasured?: boolean;
 };
@@ -721,7 +805,10 @@ export type BlocksView = {
   basic: { tokens: number; prompt_tokens: number; tools: BlockTool[] };
   /** Comes along with the first of these blocks. */
   lookup: { tokens: number; blocks: string[] };
-  project_tokens?: number;
+  /** The tool that says which block is missing. It is there while one of these is. */
+  offer?: { tokens: number; blocks: string[] };
+  /** On the workbench: the instructions of the work. */
+  work_tokens?: number;
   /** In the settings: which file decides, and the variable that does so before any file. */
   source?: string;
   locked?: string;
@@ -1156,10 +1243,73 @@ export type ModelUsageRow = {
   unknown: number;
 };
 
+/** Without a work: requests of older versions, and those that no conversation made. */
+export type WorkUsageRow = {
+  work: string;
+  requests: number;
+  tokens: number;
+  input_tokens: number;
+  cache_read_tokens: number;
+  output_tokens: number;
+};
+
+/** One that is due and not answered yet, of any project. Times are epoch seconds. */
+export type Reminder = {
+  run_id: string;
+  schedule_id: string;
+  project_id: string;
+  project: string;
+  session_id: string;
+  text: string;
+  /** When it was meant for; `told_at` moves when the person wants to hear of it again. */
+  due_at: number;
+  told_at: number;
+};
+
+/** How a schedule went last, while nobody has looked at it. `count`: so many times it went wrong in a row. */
+export type RunNews = {
+  kind: "failed" | "refused" | "done";
+  run_id: string;
+  openable: boolean;
+  error: string;
+  refused: number;
+  count: number;
+};
+
+/** What a scheduled run was not allowed to do.
+ * `why` says what keeps it from being allowed here; empty when it can be. */
+/** The schedule of a run and how its runs went, the newest first. */
+export type RunsBeside = {
+  schedule: string; name: string; work: string;
+  runs: { id: string; status: string; at: number; openable: boolean; refused: number }[];
+};
+
+export type RunRefusal = {
+  id: string;
+  kind: "site" | "read" | "write" | "path" | "program" | "commands" | "command" | "publish" | "tool" | "call";
+  target: string;
+  why: "" | "rule" | "each_time" | "credential" | "unsafe";
+  allowed: boolean;
+};
+/** `schedule`: null once it is deleted. */
+export type RunRefusals = { schedule: string | null; items: RunRefusal[] };
+
+export type WorksRecent = {
+  /** This month's tokens by work, over all projects as on the usage page. */
+  tokens: Record<string, number>;
+  /** Every schedule that has run, with its last run. `at` is in seconds. */
+  schedules: Array<{
+    id: string; name: string; work: string;
+    run: { id: string; status: string; error: string; at: number; openable: boolean; refused: number };
+    news: RunNews | null;
+  }>;
+};
+
 export type ModelUsageView = {
   month: string;
   days: ModelUsageDay[];
   models?: ModelUsageRow[];
+  works?: WorkUsageRow[];
   recent_days?: Array<{ day: string; cost_usd: number; tokens: number; requests: number }>;
   totals?: {
     cost_usd: number;

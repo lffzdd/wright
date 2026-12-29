@@ -1,13 +1,14 @@
 """Explain failed commands the OS sandbox probably stopped.
 
-Output text is the only signal a sandboxed process leaves, so this stays a
-hint: it never changes the command's outcome and grants nothing by itself.
+It goes by the output, and on macOS also by what the system logged. This stays
+a hint: it never changes the command's outcome and grants nothing by itself.
 """
 
 from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ...core.paths import wright_home
@@ -101,11 +102,12 @@ def other_process_message(output: str, grant, running: list[tuple[str, str]], co
     return text + "A process that something else started needs outside_sandbox=true, which asks the user."
 
 
-def describe_sandbox_denial(output: str, grant) -> dict | None:
+def describe_sandbox_denial(output: str, grant, logged_path: str = "") -> dict | None:
     """Return the hint payload, or None when the sandbox is not the likely cause.
 
     ``grant_file`` or ``grant_directory`` is what a click may open for reading,
     ``credential`` tells that it is a sign-in, kept back until the user opens it.
+    ``logged_path`` is what the system says was refused, for output that names nothing.
     """
     if grant is None or getattr(grant, "execution_mode", "") != "sandbox" or _NESTED.search(output):
         return None
@@ -115,7 +117,7 @@ def describe_sandbox_denial(output: str, grant) -> dict | None:
     readable = [path.value for path in grant.shell_readable]
     writable = [path.value for path in grant.shell_writable]
     blocked = [path.value for path in grant.blocked_paths]
-    path = covered or _denied_path(output)
+    path = covered or _denied_path(output) or logged_path
     grant_directory = grant_file = grant_write_directory = ""
     credential = bool(covered) or (SHELL_READS_OPENLY and _is_closed_credential(path, grant))
     if credential and not _inside(path, blocked):
@@ -175,6 +177,76 @@ def sandbox_denial_message(denial: dict) -> str:
     )
 
 
+# Programs write these in passing and do not mind when they cannot.
+_IN_PASSING = re.compile(r"^/dev/|/__pycache__(?:/|$)|\.pyc$|/\.DS_Store$|/Library/(?:Caches|Logs)/")
+
+
+_NO_CONNECTION = re.compile(
+    r"ENOTFOUND|EAI_AGAIN|EPERM|ECONNREFUSED|getaddrinfo|nodename nor servname|not known|resolve|lookup|no such host"
+    r"|unreachable|timed? ?out|connect|network|Operation not permitted", re.IGNORECASE)
+
+
+def _refused_files(refusals: Sequence[Mapping[str, str]]) -> list[Mapping[str, str]]:
+    return [item for item in refusals
+            if item["operation"].startswith("file-") and item["target"].startswith("/") and not _IN_PASSING.search(item["target"])]
+
+
+def refused_file(refusals: Sequence[Mapping[str, str]]) -> str:
+    """The first file the system says was refused; empty when there is none that matters."""
+    return next((item["target"] for item in _refused_files(refusals)), "")
+
+
+def refusal_message(refusals: Sequence[Mapping[str, str]], output: str) -> str:
+    """What the sandbox kept a failed command from although its output does not say so; empty when nothing."""
+    files = [f"{item['program']} {'write' if 'write' in item['operation'] else 'read'} {item['target']}"
+             for item in _refused_files(refusals)]
+    if files:
+        more = f", and {len(files) - 3} more" if len(files) > 3 else ""
+        said = "" if _ANY_DENIAL.search(output) else "The output does not mention it, so the command may have failed for another reason. "
+        return (
+            f"The sandbox did not let {'; '.join(files[:3])}{more}. {said}"
+            "If the task needs that, ask the user to authorize the folder (/allow in a terminal), "
+            "or run the command again with outside_sandbox=true, which asks the user."
+        )
+    if output.strip() and not _NO_CONNECTION.search(output):
+        return ""  # many programs look up a name in passing
+    # Asking for an address by name goes through a socket of the system.
+    program = next((item["program"] for item in refusals if item["operation"] == "network-outbound"
+                    and (not item["target"].startswith("/") or item["target"].endswith("/mDNSResponder"))), "")
+    if not program:
+        return ""
+    return (
+        f"{program} tried to connect directly, which the sandbox refuses: the network is reached only through the proxy in "
+        "HTTP_PROXY and HTTPS_PROXY. Have the program use it, or run the command again with outside_sandbox=true, which asks the user."
+    )
+
+
+def withheld_message(output: str, names: Sequence[str]) -> str:
+    """For output about a variable that the user has set and the sandbox keeps back; empty when there is none."""
+    named = [name for name in names if re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", output)]
+    if not named:
+        return ""
+    return (
+        f"The user has set {', '.join(named[:5])}, but the sandbox keeps variables that look like secrets from commands. "
+        "Do not ask for the value: if the task needs it, run the command again with outside_sandbox=true, which asks the user."
+    )
+
+
+_STARTS_WITH_CD = re.compile(r"\s*cd\s+(['\"]?)([^\s'\";&|]+)\1\s*(?:&&|;|\n|$)")
+
+
+def already_there_message(command: str, output: str, cwd: str) -> str:
+    """For a command that enters the folder it is already in; empty for any other."""
+    found = _STARTS_WITH_CD.match(command)
+    folder = found[2].rstrip("/").removeprefix("./") if found else ""
+    if not folder or folder.startswith((".", "/", "~", "$")) or not re.search(r"\bcd: .*No such file or directory", output):
+        return ""
+    here = f"/{cwd.replace(os.sep, '/')}"
+    if not here.endswith(f"/{folder}"):
+        return ""
+    return f"This command already started in {cwd}, so nothing after the cd ran. Run it again without the cd."
+
+
 def _own_folders() -> list[str]:
     return [str(wright_home()), str(temp_base())]
 
@@ -222,5 +294,5 @@ def network_denial_message(denials: list[dict], *, succeeded: bool = False) -> s
         f"Wright blocked network access to {hosts}. The sandbox reaches the network only through "
         "Wright's egress proxy, which asks about unknown hosts while the command runs in the "
         "foreground. If the command needs the host, the user has to allow it (for example with a network "
-        "host rule) before it is run again."
+        "host rule) before it is run again. For one that runs in the background, network=true asks up front."
     )

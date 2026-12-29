@@ -108,7 +108,7 @@ class Verifier:
             issues.append(VerificationIssue(
                 "plan_incomplete",
                 (
-                    f"The plan has steps that were not started: {'; '.join(waiting)}. Finish or skip them, "
+                    f"The plan has steps that were not started: {'; '.join(waiting)}. Finish them, take them off the list, "
                     "or mark the step that cannot continue as blocked, before the final answer"
                 ),
                 {"steps": "; ".join(waiting)},

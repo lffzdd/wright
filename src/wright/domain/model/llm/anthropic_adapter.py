@@ -21,6 +21,9 @@ from typing import Any
 
 from .events import ContentDone
 from .model_adapters import _with_tool_images, normalize_tool_schema
+from .tool_changes import is_tool_change
+from .tool_lookup import found_tools, is_held_back, search_calls
+from .tool_text import result_text
 
 CACHE_CONTROL = {"type": "ephemeral"}
 # Blocks the API accepts a cache_control marker on.
@@ -70,6 +73,18 @@ def checks_thinking_binding(model: str) -> bool:
     return (major, minor) >= floor
 
 
+def takes_tool_changes(model: str) -> bool:
+    """Models that let tools join or leave partway: Claude Opus 4.8, and 5 and later."""
+    version = _version(model)
+    return version is not None and (version[1] >= 5 or version == ("opus", 4, 8))
+
+
+def takes_lookup(model: str) -> bool:
+    """Models that load tools by reference: Claude 4.5 and later."""
+    version = _version(model)
+    return version is not None and version[1:] >= (4, 5)
+
+
 def _version(model: str) -> tuple[str, int, int] | None:
     match = _MODEL_VERSION.match(model.strip().lower().rsplit("/", 1)[-1])
     if match is None:
@@ -95,14 +110,14 @@ class MessagesAdapter:
 
     def encode_tools(self, tools: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         """Tools in the given order; arguments are validated locally, not with ``strict``."""
-        return [
-            {
-                "name": item["name"],
-                "description": item["description"],
-                "input_schema": item["parameters"],
-            }
-            for item in (normalize_tool_schema(tool) for tool in tools)
-        ]
+        encoded = []
+        for tool in tools:
+            item = normalize_tool_schema(tool)
+            held = {"defer_loading": True} if is_held_back(tool) else {}
+            encoded.append({
+                "name": item["name"], "description": item["description"], "input_schema": item["parameters"], **held,
+            })
+        return encoded
 
     def encode_request(
         self,
@@ -116,7 +131,8 @@ class MessagesAdapter:
         ``cache_breakpoints`` are counts of leading internal messages to mark;
         ``None`` marks the end.  When
         ``tools`` is given and there is no system prompt, the last tool
-        definition carries the first breakpoint instead.
+        definition carries the first breakpoint instead. Those among them that are held back are
+        loaded by naming them in the result of the search that found them.
         """
         system: list[dict[str, Any]] = []
         turns: list[dict[str, Any]] = []
@@ -124,6 +140,10 @@ class MessagesAdapter:
         ends: list[tuple[int, int]] = []
         # Tool images arrive as request-only user messages; they belong to no index.
         sources = {id(message) for message in messages}
+        # A change of the tools goes right before a reply or at the end, after all that the user's turn holds.
+        waiting: list[dict[str, Any]] = []
+        held = {tool["name"] for tool in tools or () if tool.get("defer_loading")}
+        searches = search_calls(messages) if held else frozenset()
         for raw in _with_tool_images(messages, self._artifact_data_url):
             projected = id(raw) not in sources
             role = str(raw.get("role", "user"))
@@ -131,27 +151,52 @@ class MessagesAdapter:
                 text = _text(raw.get("content"))
                 if text:
                     system.append({"type": "text", "text": text})
+            elif is_tool_change(raw):
+                waiting += self._change_blocks(raw)
             elif role == "assistant":
-                _append(turns, "assistant", self._assistant_blocks(raw))
+                blocks = self._assistant_blocks(raw)
+                if waiting and blocks and turns and turns[-1]["role"] == "user":
+                    turns.append({"role": "system", "content": waiting})
+                    waiting = []
+                _append(turns, "assistant", blocks)
             elif role == "tool":
                 _append(turns, "user", [{
                     "type": "tool_result",
                     "tool_use_id": str(raw.get("tool_call_id", "")),
-                    "content": _text(raw.get("content")),
+                    "content": (_references(raw, held) if raw.get("tool_call_id") in searches else [])
+                    or _text(result_text(raw.get("content"))),
                 }])
             else:
                 # Later system messages (none today) stay operator text in the user turn.
                 _append(turns, "user", self._user_blocks(raw))
             if not projected:
                 ends.append((len(turns), len(turns[-1]["content"]) if turns else 0))
+        if waiting:
+            turns.append({"role": "system", "content": waiting})
         if system:
             system[-1]["cache_control"] = dict(CACHE_CONTROL)
         elif tools:
-            tools[-1]["cache_control"] = dict(CACHE_CONTROL)
+            # One that is held back takes no mark.
+            last = next((tool for tool in reversed(tools) if not tool.get("defer_loading")), None)
+            if last is not None:
+                last["cache_control"] = dict(CACHE_CONTROL)
         for count in (len(ends),) if cache_breakpoints is None else cache_breakpoints[-MAX_MESSAGE_BREAKPOINTS:]:
             if 0 < count <= len(ends):
                 _mark_last_cacheable(turns, *ends[count - 1])
         return system, turns
+
+    def _change_blocks(self, raw: dict[str, Any]) -> list[dict[str, Any]]:
+        blocks: list[dict[str, Any]] = [
+            {"type": "tool_removal", "tool": {"type": "tool_reference", "name": str(name)}}
+            for name in raw.get("tools_removed") or ()
+        ]
+        blocks += [
+            {"type": "tool_addition", "tool": {"type": "tool_definition", "definition": definition}}
+            for definition in self.encode_tools(raw.get("tools_added") or ())
+        ]
+        if text := _text(raw.get("content")):
+            blocks.append({"type": "text", "text": text})
+        return blocks
 
     def _assistant_blocks(self, raw: dict[str, Any]) -> list[dict[str, Any]]:
         state = raw.get("provider_state")
@@ -246,6 +291,11 @@ def _text(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def _references(raw: dict[str, Any], held: set[str]) -> list[dict[str, Any]]:
+    """The found tools by name. The API refuses a name it has no definition for."""
+    return [{"type": "tool_reference", "tool_name": tool["name"]} for tool in found_tools(raw) if tool["name"] in held]
+
+
 def _image_block(url: str) -> dict[str, Any]:
     match = _DATA_URL.match(url)
     if match is None:
@@ -288,4 +338,6 @@ __all__ = [
     "has_anthropic_state",
     "stop_reason_to_finish",
     "supports_adaptive_thinking",
+    "takes_lookup",
+    "takes_tool_changes",
 ]

@@ -13,6 +13,7 @@ from difflib import get_close_matches
 from ...model.tool_names import (
     BUILTIN_TOOL_NAMES,
     LEGACY_TOOL_NAMES,
+    RETIRED_TOOL_NAMES,
     SHELL,
     canonical_tool_name,
 )
@@ -47,7 +48,7 @@ def names_a_tool(rule: PermissionRule) -> bool:
             return True
         parts = name.split("__", 2)
         return len(parts) == 3 and all(parts) and not any(char in name for char in "*?[")
-    return name in BUILTIN_TOOL_NAMES
+    return name in BUILTIN_TOOL_NAMES or name in RETIRED_TOOL_NAMES
 
 
 def suggested_rule(rule: PermissionRule, effect: str) -> str:

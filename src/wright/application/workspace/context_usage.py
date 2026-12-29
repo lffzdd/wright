@@ -22,14 +22,17 @@ import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from ...domain.model.llm.tool_changes import is_tool_change
+from ...domain.model.llm.tool_lookup import is_held_back
 from ...domain.model.mcp import mcp_server_of
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
-from ...domain.prompt import system_prompt_sections
+from ...domain.prompt import MORE_TOOLS, system_prompt_parts
 from ...utils.token_counter import (
     estimate_message_tokens,
     estimate_tokens,
     estimate_tools_tokens,
 )
+from .sent_request import SentRequest
 
 # In the order a request lays them out: the system prompt, the tool list, then
 # the conversation. The skill catalog and resident memory are parts of the
@@ -57,7 +60,7 @@ _CATEGORIES: tuple[tuple[str, str], ...] = (
 )
 # Categories whose items are also summed per tool name.
 _BY_TOOL = frozenset({"tool_calls", "tool_output", "mcp_output", "subagent_output"})
-_SUBAGENT_TOOLS = frozenset({"spawn_agent", "wait_agent", "get_agent", "get_agent_tree", "cancel_agent", "message_agent", "merge_agent"})
+_SUBAGENT_TOOLS = frozenset({"spawn_agent", "wait_agent", "cancel_agent", "message_agent", "merge_agent"})
 # Same flat charge per image as ``estimate_message_tokens``.
 _IMAGE_TOKENS = 1024
 # Requests kept for the Context tab's trend line.
@@ -66,8 +69,6 @@ HISTORY_LIMIT = 50
 MAX_ITEMS = 8
 # Turns listed in the snapshot; older ones are only counted.
 MAX_TURNS = 200
-# Characters of content each item carries in the detail view.
-CONTENT_CHARS = 64_000
 # How each conversation category adds up in the per-turn view.
 _TURN_PARTS = ("text", "reasoning", "tool_calls", "tool_results")
 _TURN_PART_OF = {
@@ -86,7 +87,7 @@ _SYSTEM_KEYS = frozenset({"role", "tools", "rules"})
 # itself, which reads like the memory content rather than how to use it.
 _SYSTEM_HEADINGS = {
     "Long-term memory": "system_memory", "Project instructions": "system_project", "Skills": "skill_catalog",
-    "Environment": "system_environment",
+    "Environment": "system_environment", MORE_TOOLS: "system_more_tools",
 }
 _LABEL_CHARS = 80
 _ARG_KEYS = ("path", "file_path", "command", "cmd", "query", "pattern", "url", "name", "skill", "task")
@@ -132,11 +133,7 @@ class _Tally:
         # Leave out empty values, but keep 0 (the first turn is 0).
         item.update({key: value for key, value in extra.items() if value is not None and value != "" and value is not False})
         if self.detail and content is not None:
-            text = content()
-            if len(text) > CONTENT_CHARS:
-                item["truncated"] = True
-                text = text[:CONTENT_CHARS]
-            item["content"] = text
+            item["content"] = content()
         self.items.append(item)
         return item
 
@@ -144,8 +141,9 @@ class _Tally:
 class _Pass:
     """State for one walk over a request: tallies, tool calls, and turns."""
 
-    def __init__(self, detail: bool) -> None:
+    def __init__(self, detail: bool, sent: SentRequest) -> None:
         self.detail = detail
+        self.sent = sent
         self.tallies = {name: _Tally(detail) for name, _ in _CATEGORIES}
         self.calls: dict[str, tuple[str, str]] = {}
         self.turns: list[dict[str, Any]] = []
@@ -161,8 +159,12 @@ class _Pass:
     def add(self, category: str, tokens: int, label: str, suffix: str = "", **extra: Any) -> dict[str, Any]:
         self.seq += 1
         extra.setdefault("turn", self.turn)
+        extra["pictures"] = extra.get("pictures") or None
         if self.detail:
             extra["seq"] = self.slot * 1_000_000 + self.seq
+        else:
+            extra.pop("frame", None)
+            extra.pop("pictures", None)
         return self.tallies[category].add(tokens, label, id=self.base + suffix, **extra)
 
     def begin_turn(self, record_id: str, label: str) -> None:
@@ -194,14 +196,15 @@ def classify_context(
     watermark: float | None = None,
     limit: int | None = None,
     detail: bool = False,
+    sent: SentRequest | None = None,
 ) -> dict[str, Any]:
     """``watermark`` is the compactor's share of the limit where folding starts.
 
     ``limit`` is the model's context window; it defaults to the view's own.
-    ``detail`` lists every item with its full content, for the detail view;
-    otherwise each category keeps only its largest items.
+    ``detail`` lists every item with its full content, for the detail view, the
+    way ``sent`` says it goes out; otherwise each category keeps only its largest items.
     """
-    walk = _Pass(detail)
+    walk = _Pass(detail, sent or SentRequest())
     tallies = walk.tallies
     contains_memory = False
     for index, entry in enumerate(getattr(view, "entries", ()) or ()):
@@ -217,8 +220,11 @@ def classify_context(
             walk.begin_turn(walk.base, _first_line(_text(message)) or "Turn")
         elif walk.turn is None and walk.turns:
             walk.turn = len(walk.turns) - 1
-        walk.slot = 0 if message.get("role") == "system" else 2
-        _classify(message, source, walk)
+        walk.slot = 0 if message.get("role") == "system" and not is_tool_change(message) else 2
+        if is_tool_change(message):
+            _tool_change(message, walk)
+        else:
+            _classify(message, source, walk)
     walk.slot = 1
     _tool_schemas(walk, getattr(view, "tools", ()) or (), int(getattr(view, "tool_schema_tokens", 0) or 0))
     reserve = int(getattr(view, "output_reserve_tokens", 0) or 0)
@@ -373,10 +379,12 @@ def _classify(message: dict[str, Any], source: str, walk: _Pass) -> None:
         memory = _memory_block(content)
         memory_tokens = min(tokens, estimate_tokens(memory)) if memory else 0
         # Resident memory is appended to the system prompt, so it comes after it.
-        _system_prompt(walk, content.replace(memory, "") if memory else content, tokens - memory_tokens)
+        _system_prompt(walk, content.replace(memory, "") if memory else content, tokens - memory_tokens,
+                       walk.sent.frame(message))
         if memory_tokens:
             walk.base = "memory"
-            walk.add("memory", memory_tokens, "Resident memory", ":resident", key="resident_memory", content=lambda: memory)
+            walk.add("memory", memory_tokens, "Resident memory", ":resident", key="resident_memory",
+                     content=lambda: memory)
         return
     if role == "tool":
         _tool_result(message, tokens, walk)
@@ -384,52 +392,60 @@ def _classify(message: dict[str, Any], source: str, walk: _Pass) -> None:
     if role == "assistant":
         _assistant(message, content, tokens, walk)
         return
-    text = lambda: content  # noqa: E731
+    # Checked by its text as Wright keeps it, shown as it is sent.
+    shown = {"content": lambda: walk.sent.text(message), "frame": walk.sent.frame(message)}
     if "wright-fact-recall" in content:
-        walk.add("recalled_memory", tokens, "Recalled facts", key="recalled_facts", content=text)
+        walk.add("recalled_memory", tokens, "Recalled facts", key="recalled_facts", **shown)
     elif "wright-episode-recall" in content:
-        walk.add("recalled_memory", tokens, "Recalled episodes", key="recalled_episodes", content=text)
+        walk.add("recalled_memory", tokens, "Recalled episodes", key="recalled_episodes", **shown)
     elif "wright-user-instructions" in content:
-        walk.add("recalled_memory", tokens, "Reply defaults", key="reply_defaults", content=text)
+        walk.add("recalled_memory", tokens, "Reply defaults", key="reply_defaults", **shown)
     elif "<skill-catalog>" in content:
-        walk.add("skills", tokens, "Skill catalog", key="skill_catalog", count=content.count("\n- "), content=text)
+        walk.add("skills", tokens, "Skill catalog", key="skill_catalog", count=content.count("\n- "), **shown)
     elif "<plan-state>" in content:
-        walk.add("plan", tokens, "Plan", key="plan", content=text)
+        walk.add("plan", tokens, "Plan", key="plan", **shown)
     elif source == "transient":
-        walk.add("reminders", tokens, _first_line(_strip_tags(content)) or "Reminder", prose=True, content=text)
+        walk.add("reminders", tokens, _first_line(_strip_tags(content)) or "Reminder", prose=True, **shown)
     else:
         images = _image_parts(message)
         image_tokens = min(tokens, images * _IMAGE_TOKENS)
         label = _first_line(content)
-        if image_tokens:
-            walk.add("attachments", image_tokens, "Image", ":image", key="image", count=images, detail=label, content=text)
         if tokens - image_tokens > 0 or not image_tokens:
-            walk.add("user", tokens - image_tokens, label or "Attachment", prose=bool(label), content=text)
+            walk.add("user", tokens - image_tokens, label or "Attachment", prose=bool(label), **shown)
+        if image_tokens:
+            walk.add("attachments", image_tokens, "Image", ":image", key="image", count=images, detail=label,
+                     pictures=walk.sent.pictures(message), frame=walk.sent.picture_frame())
 
 
-def _system_prompt(walk: _Pass, content: str, tokens: int) -> None:
-    """One item per section: role, tool guidance, general rules, and each headed block."""
+def _system_prompt(walk: _Pass, content: str, tokens: int, frame: str) -> None:
+    """One item per part, in the order it is written: role, tool guidance, general rules, and each headed block."""
     tally = walk.tallies["system_prompt"]
-    sections = system_prompt_sections(content)
+    sections = system_prompt_parts(content)
+    seen: dict[str, int] = {}
     walk.base = "system"
     catalog_tokens = 0
     for name, text in sections:
+        # It is one message, so what is around it is said once.
+        around = "" if seen else frame
+        seen[name] = seen.get(name, 0) + 1
+        suffix = f":{name}" if seen[name] == 1 else f":{name}#{seen[name]}"
         key = f"system_{name}" if name in _SYSTEM_KEYS else _SYSTEM_HEADINGS.get(name, "system_section")
         if key == "skill_catalog":
             # Like resident memory: it sits in the system prompt but has its own
             # category, so its size shows next to memory and the tools.
             catalog_tokens = min(tokens, estimate_tokens(text))
             walk.add(
-                "skills", catalog_tokens, "Skill catalog", f":{name}", key=key,
+                "skills", catalog_tokens, "Skill catalog", suffix, key=key, frame=around,
                 count=text.count("\n- "), content=lambda text=text: text,
             )
             continue
         walk.add(
             "system_prompt", estimate_tokens(text), _first_line(text) if name == "role" else name,
-            f":{name}", key=key, prose=True, content=lambda text=text: text,
+            suffix, key=key, prose=True, frame=around, content=lambda text=text: text,
         )
     if not sections:
-        walk.add("system_prompt", tokens, "System prompt", key="system_prompt")
+        walk.add("system_prompt", tokens, "System prompt", key="system_prompt", frame=frame,
+                 content=lambda: content)
     # The whole-message estimate is what the request budget uses.
     tally.tokens = tokens - catalog_tokens
     tally.count = 1
@@ -440,7 +456,27 @@ def _assistant(message: dict[str, Any], content: str, tokens: int, walk: _Pass) 
     reasoning = message.get("reasoning_content")
     reasoning_tokens = estimate_tokens(reasoning) if isinstance(reasoning, str) else 0
     parts: list[dict[str, Any]] = []
-    call_tokens = 0
+    call_tokens = sum(
+        estimate_tokens(json.dumps([call], ensure_ascii=False))
+        for call in message.get("tool_calls") or () if isinstance(call, Mapping)
+    )
+    sent_reasoning, reasoning_frame = walk.sent.reasoning(message) if walk.detail else ("", "")
+    if reasoning_tokens:
+        parts.append(walk.add(
+            "reasoning", reasoning_tokens, _first_line(reasoning) or "Reasoning", ":reasoning", prose=True,
+            frame=reasoning_frame, unsent=walk.detail and not sent_reasoning,
+            content=lambda: sent_reasoning or reasoning,
+        ))
+    elif sent_reasoning:
+        # Only the provider can read it, and only the provider knows how long it is.
+        walk.add("reasoning", 0, "Reasoning", ":reasoning", key="sealed_reasoning", frame=reasoning_frame,
+                 content=lambda: sent_reasoning)
+    # Whatever the parts do not account for is the reply text. Without text it
+    # is only rounding, so it goes to the last part and every token is counted once.
+    rest = max(0, tokens - reasoning_tokens - call_tokens)
+    label = _first_line(content)
+    if label:
+        walk.add("assistant", rest, label, ":text", prose=True, frame=walk.sent.frame(message), content=lambda: content)
     for position, call in enumerate(message.get("tool_calls") or ()):
         name, summary = _call_summary(call)
         call_id = call.get("id") if isinstance(call, Mapping) else None
@@ -448,27 +484,18 @@ def _assistant(message: dict[str, Any], content: str, tokens: int, walk: _Pass) 
         if call_id:
             walk.calls[call_id] = (name, summary)
         size = estimate_tokens(json.dumps([call], ensure_ascii=False)) if isinstance(call, Mapping) else 0
-        call_tokens += size
         parts.append(walk.add(
             "tool_calls", size, name, f":call:{call_id or position}", detail=summary, call_id=call_id,
-            content=lambda call=call: _call_arguments(call),
+            frame=walk.sent.call_frame(call), content=lambda call=call: _call_arguments(call),
         ))
         walk.tallies["tool_calls"].add_tool(name, size)
-    if reasoning_tokens:
-        parts.append(walk.add(
-            "reasoning", reasoning_tokens, _first_line(reasoning) or "Reasoning", ":reasoning",
-            prose=True, content=lambda: reasoning,
-        ))
-    # Whatever the parts do not account for is the reply text. Without text it
-    # is only rounding, so it goes to the last part and every token is counted once.
-    rest = max(0, tokens - reasoning_tokens - call_tokens)
-    label = _first_line(content)
-    if label or not parts:
-        walk.add("assistant", rest, label or "Reply", ":text", prose=bool(label),
-                 key="" if label else "empty_reply", content=lambda: content)
-    else:
+    if label:
+        return
+    if parts:
         parts[-1]["tokens"] += rest
-        walk.tallies["reasoning" if reasoning_tokens else "tool_calls"].tokens += rest
+        walk.tallies["tool_calls" if message.get("tool_calls") else "reasoning"].tokens += rest
+    else:
+        walk.add("assistant", rest, "Reply", ":text", key="empty_reply", content=lambda: content)
 
 
 def _tool_result(message: dict[str, Any], tokens: int, walk: _Pass) -> None:
@@ -477,45 +504,69 @@ def _tool_result(message: dict[str, Any], tokens: int, walk: _Pass) -> None:
     payload = _payload(message)
     key = payload.get("retention_key") if isinstance(payload.get("retention_key"), str) else ""
     folded = bool(payload.get("folded"))
-    content = lambda: _result_text(message, payload)  # noqa: E731
+    shown = {
+        "content": lambda: walk.sent.text(message, name), "frame": walk.sent.frame(message, name),
+        "pictures": walk.sent.pictures(message) if walk.detail else None,
+    }
     if key.startswith("skill:"):
         # A loaded skill body stays in every later request as an instruction.
         walk.add("loaded_skills", tokens, key.removeprefix("skill:"), loaded=True, folded=folded,
-                 call_id=call_id, content=content)
+                 call_id=call_id, **shown)
         return
     target = (
         "mcp_output" if mcp_server_of(name) is not None
         else "subagent_output" if name in _SUBAGENT_TOOLS
         else "tool_output"
     )
-    walk.add(target, tokens, name, detail=summary, folded=folded, call_id=call_id, content=content)
+    walk.add(target, tokens, name, detail=summary, folded=folded, call_id=call_id, **shown)
     walk.tallies[target].add_tool(name, tokens)
 
 
-def _tool_schemas(walk: _Pass, schemas: Any, total: int) -> None:
+def _tool_change(message: dict[str, Any], walk: _Pass) -> None:
+    """Tools that joined partway, and what was said about it. They are sent where they stand."""
+    place, added = walk.base, message.get("tools_added") or []
+    if added:
+        _tool_schemas(walk, added, estimate_tools_tokens(added), place=f"{place}:", frame=walk.sent.added_tool_frame())
+    walk.base = place
+    walk.add(
+        "system_prompt", estimate_message_tokens({**message, "tools_added": None}), "Added instructions", ":added",
+        key="system_added", frame=walk.sent.frame(message), content=lambda: walk.sent.text(message),
+    )
+
+
+def _tool_schemas(walk: _Pass, schemas: Any, total: int, *, place: str = "", frame: str = "") -> None:
     tally = walk.tallies["tool_schemas"]
     mcp = walk.tallies["mcp_schemas"]
+    before = tally.tokens, mcp.tokens
     walk.turn = None
-    servers: dict[str, list[Mapping[str, Any]]] = {}
+    # In the order of the list; the tools of a server stand where its first one is.
+    schemas = [schema for schema in schemas if isinstance(schema, Mapping)]
+    held = [dict(schema) for schema in schemas if is_held_back(schema)]
+    groups: dict[str, list[dict[str, Any]]] = {}
     for schema in schemas:
-        if not isinstance(schema, Mapping):
-            continue
-        name = _schema_name(schema)
-        server = mcp_server_of(name)
-        if server is not None:
-            servers.setdefault(server, []).append(schema)
-            continue
-        walk.base = f"schema:{name}"
-        walk.add("tool_schemas", estimate_tools_tokens([dict(schema)]), name,
-                 content=lambda schema=schema: _pretty(schema))
-    for server, members in servers.items():
-        walk.base = f"mcp:{server}"
-        walk.add("mcp_schemas", estimate_tools_tokens([dict(item) for item in members]), server,
-                 mcp=server, count=len(members), content=lambda members=members: _pretty(members))
+        if not is_held_back(schema):
+            name = _schema_name(schema)
+            server = mcp_server_of(name)
+            groups.setdefault(f"schema:{name}" if server is None else f"mcp:{server}", []).append(dict(schema))
+    for base, members in groups.items():
+        walk.base = place + base
+        kind, _, name = base.partition(":")
+        size = estimate_tools_tokens(members)
+        if kind == "mcp":
+            walk.add("mcp_schemas", size, name, mcp=name, count=len(members), frame=frame,
+                     content=lambda members=members: _pretty(walk.sent.tools(members)))
+        else:
+            walk.add("tool_schemas", size, name, frame=frame, content=lambda members=members: _pretty(walk.sent.tools(members)[0]))
+    if held:
+        # The provider has them, the model does not see them until it looks for them.
+        walk.base = f"{place}held"
+        walk.add("tool_schemas", 0, "Not shown to the model yet", key="tools_held", count=len(held),
+                 frame="defer_loading: true", content=lambda: _pretty(walk.sent.tools(held)))
     # The whole-list estimate is what the request budget uses; items are per
     # tool. MCP servers keep their own sums and built-in tools get the rest.
-    mcp.tokens = min(total, mcp.tokens)
-    tally.tokens = total - mcp.tokens
+    of_servers = min(total, mcp.tokens - before[1])
+    mcp.tokens = before[1] + of_servers
+    tally.tokens = before[0] + total - of_servers
 
 
 def _schema_name(schema: Mapping[str, Any]) -> str:
@@ -530,21 +581,7 @@ def _call_arguments(call: Any) -> str:
         return ""
     function = call.get("function") if isinstance(call.get("function"), Mapping) else call
     arguments = function.get("arguments", function.get("args"))
-    if isinstance(arguments, str):
-        try:
-            arguments = json.loads(arguments)
-        except json.JSONDecodeError:
-            return arguments
-    return _pretty(arguments)
-
-
-def _result_text(message: dict[str, Any], payload: dict[str, Any]) -> str:
-    """The text the model sees, with a string result shown as written."""
-    if isinstance(payload.get("data"), str) and "error" not in payload:
-        return payload["data"]
-    if payload:
-        return _pretty(payload)
-    return _text(message)
+    return arguments if isinstance(arguments, str) else _pretty(arguments)
 
 
 def _pretty(value: Any) -> str:

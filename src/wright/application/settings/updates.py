@@ -58,7 +58,7 @@ class Updates:
         return {
             "current": __version__, "latest": release.version if release else None,
             "available": bool(release and release.newer), "url": release.url if release else None,
-            "notes": release.notes if release else "", "previous": self.previous(),
+            "notes": release.notes if release else "", "previous": self.previous(), "in_app": self._installer.in_app(),
         }
 
     def newer(self) -> str:
@@ -80,6 +80,8 @@ class Updates:
 
     def previous(self) -> str:
         """The version that ``back`` installs; empty when there is none."""
+        if self._installer.in_app():
+            return ""
         before = self._noted().get("previous")
         return str(before.get("version") or "") if isinstance(before, dict) and before.get("requirement") else ""
 

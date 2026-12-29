@@ -1,6 +1,6 @@
 import type { BlocksView, BlockTool, BlockView } from "./types";
 
-export const PRESETS = ["minimal", "coding", "all"] as const;
+export const PRESETS = ["bare", "minimal", "coding", "all"] as const;
 
 /** The kinds of blocks, in the order of the bar. */
 export const GROUPS = ["basic", "knowledge", "teamwork", "online", "code"] as const;
@@ -13,8 +13,9 @@ export type Share = { id: string; group: string; tokens: number };
 export function shares(view: BlocksView, on: readonly string[] = view.on): Share[] {
   const all: Share[] = [
     { id: "basic", group: "basic", tokens: view.basic.tokens },
-    { id: "project", group: "basic", tokens: view.project_tokens ?? 0 },
+    { id: "instructions", group: "basic", tokens: view.work_tokens ?? 0 },
     { id: LOOKUP, group: "basic", tokens: lookupTokens(view, on) },
+    { id: "offer", group: "basic", tokens: offerTokens(view, on) },
     ...view.blocks.filter(({ id }) => on.includes(id)),
   ];
   return GROUPS.flatMap((group) => all.filter((share) => share.group === group && share.tokens > 0)
@@ -25,9 +26,19 @@ function lookupTokens(view: BlocksView, on: readonly string[]): number {
   return view.lookup.blocks.some((id) => on.includes(id)) ? view.lookup.tokens : 0;
 }
 
+function offerTokens(view: BlocksView, on: readonly string[]): number {
+  return view.offer?.blocks.some((id) => !on.includes(id)) ? view.offer.tokens : 0;
+}
+
 /** What every request holds before anything is said, with these blocks on. */
 export function fixedTokens(view: BlocksView, on: readonly string[] = view.on): number {
   return shares(view, on).reduce((sum, { tokens }) => sum + tokens, 0);
+}
+
+/** Background commands are nothing without commands, so one comes and goes with the other. */
+export function together(before: readonly string[], on: readonly string[]): string[] {
+  if (!on.includes("background") || on.includes("shell")) return [...on];
+  return before.includes("shell") ? on.filter((id) => id !== "background") : [...on, "shell"];
 }
 
 /** What cannot be on now makes no difference to which preset this is. */

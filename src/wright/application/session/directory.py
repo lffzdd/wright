@@ -49,6 +49,7 @@ from ...domain.model.session.side import (
     is_side_session,
     main_session_id,
 )
+from ...domain.model.session.trial import is_check_session, is_trial_session
 from ...domain.model.settings import SettingsError
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.model.workspace.worktree import ArchiveResult, WorktreeError
@@ -70,6 +71,7 @@ from ..composition.stores import (
     directory_coordinator,
     open_autonomy_store,
     project_checkpoints,
+    project_copies,
     project_session_links,
     project_worktrees,
     run_conversations,
@@ -86,6 +88,7 @@ from ..workspace.git_status import current_branch
 from ..workspace.schedule_api import PROJECT_SOURCE
 from ..workspace.timeline import project_subagent_timeline
 from .attached import AttachedSession, Link, dial
+from .controls import work_named
 from .goals import saved_goal_view
 from .history_projection import seed_ids
 from .opening import (
@@ -117,6 +120,16 @@ class SessionDirectoryError(RuntimeError):
     def __init__(self, message: str, *, kind: str = "error") -> None:
         super().__init__(message)
         self.kind = kind
+
+
+def _listed(session_id: str) -> bool:
+    """Whether it stands in the list by itself."""
+    return not is_side_session(session_id) and not is_trial_session(session_id)
+
+
+def _takes_place(session_id: str) -> bool:
+    """Side conversations and questions asked again on the workbench are short, and close no other session."""
+    return not is_side_session(session_id) and not is_check_session(session_id)
 
 
 def _already_open(session_id: str) -> SessionDirectoryError:
@@ -201,6 +214,7 @@ class SessionDirectory:
         self._opened_any = False
         self.coordinator = coordinator or directory_coordinator()
         self.worktrees = project_worktrees(self.project_root)
+        self.copies = project_copies(self.project_root)
         # Sessions that moved to a new worktree and were not opened there yet.
         self._unprepared: set[str] = set()
         self.checkpoints = project_checkpoints(self.project_root)
@@ -232,9 +246,9 @@ class SessionDirectory:
                 self._sessions.pop(key, None)
 
     def _running_here_locked(self) -> list[OpenSession | AttachedSession]:
-        """The sessions that take up capacity. One that runs elsewhere does not, nor does a side conversation."""
+        """The sessions that take up capacity. One that runs elsewhere does not, nor what is short."""
         return [
-            opened for key, opened in self._sessions.items() if not opened.attached and not is_side_session(key)
+            opened for key, opened in self._sessions.items() if not opened.attached and _takes_place(key)
         ]
 
     def _open_sides_locked(self, session_id: str) -> list[str]:
@@ -271,11 +285,6 @@ class SessionDirectory:
             raise SessionDirectoryError(f"Could not load settings: {exc}", kind="settings") from exc
         llm = settings.llm
         base_model = process_model_name(getattr(self.base_args, "model", None), llm.model)
-        try:
-            default_permission_mode = self._start_mode() or permission_defaults(self.project_root).describe()["mode"]
-        except PermissionDefaultsError:
-            # A session would stop on the same file; the composer just shows the usual default.
-            default_permission_mode = "default"
         with self._lock:
             self._prune_closed_locked()
             active_count = len(self._running_here_locked())
@@ -289,7 +298,7 @@ class SessionDirectory:
             "default_environment": "local",
             "default_model": base_model,
             "default_execution": getattr(self.base_args, "execution_mode", None) or settings.sandbox.default_execution,
-            "default_permission_mode": default_permission_mode,
+            "default_permission_mode": self._start_mode() or self._default_mode(),
             "models": list(model_choices(llm)),
             # The page asks for the uncommitted count on its own: a slow `git status` must not delay it.
             "branch": current_branch(self.project_root),
@@ -312,6 +321,7 @@ class SessionDirectory:
         fork: bool = False,
         wanted: Callable[[], bool] = lambda: True,
         shown: Callable[[], bool] = lambda: True,
+        copy: ProjectContext | None = None,
     ) -> OpenSession | AttachedSession:
         """Open a new local session, an explicit worktree, or a saved checkpoint.
 
@@ -322,7 +332,9 @@ class SessionDirectory:
         A saved session that another process runs is joined there; ``wanted``
         then says whether anybody here still uses it. With ``fork`` a copy of
         the saved session is opened instead. A new worktree starts from
-        ``branch``, or from what is checked out.
+        ``branch``, or from what is checked out. A new session for a test
+        question may work in ``copy``, which ``copies`` made for its id and
+        which goes when the session is deleted.
         """
 
         request_lock = (
@@ -331,6 +343,8 @@ class SessionDirectory:
         # Closing its tab or deleting it waits for this, and then finds it open.
         side_lock = self._request_lock(resume) if resume and is_side_session(resume) else nullcontext()
         with request_lock, side_lock:
+            if resume and not fork:
+                self._continue_run(resume)
             return self._open(
                 environment=environment,
                 model=model,
@@ -346,6 +360,7 @@ class SessionDirectory:
                 fork=fork,
                 wanted=wanted,
                 shown=shown,
+                copy=copy,
             )
 
     def _open(
@@ -365,6 +380,7 @@ class SessionDirectory:
         fork: bool,
         wanted: Callable[[], bool],
         shown: Callable[[], bool],
+        copy: ProjectContext | None,
     ) -> OpenSession | AttachedSession:
         if client_request_id:
             reused = self._reuse_request(client_request_id)
@@ -402,14 +418,32 @@ class SessionDirectory:
             opened = self._open_here(
                 found, session_id, resuming=resume_id is not None, environment=environment, model=model,
                 branch=branch, workspace=workspace, interaction_broker=interactions, publisher=publisher,
-                mode=self._start_mode() if named or resume_id is None else None,
+                mode=self._start_mode() if named or resume_id is None else None, copy=copy,
             )
         except BaseException:
             found.release()
             raise
+        if resume_id is None and (work := str(getattr(base, "work", None) or "")):
+            try:
+                opened.service.set_work(work_named(opened.service.works()["works"], work))
+                if model or getattr(base, "model", None):
+                    # Named on its own, so it counts for more than the one the work comes with.
+                    opened.service.set_model(model or base.model)
+            except (SessionServiceError, ValueError) as exc:
+                self.delete(opened.session_id)  # nothing was said in it yet
+                code, values = ("error.work_unknown", {"name": work}) if isinstance(exc, ValueError) else ("error.work", {"reason": str(exc)})
+                raise coded(SessionDirectoryError(str(exc), kind="config"), code, **values) from exc
         if client_request_id:
             self._remember_request(client_request_id, opened.session_id)
         return opened
+
+    def _default_mode(self) -> str:
+        """What a session of the project does that has no mode of its own."""
+        try:
+            return str(permission_defaults(self.project_root).describe()["mode"])
+        except PermissionDefaultsError:
+            # A session would stop on the same file; the composer just shows the usual default.
+            return "default"
 
     def _start_mode(self) -> str | None:
         start = getattr(self.base_args, "start_permissions", None)
@@ -555,6 +589,7 @@ class SessionDirectory:
         unsaved_reply: str = "",
         mode: str | None = None,
         branch: str = "",
+        copy: ProjectContext | None = None,
     ) -> OpenSession:
         """Run a session in this process. The caller has its claim, and releases it if this fails.
 
@@ -562,7 +597,7 @@ class SessionDirectory:
         """
         created_worktree = False
         context: ProjectContext | None = None
-        needs_place = attached is None and not is_side_session(session_id)
+        needs_place = attached is None and _takes_place(session_id)
         if needs_place:
             self._make_room()
         with self._lock:
@@ -608,6 +643,8 @@ class SessionDirectory:
                 if selected == "worktree":
                     context = self.worktrees.create(session_id, branch)
                     created_worktree = True
+                elif copy is not None:
+                    context = copy
                 else:
                     context = ProjectContext.local(self.project_root)
             root = context.execution_root.resolve()
@@ -740,6 +777,16 @@ class SessionDirectory:
             time.sleep(0.05)
         return False
 
+    def _end_schedules_of(self, session_id: str) -> None:
+        """What was to go on in this conversation has nowhere to do so any more."""
+        if not task_db_path(self.project_root).exists():
+            return
+        store = open_autonomy_store(self.project_root, PROJECT_SOURCE)
+        try:
+            store.end_conversation(session_id, "the conversation was deleted")
+        finally:
+            store.close()
+
     def has_schedules(self) -> bool:
         """Whether something of this project is planned that needs a running Wright."""
         return bool(self._scheduled_directories())
@@ -803,7 +850,7 @@ class SessionDirectory:
     def subagent_timeline(self, session_id: str, task_id: str) -> dict[str, Any]:
         """One subagent of a saved session, read from its checkpoint without starting anything."""
         try:
-            saved, _saved_at = self.checkpoints.load_with_saved_at(session_id)
+            saved, _saved_at = self._kept_in(session_id).load_with_saved_at(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         view = project_subagent_timeline(saved, task_id)
@@ -814,7 +861,7 @@ class SessionDirectory:
     def saved_file(self, session_id: str, kind: str, file_id: str) -> dict[str, Any]:
         """An image or a tool's file of a saved session, as ``run_on_session`` gives it for an open one."""
         try:
-            saved, _saved_at = self.checkpoints.load_with_saved_at(session_id)
+            saved, _saved_at = self._kept_in(session_id).load_with_saved_at(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         root = (saved.project_root or self.project_root).resolve()
@@ -842,8 +889,11 @@ class SessionDirectory:
                 # A side conversation in which nothing was asked yet is not saved.
                 saved, saved_at = new_side_session(self.checkpoints.load(main_id), session_id), time.time()
             else:
-                saved, saved_at = self.checkpoints.load_with_saved_at(session_id)
+                saved, saved_at = self._kept_in(session_id).load_with_saved_at(session_id)
         except CheckpointError as exc:
+            if session_id.startswith("run_"):
+                error = SessionDirectoryError("nothing is kept of this run", kind="not_found")
+                raise coded(error, "error.run_not_kept") from exc
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         saved_project = (saved.project_root or self.project_root).resolve()
         if saved_project != self.project_root:
@@ -887,8 +937,11 @@ class SessionDirectory:
                 "active": False,
                 "user_goal": saved.display_title() if hasattr(saved, "display_title") else saved.user_goal,
                 "model": saved.model_name,
+                "work": (saved.work or {}).get("id", ""),
                 "interaction_mode": saved.authorization.interaction_mode,
-                "permission_mode": saved.authorization.permission_mode,
+                "permission_mode": saved.authorization.permission_mode
+                # Only one that can go on has a use for the mode it would go on with.
+                or (self._default_mode() if execution_root.is_dir() else None),
                 "environment": saved.environment,
                 "execution_mode": saved.execution_mode,
                 "execution_root": str(execution_root),
@@ -914,9 +967,17 @@ class SessionDirectory:
         saved = self._read_saved(session_id)
         return saved_runtime(saved, self.project_root, self._verified_context(saved) if files else None)
 
+    def _kept_in(self, session_id: str) -> Any:
+        """Where to read a saved session: a scheduled run that nobody continued is kept apart."""
+        if not self.checkpoints.exists(session_id):
+            kept = run_conversations(self.project_root)
+            if kept.exists(session_id):
+                return kept
+        return self.checkpoints
+
     def _read_saved(self, session_id: str) -> Session:
         try:
-            saved = self.checkpoints.load(session_id)
+            saved = self._kept_in(session_id).load(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         if (saved.project_root or self.project_root).resolve() != self.project_root:
@@ -972,7 +1033,7 @@ class SessionDirectory:
                 )
             opened.service.persist()
         try:
-            saved = self.checkpoints.load(session_id)
+            saved = self._kept_in(session_id).load(session_id)
         except CheckpointError as exc:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
         saved_project = (saved.project_root or self.project_root).resolve()
@@ -1009,6 +1070,7 @@ class SessionDirectory:
         if is_side_session(session_id):
             raise coded(SessionDirectoryError("a side conversation has none of its own"), "error.side_of_side")
         self._require_side(session_id, side_id)
+        self._continue_run(session_id)
         with self._request_lock(side_id):
             if not self.checkpoints.exists(side_id):
                 opened = self.active(session_id)
@@ -1049,6 +1111,7 @@ class SessionDirectory:
             with self._while_closed(side_id):
                 self.checkpoints.delete(side_id)
         delete_session_files(self.project_root, side_id)
+        self._end_schedules_of(side_id)
 
     def leave_side(self, session_id: str, side_id: str) -> None:
         """Nobody looks at it any more: it stops taking up memory, unless it still works. An empty one is forgotten."""
@@ -1168,18 +1231,32 @@ class SessionDirectory:
                     self._sessions.pop(session_id, None)
         return summary
 
+    def forget_trials(self) -> None:
+        """Delete the conversations on a workbench that nobody has open, which a stopped process could not."""
+        self.copies.remove_left_behind()
+        for session_id in self.checkpoints.trial_session_ids():
+            with self._lock:
+                if session_id in self._sessions:
+                    continue
+            if self.runs_elsewhere(session_id):
+                continue
+            try:
+                self.delete(session_id)
+            except SessionDirectoryError as exc:
+                logger.info("could not delete the trial conversation %s: %s", session_id, exc)
+
     def list_sessions(self, *, archived: bool = False) -> list[dict[str, Any]]:
         """Sessions for the main list, or with ``archived`` only the archived ones."""
         with self._lock:
             self._prune_closed_locked()
-            opened = {key: value for key, value in self._sessions.items() if not is_side_session(key)}
+            opened = {key: value for key, value in self._sessions.items() if _listed(key)}
         active = {}
         for key, value in opened.items():
             active[key] = {**value.service.summary(), "recoverable": True}
             if value.attached:
                 active[key]["running_in"] = _running_in(value.owner)
         for owner in self.links.owners():
-            if owner.session_id not in active and not is_side_session(owner.session_id) and self.checkpoints.exists(owner.session_id):
+            if owner.session_id not in active and _listed(owner.session_id) and self.checkpoints.exists(owner.session_id):
                 active[owner.session_id] = self._summary_elsewhere(owner)
         results = list(active.values())
         if archived:
@@ -1221,18 +1298,18 @@ class SessionDirectory:
     def can_open_run(self, run_id: str) -> bool:
         return self.checkpoints.exists(run_id) or run_conversations(self.project_root).exists(run_id)
 
-    def open_run(self, run_id: str) -> str:
-        """Make a finished scheduled run a session of this project; returns the session's id."""
-        if not self.checkpoints.exists(run_id):
-            kept = run_conversations(self.project_root)
-            try:
-                self.checkpoints.save(kept.load(run_id))
-                kept.delete(run_id)
-            except CheckpointError as exc:
-                raise coded(
-                    SessionDirectoryError("nothing is kept of this run", kind="not_found"), "error.run_not_kept",
-                ) from exc
-        return run_id
+    def _continue_run(self, run_id: str) -> None:
+        """A finished scheduled run that someone goes on with becomes a session like any other."""
+        if self.checkpoints.exists(run_id):
+            return
+        kept = run_conversations(self.project_root)
+        if not kept.exists(run_id):
+            return
+        try:
+            self.checkpoints.save(kept.load(run_id))
+        except CheckpointError as exc:
+            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        kept.delete(run_id)
 
     def run_history(self, run_id: str) -> dict[str, Any]:
         with self._lock:
@@ -1262,6 +1339,7 @@ class SessionDirectory:
             return opened.service.relabel(cleaned)
         if (owner := self._owner_elsewhere(session_id)) is not None:
             return self._relabel_elsewhere(owner, cleaned)
+        self._continue_run(session_id)
         with self._while_closed(session_id):
             try:
                 return self.checkpoints.relabel(session_id, cleaned)
@@ -1316,6 +1394,7 @@ class SessionDirectory:
                 self.delete_side(session_id, side_id)
             delete_session_files(self.project_root, session_id)
             self._forget_requests(session_id)
+            self._end_schedules_of(session_id)
         return result
 
     def _remove_agent_worktrees(self, session_id: str) -> None:
@@ -1499,6 +1578,10 @@ class SessionDirectory:
                 item.session_id for item in self._sessions.values()
                 if item.execution_root == root
             ]
+        if context.environment == "copy":
+            self._close_host(root)
+            self.copies.remove(session_id)
+            return ArchiveResult(removed=True, retained=False, reason="the copy was thrown away", path=root)
         if context.environment != "worktree":
             # A checkout is never removed, and its host runs the schedules of the project: leave both.
             if context.branch_name:

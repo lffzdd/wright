@@ -1,0 +1,34 @@
+appId: dev.wright.desktop
+productName: Wright
+directories: { output: release, buildResources: assets }
+files: [dist/**, assets/**, package.json]
+extraResources: [{ from: "runtime/${arch}", to: . }]
+electronLanguages: [en, zh_CN, zh-CN]
+npmRebuild: false
+publish: { provider: github, owner: lffzdd, repo: wright }
+artifactName: "Wright-${version}-${os}-${arch}.${ext}"
+mac:
+  category: public.app-category.developer-tools
+  icon: assets/icon-mac.png
+  target: [dmg, zip]
+  entitlements: assets/entitlements.mac.plist
+  entitlementsInherit: assets/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Wright turns what you say into the text of a message.
+    NSAppleEventsUsageDescription: A command that Wright runs wants to use another app.
+    # A folder can be dropped on the icon, and opened with Wright from the Finder.
+    CFBundleDocumentTypes:
+      - { CFBundleTypeName: Folder, CFBundleTypeRole: Viewer, LSHandlerRank: Alternate, LSItemContentTypes: [public.folder] }
+win:
+  icon: assets/icon.png
+  target: [nsis]
+nsis:
+  # For this person only, so that neither installing nor updating asks for an administrator.
+  oneClick: true
+  perMachine: false
+linux:
+  icon: assets/icon.png
+  category: Development
+  executableName: wright-desktop
+  target: [AppImage, deb]
+  maintainer: Wright

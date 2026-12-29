@@ -8,7 +8,7 @@ from wright.application.agent import AgentBackgroundRuntime, make_spawn_agent_to
 from wright.application.execution.services import RuntimeServices
 from wright.application.tool_execution.agent_tools import (
     cancel_agent_tool,
-    get_agent_tool,
+    wait_agent_tool,
 )
 from wright.domain.model.llm.events import ContentDone
 from wright.domain.model.session import Session
@@ -87,7 +87,7 @@ def test_background_agent_returns_immediately_and_notifies_once(tmp_path):
         background.shutdown(session.control_plane)
 
 
-def test_get_agent_reads_background_terminal_record(tmp_path):
+def test_wait_agent_reads_background_terminal_record(tmp_path):
     events = queue.Queue()
     background = AgentBackgroundRuntime(events, max_workers=1)
     session = Session.create("root", tmp_path)
@@ -101,7 +101,7 @@ def test_get_agent_reads_background_terminal_record(tmp_path):
     )
     events.get(timeout=10)
 
-    result = get_agent_tool.call(
+    result = wait_agent_tool.call(
         {"agent_task_id": launched.data["agent_task_id"]},
         tool_runtime_for_session(session, workspace_dir=tmp_path),
     )
@@ -109,7 +109,7 @@ def test_get_agent_reads_background_terminal_record(tmp_path):
     assert result.data["status"] == "completed"
     assert result.data["result"] == "background done"
     assert result.data["agent_task_id"] == launched.data["agent_task_id"]
-    unknown = get_agent_tool.call(
+    unknown = wait_agent_tool.call(
         {"agent_task_id": "missing"}, tool_runtime_for_session(session)
     )
     assert not unknown.ok

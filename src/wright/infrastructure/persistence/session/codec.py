@@ -14,6 +14,7 @@ from typing import Any, TypeVar, cast
 
 from ....core.git import head_branch
 from ....domain.model.agent.control import AgentControlError, AgentControlPlane
+from ....domain.model.blocks import from_stored, stored
 from ....domain.model.llm import UsageRecord
 from ....domain.model.memory import EpisodeRecord, EpisodeStoreError
 from ....domain.model.planning import PlanManager
@@ -106,7 +107,8 @@ def _serialize_frame(session: Session) -> dict[str, Any]:
             "goal": session.goal.to_dict() if session.goal is not None else None,
             "plan": session.plan_manager.snapshot(),
             "disabled_mcp_servers": list(session.disabled_mcp_servers),
-            "blocks": None if session.blocks is None else list(session.blocks),
+            "blocks": None if session.blocks is None else list(stored(session.blocks)),
+            "work": _json_safe(session.work),
             "agent_control": session.control_plane.snapshot(),
             "agent_transcripts": {
                 task_id: _serialize_transcript(source)
@@ -129,6 +131,8 @@ def _serialize_frame(session: Session) -> dict[str, Any]:
                 getattr(session, "request_context_breakdown", {}) or {}
             ),
             "context_history": _json_safe(getattr(session, "context_history", []) or []),
+            "left_out_results": list(session.left_out_results),
+            "unseen_results": list(session.unseen_results),
             "documents": _json_safe(getattr(session, "documents", {}) or {}),
             "attachments": {
                 attachment_id: record.to_dict()
@@ -284,8 +288,8 @@ def _deserialize_session(payload: Any) -> Session:
     if execution_mode not in {"sandbox", "host"}:
         raise CheckpointError("execution_mode must be sandbox or host")
     environment = data.get("environment", "local")
-    if environment not in {"local", "worktree"}:
-        raise CheckpointError("environment must be local or worktree")
+    if environment not in {"local", "worktree", "copy"}:
+        raise CheckpointError("environment must be local, worktree or copy")
     base_commit = _optional_string(data.get("base_commit"), "base_commit")
     branch_name = _optional_string(data.get("branch_name"), "branch_name")
     base_branch = _optional_string(data.get("base_branch"), "base_branch")
@@ -304,6 +308,9 @@ def _deserialize_session(payload: Any) -> Session:
     blocks = data.get("blocks")
     if blocks is not None and not (isinstance(blocks, list) and all(isinstance(item, str) for item in blocks)):
         raise CheckpointError("blocks must be an array of strings")
+    work = data.get("work")
+    if work is not None and not isinstance(work, dict):
+        raise CheckpointError("work must be an object")
     try:
         control_plane = AgentControlPlane.from_snapshot(
             data.get("agent_control", {}), mark_interrupted=True
@@ -399,7 +406,8 @@ def _deserialize_session(payload: Any) -> Session:
         plan_manager=plan_manager,
         goal=Goal.from_dict(data.get("goal")),
         disabled_mcp_servers=list(dict.fromkeys(disabled_mcp_value)),
-        blocks=blocks,
+        blocks=None if blocks is None else list(from_stored(blocks)),
+        work=work,
         control_plane=control_plane,
         agent_task_id=agent_task_id,
         agent_root_turn_id=agent_root_turn_id,
@@ -420,6 +428,8 @@ def _deserialize_session(payload: Any) -> Session:
             data.get("request_context_breakdown", {}), "request_context_breakdown"
         ),
         context_history=_context_history(data.get("context_history", [])),
+        left_out_results=[item for item in data.get("left_out_results") or () if isinstance(item, str)],
+        unseen_results=[item for item in data.get("unseen_results") or () if isinstance(item, str)],
         documents=_documents(data.get("documents", {})),
         attachments=attachments,
         context_tokens=context_tokens,

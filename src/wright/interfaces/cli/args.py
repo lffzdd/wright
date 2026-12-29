@@ -102,6 +102,7 @@ def parse_cli_args() -> argparse.Namespace:
         metavar="MODEL",
         help=t("cli.help.model"),
     )
+    parser.add_argument("--work", metavar="NAME", help=t("cli.help.work"))
     parser.add_argument(
         "--transport",
         choices=("auto", "chat", "responses", "messages"),
@@ -127,6 +128,8 @@ def parse_cli_args() -> argparse.Namespace:
         action="store_true",
         help=t("cli.help.no_open"),
     )
+    # Given by the desktop app, which holds the other end of the standard input.
+    parser.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--trust-project-mcp",
         action="store_true",
@@ -166,6 +169,10 @@ def parse_cli_args() -> argparse.Namespace:
         parser.error("--output, --json-schema, --max-steps and --background-wait need --prompt")
     if args.prompt is None and args.ui == "headless" and (args.permission_mode or args.allow or args.deny or args.add_dir):
         parser.error(t("cli.access_interfaces"))
+    if args.work and (args.resume is not None or args.continue_latest):
+        parser.error(t("cli.work_new_only"))
+    if args.work and args.prompt is None and not args.bg and args.ui not in {"cli", "tui", "acp"}:
+        parser.error(t("cli.work_interfaces"))
     if args.fork_session and args.resume is None and not args.continue_latest:
         parser.error(t("cli.fork_needs_resume"))
     if args.fork_session and args.prompt is None and args.ui not in {"cli", "tui"}:

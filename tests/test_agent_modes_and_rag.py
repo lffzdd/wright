@@ -70,7 +70,6 @@ def test_build_system_prompt_role_and_tool_advice():
     assert DEFAULT_GENERAL_ROLE in prompt
     assert DEFAULT_CODING_ROLE not in prompt
     assert "Prefer edit for" not in prompt
-    assert "shell keeps a working directory" not in prompt
 
     # Coding mode with edit and execute tools
     coding_tools = [
@@ -85,7 +84,6 @@ def test_build_system_prompt_role_and_tool_advice():
     )
     assert DEFAULT_CODING_ROLE in coding_prompt
     assert "Prefer edit for" in coding_prompt
-    assert "shell keeps a working directory" in coding_prompt
 
 
 def test_create_agent_respects_role_instruction(tmp_path):
@@ -180,7 +178,6 @@ def test_assemble_runtime_mode_and_rag(tmp_path, monkeypatch):
 
         # Safe inspection, web, and knowledge tools must be present
         assert "read" in base_names
-        assert "ls" in base_names
         assert "glob" in base_names
         assert "grep" in base_names
         assert "web_search" in base_names
@@ -190,7 +187,6 @@ def test_assemble_runtime_mode_and_rag(tmp_path, monkeypatch):
         assert DEFAULT_GENERAL_ROLE in content
         assert DEFAULT_CODING_ROLE not in content
         assert "Prefer edit for" not in content
-        assert "shell keeps a working directory" not in content
     finally:
         shutdown_runtime(rt_general)
 

@@ -19,6 +19,9 @@ from ._helpers import (
     page_limit,
 )
 
+# The runs that a scheduler host works on. The others are taken in _deliveries.py.
+_OF_HOST = "automation_id IN (SELECT id FROM automations WHERE action = 'new')"
+
 
 class _RunsMixin(_StoreBase):
     def get_run(self, run_id: str) -> JobRun:
@@ -27,6 +30,23 @@ class _RunsMixin(_StoreBase):
         if row is None:
             raise AutonomyNotFoundError(f"Unknown run_id: {run_id}")
         return self._run_from_row(row)
+
+    def mark_run_seen(self, run_id: str, refused: int = 0) -> None:
+        """Someone looked at it. ``refused`` calls are kept, as its conversation may go on or be gone later."""
+        with self._write():
+            self._conn.execute(
+                "INSERT OR IGNORE INTO seen_runs (run_id, refused, seen_at) VALUES (?, ?, ?)",
+                (run_id, refused, time.time()),
+            )
+
+    def seen_runs(self, job_id: str) -> dict[str, int]:
+        """The runs of a job that someone looked at, each with how many calls it was refused."""
+        with self._read():
+            return dict(self._conn.execute(
+                """SELECT s.run_id, s.refused FROM seen_runs s JOIN durable_runs r ON r.id = s.run_id
+                    WHERE r.automation_id = ?""",
+                (job_id,),
+            ).fetchall())
 
     def list_runs(
         self,
@@ -47,7 +67,7 @@ class _RunsMixin(_StoreBase):
             parameters = (*parameters, created_at, created_at, row_id)
         with self._read():
             rows = self._conn.execute(
-                f"""SELECT r.*, a.name AS automation_name, a.prompt AS prompt
+                f"""SELECT r.*, a.name AS automation_name, a.prompt AS prompt, a.action AS action
                     FROM durable_runs r JOIN automations a ON a.id = r.automation_id
                     WHERE {predicate}
                     ORDER BY r.created_at DESC, r.id DESC
@@ -70,8 +90,8 @@ class _RunsMixin(_StoreBase):
         with self._write():
             while True:
                 row = self._conn.execute(
-                    """SELECT id FROM durable_runs
-                       WHERE session_id = ?
+                    f"""SELECT id FROM durable_runs
+                       WHERE session_id = ? AND {_OF_HOST}
                          AND status IN ('queued', 'waiting_retry')
                          AND scheduled_for <= ?
                        ORDER BY scheduled_for, created_at LIMIT 1""",
@@ -115,8 +135,8 @@ class _RunsMixin(_StoreBase):
         """Count runs occupying the scheduler dispatch slot for this session."""
         with self._read():
             row = self._conn.execute(
-                """SELECT COUNT(*) AS n FROM durable_runs
-                   WHERE session_id = ?
+                f"""SELECT COUNT(*) AS n FROM durable_runs
+                   WHERE session_id = ? AND {_OF_HOST}
                      AND status IN ('dispatched', 'running')""",
                 (self.session_id,),
             ).fetchone()
@@ -286,8 +306,8 @@ class _RunsMixin(_StoreBase):
         recovered: list[str] = []
         with self._write():
             dispatched = self._conn.execute(
-                """SELECT id FROM durable_runs
-                   WHERE session_id = ? AND status = 'dispatched'""",
+                f"""SELECT id FROM durable_runs
+                   WHERE session_id = ? AND status = 'dispatched' AND {_OF_HOST}""",
                 (self.session_id,),
             ).fetchall()
             for row in dispatched:
@@ -305,7 +325,7 @@ class _RunsMixin(_StoreBase):
                 """SELECT r.id, r.attempt, r.max_retries, a.recovery_policy,
                           a.retry_delay_seconds
                    FROM durable_runs r JOIN automations a ON a.id = r.automation_id
-                   WHERE r.session_id = ? AND r.status = 'running'""",
+                   WHERE r.session_id = ? AND r.status = 'running' AND a.action = 'new'""",
                 (self.session_id,),
             ).fetchall()
             for row in rows:
@@ -387,7 +407,7 @@ class _RunsMixin(_StoreBase):
 
     def _run_query(self, predicate: str, parameters: tuple[Any, ...]):
         return self._conn.execute(
-            f"""SELECT r.*, a.name AS automation_name, a.prompt AS prompt
+            f"""SELECT r.*, a.name AS automation_name, a.prompt AS prompt, a.action AS action
                 FROM durable_runs r JOIN automations a ON a.id = r.automation_id
                 WHERE {predicate}
                 ORDER BY r.created_at DESC""",
@@ -423,4 +443,5 @@ class _RunsMixin(_StoreBase):
             occurrence_key=str(row["occurrence_key"]),
             owner_id=str(row["owner_id"]),
             run_config=_load_object(row["run_config_json"]),
+            action=row["action"],
         )

@@ -29,6 +29,7 @@ def _runtime(*, status="completed", model="first"):
         status=status,
         model_name=model,
         user_goal="test",
+        work=None,
         environment="local",
         execution_mode="sandbox",
         workspace_dir=".",

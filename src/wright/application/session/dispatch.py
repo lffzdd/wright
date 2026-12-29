@@ -11,17 +11,20 @@ import os
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from ...common.errors import coded, error_display
 from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
 from ...domain.model.attachment import MAX_ATTACHMENTS_PER_TURN, AttachmentError
 from ...domain.model.command import STOPPED_BY_USER
+from ...domain.model.scheduling import JobDefinition
 from ...domain.model.session.goal import GoalError, parse_goal_command
 from ...domain.model.session.quotes import with_quotes
 from ...domain.model.session.side import is_side_session
+from ...domain.model.session.trial import is_check_session
 from ...domain.model.session.user_command import typed_command
-from ..composition.job_runner import launch_job_run
+from ..composition.job_runner import launch_job_run, run_leaves_files_alone
 from ..composition.runtime import WrightRuntime
 from ..composition.settings import settings_service
 from ..execution.directory import (
@@ -33,7 +36,7 @@ from ..execution.directory import (
 from ..session_runtime.attachments import public_attachment
 from ..session_runtime.events import session_status
 from ..session_runtime.loops import (
-    SessionLoopRegistry,
+    SessionLoops,
     parse_loop_command,
     short_interval,
 )
@@ -123,7 +126,17 @@ def _parse_external_event_command(value: str) -> tuple[str, dict]:
     return parts[1], payload
 
 
-def _handle_loop_command(value: str, registry: SessionLoopRegistry, rt: WrightRuntime) -> None:
+def describe_when(job: JobDefinition) -> str:
+    """When it is due, the way one would type it."""
+    trigger = job.trigger
+    if trigger.every_seconds:
+        return short_interval(trigger.every_seconds)
+    if trigger.run_at is not None:
+        return f"{datetime.fromtimestamp(trigger.run_at):%Y-%m-%d %H:%M}"
+    return trigger.cron or trigger.path or trigger.event_name
+
+
+def _handle_loop_command(value: str, registry: SessionLoops, rt: WrightRuntime) -> None:
     action, payload = parse_loop_command(value)
     if action == "list":
         records = registry.list_loops()
@@ -131,11 +144,12 @@ def _handle_loop_command(value: str, registry: SessionLoopRegistry, rt: WrightRu
             _notice(rt, "No loop is running", code="notice.no_loops")
             return
         for record in records:
-            every = short_interval(record.interval_seconds)
+            every = describe_when(record)
+            count = registry.times_run(record.id)
             _notice(
                 rt,
-                f"  {record.id}  every {every}  tick={record.tick_count}  {record.name}",
-                code="notice.loop_row", loop_id=record.id, interval=every, count=record.tick_count, name=record.name,
+                f"  {record.id}  every {every}  tick={count}  {record.name}",
+                code="notice.loop_row", loop_id=record.id, interval=every, count=count, name=record.name,
             )
         return
     if action == "stop":
@@ -150,7 +164,7 @@ def _handle_loop_command(value: str, registry: SessionLoopRegistry, rt: WrightRu
         return
     interval, prompt = payload
     record = registry.create(prompt=prompt, interval_seconds=interval)
-    every = short_interval(record.interval_seconds)
+    every = describe_when(record)
     _notice(
         rt,
         f"loop {record.id} every {every}: {record.prompt}",
@@ -450,6 +464,19 @@ def _publish_turn_terminal(
         rt.publisher.publish("turn.failed", payload, turn_id=identity)
 
 
+def _goes_beside(rt: WrightRuntime) -> bool:
+    """Whether the agent cannot change files with what it is put together from now."""
+    tools = getattr(rt, "session_tools", None)
+    if tools is None:
+        return False
+    try:
+        rt.agent.refresh_tools()
+        return tools.go_beside()
+    except Exception:  # the turn meets it again and reports it
+        logger.warning("could not tell whether a turn needs its directory", exc_info=True)
+        return False
+
+
 def _run_turn(
     rt: WrightRuntime,
     work: Callable[[], object],
@@ -459,7 +486,7 @@ def _run_turn(
 ) -> None:
     """Run one turn of the root agent, whether a person or an event started it.
 
-    It holds the directory meanwhile, can be stopped, and tells every interface
+    It holds the directory meanwhile unless it cannot change files, can be stopped, and tells every interface
     when it starts and how it ends. ``opening`` says what started it.
     """
     session_state = rt.session_state
@@ -472,8 +499,9 @@ def _run_turn(
             unprepared = exc
     first_message = len(session_state.message_records)
     turn_id = f"{session_state.session_id}:{first_message}"
-    # A side conversation works beside whatever has the directory.
-    beside = is_side_session(session_state.session_id)
+    # Such work runs at the same time as whatever has the directory.
+    session_id = session_state.session_id
+    beside = is_side_session(session_id) or is_check_session(session_id) or _goes_beside(rt)
     coordinator = None if beside else getattr(rt, "directory_coordinator", None)
     lease = None
     token = None
@@ -523,6 +551,8 @@ def _run_turn(
             reset_directory_work(token)
         if lease is not None:
             lease.release()
+        if (tools := getattr(rt, "session_tools", None)) is not None:
+            tools.turn_ended()
         # Before the event: a client that reads the session on seeing "idle"
         # would otherwise be told "running", and no later event corrects it.
         rt.agent_idle.set()
@@ -535,6 +565,38 @@ def _wake(rt: WrightRuntime, event: dict) -> None:
     # A stop meant for an earlier turn must not end this one.
     rt.cancellation_event.clear()
     _run_turn(rt, lambda: rt.agent.run_runtime_event(event), {"prompt": "", "wake": wake_fields(event)})
+
+
+def _go_on_by_schedule(rt: WrightRuntime, loops: SessionLoops, run_id: str) -> None:
+    rt.agent_idle.clear()
+    try:
+        run = loops.begin(run_id)
+        if run is None:
+            return
+        first_message = len(rt.session_state.message_records)
+        status, error = "failed", "the turn did not run"
+        try:
+            _wake(rt, loops.runtime_event(run))
+            # Without a message of its own it never got the directory: it was stopped while it waited.
+            ended = rt.session_state.current_run_status()
+            status = ended if ended in {"completed", "failed"} else "cancelled"
+            if len(rt.session_state.message_records) == first_message:
+                status = "cancelled"
+            error = ""
+        finally:
+            loops.finish(run_id, status=status, result=_last_answer(rt, first_message), error=error)
+    except Exception:
+        logger.exception("a schedule of the conversation failed: %s", run_id)
+    finally:
+        rt.agent_idle.set()
+
+
+def _last_answer(rt: WrightRuntime, first_message: int) -> str:
+    for record in reversed(rt.session_state.message_records[first_message:]):
+        content = record.message.get("content")
+        if record.message.get("role") == "assistant" and isinstance(content, str) and content.strip():
+            return content.strip()
+    return ""
 
 
 def _tell_later(rt: WrightRuntime, identifier: str) -> None:
@@ -714,7 +776,11 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
             return False
         coordinator = getattr(rt, "directory_coordinator", None)
         lease = None
-        if coordinator is not None:
+        tools = getattr(rt, "session_tools", None)
+        beside = tools is not None and run_leaves_files_alone(
+            services.durable_store, str(payload), tools.every_base_tool, tools.manager,
+        )
+        if coordinator is not None and not beside:
             try:
                 lease = coordinator.acquire(
                     rt.project_context.execution_root,
@@ -735,6 +801,7 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
                 scheduler=job_scheduler,
                 llm=rt.llm,
                 base_tools=rt.assembled_base_tools,
+                every_tool=getattr(getattr(rt, "session_tools", None), "every_base_tool", None),
                 permission_service=rt.permissions,
                 background_runtime=background_runtime,
                 lifecycle=rt.lifecycle,
@@ -751,21 +818,8 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
         return False
 
     if event_type == "LOOP_DUE":
-        agent_idle.clear()
-        try:
-            record = (
-                loop_registry.begin_tick(str(payload))
-                if loop_registry is not None
-                else None
-            )
-            if record is not None and loop_registry is not None:
-                _wake(rt, loop_registry.runtime_event(record))
-        except Exception:
-            logger.exception("session loop execution failed: %s", payload)
-        finally:
-            if loop_registry is not None:
-                loop_registry.finish_tick(str(payload))
-            agent_idle.set()
+        if loop_registry is not None:
+            _go_on_by_schedule(rt, loop_registry, str(payload))
         return False
 
     if event_type == "GOAL_DUE":

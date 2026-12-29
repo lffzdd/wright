@@ -4,7 +4,7 @@ import { Drawer, HelpButton } from "../../ui/Drawer";
 import { label } from "./labels";
 import { KINDS, TIERS, type MemoryKind } from "./types";
 
-const MEMORY_KINDS: MemoryKind[] = ["facts", "episodes", "commitments"];
+const MEMORY_KINDS: MemoryKind[] = ["facts", "episodes"];
 
 /** What the kinds of fact are, and the three ways one reaches the agent. */
 export function KindsDrawer({ onClose }: { onClose: () => void }) {

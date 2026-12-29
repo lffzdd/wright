@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from ...domain.model.llm.tool_lookup import is_held_back
 from ...domain.model.mcp import mcp_server_of
 from ...utils.token_counter import estimate_tools_tokens
 
@@ -25,7 +26,7 @@ def project_mcp_servers(
     """One row per configured server.
 
     ``tokens`` counts the server's tools in the schema list the next request
-    sends. MCP tools are deferred, so that is their stubs (name and one
+    sends, nothing where the provider loads them once they are found. MCP tools are deferred, so that is their stubs (name and one
     sentence); full schemas reach the model through tool_search results, and
     tools past the stub limit are not listed at all. Turning a server off
     does not remove its stubs, so its row still counts them.
@@ -53,7 +54,7 @@ def project_mcp_servers(
             "name": name,
             "status": status,
             "tool_count": len(server.get("tools") or ()),
-            "tokens": estimate_tools_tokens(list(loaded)) if loaded else 0,
+            "tokens": estimate_tools_tokens(list(loaded)) if any(not is_held_back(tool) for tool in loaded) else 0,
             "error": server.get("error"),
             # Why, as a short code interfaces have advice for, and tools that were left out.
             "reason": str(server.get("reason") or ""),

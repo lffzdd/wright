@@ -123,8 +123,8 @@ running ──成功──→ completed
 - 没有正常完成的子 Agent 不显示“回答”：`result` 里的进度摘要是给父 Agent 的，界面只写停下的原因。被停止的
   委派不标红；用完步数的在控制面里仍是 `failed`，界面显示“步数用完”，也不标红。子 Agent 自己的审批记录只作为
   它的步骤出现，不进父对话。
-- Root 可调用 `get_agent_tree` 查看当前 user turn 的 Agent 树。单次委派的读取、等待与
-  协作取消走 `get_agent`、`wait_agent`、`cancel_agent`，标识是 `agent_task_id`。
+- 单次委派的读取和等待走 `wait_agent`（`timeout=0` 立即返回当前状态和完整结果），协作取消走
+  `cancel_agent`，标识是 `agent_task_id`。
 - 树视图是有硬截断的摘要，避免把整棵树的完整输出重新灌入上下文。
 - 完整单任务结果只通过对应 `spawn_agent` 返回，并受 `max_result_chars` 限制。
 - Episodic Memory 会保存紧凑的子 Agent 执行摘要，供以后回忆执行经验。
@@ -132,7 +132,8 @@ running ──成功──→ completed
 ## 后台 Agent
 
 - Root 可以在 `spawn_agent` 中设置 `run_in_background=true`，调用会立即返回
-  `agent_task_id`，不占住当前 ReAct 轮。这个 id 标识一次委派，它结束后接着做时仍是同一个 id。
+  `agent_task_id`，不占住当前 ReAct 轮。这个 id 标识一次委派，它结束后接着做时仍是同一个 id，
+  结果里另有 `answers`：这次的结果回答的是哪句话（`description` 一直是最初的任务）。
 - 后台 worker 只运行隔离的子 Session；只有 REPL 主线程能重新调用 root
   `Agent.run`，因此不会并发改写 root transcript。
 - 任务进入终态后，worker 只投递内部 `TASK_DONE`；REPL 主线程通过 `TaskService`

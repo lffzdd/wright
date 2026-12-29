@@ -23,7 +23,6 @@ from ....core.sqlite_wal import use_wal
 from ....domain.gateway.memory import IMemoryStore
 from ....domain.model.memory import (
     ChangeRecord,
-    Commitment,
     EpisodeRecord,
     Fact,
     MemoryConflictError,
@@ -64,20 +63,6 @@ CREATE TABLE IF NOT EXISTS episodes (
     body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS episodes_by_project ON episodes(project_id, created_at);
-CREATE TABLE IF NOT EXISTS commitments (
-    id TEXT PRIMARY KEY,
-    space_id TEXT NOT NULL,
-    status TEXT NOT NULL,
-    due TEXT NOT NULL DEFAULT '',
-    body TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS commitment_reminders (
-    commitment_id TEXT NOT NULL REFERENCES commitments(id) ON DELETE CASCADE,
-    due TEXT NOT NULL,
-    token TEXT UNIQUE,
-    lease_until REAL,
-    PRIMARY KEY(commitment_id, due)
-);
 CREATE TABLE IF NOT EXISTS changes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     at TEXT NOT NULL,
@@ -401,73 +386,6 @@ class SqliteMemoryStore(IMemoryStore):
                     "WHERE EXISTS (SELECT 1 FROM facts WHERE id = ?) OR EXISTS (SELECT 1 FROM episodes WHERE id = ?)",
                     (item_id, model, digest, array("f", vector).tobytes(), item_id, item_id),
                 )
-
-    # commitments -------------------------------------------------------
-
-    def save_commitment(self, item: Commitment) -> Commitment:
-        self._execute(
-            "INSERT INTO commitments(id, space_id, status, due, body) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET space_id = excluded.space_id, status = excluded.status, "
-            "due = excluded.due, body = excluded.body",
-            (item.id, item.space_id, item.status, item.due, _dump(item.to_dict())),
-        )
-        return item
-
-    def get_commitment(self, commitment_id: str) -> Commitment | None:
-        row = self._execute("SELECT body FROM commitments WHERE id = ?", (commitment_id,)).fetchone()
-        return Commitment.from_dict(json.loads(row["body"])) if row is not None else None
-
-    def list_commitments(
-        self, *, space_ids: Sequence[str] | None = None, statuses: Sequence[str] | None = None
-    ) -> list[Commitment]:
-        clauses: list[str] = []
-        params: list[Any] = []
-        for column, values in (("space_id", space_ids), ("status", statuses)):
-            if values is None:
-                continue
-            values = list(values)
-            if not values:
-                return []
-            clauses.append(f"{column} IN ({', '.join('?' for _ in values)})")
-            params.extend(values)
-        sql = "SELECT body FROM commitments"
-        if clauses:
-            sql += " WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY CASE WHEN due = '' THEN 1 ELSE 0 END, due, id"
-        return [Commitment.from_dict(json.loads(row["body"])) for row in self._execute(sql, params).fetchall()]
-
-    def delete_commitment(self, commitment_id: str) -> bool:
-        return self._execute("DELETE FROM commitments WHERE id = ?", (commitment_id,)).rowcount > 0
-
-    def pending_reminders(self, space_ids: Sequence[str], now: float) -> list[Commitment]:
-        if not space_ids:
-            return []
-        rows = self._execute(
-            "SELECT c.body FROM commitments c LEFT JOIN commitment_reminders r "
-            "ON r.commitment_id = c.id AND r.due = c.due "
-            "WHERE c.status = 'open' AND c.due <> '' "
-            f"AND c.space_id IN ({', '.join('?' for _ in space_ids)}) "
-            "AND (r.commitment_id IS NULL OR r.lease_until <= ?) ORDER BY c.due, c.id",
-            (*space_ids, now),
-        ).fetchall()
-        return [Commitment.from_dict(json.loads(row["body"])) for row in rows]
-
-    def claim_reminder(self, item: Commitment, token: str, now: float, until: float) -> bool:
-        # NULL lease means already delivered. No content is copied into the receipt.
-        return self._execute(
-            "INSERT INTO commitment_reminders(commitment_id, due, token, lease_until) "
-            "SELECT id, due, ?, ? FROM commitments WHERE id = ? AND space_id = ? "
-            "AND status = 'open' AND due = ? "
-            "ON CONFLICT(commitment_id, due) DO UPDATE SET "
-            "token = excluded.token, lease_until = excluded.lease_until WHERE lease_until <= ?",
-            (token, until, item.id, item.space_id, item.due, now),
-        ).rowcount == 1
-
-    def finish_reminder(self, token: str, *, delivered: bool) -> None:
-        if delivered:
-            self._execute("UPDATE commitment_reminders SET token = NULL, lease_until = NULL WHERE token = ?", (token,))
-        else:
-            self._execute("DELETE FROM commitment_reminders WHERE token = ?", (token,))
 
     # change log --------------------------------------------------------
 

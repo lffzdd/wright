@@ -26,6 +26,7 @@ from ...domain.model.llm.model_errors import (
     reported_context_limit,
 )
 from ...domain.model.llm.provider_usage import usage_from_provider
+from ...domain.model.llm.tool_lookup import CLIENT, REFERENCE, is_held_back
 from ...domain.model.session import MessageRecord, Session
 from ...domain.model.session.quotes import for_model
 from ...domain.model.session.side import main_session_id
@@ -35,6 +36,7 @@ from ...utils.token_counter import estimate_message_tokens
 from ..memory import MemoryManager
 from ..memory.turn_snapshot import turn_pauses_memory
 from ..session_runtime.events import SessionEvents
+from ..workspace.sent_request import SentRequest
 from .compaction import CompactionBrake, CompactionError, append_summary, summarize
 from .context import (
     ContextBudgetExceeded,
@@ -45,10 +47,12 @@ from .context import (
 )
 from .goal_reminder import goal_reminder
 from .kept_requests import recorded_request
+from .long_pause import LONG_PAUSE_SECONDS, results_to_leave_out
 from .parse import reply_was_cut, unwrap_calls
 from .prompt import AgentPromptManager
 from .reminders import PlacedReminder, place_reminders
 from .reply_draft import ReplyDraft
+from .tool_changes import ConversationTools, follow_tools
 
 logger = get_logger(__name__)
 
@@ -100,9 +104,15 @@ class ModelTurnRunner:
         self.last_request: LastRequest | None = None
         # Where the last request had its reminders; the next one keeps them there.
         self._placed: tuple[PlacedReminder, ...] = ()
+        # The tools and instructions the conversation began with, and what changed since.
+        self._tools: ConversationTools | None = None
+        # The way of ``tool_lookup`` the schemas were made for.
+        self._schemas_for = ""
         self._partial_content: list[str] = []
         self._partial_reasoning: list[str] = []
         self.request_log = request_log
+        # What the client said about the last request when it sent it.
+        self._sent: dict = {}
         # Share of the context limit past which the conversation is summarized; None never.
         self.summary_at = summary_at
         self._brake = CompactionBrake()
@@ -112,8 +122,16 @@ class ModelTurnRunner:
     def context_limit(self) -> int | None:
         return self.llm.context_limit
 
+    @property
+    def tool_lookup(self) -> str:
+        """How the model's provider loads rarely used tools that were found, empty when it cannot."""
+        way = getattr(self.llm, "tool_lookup", "")
+        return way if way in {CLIENT, REFERENCE} else ""
+
     def take_schemas(self) -> None:
-        self.tool_schemas, self._tool_names = encode_tools(self._prompt_manager.visible_schema_tools())
+        self.tool_schemas, self._tool_names = encode_tools(
+            self._prompt_manager.visible_schema_tools(), lookup=self.tool_lookup)
+        self._schemas_for = self.tool_lookup
 
     def run(
         self,
@@ -191,6 +209,7 @@ class ModelTurnRunner:
             ),
         })
         started = time.monotonic()
+        self._sent = {}
         request_id = self._log_request(view)
         # While the request is out, the Context details show this request, not a rebuilt next one.
         self._in_flight_view = view
@@ -200,7 +219,7 @@ class ModelTurnRunner:
             self._in_flight_view = None
         if request_id:
             response = replace(response, request_id=request_id)
-            self._log_response(request_id, response, usage_record, started)
+            self._log_response(request_id, response, usage_record, started, self._sent)
         response = unwrap_calls(response, self._tool_names)
         self.last_request = LastRequest(view.shown_calls, self._result_room(view, len(response.tool_calls)))
         point = history_entry(breakdown, usage_record.prompt_tokens if usage_record else None)
@@ -245,6 +264,25 @@ class ModelTurnRunner:
         mark = min(self.compactor.context_watermark, self.summary_at or MOST_OF_WINDOW)
         room = max(limit * mark - view.estimated_tokens, (limit - _fixed_tokens(view)) / 4)
         return max(LEAST_RESULT_TOKENS, int(room) // max(1, calls))
+
+    def lighten_after_pause(self, talked_at: float | None) -> None:
+        """Leave old tool results out from now on when the pause since ``talked_at`` was long."""
+        if self.summary_at is None or talked_at is None:  # automatic compaction is off, or nothing was said yet
+            return
+        pause = time.time() - talked_at
+        if pause < LONG_PAUSE_SECONDS:
+            return
+        session = self.session_state
+        ids, saved = results_to_leave_out(session, self.compactor)
+        if not ids:
+            return
+        session.left_out_results.extend(ids)
+        hours = round(pause / 3600)
+        self.ui.on_system_notice(
+            f"Back after {hours} hours: {len(ids)} older tool results (about {round(saved / 1000)}k tokens) "
+            "are no longer sent. What was said is all kept.",
+            code="notice.long_pause", params={"hours": hours, "count": len(ids), "tokens": f"{round(saved / 1000)}k"},
+        )
 
     def compact(self, instructions: str = "", *, trigger: str = "auto") -> dict:
         """Summarize the conversation so far; later requests start from the summary.
@@ -384,6 +422,7 @@ class ModelTurnRunner:
             return self.request_log.record({
                 "model": model_config.get("model") or str(getattr(self.llm, "model", "")),
                 "transport": model_config.get("transport") or "",
+                "sent": self._describe(view),
                 "context_limit": self.context_limit,
                 "watermark": self.compactor.context_watermark,
                 # A subagent's requests keep their own baseline in the shared log.
@@ -400,7 +439,12 @@ class ModelTurnRunner:
             logger.warning("request_log record failed: %s", exc, exc_info=not isinstance(exc, OSError))
             return ""
 
-    def _log_response(self, request_id: str, response: ContentDone, usage: UsageRecord | None, started: float) -> None:
+    def _note_sent(self, sent: dict) -> None:
+        self._sent = sent
+
+    def _log_response(
+        self, request_id: str, response: ContentDone, usage: UsageRecord | None, started: float, sent: dict,
+    ) -> None:
         try:
             self.request_log.finish(request_id, {
                 "content": response.content,
@@ -409,6 +453,7 @@ class ModelTurnRunner:
                 "finish_reason": response.finish_reason,
                 "duration_ms": round((time.monotonic() - started) * 1_000),
                 "usage": vars(usage) if usage is not None else None,
+                "sent": sent,
             })
         except Exception:
             logger.warning("request_log finish failed", exc_info=True)
@@ -425,7 +470,7 @@ class ModelTurnRunner:
         view, preview = self._context_view()
         return classify_context(
             view, preview=preview, watermark=self.compactor.context_watermark,
-            limit=self.context_limit, detail=detail,
+            limit=self.context_limit, detail=detail, sent=SentRequest(self._describe(view)) if detail else None,
         )
 
     def request_context(self) -> dict:
@@ -433,11 +478,26 @@ class ModelTurnRunner:
         from ..workspace.context_usage import classify_context
 
         view, preview = self._context_view()
+        sent = SentRequest(self._describe(view))
         report = classify_context(
             view, preview=preview, watermark=self.compactor.context_watermark,
-            limit=self.context_limit, detail=True,
+            limit=self.context_limit, detail=True, sent=sent,
         )
-        return {"report": report, "messages": list(view.messages), "tools": list(view.tools)}
+        return {"report": report, "messages": list(view.messages), "tools": list(view.tools), "sent": sent}
+
+    def _describe(self, view) -> dict:
+        """How the model client sends ``view``: its transport and parameters. Empty when it does not say."""
+        describe = getattr(self.llm, "describe_request", None)
+        if not callable(describe):
+            return {}
+        try:
+            return describe(self._request_of(view, view.messages))
+        except Exception:
+            logger.warning("the model request could not be described", exc_info=True)
+            return {}
+
+    def _request_of(self, view, messages: Sequence[dict]) -> ModelRequest:
+        return self.model_request(messages, view, breakpoints=getattr(view, "cache_breakpoints", None))
 
     def recorded_request(self, request_id: str) -> dict | None:
         """A logged request whole, laid out like ``request_context``, plus its reply."""
@@ -449,38 +509,53 @@ class ModelTurnRunner:
         return (in_flight, False) if in_flight is not None else (self._preview_view(), True)
 
     def _preview_view(self):
-        schemas, _ = encode_tools(self._prompt_manager.visible_schema_tools())
+        schemas, _ = encode_tools(self._prompt_manager.visible_schema_tools(), lookup=self.tool_lookup)
         # A copy: the detail view may be asked for while a turn appends records.
         records = list(self.session_state.message_records)
-        system_prompt = self._system_prompt(records)
+        followed = self._follow_tools(records, schemas)
         return ContextBuilder(self.compactor.detached()).build(
             records,
-            tools=schemas,
+            tools=[*followed.tools, *filter(is_held_back, schemas)],
+            tool_changes=followed.changes,
             reminders=self._place_reminders(records, self._prompt_manager.ephemeral_reminders()),
-            system_prompt=system_prompt,
+            system_prompt=self._with_memory(followed.prompt),
             context_limit=self.context_limit,
+            conversation_key=self.session_state.session_id,
             output_reserve_tokens=self._output_reserve(),
+            left_out=self.session_state.left_out_results,
+            unseen=self.session_state.unseen_results,
         )
 
     def _output_reserve(self) -> int:
         return default_output_reserve(self.context_limit, getattr(self.llm, "output_limit", None))
 
-    def _system_prompt(self, records) -> str | None:
-        """This request's system prompt; None keeps the stored one unchanged.
+    def _follow_tools(self, records: Sequence[MessageRecord], schemas: list[dict]) -> ConversationTools:
+        """What this request says at its start and later about the tools the agent has now."""
+        shown = [schema for schema in schemas if not is_held_back(schema)]
+        return follow_tools(
+            self._tools, since_last_summary(records), shown, self._instructions(records),
+            model=f"{getattr(self.llm, 'model', '')} {self.tool_lookup}",
+            midway=bool(getattr(self.llm, "takes_tool_changes", False)),
+        )
+
+    def _instructions(self, records: Sequence[MessageRecord]) -> str | None:
+        """The system prompt without resident memory; None keeps the stored one unchanged.
 
         It is rendered from the current tools, so a resumed session is not
-        told about tools it no longer has. Resident memory goes last.
+        told about tools it no longer has.
         """
         if self._render_system_prompt is not None:
-            base_prompt = self._render_system_prompt()
-        elif self.memory is not None:
-            base_prompt = next(
-                (record.message["content"] for record in records if record.message.get("role") == "system"),
-                "",
-            )
-        else:
-            return None
+            return self._render_system_prompt()
         if self.memory is None:
+            return None
+        return next(
+            (record.message["content"] for record in records if record.message.get("role") == "system"),
+            "",
+        )
+
+    def _with_memory(self, base_prompt: str | None) -> str | None:
+        """The system prompt with resident memory, which goes last."""
+        if base_prompt is None or self.memory is None:
             return base_prompt
         if not callable(getattr(self.memory, "resident_block", None)):
             # A memory without its own block decides on its own.
@@ -522,19 +597,26 @@ class ModelTurnRunner:
             if text:
                 reminders = [*reminders, {"role": "user", "content": text}]
         # Recall applies a user-requested topic change before the resident block is projected.
-        system_prompt = self._system_prompt(self.session_state.message_records)
         records = self.session_state.message_records
+        if self._schemas_for != self.tool_lookup:
+            # Another model, or the provider turned the last request down.
+            self.take_schemas()
+        self._tools = self._follow_tools(records, self.tool_schemas)
         self._placed = self._place_reminders(records, reminders, optional)
         view = self.context_builder.build(
             records,
-            tools=self.tool_schemas,
+            tools=[*self._tools.tools, *filter(is_held_back, self.tool_schemas)],
+            tool_changes=self._tools.changes,
             reminders=self._placed,
             optional_reminders=optional,
-            system_prompt=system_prompt,
+            system_prompt=self._with_memory(self._tools.prompt),
             context_limit=self.context_limit,
             conversation_key=self.session_state.session_id,
             output_reserve_tokens=self._output_reserve(),
+            left_out=self.session_state.left_out_results,
+            unseen=self.session_state.unseen_results,
         )
+        self.session_state.unseen_results = self.compactor.unseen()
         return view, recall, reminders
 
     def _place_reminders(
@@ -620,8 +702,10 @@ class ModelTurnRunner:
         quiet_since: float | None = None
         silence_noticed = False
         try:
-            request = self.model_request(wire_messages, view, breakpoints=getattr(view, "cache_breakpoints", None))
-            stream = self.llm(request, tools=self.tool_schemas)
+            request = self._request_of(view, wire_messages)
+            # Another client may answer in the end, or the pictures may be left out.
+            request.metadata["on_sent"] = self._note_sent
+            stream = self.llm(request, tools=list(request.tools))
             for event in stream:
                 # A complete response that already arrived is kept: the normal
                 # cancellation path records it and closes its tool calls.

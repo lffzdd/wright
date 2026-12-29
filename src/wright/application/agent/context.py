@@ -16,8 +16,10 @@ from typing import Any
 
 from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord
 from ...domain.model.session.quotes import for_model
+from ...domain.model.tool_names import CALL_TOOL, called_tool
 from ...utils import estimate_message_tokens, estimate_tools_tokens
 from .reminders import PlacedReminder
+from .tool_changes import ToolChange
 
 
 def _is_persisted_memory_recall(message: dict[str, Any]) -> bool:
@@ -126,6 +128,11 @@ class ContextView:
         return (*groups[-2:], len(self.entries))
 
 
+ASK_USER = "ask_user"
+
+# The source of an entry that changes the tools partway.
+TOOL_CHANGE_SOURCE = "tools"
+
 # Room kept for the reply: an eighth of the window, but no more than a long
 # reply needs. Without the cap a 1M window would hold back 125K tokens.
 MAX_OUTPUT_RESERVE = 32_000
@@ -230,6 +237,30 @@ def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = Fal
     return replacement if len(replacement) < len(content) else None
 
 
+def _user_answers(entries: Sequence[ContextEntry]) -> set[str]:
+    """The calls that asked the user something."""
+    return {
+        str(call.get("id") or "") for entry in entries for call in entry.message.get("tool_calls") or ()
+        if _asks_user(call.get("function") or {})
+    }
+
+
+def _asks_user(function: dict[str, Any]) -> bool:
+    name, given = str(function.get("name") or ""), function.get("arguments")
+    if name == CALL_TOOL:
+        if isinstance(given, str):
+            try:
+                given = json.loads(given)
+            except json.JSONDecodeError:
+                return False
+        name, _ = called_tool(name, given if isinstance(given, dict) else {})
+    return name == ASK_USER
+
+
+def _change_entry(change: ToolChange) -> ContextEntry:
+    return ContextEntry(None, deepcopy(change.message), TOOL_CHANGE_SOURCE)
+
+
 def _reminder_entry(note: PlacedReminder) -> ContextEntry:
     return ContextEntry(None, {"role": "user", "content": note.text}, "transient")
 
@@ -291,11 +322,13 @@ class ContextCompactor:
         context_limit: int | None,
         conversation_key: str | None = None,
         fixed_tokens: int = 0,
+        unseen: Collection[str] = (),
     ) -> tuple[tuple[ContextEntry, ...], tuple[str, ...]]:
         """Return copies with this conversation's folded tool results replaced.
 
         Tool result messages remain in place with the same call id. This keeps
         native function-call/result ordering valid for both provider adapters.
+        ``unseen`` is what :meth:`unseen` gave for this conversation before it was opened again.
         """
         copied = [
             ContextEntry(entry.record_id, deepcopy(entry.message), entry.source)
@@ -306,7 +339,7 @@ class ContextCompactor:
                 self._conversation_key = conversation_key
                 self._compact_announced = False
                 self._folded = set()
-                self._unread = set()
+                self._unread = set(unseen)
             if context_limit is None or estimated_tokens <= context_limit * self.context_watermark:
                 # Nothing needs folding, as after a rewind or a larger window.
                 self._compact_announced = False
@@ -363,11 +396,34 @@ class ContextCompactor:
             index for index in range(replies[-1] + 1, len(copied)) if self._is_tool_result_message(copied[index].message)
         } if replies else set()
 
+    def unseen(self) -> list[str]:
+        """The ids of the results folded before the model saw them."""
+        with self._compact_lock:
+            return sorted(self._unread)
+
+    def read_results(
+        self, entries: Sequence[ContextEntry], *, conversation_key: str, unseen: Collection[str],
+    ) -> tuple[dict[int, str], frozenset[str]]:
+        """Placeholders for the results the model has read, by position, and the ids of those folded already.
+
+        Without instructions: which copy of one is the latest changes when the conversation goes back.
+        """
+        with self._compact_lock:
+            # Another conversation has results of the same ids.
+            folded = frozenset(self._folded if conversation_key == self._conversation_key else ())
+        waiting = self.waiting(entries)
+        return {
+            index: text for index, text in self._replacements(entries, waiting).items()
+            if index not in waiting and entries[index].record_id not in unseen
+            and _instruction_key(entries[index].message) is None
+        }, folded
+
     def _replacements(self, copied: Sequence[ContextEntry], waiting: set[int]) -> dict[int, str]:
         """Placeholder content for every tool result that may be folded, by position.
 
         The newest ``keep_recent_tool_results`` stay whole once the model has
         read them, and so does the latest copy of each standing instruction.
+        What the user answered to a question is their word and always stays.
         """
         candidates = [
             index for index, entry in enumerate(copied) if self._is_tool_result_message(entry.message)
@@ -379,7 +435,10 @@ class ContextCompactor:
                 continue
             # An instruction without a key is its own protected copy.
             latest_instruction[key or f"\0{index}"] = index
-        protected = set(latest_instruction.values())
+        answers = _user_answers(copied)
+        protected = {*latest_instruction.values(), *(
+            index for index in candidates if copied[index].message["tool_call_id"] in answers
+        )}
         keep_recent = max(0, self.keep_recent_tool_results)
         result: dict[int, str] = {}
         recent = set(candidates[-keep_recent:]) - waiting if keep_recent else set()
@@ -415,21 +474,28 @@ class ContextBuilder:
         *,
         tools: Sequence[dict[str, Any]],
         reminders: Sequence[PlacedReminder] = (),
+        tool_changes: Sequence[ToolChange] = (),
         optional_reminders: Collection[str] = (),
         system_prompt: str | None = None,
         context_limit: int | None = None,
         output_reserve_tokens: int | None = None,
         conversation_key: str | None = None,
+        left_out: Collection[str] = (),
+        unseen: Collection[str] = (),
     ) -> ContextView:
+        """``left_out`` are the results a long pause left behind; see ``long_pause``. ``unseen``: see ``project``."""
         view = self._assemble(
             records,
             tools=tools,
             reminders=reminders,
+            tool_changes=tool_changes,
             system_prompt=system_prompt,
             context_limit=context_limit,
             output_reserve_tokens=output_reserve_tokens,
             omitted_optional_reminders=False,
             conversation_key=conversation_key,
+            left_out=left_out,
+            unseen=unseen,
         )
         if view.over_budget and optional_reminders:
             # Episode recall is optional. User text and execution evidence stay.
@@ -437,11 +503,14 @@ class ContextBuilder:
                 records,
                 tools=tools,
                 reminders=[note for note in reminders if note.text not in optional_reminders],
+                tool_changes=tool_changes,
                 system_prompt=system_prompt,
                 context_limit=context_limit,
                 output_reserve_tokens=output_reserve_tokens,
                 omitted_optional_reminders=True,
                 conversation_key=conversation_key,
+                left_out=left_out,
+                unseen=unseen,
             )
         return view
 
@@ -451,17 +520,30 @@ class ContextBuilder:
         *,
         tools: Sequence[dict[str, Any]],
         reminders: Sequence[PlacedReminder],
+        tool_changes: Sequence[ToolChange],
         system_prompt: str | None,
         context_limit: int | None,
         output_reserve_tokens: int | None,
         omitted_optional_reminders: bool,
         conversation_key: str | None,
+        left_out: Collection[str],
+        unseen: Collection[str],
     ) -> ContextView:
         history: list[ContextEntry] = []
+        left: list[str] = []
+        saved = 0
         for record in since_last_summary(records):
             if not _is_persisted_memory_recall(record.message) and not _is_persisted_skill_catalog(record.message):
-                history.append(ContextEntry(record.id, deepcopy(for_model(record.message)), record.source))
+                message = deepcopy(for_model(record.message))
+                text = _folded_content(message, message.get("content")) if record.id in left_out else None
+                if text is not None:
+                    saved += estimate_message_tokens(message)
+                    message["content"] = text
+                    saved -= estimate_message_tokens(message)
+                    left.append(record.id)
+                history.append(ContextEntry(record.id, message, record.source))
             history.extend(_reminder_entry(note) for note in reminders if note.after == record.id)
+            history.extend(_change_entry(change) for change in tool_changes if change.after == record.id)
         history.extend(_reminder_entry(note) for note in reminders if not note.after)
         # Apply the current system context before budgeting and compaction.
         # Only this request's copies change; durable records retain history.
@@ -500,6 +582,7 @@ class ContextBuilder:
             estimated_tokens=estimated,
             context_limit=context_limit,
             conversation_key=conversation_key,
+            unseen=unseen,
             fixed_tokens=tool_tokens + reserve + sum(
                 estimate_message_tokens(entry.message) for entry in entries if entry.message.get("role") == "system"
             ),
@@ -534,8 +617,8 @@ class ContextBuilder:
             transient_tokens=projected_transient,
             tool_schema_tokens=tool_tokens,
             output_reserve_tokens=reserve,
-            folded_record_ids=folded_ids,
-            folded_tokens=max(0, estimated - projected_total),
+            folded_record_ids=(*left, *folded_ids),
+            folded_tokens=saved + max(0, estimated - projected_total),
             over_budget=over_budget,
             budget_reason=budget_reason,
             omitted_optional_reminders=omitted_optional_reminders,

@@ -1,5 +1,8 @@
 """On-demand discovery and invocation of specialized tools.
 
+A provider that loads tools itself gets none of them until they are found here; the adapters turn the
+result into its own form (``domain/model/llm/tool_lookup.py``). For all others:
+
 Deferred tools enter the request's ``tools`` array only as stubs (name, one
 sentence, open object schema). ``tool_search`` returns their full schemas as
 instruction content in the transcript, and the model then calls them by name.
@@ -18,10 +21,12 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from ...domain.model.blocks import group_of
 from ...domain.model.tool import ToolAccess, ToolCall, ToolResult, split_tool_catalog
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import (
     CALL_TOOL,
+    SEARCH_TOOLS,
     TOOL_SEARCH,
     canonical_tool_name,
     legacy_tool_names,
@@ -60,6 +65,9 @@ _TOKEN_ALIASES = {
     "shell": ("command",),
     "automation": ("schedule",),
     "cron": ("schedule",),
+    "remind": ("schedule",),
+    "reminder": ("schedule",),
+    "loop": ("schedule",),
 }
 _QUERY_ALIASES = {
     "文件": ("file",),
@@ -83,7 +91,8 @@ _QUERY_ALIASES = {
     "命令": ("command",),
     "后台": ("command",),
     "周期": ("recurring", "schedule"),
-    "循环": ("loop",),
+    "循环": ("schedule",),
+    "提醒": ("schedule",),
     "技能": ("skill",),
     "工具": ("tool",),
 }
@@ -121,7 +130,7 @@ def _schema_text(value: Any) -> str:
 def _score_tool(tool: Tool, query: str, tokens: set[str], requested: set[str]) -> int:
     name = _normalize(tool.name)
     # Short names (``ls``) carry little text; their legacy names still describe them.
-    names = [name, *(_normalize(old) for old in legacy_tool_names(tool.name))]
+    names = [name, _normalize(group_of(tool.name)[1]), *(_normalize(old) for old in legacy_tool_names(tool.name))]
     compact_names = [re.sub(r"[^a-z0-9]", "", item) for item in names]
     description = _normalize(tool.description)
     parameters = _normalize(_schema_text(tool.parameters))
@@ -194,7 +203,8 @@ def make_tool_search_tool(
         query = _normalize(str(arguments.get("query") or ""))
         requested = _requested_names(arguments)
         max_results = max(1, min(int(arguments.get("max_results", 5)), 20))
-        if not query and not requested:
+        group = _normalize(str(arguments.get("group") or ""))
+        if not query and not requested and not group:
             return ToolResult.fail("query or names is required")
 
         requested_by_normalized = {
@@ -205,14 +215,27 @@ def make_tool_search_tool(
         requested_names = set(requested_by_normalized)
         deferred = {name: tool for name, tool in all_deferred.items() if available(name)}
         tokens = _search_tokens(query)
+        # In a named group a weaker match will do: the model already chose the place.
+        inside = [tool for tool in deferred.values() if group and _normalize(group_of(tool.name)[0]) == group]
+        if inside:
+            # A tool asked for by its name counts wherever it is.
+            inside += [
+                tool for tool in deferred.values()
+                if tool not in inside and _normalize(group_of(tool.name)[1]) in requested_names
+            ]
         ranked: list[tuple[int, Tool]] = []
-        for tool in deferred.values():
+        for tool in inside or deferred.values():
             score = _score_tool(tool, query, tokens, requested_names)
-            if score >= 20:
+            if score >= (3 if inside else 20) or (inside and not tokens and not requested):
                 ranked.append((score, tool))
+        if not ranked and inside:
+            ranked = [
+                (score, tool) for tool in deferred.values()
+                if (score := _score_tool(tool, query, tokens, requested_names)) >= 20
+            ]
         ranked.sort(key=lambda item: (-item[0], item[1].name))
         if ranked:
-            relative_floor = max(20, int(ranked[0][0] * 0.3 + 0.999))
+            relative_floor = max(0 if inside else 20, int(ranked[0][0] * 0.3 + 0.999))
             ranked = [
                 item
                 for item in ranked
@@ -306,6 +329,10 @@ def make_tool_search_tool(
                 "query": {
                     "type": "string",
                     "description": "Capability, keyword, or exact tool name to find",
+                },
+                "group": {
+                    "type": "string",
+                    "description": "The group of tools to look in, when they are listed by group",
                 },
                 "names": {
                     "type": "array",
@@ -426,8 +453,10 @@ def with_schema_hint(tool: Tool, result: ToolResult) -> ToolResult:
 
 def unavailable_tool_result(name: str) -> ToolResult:
     """Failure for a call to a name the model was not offered in any way."""
+    otherwise = (
+        "Use shell, with rg, ls or find." if name in SEARCH_TOOLS else "Use tool_search to find specialized tools."
+    )
     return ToolResult.fail(
-        f"Tool is not available this turn: {name}. Use tool_search to find "
-        "specialized tools.",
+        f"Tool is not available this turn: {name}. {otherwise}",
         code="error.tool_unknown", params={"tool": name},
     )

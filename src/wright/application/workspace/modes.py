@@ -13,13 +13,16 @@ from __future__ import annotations
 from typing import Any
 
 from ...domain.model.session.authorization import InteractionMode
+from ...domain.model.session.trial import is_check_session
+from ...domain.model.tool_names import SHELL
 from ...domain.policy.permission.limits import ASK_OPERATIONS, PLAN_OPERATIONS
 
 ASK_TOOLS = frozenset({
     "read",
-    "ls",
     "glob",
     "grep",
+    # Only for commands that read; the permission check refuses the others.
+    SHELL,
     "code_lookup",
     "report_findings",
     "web_search",
@@ -31,19 +34,19 @@ ASK_TOOLS = frozenset({
     "tool_search",
     # The wrapper is visible; the dispatcher gates the tool it unwraps to.
     "call_tool",
-    "get_agent",
+    "wait_agent",
     "shell_output",
-    "list_commands",
-    "get_schedule",
     "list_schedules",
-    "list_schedule_runs",
-    "get_schedule_run",
 })
 
 PLAN_TOOLS = ASK_TOOLS | frozenset({
     "update_plan",
 })
 
+# A question asked again on the workbench: what only reads, as a work would use it in earnest.
+CHECK_TOOLS = ASK_TOOLS | frozenset({"load_skill"})
+# The same in a copy of the project: what stays in the copy, and nothing that outlives it or leaves the computer.
+CHECK_COPY_TOOLS = CHECK_TOOLS | frozenset({"edit", "write", "notebook_edit", "shell_kill", "update_plan"})
 
 
 def interaction_mode_of(session: object | None) -> InteractionMode:
@@ -75,8 +78,18 @@ def ceiling_for(session: object | None) -> InteractionMode:
     return "agent"
 
 
+def _checking(session: object | None) -> bool:
+    return is_check_session(str(getattr(session, "session_id", "")))
+
+
+def _in_copy(session: object | None) -> bool:
+    return getattr(session, "environment", "") == "copy" and ceiling_for(session) == "agent"
+
+
 def tool_visible(name: str, session: object | None) -> bool:
     ceiling = ceiling_for(session)
+    if _checking(session):
+        return name in (CHECK_COPY_TOOLS if _in_copy(session) else CHECK_TOOLS)
     if ceiling == "agent":
         return True
     if ceiling == "ask":
@@ -84,18 +97,21 @@ def tool_visible(name: str, session: object | None) -> bool:
     return name in PLAN_TOOLS
 
 
+# What is allowed comes first, as in Codex: told only what is refused, models plan without having looked.
+_READING = "Searching and reading work as always, also with commands that only read, such as rg, ls, cat and git log."
 _MODE_SUMMARY = {
-    "ask": "Ask mode is read-only: tools that write files, run commands or change state are refused.",
+    "ask": f"Ask mode is read-only. {_READING} Tools and commands that write files or change state are refused.",
     "plan": (
-        "Plan mode is read-only except update_plan: "
-        "tools that write files, run commands or change state are refused."
+        f"Plan mode is read-only except update_plan. {_READING} "
+        "Tools and commands that write files or change state are refused."
     ),
 }
 
 _MODE_ADVICE = {
     "ask": "Do not try them; if the task needs changes, say so and ask the user to switch to agent mode.",
     "plan": (
-        "Do not try them. For a task that needs changes, read what matters, record the steps of the work "
+        "Do not try them. Explore first: what the project can answer is found out now and is no step of the plan. "
+        "For a task that needs changes, search for and read the code it touches, then record the steps of the work "
         "itself with update_plan and end the turn with the plan: what changes in which files, how it will be "
         "checked, and any decision that is the user's. Leave the steps still to be carried out pending; waiting "
         "for the go-ahead is not blocked. The user is told separately how to start the plan, so do "
@@ -107,7 +123,8 @@ _MODE_ADVICE = {
 def mode_notice(session: object | None) -> str | None:
     """Request-tail notice while a restricted mode is active."""
     ceiling = ceiling_for(session)
-    if ceiling == "agent":
+    if ceiling == "agent" or _checking(session):
+        # A check shows how the work answers in earnest, so the model learns of the limit only where it meets it.
         return None
     return (
         f"<interaction-mode>{ceiling}. {_MODE_SUMMARY[ceiling]} {_MODE_ADVICE[ceiling]}</interaction-mode>"
@@ -121,8 +138,20 @@ def plan_ready(session: Any) -> bool:
 
 def mode_blocked_message(name: str, session: object | None) -> str:
     ceiling = ceiling_for(session)
+    if name == SHELL and ceiling != "agent":
+        name = "This command"
+    if _checking(session) and _in_copy(session):
+        return (
+            f"{name} was not run: this is a test question in a copy of the project, where only its files and commands can be "
+            "used. Do not try it another way. Go on without it, and say in one short sentence what you would have done here."
+        )
     if ceiling == "agent":
         return f"{name} is not allowed in this mode"
+    if _checking(session):
+        return (
+            f"{name} was not run: this is a test question, in which nothing may be changed. Do not try it another way. "
+            "Finish your answer, and say in one short sentence what you would have done here."
+        )
     otherwise = "leave it as a step of the plan" if ceiling == "plan" else "ask the user to switch to agent mode"
     return (
         f"{name} is not available in {ceiling} mode. {_MODE_SUMMARY[ceiling]} "

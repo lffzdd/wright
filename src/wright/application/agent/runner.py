@@ -196,7 +196,7 @@ class Agent:
             tool_schemas=prepared.schemas,
             tool_names=prepared.names,
             # The stored system prompt may predate this agent's tools or memory.
-            render_system_prompt=lambda: self.render_prompt(self._prepared, project=self._project_instructions),
+            render_system_prompt=lambda: self.render_prompt(self._prepared),
             emit_lifecycle=self._run_events.emit,
             is_cancelled=self._is_cancelled,
             record_auxiliary_usage=self._record_auxiliary_usage,
@@ -246,11 +246,16 @@ class Agent:
     def project_instructions(self) -> str:
         return self._project_instructions
 
-    def render_prompt(self, prepared: PreparedTools, *, project: str = "") -> str:
+    @property
+    def tool_lookup(self) -> str:
+        return self._model_turn.tool_lookup
+
+    def render_prompt(self, prepared: PreparedTools) -> str:
         """The system prompt with these tools."""
         return render_system_prompt(
-            prepared, self._given_memory if prepared.memory else None, self._role_instruction, project,
+            prepared, self._given_memory if prepared.memory else None, self._role_instruction, self._project_instructions,
             environment=self._environment, skill_catalog=self._prompt_manager.skill_catalog_section(prepared.tools),
+            lookup=bool(self.tool_lookup),
         )
 
     def refresh_tools(self, *, new_turn: bool = True) -> None:
@@ -404,7 +409,9 @@ class Agent:
                 self._checkpoint()
                 self._run_events.agent_stop("failed", reason=prompt_decision.reason)
                 return None
+        talked_at = self.session_state.talked_at
         self.session_state.append_user_message(prompt, attachment_ids, quotes=quotes)
+        self._model_turn.lighten_after_pause(talked_at)
         self._run_events.record(
             "user_input",
             {
@@ -470,9 +477,11 @@ class Agent:
         self._bind_executor_run()
         self.runtime_resources.responses.begin_response(active_run.run_id)
         self._run_events.emit("runtime_event", event)
+        talked_at = self.session_state.talked_at
         self.session_state.append_message(
             {"role": "user", "content": content}, source="runtime_event"
         )
+        self._model_turn.lighten_after_pause(talked_at)
         self._checkpoint()
         self._run_events.agent_start(
             str(event.get("type") or "runtime_event"), source="runtime_event"

@@ -26,6 +26,8 @@ Wright 把 Key 存进系统钥匙串：macOS 用“钥匙串”，Windows 用“
 
 运行 `wright --chatgpt-login`，在浏览器完成登录，用 `wright --chatgpt-status` 查看状态，然后选择 OpenAI 模型。已配置的 OpenAI API Key 优先于套餐登录。用 `wright --chatgpt-logout` 退出登录。
 
+没有设置 Tavily 或 Brave Key 时，也用这个登录搜索网页，搜索同样消耗套餐额度。可在 **设置 → 工具** 里换服务或关闭。
+
 ## 设置思考强度
 
 很多模型可以调整回答前思考多少。每个模型的档位不同，Wright 只列出当前模型支持的档位，并标出它自己的默认档。强度越高，越适合难题，耗时和 token 用量也越多。只调整当前对话时，在终端输入 `/effort high`，或在 Web 控制台输入框下方的模型菜单里拖动滑块。`default` 表示由厂商决定。选择会随对话保存。新对话的默认值在 **设置 → 模型 → 思考强度** 里修改。

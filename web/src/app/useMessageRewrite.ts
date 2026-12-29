@@ -17,7 +17,7 @@ export function useMessageRewrite({ state, ensureLive, onRewound, fail }: {
   ensureLive: (sessionId: string) => Promise<string>;
   onRewound: () => void;
   fail: (error: unknown) => void;
-}): Required<Pick<MessageActions, "regenerate" | "retry" | "edit">> {
+}): Required<Pick<MessageActions, "regenerate" | "retry" | "edit" | "wake">> {
   const tr = useT();
 
   /**
@@ -49,6 +49,7 @@ export function useMessageRewrite({ state, ensureLive, onRewound, fail }: {
   };
 
   return {
+    wake: ensureLive,
     regenerate: (messageId) => {
       rewind(messageId, async (dialog) => {
         const ok = await confirmDialog({ title: tr("web.regenerate_title"), ...dialog, confirmLabel: tr("web.regenerate") });

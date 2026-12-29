@@ -48,6 +48,7 @@ uv run python scripts/session_eval.py
 - 工具调用协议：[docs/architecture/native-tool-calling.md](docs/architecture/native-tool-calling.md)
 - 子 Agent 和多 Agent：[docs/architecture/multiagent-control-plane.md](docs/architecture/multiagent-control-plane.md)
 - Agent 和 Shell 任务的统一控制入口：[docs/architecture/unified-task-runtime.md](docs/architecture/unified-task-runtime.md)
+- 作品（拼好并存下来的 Agent）和工作台：[docs/architecture/works.md](docs/architecture/works.md)
 - 定时任务和调度：[docs/architecture/long-running-autonomy.md](docs/architecture/long-running-autonomy.md)
 - 长期记忆和出口检查：[docs/architecture/memory.md](docs/architecture/memory.md)。接续记忆系统工作时，先看 [记忆路线图与下一步](BACKLOG.md#记忆)，并对照当前代码和工作区改动核实进度。
 - Skills 和知识检索：[docs/architecture/skills-and-knowledge.md](docs/architecture/skills-and-knowledge.md)
@@ -55,6 +56,7 @@ uv run python scripts/session_eval.py
 - Web 控制台访问、会话 worktree、MCP 图片产物、界面语言：[docs/architecture/web-console.md](docs/architecture/web-console.md)
 - 多个进程使用同一项目（会话拥有者、接入、接手、跨进程排队）：[docs/architecture/multi-process-sessions.md](docs/architecture/multi-process-sessions.md)
 - 手机访问（转接服务器、配对、加密、通知）：[docs/architecture/phone-access.md](docs/architecture/phone-access.md)
+- 桌面 app（Electron 外壳、打包）：[docs/architecture/desktop.md](docs/architecture/desktop.md)
 - 编辑器接入（ACP）：[docs/architecture/acp.md](docs/architecture/acp.md)
 - 版本更新和退回、从 Claude Code 和 Codex 导入：[docs/architecture/updates-and-import.md](docs/architecture/updates-and-import.md)
 - Windows 兼容和文件锁：[docs/architecture/windows.md](docs/architecture/windows.md)

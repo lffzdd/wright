@@ -107,6 +107,7 @@ def test_tui_keeps_application_host_alive_across_session_resume(tmp_path, monkey
             base_branch=getattr(project_context, "base_branch", None),
             branch_name=getattr(project_context, "branch_name", ""),
             user_goal="",
+            work=None,
             message_records=[],
             turns=[],
             runs={},

@@ -279,7 +279,7 @@ def run(task: dict, model: str, max_steps: int, effort: str, blocks: str, sign_i
                                       if not part.startswith(str(ROOT)))
         env.update(WRIGHT_HOME=str(home), WRIGHT_AUTO_TITLE="0", WRIGHT_REASONING_EFFORT=effort, WRIGHT_BLOCKS=blocks,
                    # The fixes are public: without this, a run could look them up.
-                   WRIGHT_DISABLED_TOOLS="web_search,web_fetch,http_request", WRIGHT_SANDBOX_NETWORK_POLICY="deny",
+                   WRIGHT_DISABLED_TOOLS="web_search,web_fetch", WRIGHT_SANDBOX_NETWORK_POLICY="deny",
                    WRIGHT_SANDBOX_LOCAL_SERVERS="1")  # some projects test against servers they start
         command = [str(ROOT / ".venv/bin/python"), "-m", "wright.main", "-p", "-", "--model", model, "--output", "json",
                    "--permission-mode", "bypass", "--max-steps", str(max_steps), "--workspace", str(work)]

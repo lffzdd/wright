@@ -93,7 +93,7 @@ def _safe_run_config(value: dict[str, Any]) -> dict[str, Any]:
     """
     if not isinstance(value, dict):
         raise AutonomyStoreError("run_config must be an object")
-    allowed = {"profile", "model", "transport", "environment", "max_steps"}
+    allowed = {"profile", "model", "transport", "environment", "max_steps", "work"}
     unknown = set(value) - allowed
     if unknown:
         raise AutonomyStoreError(f"unsupported run_config fields: {sorted(unknown)}")
@@ -103,7 +103,7 @@ def _safe_run_config(value: dict[str, Any]) -> dict[str, Any]:
             if isinstance(item, bool) or not isinstance(item, int) or not 1 <= item <= 1_000:
                 raise AutonomyStoreError("run_config.max_steps must be between 1 and 1000")
             clean[key] = item
-        elif key in {"profile", "model", "transport", "environment"}:
+        elif key in {"profile", "model", "transport", "environment", "work"}:
             clean[key] = _bounded(str(item), f"run_config.{key}", 200)
     if "profile" in clean and clean["profile"] != "durable":
         raise AutonomyStoreError("durable automations only support the durable profile")

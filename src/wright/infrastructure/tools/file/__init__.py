@@ -16,13 +16,10 @@ from .search import (
     glob_tool,
     grep_files,
     grep_tool,
-    list_directory,
-    list_directory_tool,
 )
 from .write import write_file, write_file_tool
 
 file_tools = [
-    list_directory_tool,
     glob_tool,
     grep_tool,
     read_file_tool,
@@ -44,8 +41,6 @@ __all__ = [
     "glob_tool",
     "grep_files",
     "grep_tool",
-    "list_directory",
-    "list_directory_tool",
     "notebook_edit_tool",
     "read_file",
     "read_file_tool",

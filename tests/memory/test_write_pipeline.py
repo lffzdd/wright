@@ -187,7 +187,6 @@ def test_consolidation_moves_tiers_and_expires(tmp_path):
     idle = write(service, "Old project rule nobody uses.").fact
     quarantined = write(service, "Copied claim.", actor="agent", external_texts=("Copied claim.",)).fact
     inferred = write(service, "Inferred but confirmed twice.", actor="extractor", sources=("ep-1", "ep-2")).fact
-    commitment = service.create_commitment("Remind me to renew the passport", space_id=GLOBAL_SPACE_ID, due="2026-11-03")
     service.save_episode(episode("ep-old", created_at="2026-09-01T00:00:00+00:00"))
     clock.advance(days=100)
     changes = service.consolidate()
@@ -195,7 +194,6 @@ def test_consolidation_moves_tiers_and_expires(tmp_path):
     assert ("demote", idle.id) in actions
     assert ("delete", quarantined.id) in actions
     assert ("promote", inferred.id) in actions
-    assert ("expire", commitment.id) in actions
     assert ("compact", "ep-old") in actions
     assert service.get_fact(idle.id).tier == "archived"
     assert service.get_fact(inferred.id).tier == "indexed"

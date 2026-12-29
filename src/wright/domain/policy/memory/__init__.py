@@ -35,12 +35,9 @@ from .extract import (
 from .lexical import bm25_scores, tokenize
 from .lifecycle import (
     FactAction,
-    commitment_lifecycle,
-    due_time,
     episode_should_compact,
     fact_lifecycle,
     index_score,
-    is_due_soon,
     parse_time,
 )
 from .secrets import (
@@ -87,12 +84,10 @@ __all__ = [
     "classify_command",
     "classify_sensitivity",
     "classify_sink",
-    "commitment_lifecycle",
     "coverage",
     "decide",
     "default_tier",
     "describe_verdict",
-    "due_time",
     "episode_should_compact",
     "extract_markers",
     "fact_lifecycle",
@@ -102,7 +97,6 @@ __all__ = [
     "index_score",
     "infer_origin",
     "is_delivered_answer",
-    "is_due_soon",
     "is_safe_memory",
     "is_substantive_user_text",
     "is_trivial_user_text",

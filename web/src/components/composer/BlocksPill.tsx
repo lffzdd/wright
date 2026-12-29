@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { GearSix } from "@phosphor-icons/react";
 import { api } from "../../api";
-import { fixedTokens, PRESETS, presetBlocks, presetOf, savedName, sameSet, shortTokens } from "../../blocks";
+import {
+  fixedTokens, presetBlocks, presetOf, PRESETS, sameSet, savedName, shortTokens, together,
+} from "../../blocks";
 import { useT } from "../../i18n";
 import type { BlocksView } from "../../types";
 import { BlockIcon } from "../panels/settings/blocks/BlockIcon";
@@ -33,8 +35,10 @@ export function SessionBlocksPill({ sessionId, moment, ...shared }: Shared & { s
 }
 
 /** The blocks of a conversation that does not exist yet: those of the settings until some are chosen. */
-export function DraftBlocksPill({ projectId, chosen, onChoose, settings, ...shared }: Shared & {
+export function DraftBlocksPill({ projectId, chosen, own, onChoose, settings, ...shared }: Shared & {
   projectId: string | null; chosen?: string[]; onChoose: (blocks?: string[]) => void; settings: unknown;
+  /** Those of the work it starts as. */
+  own?: string[];
 }) {
   const [view, setView] = useState<BlocksView | null>(null);
   useEffect(() => {
@@ -45,7 +49,8 @@ export function DraftBlocksPill({ projectId, chosen, onChoose, settings, ...shar
     return () => { current = false; };
   }, [projectId, settings]);
   if (!view?.blocks) return null;
-  const shown = chosen ? { ...view, on: chosen, preset: presetOf(view, chosen) } : view;
+  const on = chosen ?? own?.filter((id) => view.blocks.some((block) => block.id === id && !block.needs));
+  const shown = on ? { ...view, on, preset: presetOf(view, on) } : view;
   return <BlocksPill view={shown} own={Boolean(chosen)} fresh
     choose={(blocks) => onChoose(blocks ?? undefined)} {...shared} />;
 }
@@ -64,6 +69,8 @@ function BlocksPill({ view, own, fresh = false, choose, onManage }: Shared & {
   const set = (label: string, blocks: string[], checked: boolean): MenuEntry => ({
     label, checked, end: <span className="blocks-cost">{count(blocks)}</span>, onSelect: () => choose(blocks),
   });
+  const toggle = (id: string) => (
+    choose(together(on, on.includes(id) ? on.filter((item) => item !== id) : [...on, id])));
   const items: MenuEntry[] = [
     ...PRESETS.map((id) => set(tr(`web.blocks.preset.${id}`), presetBlocks(view, id), view.preset === id)),
     ...(view.saved ?? []).map((item) => set(item.name, item.blocks, !view.preset && sameSet(item.blocks, on))),
@@ -72,7 +79,7 @@ function BlocksPill({ view, own, fresh = false, choose, onManage }: Shared & {
     ...view.blocks.filter(({ needs }) => !needs).map((block) => ({
       label: tr(`web.block.${block.id}`), icon: <BlockIcon id={block.id} size={14} />, on: on.includes(block.id),
       end: <span className="blocks-cost">{shortTokens(block.tokens)}</span>,
-      onSelect: () => choose(on.includes(block.id) ? on.filter((id) => id !== block.id) : [...on, block.id]),
+      onSelect: () => toggle(block.id),
     })),
   ];
   return <Select className="select composer-pill pill select-blocks" ariaLabel={tr("web.blocks.pill")} value={name}

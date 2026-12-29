@@ -1,6 +1,5 @@
 import { Info } from "@phosphor-icons/react";
 import { memo, useMemo, type ReactNode } from "react";
-import { present, useT } from "../../i18n";
 import type { TimelineItem, ViewState } from "../../types";
 import { AssistantMessage, UserMessage } from "../cards/Messages";
 import { splitSentText } from "../session/sentText";
@@ -8,6 +7,8 @@ import { CARD_NOTICES, CommandNotice } from "./CommandNotice";
 import { CompactionDivider } from "./CompactionDivider";
 import { HistoryTurns } from "./HistoryTurns";
 import { LatestPlanContext } from "./latestPlan";
+import { present } from "../../i18n";
+import { QueueReason, type QueueHolder } from "./QueueReason";
 import { StepGroup } from "./StepGroup";
 import { OwnCommand } from "./OwnCommand";
 import { spawnCallIds, UnplacedSubagents } from "./SubagentGroup";
@@ -90,8 +91,8 @@ export type TranscriptProps = {
   userLabel?: string;
   timestamp?: string;
   entering: (key: string) => boolean;
-  /** The title of the session that this one waits for. */
-  queuedBehind?: string;
+  /** The session that this one waits for. */
+  queuedBehind?: QueueHolder;
   /** Same object while the actions on offer are the same, so finished turns need not render again. */
   messageActions?: MessageActions;
   onViewChanges?: () => void;
@@ -107,7 +108,6 @@ export type TranscriptProps = {
 export const Transcript = memo(function Transcript({
   state, userLabel, timestamp, entering, messageActions, onViewChanges, onSuggest, onViewRequests, queuedBehind,
 }: TranscriptProps) {
-  const tr = useT();
   const timeline = state.timeline ?? NO_ITEMS;
   const { keys, keyOf, ordinals, replies, summaries } = useMemo(() => indexTurns(timeline), [timeline]);
   const activeTurn = state.active_turn?.turn_id;
@@ -235,12 +235,7 @@ export const Transcript = memo(function Transcript({
           enter={entering(activeTurn ? `reply:${activeTurn}` : "live-reply")} />}
       </div>}
     </> : <HistoryTurns state={state} />}
-    {state.session.execution === "queued" && <p className="hint queue-reason" role="status">
-      {tr("web.queued_reason", { reason: present(
-        state.session.queue_code, { name: queuedBehind || state.session.queue_name || "", pid: state.session.queue_pid ?? "" },
-        state.session.queue_reason || tr("web.queued_default"),
-      ) })}
-    </p>}
+    {state.session.execution === "queued" && <QueueReason session={state.session} holder={queuedBehind} />}
     <UnplacedSubagents placed={spawnCallIds([...segments, ...liveSegments])} />
     <NoticeList state={state} />
   </LatestPlanContext.Provider>;

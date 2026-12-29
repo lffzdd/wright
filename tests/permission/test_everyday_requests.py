@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from tests.http_tool import http_request_tool
 from wright.application.permission.service import PermissionService
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.model.session import Session
@@ -19,7 +20,7 @@ from wright.domain.policy.permission.types import PermissionSubject
 from wright.infrastructure.config.permission_store import FilePermissionRepository
 from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
 from wright.infrastructure.tools.web_fetch import web_fetch_tool
-from wright.infrastructure.tools.web_tools import http_request_tool
+from wright.infrastructure.tools.web_search import optional_web_search_tools
 
 pytestmark = pytest.mark.usefixtures("asks_first")
 DOCS = "https://docs.python.org/3/library/json.html"
@@ -86,6 +87,15 @@ def test_registries_are_read_where_commands_reach_them(ask):
     assert ask(http_request_tool, newest, mode="acceptEdits", registries=True, method="POST")[0] == "deny"
     for url in ("http://pypi.org/pypi/ruff/json", "https://pypi.org:8443/", "https://pypi.org.example.com/", "https://upload.pypi.org/"):
         assert ask(http_request_tool, url, mode="acceptEdits", registries=True)[0] == "deny"
+
+
+def test_the_web_is_searched_without_a_question_where_edits_need_none(ask):
+    search = optional_web_search_tools({"TAVILY_API_KEY": "test"})[0]
+    for mode in ("acceptEdits", "bypass"):
+        assert ask(search, "", mode=mode, query="ruff") == ("allow", "permission.web_search")
+    assert ask(search, "", query="ruff")[0] == "deny"
+    # Opening a page is another matter: the address itself can carry something out.
+    assert ask(web_fetch_tool, "https://example.com/?q=1", mode="acceptEdits")[0] == "deny"
 
 
 def test_registries_are_closed_with_the_settings_of_the_sandbox():

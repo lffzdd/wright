@@ -25,8 +25,11 @@ from ...domain.policy.permission.credentials import (
     ENV_TEMPLATE,
     SHELL_READS_OPENLY,
 )
+from ...domain.policy.permission.environment import settings_for_commands
 from ...domain.policy.permission.types import InvocationGrant, InvocationIdentity
 from .egress_proxy import open_tcp_lease, open_unix_lease
+from .host import person_environment
+from .sandbox_log import sandbox_log
 from .sandbox_profile import (
     SandboxUnavailable,
     ancestors_within,
@@ -276,7 +279,9 @@ _READ = "file-read* file-read-data file-read-xattr"
 
 
 def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
-               egress_port: int | None = None, local_servers: bool = False, cache: Path | None = None) -> list[str]:
+               egress_port: int | None = None, local_servers: bool = False, cache: Path | None = None,
+               mark: str = "") -> list[str]:
+    """``mark`` goes into the system log with what the rules about files and the network refuse (see ``sandbox_log``)."""
     program = _provider()
     readable, writable = profile_paths(grant)
     def quote(value):
@@ -285,8 +290,13 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     # private scratch, preserving the immutable paths issued by authorization.
     runtime = tuple(path.resolve() for path in runtime_roots())
     scratch = scratch.resolve()
+    logged = f" (with message {quote(mark)})" if mark else ""
     profile = ['(version 1)', '(deny default)', '(allow process-fork process-exec)',
                '(allow signal (target same-sandbox))', '(allow sysctl-read)', '(allow file-read-metadata)', '(allow mach-lookup (global-name "com.apple.system.logger"))']
+    if mark:
+        # Closed by the default already; said again so that these are logged, and not the many others no program minds.
+        profile.append(f'(deny file-write*{logged})')
+        profile.append(f'(deny network-outbound{logged})')
     # Python's multiprocessing needs semaphores, and it, PyTorch, OpenMP and PostgreSQL share memory by these names.
     profile.append('(allow ipc-posix-sem)')
     profile.append(r'(allow ipc-posix-shm* (ipc-posix-name-regex #"^/(psm_|mp-|torch_|PostgreSQL\.|__KMP_REGISTERED_LIB_)"))')
@@ -315,7 +325,7 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     # The Swift compiler links in a folder of this name whatever TMPDIR says.
     profile.append(rf'(allow {_READ} file-write* (regex #"^/private/tmp/TemporaryDirectory\.[A-Za-z0-9]+(/|$)"))')
     # A folder may be called .env too: an old virtual environment.
-    profile.append(f'(deny file-read-data (require-all (vnode-type REGULAR-FILE) (regex #"/{ENV_FILE}$")))')
+    profile.append(f'(deny file-read-data (require-all (vnode-type REGULAR-FILE) (regex #"/{ENV_FILE}$")){logged})')
     profile.append(f'(allow file-read-data (regex #"/{ENV_TEMPLATE}$"))')
     closed = closed_places(grant)
 
@@ -326,29 +336,29 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
         allow(path)
     # Names and dates stay visible, or every listing of a home folder would fail.
     for path in closed.places:
-        profile.append(f'(deny file-read-data file-read-xattr file-write* (subpath {quote(path)}))')
+        profile.append(f'(deny file-read-data file-read-xattr file-write* (subpath {quote(path)}){logged})')
     for path in closed.opened:
         allow(path)
     profile.append(f'(allow {_READ} file-write* (subpath {quote(scratch)}))')
     if cache is not None:
         profile.append(f'(allow {_READ} file-write* (subpath {quote(cache)}))')
         # Replaced by a link, the folder itself would open another place to later commands.
-        profile.append(f'(deny file-write* (literal {quote(cache)}))')
+        profile.append(f'(deny file-write* (literal {quote(cache)}){logged})')
     for path in runtime:
-        profile.append(f'(deny file-write* (subpath {quote(path)}))')
+        profile.append(f'(deny file-write* (subpath {quote(path)}){logged})')
     for path in grant.shell_readonly:
-        profile.append(f'(deny file-write* (subpath {quote(path.value)}))')
+        profile.append(f'(deny file-write* (subpath {quote(path.value)}){logged})')
     for path in git_control_paths(grant):
-        profile.append(f'(deny file-write* (subpath {quote(path)}))')
+        profile.append(f'(deny file-write* (subpath {quote(path)}){logged})')
     for path in grant.blocked_paths:
-        profile.append(f'(deny {_READ} file-write* (subpath {quote(path.value)}))')
+        profile.append(f'(deny {_READ} file-write* (subpath {quote(path.value)}){logged})')
     # Seatbelt rules follow paths, so a renamed parent would carry a boundary
     # out of its rule. Children of these directories remain writable.
     bounded = (*(Path(item.value) for item in (*grant.shell_readonly, *grant.blocked_paths)), *git_control_paths(grant),
                *closed.places)
     parents = dict.fromkeys(parent for path in bounded for parent in ancestors_within(path.parent, [*writable, scratch]))
     for path in parents:
-        profile.append(f'(deny file-write* (literal {quote(path)}))')
+        profile.append(f'(deny file-write* (literal {quote(path)}){logged})')
     if egress_port is not None:
         # The egress proxy's listener for this command is the only reachable
         # endpoint; there is no DNS or other socket access.
@@ -358,6 +368,8 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
         profile.append('(allow mach-lookup (global-name "com.apple.trustd.agent"))')
     elif grant.network_enabled:
         profile.append('(allow network*)')
+        # A rule for one operation, as the denial above, wins over one for a family.
+        profile.append('(allow network-outbound)')
     if local_servers and (egress_port is not None or not grant.network_enabled):
         # Seatbelt cannot tell this command's own servers from other programs',
         # so this opens every local port. "localhost" covers all addresses of this
@@ -459,11 +471,15 @@ class _OwnServers:
 _PROCESS_OWNER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wright-sandbox-owner")
 
 
-def _spawn(argv, cwd, env, *, pass_fds=(), interactive=False):
-    return _PROCESS_OWNER.submit(subprocess.Popen, argv, cwd=cwd,
+def _spawn(argv, cwd, env, *, pass_fds=(), interactive=False, mark=""):
+    """``sandbox_mark`` of the process finds in the system log what the command was refused."""
+    process = _PROCESS_OWNER.submit(subprocess.Popen, argv, cwd=cwd,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.PIPE if interactive else subprocess.DEVNULL,
         env=env, bufsize=-1 if interactive else 0,
         start_new_session=True, pass_fds=pass_fds).result()
+    if mark:
+        process.sandbox_mark = mark
+    return process
 
 
 def _spawn_watched(argv_for: Callable[[tuple[Path, int]], list[str]], scratch: Path, cwd, env, *, pass_fds=()):
@@ -491,7 +507,7 @@ _MACOS_SHIMS = Path(__file__).with_name("macos_shims")
 
 
 def _sandbox_environment(scratch: Path, temporary: str = "", home: Path | None = None) -> dict[str, str]:
-    env = clean_environment()
+    env = {**settings_for_commands(person_environment()), **clean_environment()}
     temporary = temporary or str(scratch)
     # Homebrew git reads <prefix>/etc/gitconfig, which can hold credentials or name programs to run.
     env.update(tool_environment() if SHELL_READS_OPENLY else {})
@@ -539,8 +555,9 @@ def launch(
         return _spawn_offline(command, grant, scratch, cwd_file, cache, home), None
     env = _sandbox_environment(scratch, grant.temporary, home)
     if sys.platform == "darwin":
-        argv = macos_argv(command, grant, scratch, cwd_file, local_servers=local_servers, cache=cache)
-        return _spawn(argv, grant.cwd.value, env), None
+        mark = sandbox_log.mark()
+        argv = macos_argv(command, grant, scratch, cwd_file, local_servers=local_servers, cache=cache, mark=mark)
+        return _spawn(argv, grant.cwd.value, env, mark=mark), None
     return _spawn_watched(
         lambda watched: linux_argv(command, grant, scratch, cwd_file, cache=cache, watched=watched),
         scratch, grant.cwd.value, env,
@@ -551,8 +568,9 @@ def _spawn_offline(command: str, grant: InvocationGrant, scratch: Path, cwd_file
                    home: Path | None, *, interactive: bool = False):
     env = _sandbox_environment(scratch, grant.temporary, home)
     if sys.platform == "darwin":
-        argv = macos_argv(command, grant, scratch, cwd_file, cache=cache)
-        return _spawn(argv, grant.cwd.value, env, interactive=interactive)
+        mark = sandbox_log.mark()
+        argv = macos_argv(command, grant, scratch, cwd_file, cache=cache, mark=mark)
+        return _spawn(argv, grant.cwd.value, env, interactive=interactive, mark=mark)
     filter_path = scratch / "socket-filter.bpf"
     filter_path.write_bytes(offline_socket_filter())
     with filter_path.open("rb") as descriptor:
@@ -585,9 +603,10 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
                 lease = open_tcp_lease(decider)
                 port = lease.port
                 env.update(egress_environment(port))
+            mark = sandbox_log.mark()
             argv = macos_argv(command, grant, scratch, cwd_file, egress_port=port, local_servers=local_servers,
-                              cache=cache)
-            return _spawn(argv, grant.cwd.value, env), lease
+                              cache=cache, mark=mark)
+            return _spawn(argv, grant.cwd.value, env, mark=mark), lease
         if decider is None:
             # Offline: the same launcher and confinement, with nothing behind the bridge.
             return _spawn_offline(command, grant, scratch, cwd_file, cache, home), None

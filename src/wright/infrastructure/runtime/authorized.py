@@ -7,8 +7,10 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from functools import lru_cache
+from glob import escape as glob_escape
 from itertools import islice
 
+from ...core.alike_names import alike_names
 from ...core.true_paths import FOLDS_NAMES, alike
 from ...domain.gateway.runtime_protocols import ExecutionBackend, ProcessHandle
 from ...domain.gateway.runtime_types import (
@@ -38,6 +40,9 @@ _SEARCH_RECHECK_SECONDS = 0.1
 _REVALIDATE_SECONDS = 0.5
 # Paths looked up on the disk together, so that a folder they share is asked about once.
 _SEARCH_GROUP = 128
+# Looking for a file of the same name elsewhere in the project, for a path that is not there.
+_SUGGEST_SECONDS = 0.5
+_SUGGESTED = 3
 
 
 class AuthorizedExecution:
@@ -191,6 +196,36 @@ class AuthorizedExecution:
 
     def metadata(self, path: ExecutionPath) -> FileMetadata:
         return self._backend.metadata(self._target(path, "file_read"))
+
+    def suggest_paths(self, path: ExecutionPath) -> tuple[str, list[str]]:
+        """For a path that is not there: the nearest folder above it, if its own is missing too, and what may be meant.
+
+        Only names inside the folders that commands may read anyway, and none that is hidden or denied.
+        """
+        self._operation("file_read")
+        self._ensure_blocked_roots_unchanged()
+        root = next((root for root in self.grant.shell_readable if _is_under(path, root) and path != root), None)
+        if root is None:
+            return "", []
+        folder, name = path.parent, path.name
+        while folder != root and self._backend.metadata(folder).kind != "directory":
+            folder, name = folder.parent, folder.name
+        there = {found.name: found for found in self._backend.find_paths(folder, "*", include_hidden=True)}
+        meant = [there[near] for near in alike_names(there, name)]
+        try:
+            meant += islice(self._backend.iter_search_candidates(
+                root, glob=f"**/{glob_escape(path.name)}", deadline=time.monotonic() + _SUGGEST_SECONDS), _SUGGESTED)
+        except TimeoutError:
+            pass
+        shown: list[str] = []
+        for found in dict.fromkeys(meant):
+            try:
+                self._ensure_not_under_blocked(found)
+                self._ensure_not_denied(found, "file_read")
+            except PermissionError:
+                continue
+            shown.append(self._backend.display_path(found))
+        return (self._backend.display_path(folder) if folder != path.parent else ""), shown[:_SUGGESTED]
 
     def read_bytes(self, path: ExecutionPath, limit: int | None = None) -> bytes:
         return self._backend.read_bytes(self._target(path, "file_read"), limit)

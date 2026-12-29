@@ -826,7 +826,7 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
     assert knowledge["project"]["sources"] == knowledge["everywhere"]["sources"] == []
 
     empty_mem = client.get("/api/v1/workspaces/ws/settings/memory/summary").json()
-    assert empty_mem["facts"] == 0 and empty_mem["episodes"] == 0 and empty_mem["commitments"] == 0
+    assert empty_mem["facts"] == 0 and empty_mem["episodes"] == 0
     assert not (Path(empty_mem["storage_dir"]) / "memory.db").exists()
     client.post(
         "/api/v1/workspaces/ws/memory/facts",

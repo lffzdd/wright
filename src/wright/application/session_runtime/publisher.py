@@ -354,6 +354,7 @@ class DisplayFold:
             "task": str(payload.get("task") or ""),
             "tool_call_id": str(payload.get("tool_call_id") or ""),
             "steps": payload.get("steps"),
+            "agent": payload.get("agent") or "",
             "step_budget": payload.get("step_budget"),
             "total_tokens": payload.get("usage"),
             "error": str(payload.get("error") or ""),
@@ -463,11 +464,10 @@ class EventPublisher:
 
     @property
     def has_notice_viewer(self) -> bool:
-        """Internal projections and headless hosts cannot receive a user reminder."""
+        """Whether a terminal shows this session. A page asks for the reminders of every project by itself."""
         with self._lock:
             return not self._closed and (
-                any(key not in self._stale and not inbox.full() for key, inbox in self._subscribers.items())
-                or any(getattr(listener, "receives_notices", False) is True for listener in self._listeners.values())
+                any(getattr(listener, "receives_notices", False) is True for listener in self._listeners.values())
                 or any(getattr(sink, "receives_notices", False) is True for sink in self._sinks.values())
             )
 

@@ -41,7 +41,7 @@ def _populated_session(tmp_path):
     session.plan_manager.apply_steps([
         {"title": "write", "status": "completed", "note": "written"},
         {"title": "test", "status": "completed", "note": "passed"},
-    ], objective="ship")
+    ])
 
     call = ToolCall("write", {"file": "a.txt", "content": "ok"}, "call_1")
     tool_turn = session.record_assistant_turn(
@@ -175,7 +175,7 @@ def test_restored_plan_continues_step_ids_without_collision(tmp_path):
     store.save(original)
     restored = store.load(original.session_id)
 
-    restored.plan_manager.apply_steps([{"title": "new", "status": "pending"}], objective="next")
+    restored.plan_manager.apply_steps([{"title": "new", "status": "pending"}])
     assert restored.plan_manager.snapshot()["steps"][0]["id"] == "step_1"
 
 

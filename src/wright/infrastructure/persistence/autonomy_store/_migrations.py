@@ -25,7 +25,7 @@ class _MigrationsMixin(_StoreBase):
 
     def _initialize_schema(self) -> None:
         version = int(self._conn.execute("PRAGMA user_version").fetchone()[0])
-        if version not in {0, 1, 2, 3, 4, 5, 6, self.SCHEMA_VERSION}:
+        if version not in {0, 1, 2, 3, 4, 5, 6, 7, self.SCHEMA_VERSION}:
             raise AutonomyStoreError(
                 f"unsupported autonomy DB version: {version}"
             )
@@ -97,7 +97,23 @@ class _MigrationsMixin(_StoreBase):
             self._migrate_v6()
         if version < 7:
             self._migrate_v7()
+        if version < 8:
+            self._migrate_v8()
+        self._add_seen_runs()
         self._conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
+
+    def _add_seen_runs(self) -> None:
+        """Which runs someone looked at. Not a new schema version: an older Wright does not mind a table it does not know."""
+        found = self._conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'seen_runs'")
+        if found.fetchone() is not None:
+            return
+        self._conn.execute(
+            "CREATE TABLE seen_runs (run_id TEXT PRIMARY KEY, refused INTEGER NOT NULL DEFAULT 0, seen_at REAL NOT NULL)"
+        )
+        # What ended before anyone was told of runs is no news.
+        self._conn.execute(
+            "INSERT INTO seen_runs (run_id, seen_at) SELECT id, ended_at FROM durable_runs WHERE ended_at IS NOT NULL"
+        )
 
     def _migrate_v2(self) -> None:
         """Add recoverability metadata without rewriting historical rows."""
@@ -283,3 +299,12 @@ class _MigrationsMixin(_StoreBase):
         columns = {str(row["name"]) for row in self._conn.execute("PRAGMA table_info(automations)").fetchall()}
         if "workspace_dir" not in columns:
             self._conn.execute("ALTER TABLE automations ADD COLUMN workspace_dir TEXT NOT NULL DEFAULT ''")
+
+    def _migrate_v8(self) -> None:
+        """Say what a definition does when it is due. All of them worked in a new conversation so far.
+
+        A new version, because an older Wright would have the agent work on what is only a reminder.
+        """
+        columns = {str(row["name"]) for row in self._conn.execute("PRAGMA table_info(automations)").fetchall()}
+        if "action" not in columns:
+            self._conn.execute("ALTER TABLE automations ADD COLUMN action TEXT NOT NULL DEFAULT 'new'")

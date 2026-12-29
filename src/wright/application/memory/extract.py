@@ -20,6 +20,7 @@ from ...domain.model.memory import (
     encode_locator,
     repo_space_id,
 )
+from ...domain.model.tool_names import SUGGEST_INSTRUCTIONS
 from ...domain.policy.memory import (
     ExtractPolicy,
     ExtractSignal,
@@ -120,6 +121,9 @@ def prepare_extraction(snapshot: dict[str, Any], service, policy: ExtractPolicy)
     tools = [tool for tool in episode.get("tools") or () if isinstance(tool, dict) and tool.get("ok") is True]
     if any(tool.get("name") == "memory_forget" for tool in tools):
         return ExtractOutcome("skipped", ("source_forgotten",))
+    # How the agent is to work is the user's to decide, on the change it proposed. Kept here it would hold without a yes.
+    if any(tool.get("name") == SUGGEST_INSTRUCTIONS for tool in tools):
+        return ExtractOutcome("skipped", ("proposed_as_instruction",))
     handled = snapshot.get("handled_facts") if snapshot.get("memory_activity") == "fact_already_handled" else ()
     handled = tuple(item for item in handled or () if isinstance(item, str) and item)
     # Without the saved ids (older snapshots, bare tool log) the extractor could

@@ -22,6 +22,7 @@ from ...application.workspace.changes import DiffError
 from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import project_id
+from ...domain.model.session.trial import new_trial_session_id
 from ...domain.model.workspace.worktree import ArchiveResult
 from ..interaction import InteractionBroker
 from ..saved_handle import SavedHandle
@@ -92,6 +93,9 @@ class RuntimeManager:
     def blocks(self, session_id: str) -> dict[str, Any]:
         return self.get(session_id).blocks()
 
+    def set_work(self, session_id: str, work_id: str) -> dict[str, Any]:
+        return self.get(session_id).set_work(work_id)
+
     def set_blocks(self, session_id: str, chosen: list[str] | None) -> dict[str, Any]:
         return self.get(session_id).set_blocks(chosen)
 
@@ -116,6 +120,7 @@ class RuntimeManager:
         environment: str | None = None,
         branch: str = "",
         model: str | None = None,
+        work: str = "",
         prompt: str | None = None,
         resume: str | None = None,
         continue_latest: bool = False,
@@ -127,12 +132,14 @@ class RuntimeManager:
         interaction_mode: str | None = None,
         permission_mode: str | None = None,
         execution_mode: str | None = None,
+        trial: bool = False,
     ) -> SessionHandle | AttachedHandle:
         return self._open_on(
             self.directory,
             environment=environment,
             branch=branch,
             model=model,
+            work=work,
             prompt=prompt,
             resume=resume,
             continue_latest=continue_latest,
@@ -144,6 +151,7 @@ class RuntimeManager:
             interaction_mode=interaction_mode,
             permission_mode=permission_mode,
             execution_mode=execution_mode,
+            trial=trial,
         )
 
     def _open_on(self, directory: SessionDirectory, **fields: Any) -> SessionHandle | AttachedHandle:
@@ -194,8 +202,12 @@ class RuntimeManager:
         permission_mode: str | None = None,
         execution_mode: str | None = None,
         branch: str = "",
+        work: str = "",
+        trial: bool = False,
     ) -> SessionHandle | AttachedHandle:
-        session_id = resume or uuid4().hex[:12]
+        if trial:
+            directory.forget_trials()
+        session_id = resume or (new_trial_session_id() if trial else uuid4().hex[:12])
         publisher = EventPublisher(
             project_id=project_id(directory.project_root), session_id=session_id,
         )
@@ -236,6 +248,13 @@ class RuntimeManager:
         handle.submit_error = None
         with self._lock:
             self._handles[handle.session_id] = handle
+        if work and not resume and not continue_latest:
+            try:
+                handle.set_work(work)
+                if model:
+                    handle.set_model(model)
+            except RuntimeManagerError as exc:
+                handle.submit_error = str(exc)
         if (interaction_mode or permission_mode or execution_mode) and not resume and not continue_latest:
             try:
                 handle.set_execution_policy(
@@ -524,6 +543,10 @@ class RuntimeManager:
                 directories[registered_id] = found
             return found
 
+    def sessions_of(self, registered_id: str) -> SessionDirectory:
+        """The sessions of a project; of the one the page has open without an id."""
+        return self._directory_for(registered_id) if registered_id else self._ui_directory()
+
     def _ui_directory(self) -> SessionDirectory:
         selected = self.workspaces().get("selected_project_id")
         if isinstance(selected, str) and selected:
@@ -684,12 +707,6 @@ class RuntimeManager:
 
     def can_open_run(self, registered_id: str, run_id: str) -> bool:
         return self._directory_for(registered_id).can_open_run(run_id)
-
-    def open_run(self, registered_id: str, run_id: str) -> str:
-        try:
-            return self._directory_for(registered_id).open_run(run_id)
-        except SessionDirectoryError as exc:
-            raise RuntimeManagerError(str(exc), status_code=404 if exc.kind == "not_found" else 400) from exc
 
     def search_references(self, query: str) -> list[dict[str, Any]]:
         return self.directory.search_references(query)

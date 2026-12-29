@@ -98,6 +98,26 @@ def test_one_that_ended_goes_on_with_what_it_knew(workspace):
     desk.close()
 
 
+def test_the_result_comes_with_what_it_answers(workspace):
+    desk = Desk(workspace, RecordingLLM([_final("3"), _final("4")]))
+    desk.session.begin_user_turn("first")
+    first = desk.call("spawn_agent", task="count the .md files").data
+    assert "answers" not in first
+    task_id = first["agent_task_id"]
+
+    desk.call("message_agent", "call_2", agent_task_id=task_id, message="now the .py files")
+    desk.ended()
+
+    # Next to the first task alone, "4" read as the count of the .md files.
+    waited = desk.call("wait_agent", "call_3", agent_task_id=task_id).data
+    assert (waited["answers"], waited["result"]) == ("now the .py files", "4")
+    notice = agent_completion_notice(desk.session.control_plane, task_id)["task"]
+    assert (notice["answers"], notice["result"]) == ("now the .py files", "4")
+    kept = AgentControlPlane.from_snapshot(desk.session.control_plane.snapshot()).get(task_id)
+    assert kept.last_message == "now the .py files"
+    desk.close()
+
+
 def test_a_running_one_reads_it_after_its_step(workspace):
     reached, go = threading.Event(), threading.Event()
 

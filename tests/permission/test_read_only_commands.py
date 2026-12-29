@@ -107,8 +107,38 @@ def test_deny_and_ask_rules_still_win():
     assert asked.decision != "allow" and "ask rule" in asked.reason
 
 
-def test_plan_mode_keeps_blocking_shell():
-    result = resolve(execute_command_tool, {"command": "ls"}, settings=PermissionSettings(mode="plan"))
+@pytest.mark.parametrize("command,decision", [
+    ("ls", "allow"), ("rg x src | head -5", "allow"), ("touch a", "deny"), ("ls > a", "deny"), ("ls && rm a", "deny"),
+    ("python -c 1", "deny"), ("$TOOL x", "deny"),
+])
+def test_plan_mode_runs_only_commands_that_read(command, decision):
+    assert resolve(execute_command_tool, {"command": command}, settings=PermissionSettings(mode="plan")).decision == decision
+
+
+def test_plan_mode_refuses_a_reader_that_wants_the_network_or_out_of_the_sandbox():
+    plan = PermissionSettings(mode="plan")
+    assert resolve(execute_command_tool, {"command": "ls", "network": True}, settings=plan).decision == "deny"
+
+
+def test_plan_mode_asks_about_a_reader_where_the_user_wants_to_be_asked():
+    plan = PermissionSettings(mode="plan", read_only_commands=False)
+    asked = resolve(execute_command_tool, {"command": "ls"}, settings=plan)
+
+    # Nobody is there to answer in this test.
+    assert asked.source == "no_interaction" and asked.prompt.reason_code == "permission.needs_approval"
+
+
+def test_plan_mode_refuses_every_command_outside_the_sandbox():
+    from wright.application.permission.workflow import AuthorizationWorkflow
+    from wright.domain.model.tool import ToolCall
+    from wright.domain.policy.permission.resolver import PermissionPolicy
+    from wright.domain.policy.permission.scope import AccessScope
+    from wright.domain.policy.permission.types import InvocationIdentity
+
+    result = AuthorizationWorkflow(PermissionPolicy(PermissionSettings(mode="plan")), execution_mode="host").resolve(
+        ToolCall("shell", {"command": "ls"}, "call"), execute_command_tool, backend=Paths(),
+        scope=AccessScope(PurePosixPath("/project")), identity=InvocationIdentity("session"),
+    )
 
     assert result.decision == "deny"
 

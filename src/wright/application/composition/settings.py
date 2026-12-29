@@ -273,7 +273,7 @@ def memory_summary(project_root: Path | None) -> dict:
     bound = project_id(project_root) if project_root is not None else ""
     scope = "project" if bound else "global"
     if not (root / DATABASE_NAME).is_file():
-        return {"facts": 0, "episodes": 0, "commitments": 0, "storage_dir": str(root), "scope": scope}
+        return {"facts": 0, "episodes": 0, "storage_dir": str(root), "scope": scope}
     store = SqliteMemoryStore(root)
     try:
         service = MemoryService(store)
@@ -286,11 +286,9 @@ def memory_summary(project_root: Path | None) -> dict:
                 space_ids.append(repo_id)
         facts = service.list_facts(space_ids=space_ids, statuses=("active", "quarantined"))
         episodes = service.list_episodes(project_ids=[bound] if bound else None)
-        commitments = service.list_commitments(space_ids=space_ids, statuses=("open",))
         return {
             "facts": len(facts),
             "episodes": len(episodes),
-            "commitments": len(commitments),
             "storage_dir": str(root),
             "scope": scope,
         }

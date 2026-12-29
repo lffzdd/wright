@@ -25,7 +25,7 @@ In **Settings → Permissions**, choose the default for new sessions. The select
 | Setting | Runs without asking | Still asks |
 |---|---|---|
 | **Ask first** (`default`) | Reading project files. Read-only sandbox commands such as `ls`, `grep` and `git status` | File edits, other commands, network access |
-| **In project** (`acceptEdits`), the default | The above, plus file edits inside the project and offline commands in the [sandbox](#where-commands-run) | Network access, commands on your own system, `sudo`, pushes, and [deleting everything](#deleting-files) |
+| **In project** (`acceptEdits`), the default | The above, plus file edits inside the project, offline commands in the [sandbox](#where-commands-run) and web searches | Other network access, commands on your own system, `sudo`, pushes, and [deleting everything](#deleting-files) |
 | **Auto review** (`auto`) | File edits inside the project, and whatever a reviewer model lets through | Actions the reviewer is unsure about, and rules you set to always ask |
 | **Full auto** (`bypass`) | Edits and commands in the sandbox, tools of the [MCP servers](mcp.md) you connected, and pushes and pull requests to the project's own repository | Commands on your own system, `sudo`, [deleting everything](#deleting-files), and pushes to any other repository |
 
@@ -102,6 +102,8 @@ On macOS, sandboxed commands can also use `localhost` freely, so tests that star
 If a tool call would put a private [memory](how-memory-works.md#what-can-leave-the-machine) into a file, a commit or a network request, Wright asks first. Read the preview before allowing it.
 
 ## Commands outside the sandbox
+
+Commands in the sandbox get your environment variables, except those that look like secrets, such as `GITHUB_TOKEN`. On Windows they get only a few basic ones.
 
 Some programs cannot work in the sandbox: `gh`, cloud and cluster tools need your sign-ins, and Docker or a phone simulator belongs to your computer. For these the agent asks to run that one command outside. The approval says so. The command then runs as if you had typed it, with your files, sign-ins, environment variables and network, except for the API keys saved in Wright.
 

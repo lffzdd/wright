@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../../api";
-import { presetOf, withTools } from "../../../../blocks";
+import { presetOf, together, withTools } from "../../../../blocks";
 import type { BlocksView, SettingScope } from "../../../../types";
 import { messageOf } from "../resources";
 import type { Run } from "../useRuntimeSettings";
@@ -33,7 +33,8 @@ export function useBlocks(projectId: string | null, run: Run, onSaved: () => voi
   return {
     view, error, reload, scope, projectId,
     /** The whole set, in the order of the board. */
-    choose: (on: string[], where: SettingScope = scope) => {
+    choose: (wanted: string[], where: SettingScope = scope) => {
+      const on = together(view?.on ?? [], wanted);
       setView((current) => current && { ...current, on, preset: presetOf(current, on) });
       return apply(() => api.chooseBlocks(projectId, where, on));
     },

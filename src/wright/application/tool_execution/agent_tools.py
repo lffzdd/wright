@@ -37,6 +37,7 @@ def agent_execution_view(record: AgentTaskRecord) -> dict[str, Any]:
         "children": list(record.children),
         "depth": record.depth,
         "description": record.task,
+        **({"answers": record.last_message} if record.last_message else {}),
         "result": record.result,
         "error": record.error,
         "usage": {
@@ -73,23 +74,6 @@ def agent_failure_display(record: AgentTaskRecord) -> dict[str, Any] | None:
     return {"error": {"code": record.error_code, "params": dict(record.error_params)}}
 
 
-def public_agent_tree(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Rename control-plane ids at the model boundary."""
-    projected: list[dict[str, Any]] = []
-    for node in nodes:
-        children = node.get("children") or []
-        row = {
-            key: value
-            for key, value in node.items()
-            if key not in {"id", "parent_id", "children", "error_code", "error_params"}
-        }
-        row["agent_task_id"] = node.get("id", "")
-        row["parent_agent_task_id"] = node.get("parent_id")
-        row["children"] = public_agent_tree(list(children))
-        projected.append(row)
-    return projected
-
-
 def _agents(runtime: ToolRuntime):
     agents = runtime.capabilities.agents if runtime.capabilities else None
     if agents is None:
@@ -107,15 +91,6 @@ def _observe(exc: Exception, *, agent_task_id: str) -> ToolResult:
             "This wait was cancelled. The agent delegation was not cancelled."
         )
     return ToolResult.fail(str(exc))
-
-
-def get_agent(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
-    agent_task_id = str(arguments["agent_task_id"])
-    try:
-        record = _agents(runtime).get(agent_task_id)
-    except (RuntimeError, ExecutionKindMismatch, ExecutionNotFound) as exc:
-        return _observe(exc, agent_task_id=agent_task_id)
-    return ToolResult.success(agent_execution_view(record), display=agent_failure_display(record))
 
 
 def wait_agent(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
@@ -176,39 +151,12 @@ def _describe_cancel(arguments: dict[str, Any]) -> ToolAccess:
 
 AGENT_ID = {"type": "string", "minLength": 1, "description": "Identifier of the agent, as spawn_agent returned it."}
 
-_ID = {
-    "type": "object",
-    "properties": {"agent_task_id": AGENT_ID},
-    "required": ["agent_task_id"],
-    "additionalProperties": False,
-}
-
-
-get_agent_tool = Tool(
-    name="get_agent",
-    description=(
-        "Read one delegated agent execution by agent_task_id. Returns its status, "
-        "result, error, parent and child delegations, usage, and cancellation state. "
-        "cancel_requested means cancellation was requested; a non-terminal status "
-        "means the delegation has not stopped. Use get_agent_tree to list delegations "
-        "for the current user turn."
-    ),
-    parameters=_ID,
-    call=get_agent,
-    access_descriptor=_describe_read,
-    required_capabilities=frozenset({"agents"}),
-    is_concurrency_safe=lambda args: True,
-    defer_to_model=True,
-)
-
-
 wait_agent_tool = Tool(
     name="wait_agent",
     description=(
-        "Wait up to timeout seconds for one delegated agent execution. A timeout is "
-        "an observation with wait_timed_out=true; it does not cancel the delegation "
-        "and does not mean the execution failed. If this wait is itself cancelled, "
-        "the delegation is left running."
+        "Wait up to timeout seconds for one subagent to end, and read its status, whole result, "
+        "error and usage. timeout=0 reads them as they are now. A timeout sets wait_timed_out=true; "
+        "the subagent goes on and has not failed."
     ),
     parameters={
         "type": "object",
@@ -225,6 +173,7 @@ wait_agent_tool = Tool(
         "additionalProperties": False,
     },
     call=wait_agent,
+    defer_to_model=True,
     access_descriptor=_describe_read,
     required_capabilities=frozenset({"agents"}),
     is_concurrency_safe=lambda args: True,
@@ -257,4 +206,4 @@ cancel_agent_tool = Tool(
 )
 
 
-agent_tools = [get_agent_tool, wait_agent_tool, cancel_agent_tool]
+agent_tools = [wait_agent_tool, cancel_agent_tool]

@@ -4,15 +4,14 @@
 
 ## What does Wright remember?
 
-![Three kinds of memory. A fact is what is true, an episode is what happened and a commitment is what comes next.](assets/memory/types.svg)
+![Two kinds of memory. A fact is what is true and an episode is what happened.](assets/memory/types.svg)
 
 - A **fact** stays true over time: a preference, a project convention or a correction. *“This project uses `uv` to manage dependencies.”*
 - An **episode** records one task: its goal, steps, result and the evidence that it worked. *“`pytest` failed on a missing dependency. `uv run pytest` passed.”*
-- A **commitment** is something to follow up on. *“Remind me to document the test setup before release.”* A dated commitment appears in session context a week ahead. When it comes due, Wright [shows a reminder](memory.md#due-reminders) in a connected session that can see it. To run something automatically, create a [scheduled task](schedules.md).
 
 ## Where does each memory belong?
 
-![Three spaces. Global and personal topics hold facts and commitments. A project also holds episodes.](assets/memory/spaces.svg)
+![Three spaces. Global and personal topics hold facts. A project also holds episodes.](assets/memory/spaces.svg)
 
 | Space | Example | Available |
 |---|---|---|
@@ -20,7 +19,7 @@
 | Project | This repository uses `uv`. | While you work in this project |
 | Personal topic | I'm learning Japanese. | After you open the topic |
 
-Facts and commitments can go in any space. Episodes stay with the project where the work happened. While a personal topic is open, new facts go there.
+Facts can go in any space. Episodes stay with the project where the work happened. While a personal topic is open, new facts go there.
 
 | Start your message with | What happens |
 | --- | --- |
@@ -66,7 +65,7 @@ An inferred fact starts on demand and links back to its episode. Wright can then
 - **Indexed** puts a one-line summary in every request. The agent reads the rest when it needs to.
 - **On demand** adds a fact only when a search or the current message's recall picks it.
 
-Always-on facts, indexed summaries and commitments that are due soon are added when a session starts. Wright reuses this snapshot to keep the prompt cache effective. The next request that uses memory refreshes the snapshot after a topic switch, a replacement in this session or a deletion with **Forget** in any session or the console. Wright can search for other changes before the next refresh.
+Always-on facts and indexed summaries are added when a session starts. Wright reuses this snapshot to keep the prompt cache effective. The next request that uses memory refreshes the snapshot after a topic switch, a replacement in this session or a deletion with **Forget** in any session or the console. Wright can search for other changes before the next refresh.
 
 You can say “I prefer a short answer in English. Save the details for follow-up questions.” An explicit request for this reply takes priority over a project or topic preference, which takes priority over a global preference. Even if you pin that global preference, you can still say “Explain this one in detail in French.”
 

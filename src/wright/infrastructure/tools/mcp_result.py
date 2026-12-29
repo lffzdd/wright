@@ -67,8 +67,9 @@ def _fit(text: str, saved: SavedResults | None, *, suffix: str = ".txt") -> tupl
     whole = "It is saved whole" if kept == len(text) else f"It was too large to keep: only the first {kept} characters are saved"
     note = (
         f"[This result has {len(text)} characters. {whole} in:\n{path}\n"
-        "Search that file with grep, or read it in parts with read: "
-        f"start_line={line} and start_column={column} go on where the beginning below stops.]"
+        "Search that file, or read it in parts with read: "
+        f"start_line={line} and start_column={column} go on where the beginning below stops. "
+        "Without those tools, ask for a smaller part.]"
     )
     left_out = len(text) - len(head) - len(tail)
     return note, f"{note}\n{head}\n[... {left_out} characters left out here ...]\n{tail}"

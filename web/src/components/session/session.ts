@@ -79,10 +79,18 @@ export function sessionTitle(session: { session_id: string; user_goal?: string }
   return givenGoal(session) || tr("web.session_label", { id: session.session_id.slice(0, 6) });
 }
 
-/** The title of the session with this id, or nothing when the list does not have it. */
-export function titleOf(sessions: { session_id: string; user_goal?: string }[], id: string | undefined, tr: typeof t) {
-  const found = sessions.find((session) => session.session_id === id);
-  return found && sessionTitle(found, tr);
+type Listed = { session_id: string; user_goal?: string; pending_interactions?: number };
+
+/** The session a queued one waits for, or nothing when it does not wait or the list does not have it. */
+export function holderOf(
+  sessions: Listed[], waiting: { execution?: string; queue_name?: string }, open: (id: string) => unknown, tr: typeof t,
+) {
+  const found = waiting.execution === "queued" && sessions.find((session) => session.session_id === waiting.queue_name);
+  if (!found) return undefined;
+  return {
+    title: sessionTitle(found, tr), needsYou: Boolean(found.pending_interactions),
+    open: () => { open(found.session_id); },
+  };
 }
 
 /** Keep the last few segments of a long path: `/a/b/c/d/e` -> `…/c/d/e`. */

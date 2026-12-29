@@ -504,11 +504,11 @@ def turn_memory_activity(session_state: Any) -> str:
         if execution.step <= start:
             continue
         name, args = _tool_invocation(execution.call)
-        if not name.startswith(("memory_", "commitment_")):
+        if not name.startswith("memory_"):
             continue
         if name == "memory_space" and args.get("action") in ("enter", "leave"):
             return "personal_space"
-        if name in ("memory_write", "commitment_create"):
+        if name == "memory_write":
             space = str(args.get("space") or "").strip()
             if space not in ("", "current", "default", "repo", "project", "global") and not space.startswith("repo:"):
                 return "personal_space"
@@ -523,7 +523,7 @@ def turn_memory_activity(session_state: Any) -> str:
             return "personal_space"
         if data.get("other_projects"):
             return "other_projects"
-        items = [data.get("fact"), data.get("commitment"), *(data.get("results") or [])]
+        items = [data.get("fact"), *(data.get("results") or [])]
         if any(isinstance(item, dict) and str(item.get("space_id")).startswith("personal:") for item in items):
             return "personal_space"
     return reason

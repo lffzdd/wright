@@ -1,9 +1,10 @@
 import { blocksApi } from "./api/blocks";
+import { worksApi } from "./api/works";
 import { extensionsApi } from "./api/extensions";
 import { knowledgeApi } from "./api/knowledge";
-import { json, readFailure, settingsPath } from "./api/request";
+import { json, readFailure, settingsPath, signIn } from "./api/request";
 import type {
-  BranchView,
+  BranchView, Reminder,
   ChatGPTLogin, ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView,
   ChangeActionResult, ChangePatch, ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope,
   GitStatus, Grants, HookRun, HooksView, ModelUsageView, PermissionDefaultsView, BackgroundView, PhoneInvitation,
@@ -29,7 +30,7 @@ export async function bootstrap(): Promise<boolean> {
   const params = new URLSearchParams(location.hash.slice(1));
   const token = params.get("bootstrap");
   if (!token) return false;
-  await json("/api/v1/auth/exchange", { method: "POST", body: JSON.stringify({ token }) });
+  await signIn(token);
   params.delete("bootstrap");
   setFragment(params);
   return true;
@@ -53,6 +54,7 @@ function setFragment(params: URLSearchParams): void {
 export const api = {
   ...knowledgeApi,
   ...blocksApi,
+  ...worksApi,
   ...extensionsApi,
   configFile: (projectId: string | null, key: string) =>
     json<ConfigFileView>(`${settingsPath(projectId)}/files/${encodeURIComponent(key)}`),
@@ -170,7 +172,8 @@ export const api = {
   close: (id: string) => json(`/api/v1/sessions/${id}/close`, { method: "POST", body: "{}" }),
   archive: (id: string, projectId?: string) => json(`/api/v1/sessions/${id}/archive${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "POST", body: "{}" }),
   unarchive: (id: string, projectId?: string) => json(`/api/v1/sessions/${id}/unarchive${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "POST", body: "{}" }),
-  deleteSession: (id: string, projectId?: string) => json(`/api/v1/sessions/${id}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "DELETE" }),
+  /** Goes through also while the page is being closed. */
+  deleteSession: (id: string, projectId?: string) => json(`/api/v1/sessions/${id}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "DELETE", keepalive: true }),
   relabel: (id: string, label: string, projectId?: string) => json(`/api/v1/sessions/${id}/label${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "POST", body: JSON.stringify({ label }) }),
   rewindFiles: (id: string, messageId: string) => json<RewindFiles>(
     `/api/v1/sessions/${id}/rewind/files?message_id=${encodeURIComponent(messageId)}`,
@@ -306,8 +309,6 @@ export const api = {
   updateFact: (projectId: string, factId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts/${factId}`, { method: "PATCH", body: JSON.stringify(body) }),
   confirmFact: (projectId: string, factId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts/${factId}/confirm`, { method: "POST" }),
   forgetMemory: (projectId: string, itemId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/items/${itemId}`, { method: "DELETE", body: JSON.stringify({ confirm: true }) }),
-  createCommitment: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/commitments`, { method: "POST", body: JSON.stringify(body) }),
-  updateCommitment: (projectId: string, commitmentId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/commitments/${commitmentId}`, { method: "PATCH", body: JSON.stringify(body) }),
   revertMemoryChange: (projectId: string, changeId: number) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/changes/${changeId}/revert`, { method: "POST" }),
   workspaceSearch: (projectId: string, q: string, kind: string) => json<{ kind: string; results: Array<Record<string, unknown>> }>(`/api/v1/workspaces/${projectId}/search?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}`),
   skillFiles: (projectId: string) => json<{ skills: SkillFileRow[]; errors: string[] }>(`/api/v1/workspaces/${projectId}/skills`),
@@ -327,10 +328,14 @@ export const api = {
   renameTerminal: (terminalId: string, title: string) => json<UserTerminal>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "PATCH", body: JSON.stringify({ title }) }),
   closeTerminal: (terminalId: string) => json<{ closed: boolean }>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "DELETE" }),
   terminalStreamUrl: (terminalId: string) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/v1/terminals/${encodeURIComponent(terminalId)}/stream`,
+  reminders: () => json<Reminder[]>("/api/v1/reminders"),
+  /** `againAt`, in epoch seconds, tells it again then; without it the person knows. */
+  answerReminder: ({ project_id, run_id, told_at }: Reminder, againAt?: number) => json<{ answered: boolean }>(
+    `/api/v1/reminders/${project_id}/${run_id}`, { method: "POST", body: JSON.stringify({ told_at, again_at: againAt }) },
+  ),
   projectSchedules: (projectId: string) => json<Array<Record<string, unknown>>>(`/api/v1/workspaces/${projectId}/schedules`),
   createSchedule: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/schedules`, { method: "POST", body: JSON.stringify(body) }),
   scheduleAction: (projectId: string, scheduleId: string, action: string, body: Record<string, unknown> = {}) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/schedules/${scheduleId}/${action}`, { method: "POST", body: JSON.stringify(body) }),
-  openRun: (projectId: string, runId: string) => json<{ session_id: string }>(`/api/v1/workspaces/${projectId}/runs/${runId}/open`, { method: "POST" }),
   scheduleRuns: (projectId: string, scheduleId: string) => json<Array<Record<string, unknown>>>(`/api/v1/workspaces/${projectId}/schedules/${scheduleId}/runs`),
   uploadDocument: async (id: string, file: File) => {
     const body = new FormData();

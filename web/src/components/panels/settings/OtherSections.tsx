@@ -1,3 +1,4 @@
+import { desktopApp } from "../../../app/desktop";
 import { Graph } from "@phosphor-icons/react";
 import { blockMissing, MissingBlock } from "./blocks/MissingBlock";
 import type { ReactNode } from "react";
@@ -51,7 +52,8 @@ export function generalEntries(ctx: SectionContext): Entry[] {
       node: <PhonesCard run={ctx.run} /> },
     { id: "import", group: "import", terms: `${tr("web.settings.group.import")} Claude Code Codex`,
       node: <ImportCard projectId={ctx.projectId} onImported={ctx.configurationApplied} /> },
-    ctx.row("ui.notifications", {
+    // The desktop app tells of the same itself, and has the switch in its menu.
+    ...(desktopApp() ? [] : [ctx.row("ui.notifications", {
       control: ({ label, stored, disabled, apply }) => <Switch label={label}
         checked={typeof stored === "boolean" ? stored : ctx.runtime.item("ui.notifications")?.value === true}
         disabled={disabled} onChange={(enabled) => {
@@ -60,7 +62,7 @@ export function generalEntries(ctx: SectionContext): Entry[] {
           }
           apply(enabled);
         }} />,
-    }, "notifications"),
+    }, "notifications")]),
     ctx.row("ui.approval_sound", {}, "notifications"),
     {
       id: "language", group: "language", terms: `${tr("web.language_label")} English 中文`,

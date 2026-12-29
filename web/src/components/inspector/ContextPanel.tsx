@@ -130,7 +130,7 @@ export function ContextPanel({
     return record && onShowMessage ? () => onShowMessage({ contextId: item.id, tocId: record }) : undefined;
   };
   const dialog = request && loadRequest ? <ContextRequestDialog load={loadRequest} memoryKey={sessionId}
-    focus={request.focus} section={request.section} label={label} onClose={() => setRequest(null)}
+    sessionId={sessionId} focus={request.focus} section={request.section} label={label} onClose={() => setRequest(null)}
     conversation={conversation} /> : null;
   const openRequest = loadRequest ? () => setRequest({}) : undefined;
   // What every request carries is one section; conversation categories spread over turns.
@@ -141,8 +141,8 @@ export function ContextPanel({
   };
   if (selected) {
     return <>
-      <ContextDetailView query={selected} label={label} load={loadDetail} onBack={() => setSelected(null)}
-        conversation={conversation}
+      <ContextDetailView sessionId={sessionId} query={selected} label={label} load={loadDetail}
+        onBack={() => setSelected(null)} conversation={conversation}
         onLocate={loadRequest ? (focus) => setRequest({ focus }) : undefined}
         onOpenRequest={loadRequest ? openSection(selected) : undefined}
         category={"category" in selected ? categories.find((item) => item.id === selected.category) : undefined}

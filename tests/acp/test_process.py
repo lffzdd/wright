@@ -330,7 +330,7 @@ def test_plan_updates(acp):
     client.start()
     session = client.new_session()
     steps = [{"title": "Look", "status": "in_progress"}, {"title": "Change", "status": "pending"}]
-    acp.script(tool("update_plan", objective="Do it", steps=steps), {"content": "planned"})
+    acp.script(tool("update_plan", steps=steps), {"content": "planned"})
     client.prompt(session, "plan it")
     entries = client.updates("plan")[-1]["entries"]
     assert [entry["content"] for entry in entries] == ["Look", "Change"]
@@ -343,13 +343,13 @@ def test_a_plan_is_started_with_one_command(acp):
     session = client.new_session()
     client.call("session/set_mode", sessionId=session, modeId="plan")
     acp.script(
-        tool("update_plan", objective="Do it", steps=[{"title": "Change", "status": "pending"}]), {"content": "planned"},
+        tool("update_plan", steps=[{"title": "Change", "status": "pending"}]), {"content": "planned"},
     )
     client.prompt(session, "plan it")
     assert "/start" in client.text()
 
     acp.script(tool("write", "call-2", file="new.txt", content="x"), tool(
-        "update_plan", "call-3", steps=[{"id": "step_1", "status": "completed"}]), {"content": "carried out"})
+        "update_plan", "call-3", steps=[{"title": "Change", "status": "completed"}]), {"content": "carried out"})
     assert client.prompt(session, "/start acceptEdits")["result"]["stopReason"] == "end_turn"
     assert (acp.workspace / "new.txt").read_text() == "x" and client.asked() == []
     assert client.updates("current_mode_update")[-1]["currentModeId"] == "agent"

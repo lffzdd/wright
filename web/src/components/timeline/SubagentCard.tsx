@@ -39,14 +39,14 @@ const CARD_STATUS: Partial<Record<SubagentTone, string>> = { ok: "done", failed:
 const PLAIN_STATUSES = new Set(["running", "completed"]);
 
 /** The part of a subagent's card that is there before the subagent is: icon, name, state. */
-export function SubagentHead({ title, task, status, tone, meta = [], approval }: {
-  title: string; task: string; status: string; tone: SubagentTone; meta?: string[]; approval?: Approval;
+export function SubagentHead({ title, agent, task, status, tone, meta = [], approval }: {
+  title: string; agent?: string; task: string; status: string; tone: SubagentTone; meta?: string[]; approval?: Approval;
 }) {
   const tr = useT();
   const plain = PLAIN_STATUSES.has(status);
   return <>
     <span className="tool-ic" aria-hidden="true"><ArrowsSplit size={14} /></span>
-    <span className="tool-name">{tr("web.subagent.label")}</span>
+    <span className="tool-name">{agent || tr("web.subagent.label")}</span>
     <span className="tool-arg subagent-task" title={task}>{title}</span>
     <span className="tool-meta">
       <ApprovalTag approval={approval} />
@@ -87,7 +87,7 @@ export function SubagentCard({ agent, enter = false, nested = false }: {
   return <SubagentShell tone={subagentTone(agent)} className={open ? " open" : ""} enter={enter} nested={nested}
     data-agent-task-id={agent.task_id} data-call-id={agent.tool_call_id || undefined}>
     <button type="button" className="tool-card-head tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <SubagentHead title={subagentTitle(agent)} task={agent.task} status={subagentStatus(agent)}
+      <SubagentHead title={subagentTitle(agent)} agent={agent.agent} task={agent.task} status={subagentStatus(agent)}
         tone={subagentTone(agent)} meta={meta} approval={approval} />
       <CaretRight size={14} className="tool-chev" aria-hidden="true" />
     </button>

@@ -30,7 +30,7 @@
 .composer-wrap .composer {
   margin-left: 0;
 }
-.composer-wrap .run-status, .composer-wrap .goal-bar, .composer-wrap .subagents-bar, .composer-wrap .plan-ready, .composer-wrap .project-approval { grid-column: 2; }
+.composer-wrap .run-status, .composer-wrap .goal-bar, .composer-wrap .subagents-bar, .composer-wrap .plan-ready, .composer-wrap .project-approval, .composer-wrap .run-refused { grid-column: 2; }
 
 /* ── Composer: one source. Toolbar does not wrap; model and host shrink first. ── */
 .composer-wrap {
@@ -58,6 +58,20 @@
 .project-approval-text { display: grid; flex: 1 1 300px; gap: 2px; min-width: 0; }
 /* What runs is what there is to decide on, so none of it is cut off. */
 .project-approval-text code { color: var(--text-muted); font: var(--text-xs) var(--font-mono); overflow-wrap: anywhere; }
+/* What a scheduled run was refused, where an approval would stand. */
+.run-refused {
+  margin-bottom: 10px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+  border-radius: 14px; background: var(--bg-card); font-size: 13px;
+}
+.run-refused header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; }
+.run-refused header > svg { flex: none; color: var(--warning); }
+.run-refused h3 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; }
+.run-refused ul { max-height: 210px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.run-refused li { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 14px; border-top: 1px solid var(--border-subtle); }
+.run-refused li > span { flex: none; color: var(--text-secondary); }
+.run-refused li > :last-child { min-width: 62px; }
+.run-refused li > code { flex: 1; min-width: 0; font: 12.5px var(--font-mono); overflow-wrap: anywhere; }
+.run-refused .refused-ok { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); }
 .composer-wrap .goal-bar { flex-wrap: wrap; }
 .goal-bar > svg { flex: none; color: var(--accent); }
 .goal-bar > svg.goal-done { color: var(--ok); }

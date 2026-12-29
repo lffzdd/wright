@@ -1,4 +1,4 @@
-import { Lightbulb, Paperclip, Quotes } from "@phosphor-icons/react";
+import { Exam, Lightbulb, Paperclip, Quotes } from "@phosphor-icons/react";
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useCopyFeedback } from "../../app/useCopyFeedback";
 import { MarkdownContent } from "../code/Markdown";
@@ -56,10 +56,11 @@ export const UserMessage = memo(function UserMessage({
  * its way to more steps: it sits between them without actions of its own.
  */
 export const AssistantMessage = memo(function AssistantMessage({
-  text, enter, onRegenerate, onFork, streaming, contextId, actionsInFooter, narration, onToMain,
+  text, enter, onRegenerate, onFork, streaming, contextId, actionsInFooter, narration, onToMain, onKeep,
 }: {
   text: string; enter?: boolean; streaming?: boolean; contextId?: string;
   onRegenerate?: () => void; onFork?: () => void; onToMain?: () => void; actionsInFooter?: boolean; narration?: boolean;
+  onKeep?: () => void;
 }) {
   const className = ["msg-row assistant-msg", enter && "enter", streaming && "streaming", narration && "narration"]
     .filter(Boolean).join(" ");
@@ -67,15 +68,17 @@ export const AssistantMessage = memo(function AssistantMessage({
     <div className="msg-card">
       <div className="msg-body"><MarkdownContent content={text} streaming={streaming} /></div>
       {!actionsInFooter && !narration && <div className="msg-actions">
-        <ReplyActions text={text} onRegenerate={onRegenerate} onFork={onFork} onToMain={onToMain} />
+        <ReplyActions text={text} onRegenerate={onRegenerate} onFork={onFork} onToMain={onToMain}
+          onKeep={onKeep} />
       </div>}
     </div>
   </div>;
 });
 
 /** Copy, fork and regenerate for one reply, in that order. */
-export function ReplyActions({ text, onRegenerate, onFork, onViewRequests, onToMain }: {
+export function ReplyActions({ text, onRegenerate, onFork, onViewRequests, onToMain, onKeep }: {
   text: string; onRegenerate?: () => void; onFork?: () => void; onViewRequests?: () => void; onToMain?: () => void;
+  onKeep?: () => void;
 }) {
   const tr = useT();
   return <>
@@ -83,6 +86,7 @@ export function ReplyActions({ text, onRegenerate, onFork, onViewRequests, onToM
     {onToMain && <MessageActionButton label={tr("web.quote.to_main")} onClick={onToMain}>
       <Quotes size={15} />
     </MessageActionButton>}
+    {onKeep && <MessageActionButton label={tr("web.check.keep")} onClick={onKeep}><Exam size={15} /></MessageActionButton>}
     {onFork && <MessageActionButton label={tr("web.fork_here")} onClick={onFork}><ForkIcon size={15} /></MessageActionButton>}
     {onRegenerate && <MessageActionButton label={tr("web.regenerate")} onClick={onRegenerate}>
       <RegenerateIcon size={15} />

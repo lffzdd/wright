@@ -19,6 +19,7 @@ from ...model.tool_names import (
     CREATE_PULL_REQUEST,
     GIT_PUSH,
     SHELL,
+    WIDER_TOOL_NAMES,
     canonical_tool_name,
     names_tool,
 )
@@ -1459,6 +1460,9 @@ class PermissionRule:
     @classmethod
     def parse(cls, raw: str, *, effect: str = "allow") -> PermissionRule:
         raw = raw.strip()
+        if effect != "allow":
+            named = raw.partition("(")[0].strip()
+            raw = raw.replace(named, WIDER_TOOL_NAMES.get(named, named), 1) if named else raw
         if raw.endswith(")") and "(" in raw:
             name, _, rest = raw.partition("(")
             tool_name = canonical_tool_name(name.strip())
@@ -1664,7 +1668,7 @@ class PermissionRule:
         subdomains: bool = False,
         allow_private: bool = False,
     ) -> PermissionRule:
-        """Host-level rule shared by Shell egress, web_fetch and http_request."""
+        """Host-level rule shared by Shell egress and web_fetch."""
         normalized = normalize_host(host)
         if normalized is None:
             raise ValueError("Network host rules require a plain host name or IP address")
@@ -1792,7 +1796,7 @@ class PermissionRule:
             return f"{shlex.join(self.argv)} ({scope}; includes scripts and subprocesses {boundary})"
         if self.is_host_rule:
             private = "; includes local and private addresses" if self.allow_private else ""
-            return f"network {self.host_text()} (any method and path; Shell, web_fetch and http_request{private})"
+            return f"network {self.host_text()} (any method and path; Shell and web_fetch{private})"
         if self.kind == "network" and not self.unresolved:
             methods = ", ".join(self.methods) or "no methods"
             return (

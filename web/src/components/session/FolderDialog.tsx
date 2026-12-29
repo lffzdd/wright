@@ -1,6 +1,7 @@
-import { ArrowUp, Folder, GitBranch, House } from "@phosphor-icons/react";
+import { ArrowUp, Folder, FolderOpen, GitBranch, House } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
+import { desktopApp } from "../../app/desktop";
 import { useT } from "../../i18n";
 import type { FolderListing } from "../../types";
 import { isImeComposing, trapTabKey, useRestoreFocus } from "../ui/keyboard";
@@ -52,6 +53,11 @@ export function FolderDialog({ title, help, action, close, choose, extra }: {
       setSaving(false);
     });
   };
+  const desktop = desktopApp();
+  const pick = async () => {
+    const folder = await desktop?.pickFolder();
+    if (folder) browse(folder);
+  };
   return <div className="small-dialog-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) close(); }}>
     <section
       ref={dialogRef}
@@ -70,6 +76,8 @@ export function FolderDialog({ title, help, action, close, choose, extra }: {
       <form className="folder-bar" onSubmit={(event) => { event.preventDefault(); if (path.trim()) browse(path.trim()); }}>
         <button type="button" className="icon-button" title={tr("web.folder.up")} aria-label={tr("web.folder.up")} disabled={!listing?.parent || loading} onClick={() => listing?.parent && browse(listing.parent)}><ArrowUp size={14} /></button>
         <button type="button" className="icon-button" title={tr("web.folder.home")} aria-label={tr("web.folder.home")} disabled={loading} onClick={() => browse(listing?.home)}><House size={14} /></button>
+        {desktop && <button type="button" className="icon-button" title={tr("web.folder.system")}
+          aria-label={tr("web.folder.system")} onClick={() => { void pick(); }}><FolderOpen size={14} /></button>}
         <input aria-label={tr("web.folder.path")} value={path} spellCheck={false} autoFocus onChange={(event) => setPath(event.target.value)} />
         <button type="submit" className="button" disabled={!path.trim() || loading}>{tr("web.folder.go")}</button>
       </form>

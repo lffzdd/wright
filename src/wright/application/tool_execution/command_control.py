@@ -19,17 +19,30 @@ def _commands(runtime: ToolRuntime | None):
     return runtime.capabilities.commands
 
 
+_LISTED = 50
+
+
 def shell_output(
-    command_id: str,
+    command_id: str = "",
     offset: int | None = None,
     limit: int | None = None,
     timeout: float | None = None,
     pattern: str = "",
     runtime: ToolRuntime | None = None,
 ) -> ToolResult:
-    """Read the output, one page from an offset, or the lines that match a pattern; with timeout, first wait up to that long for the end."""
+    """Read the output, one page from an offset, or the lines that match a pattern; with timeout, first wait up to that long for the end.
+
+    Without a command: the commands of this conversation, newest first.
+    """
     try:
         commands = _commands(runtime)
+        if not command_id:
+            page = commands.list(scope="session", limit=_LISTED)
+            return ToolResult.success({
+                "count": page["count"],
+                "commands": page["commands"],
+                **({"message": f"Only the newest {_LISTED} are listed."} if page["next_cursor"] else {}),
+            })
         if timeout is not None:
             view = commands.wait(
                 command_id,
@@ -61,26 +74,11 @@ def shell_kill(
     return ToolResult.success(view)
 
 
-def list_commands(
-    scope: str = "current_user_turn",
-    status: str | None = None,
-    limit: int = 100,
-    cursor: str | None = None,
-    runtime: ToolRuntime | None = None,
-) -> ToolResult:
-    try:
-        page = _commands(runtime).list(
-            scope=scope, status=status, limit=limit, cursor=cursor
-        )
-    except (TypeError, ValueError) as exc:
-        return ToolResult.fail(str(exc))
-    return ToolResult.success(page)
-
-
 shell_output_tool = Tool(
     name="shell_output",
     description=(
-        "Read a background shell command's output and its status. "
+        "Read a background shell command's output and its status, or without command_id list the commands of "
+        "this conversation. "
         "Set timeout (seconds) to wait for it to end first; a timeout does not "
         "terminate it. Of a large output you get the beginning and the end; "
         "set pattern to find lines in all of it, such as error|failed. Each comes with its offset; "
@@ -89,15 +87,16 @@ shell_output_tool = Tool(
     parameters={
         "type": "object",
         "properties": {
-            "command_id": {"type": "string"},
+            "command_id": {"type": "string", "description": "Omit to list the commands"},
             "pattern": {"type": "string", "description": "Regular expression, ignoring case; only lines that match it"},
             "offset": {"type": "integer", "minimum": 0, "description": "Byte to read from; omit for the beginning and the end"},
             "limit": {"type": "integer", "minimum": 1, "description": "Bytes to return; omit for the usual size"},
             "timeout": {"type": "number", "minimum": 0, "description": f"Seconds to wait for the command to end before reading, up to {MAX_TOOL_WAIT_SECONDS}; omit to read now"},
         },
-        "required": ["command_id"],
     },
     call=lambda args, runtime: shell_output(**args, runtime=runtime),
+    # The result of a command that goes on, or that was cut, names it.
+    defer_to_model=True,
     required_capabilities=frozenset({"commands"}),
     access_descriptor=lambda _: ToolAccess.internal_read(),
     timeout_owner="tool",
@@ -112,45 +111,18 @@ shell_kill_tool = Tool(
         "required": ["command_id"],
     },
     call=lambda args, runtime: shell_kill(**args, runtime=runtime),
+    defer_to_model=True,
     required_capabilities=frozenset({"commands"}),
     access_descriptor=lambda _: ToolAccess(frozenset({"execution_control"})),
-)
-
-list_commands_tool = Tool(
-    name="list_commands",
-    description=(
-        "List shell commands for this session. scope=current_user_turn is the default; "
-        "scope=session includes earlier turns. Use cursor to continue past the page."
-    ),
-    parameters={
-        "type": "object",
-        "properties": {
-            "scope": {
-                "type": "string",
-                "enum": ["current_user_turn", "session"],
-                "default": "current_user_turn",
-            },
-            "status": {"type": "string"},
-            "limit": {"type": "integer", "default": 100, "minimum": 1, "maximum": 100},
-            "cursor": {"type": "string"},
-        },
-    },
-    call=lambda args, runtime: list_commands(**args, runtime=runtime),
-    required_capabilities=frozenset({"commands"}),
-    access_descriptor=lambda _: ToolAccess.internal_read(),
-    defer_to_model=True,
 )
 
 command_tools = [
     shell_output_tool,
     shell_kill_tool,
-    list_commands_tool,
 ]
 
 __all__ = [
     "command_tools",
-    "list_commands",
-    "list_commands_tool",
     "shell_kill",
     "shell_kill_tool",
     "shell_output",

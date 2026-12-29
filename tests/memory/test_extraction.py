@@ -196,6 +196,14 @@ def test_saved_tool_log_without_ids_still_skips():
     assert result.reason_codes == ("fact_already_handled",)
 
 
+def test_a_rule_proposed_for_the_instructions_is_not_kept_as_well():
+    snapshot = _snapshot(episode("ep-test"))
+    snapshot["episode"]["tools"] = [{"name": "suggest_instructions", "ok": True}]
+    service = Mock(was_forgotten=Mock(return_value=False))
+    result = extract_from_snapshot(snapshot, query=Mock(), directory=None, service=service)
+    assert result.reason_codes == ("proposed_as_instruction",)
+
+
 def _reply(*facts):
     return Mock(return_value=SideQueryResult(json.dumps({"declined": [], "facts": list(facts)}), False, "", None, 1, "mock"))
 

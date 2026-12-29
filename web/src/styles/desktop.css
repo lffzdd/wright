@@ -1,0 +1,20 @@
+/* In the desktop app on macOS the page reaches to the top edge of the window: its buttons lie over the
+   sidebar, or over the top bar while the sidebar is folded, and the top moves the window. */
+html[data-desktop="darwin"] { --window-buttons: 84px; --window-strip: 38px; }
+html[data-desktop="darwin"][data-full-screen="true"] { --window-buttons: 0px; --window-strip: 0px; }
+
+html[data-desktop="darwin"] :is(.topbar, .cap-topbar, .inspector-head, .sidebar-inner) { -webkit-app-region: drag; }
+html[data-desktop="darwin"] :is(
+  button, a, input, textarea, select, summary, [role="button"], [role="tab"], [role="menu"], [role="dialog"], [role="separator"],
+  [contenteditable="true"], .sidebar-scroll, [class*="backdrop"], .settings-page, .toast
+) { -webkit-app-region: no-drag; }
+
+@media (min-width: 1025px) {
+  html[data-desktop="darwin"] .sidebar-inner { padding-top: var(--window-strip); }
+  html[data-desktop="darwin"] .workspace-grid[data-sidebar="closed"] :is(.conversation-head.topbar, .cap-topbar) {
+    padding-left: max(10px, var(--window-buttons));
+  }
+}
+@media (max-width: 1024px) {
+  html[data-desktop="darwin"] :is(.conversation-head.topbar, .cap-topbar) { padding-left: max(10px, var(--window-buttons)); }
+}

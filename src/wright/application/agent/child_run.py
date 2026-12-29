@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -91,6 +91,7 @@ def task_event(record: AgentTaskRecord) -> dict[str, Any]:
         "title": record.title,
         "status": record.status,
         "steps": record.steps_used,
+        "agent": record.agent,
         "step_budget": record.step_budget,
         "started_at": record.started_at,
         "ended_at": record.ended_at,
@@ -192,7 +193,7 @@ class ChildRun:
         except Exception as exc:
             return self._could_not_start(str(exc))
         launched["message"] = (
-            "Delegation is running in the background. You are told when it ends. Use get_agent, "
+            "Delegation is running in the background. You are told when it ends. Use "
             "wait_agent, message_agent, or cancel_agent with this agent_task_id before that."
         )
         return ToolResult.success(launched)
@@ -231,6 +232,8 @@ class ChildRun:
         # grants are inherited or any child permission snapshot is taken.
         # Its changes belong to the call that asked for them.
         delegation.share_control_plane(session, self.runtime.tool_call_id or record.tool_call_id)
+        if self.definition is not None and self.definition.project_instructions is not None:
+            session.project_instructions = self.definition.project_instructions
         session.project_root = self.place.project_root
         if record.isolated:
             session.environment, session.base_commit = "worktree", record.base_commit
@@ -271,7 +274,7 @@ class ChildRun:
             "child", max_steps=steps, allow_delegation=self.can_delegate,
             agent_instructions=self.definition.instructions if self.definition else "",
         )
-        prepared = prepare_model_tools(session, self.tools, profile)
+        prepared = replace(prepare_model_tools(session, self.tools, profile), project=session.project_instructions)
         instructions = delegation.read_instructions(session.workspace_dir) if delegation.read_instructions else ""
         ensure_system_prompt(session, prepared, None, project_instructions=instructions, permissions=assembly.permissions)
         # Approvals go to the same person and rules, but on the child's stream and

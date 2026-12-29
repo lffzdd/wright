@@ -81,6 +81,8 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return mcp_text(result["mcp_servers"])
     if action.name == "blocks":
         return blocks_text(result)
+    if action.name == "work":
+        return _works_text(result)
     if action.name == "hooks":
         return project_hooks_text(result)
     if action.name == "allow":
@@ -219,11 +221,22 @@ def blocks_text(view: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _works_text(result: dict[str, Any]) -> str:
+    name = result["name"] or "Wright"
+    if result["chosen"]:
+        return t("control.work.chosen", name=name)
+    rows = [{"id": "", "name": "Wright", "description": t("control.work.default")}, *result["works"]]
+    lines = [t("control.work", name=name)]
+    lines += [f"  {'●' if row['id'] == result['current'] else '○'} {row['name']}  {row['description']}".rstrip() for row in rows]
+    return "\n".join([*lines, t("control.work.usage")])
+
+
 def fixed_tokens(view: dict[str, Any]) -> int:
     """What the blocks that are on, and the basics, add to every request."""
     on = set(view["on"])
     lookup = view["lookup"]["tokens"] if on & set(view["lookup"]["blocks"]) else 0
-    return view["basic"]["tokens"] + view["project_tokens"] + lookup + sum(row["tokens"] for row in view["blocks"] if row["id"] in on)
+    offer = view["offer"]["tokens"] if set(view["offer"]["blocks"]) - on else 0
+    return view["basic"]["tokens"] + lookup + offer + sum(row["tokens"] for row in view["blocks"] if row["id"] in on)
 
 
 def project_hooks_text(view: dict[str, Any], *, commands: str = "/hooks") -> str:

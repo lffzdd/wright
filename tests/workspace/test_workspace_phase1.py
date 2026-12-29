@@ -317,10 +317,11 @@ def test_context_detail_lists_every_item_with_its_content():
     report = classify_context(_turn_view(), detail=True)
     turn = context_detail(report, turn=0)
     assert turn["turn"]["label"] == "first task"
-    assert [item["category"] for item in turn["items"]] == ["user", "tool_calls", "reasoning", "assistant", "tool_output", "assistant"]
+    assert [item["category"] for item in turn["items"]] == ["user", "reasoning", "assistant", "tool_calls", "tool_output", "assistant"]
     assert turn["tokens"] == turn["turn"]["tokens"]
     result = next(item for item in turn["items"] if item["category"] == "tool_output")
-    assert result["content"] == "line\n" * 300
+    # As it is sent, with its envelope.
+    assert json.loads(result["content"]) == {"ok": True, "data": "line\n" * 300}
     call = next(item for item in turn["items"] if item["category"] == "tool_calls")
     assert json.loads(call["content"]) == {"path": "a.py"}
     schemas = context_detail(report, category="tool_schemas")
@@ -339,11 +340,10 @@ def test_context_detail_lists_every_item_with_its_content():
     assert order[:3] == ["system_prompt", "tool_schemas", "user"]
 
 
-def test_context_detail_caps_long_content():
+def test_context_detail_keeps_long_content_whole():
     view = SimpleNamespace(entries=(_Message("user", "x" * 100_000, "user_input"),), tool_schema_tokens=0, output_reserve_tokens=0)
     item = context_detail(classify_context(view, detail=True), category="user")["items"][0]
-    assert item["truncated"] is True
-    assert len(item["content"]) < 100_000
+    assert item["content"] == "x" * 100_000
 
 
 def test_preview_folds_old_tool_output_like_the_real_request():
@@ -685,7 +685,7 @@ def test_timeline_uses_records_not_prose(tmp_path: Path):
     agents = project_subagents(session)
     assert agents == [{
         "task_id": "child", "parent_id": None, "tool_call_id": "call_spawn", "depth": 1,
-        "status": "cancelled", "task": "look around", "title": "", "started_at": 3.5, "ended_at": 12.5,
+        "status": "cancelled", "task": "look around", "title": "", "agent": "", "started_at": 3.5, "ended_at": 12.5,
         "steps_used": 17, "step_budget": 20, "total_tokens": 513207, "prompt_tokens": None, "cache_read_tokens": None,
         "cost_usd": None,
         "error": "budget exhausted",
@@ -693,7 +693,7 @@ def test_timeline_uses_records_not_prose(tmp_path: Path):
         "rounds": 1, "worktree": "", "changed_files": [],
     }, {
         "task_id": "grandchild", "parent_id": "child", "tool_call_id": "call_nested", "depth": 2,
-        "status": "running", "task": "dig deeper", "title": "", "started_at": None, "ended_at": None,
+        "status": "running", "task": "dig deeper", "agent": "", "title": "", "started_at": None, "ended_at": None,
         "steps_used": 0, "step_budget": 0, "total_tokens": None, "prompt_tokens": None, "cache_read_tokens": None,
         "cost_usd": None, "error": "", "result": "",
         "rounds": 1, "worktree": "", "changed_files": [],

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,15 +16,19 @@ from wright.application.composition.settings import settings_service
 from wright.application.session.controls import ControlAction, apply_control
 from wright.application.session.service import SessionService
 from wright.domain.model.blocks import (
+    BASICS,
     BLOCK_IDS,
     BLOCKS,
+    IMPLIED,
     PRESETS,
     block_of,
     compact,
     expand,
+    from_stored,
     preset_of,
     saved_sets,
     store_sets,
+    stored,
 )
 from wright.domain.model.tool_names import BUILTIN_TOOL_NAMES
 from wright.infrastructure.persistence.session.codec import (
@@ -31,9 +36,11 @@ from wright.infrastructure.persistence.session.codec import (
     _serialize_session,
 )
 from wright.interfaces.commands import control_text, fixed_tokens
+from wright.interfaces.rendering.tool import outcome
 
-BASIC = {"read", "write", "edit", "shell", "grep"}
-ALWAYS = BASIC | {"tool_search", "call_tool", "submit_result"}
+# Commands do the searching, but not on Windows.
+BASIC = {"read", "write", "edit", "shell", *({"grep"} if sys.platform == "win32" else ())}
+ALWAYS = {"tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions"}
 
 
 def test_every_tool_is_in_one_block_or_always_there():
@@ -44,17 +51,24 @@ def test_every_tool_is_in_one_block_or_always_there():
 
 
 def test_a_set_is_stored_by_its_preset_and_keeps_an_order_of_its_own():
-    assert expand(["minimal"]) == () and expand(["all"]) == BLOCK_IDS
+    assert expand(["bare"]) == () and expand(["minimal"]) == IMPLIED and expand(["all"]) == BLOCK_IDS
     assert expand(["web", "coding", "from-a-later-version"])[0] == "web"
     assert compact(BLOCK_IDS) == ("all",)
-    assert compact(()) == ("minimal",)
+    assert compact(()) == ("bare",) and compact(IMPLIED) == ("minimal",)
     turned = tuple(reversed(PRESETS["coding"]))
     assert compact(turned) == (*turned, "coding") and expand(compact(turned)) == turned
-    assert compact(("memory", "web")) == ("memory", "web")
+    assert compact((*IMPLIED, "memory", "web")) == (*IMPLIED, "memory", "web")
     # What cannot be on now does not make a set another one.
     assert preset_of([name for name in BLOCK_IDS if name != "images"], unusable={"images"}) == "all"
     sets = {"Look things up": ("web", "browser"), "Bare": ()}
     assert saved_sets(store_sets(sets)) == sets
+
+
+def test_a_set_from_before_they_were_blocks_keeps_files_commands_and_instructions():
+    assert from_stored(["web", "memory"]) == (*IMPLIED, "web", "memory") and from_stored([]) == IMPLIED
+    assert saved_sets(["Look things up: web browser"]) == {"Look things up": (*IMPLIED, "web", "browser")}
+    for chosen in ((), ("web",), ("web", "read"), (*BASICS, "web"), (*IMPLIED, "web"), PRESETS["coding"]):
+        assert from_stored(stored(chosen)) == chosen == from_stored(compact(chosen))
 
 
 @pytest.fixture
@@ -91,7 +105,14 @@ def opened(project):
 
 
 def _names(runtime):
-    return {schema["name"] for schema in runtime.agent.tool_schemas}
+    """Without the tools that only show the user something: a missing block, a change to the instructions."""
+    return {schema["name"] for schema in runtime.agent.tool_schemas} - {"suggest_blocks", "suggest_instructions"}
+
+
+def _suggested(runtime):
+    """The blocks the agent may say it lacks."""
+    tool = next((schema for schema in runtime.agent.tool_schemas if schema["name"] == "suggest_blocks"), None)
+    return set(tool["parameters"]["properties"]["blocks"]["items"]["enum"]) if tool else set()
 
 
 def _fixed(service):
@@ -120,8 +141,75 @@ def test_the_smallest_agent_has_five_tools_and_says_nothing_of_the_others(projec
         assert word not in said
     assert not runtime.agent.tool_dispatcher.runtime.allow_background_tasks
     # Subagents and scheduled runs start from the same tools.
-    assert {tool.name for tool in runtime.assembled_base_tools} == BASIC
-    assert {tool.name for tool in runtime.application_host.base_tools} == BASIC
+    assert {tool.name for tool in runtime.assembled_base_tools} == BASIC | {"grep"}
+    assert {tool.name for tool in runtime.application_host.base_tools} == BASIC | {"grep"}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="commands do not search there")
+def test_the_search_tools_come_back_when_commands_leave_the_sandbox(project, opened):
+    runtime = opened()
+    assert not {"grep", "glob"} & _names(runtime)
+    runtime.session_state.execution_mode = "host"
+    # Not within a turn: other tools cost the prompt cache.
+    assert runtime.session_tools.changed() is None
+    assert {"grep", "glob"} <= {tool.name for tool in runtime.session_tools.changed(new_turn=True).tools}
+    assert runtime.session_tools.changed(new_turn=True) is None
+
+
+def test_an_agent_without_files_and_commands_says_nothing_of_them(project, opened):
+    _, settings = project
+    settings(tools={"blocks": ["bare"]})
+    runtime = opened()
+    said = _prompt(runtime)
+    assert _names(runtime) == set() and "You cannot open files here" in said
+    for word in ("coding", "path:line", "npm", "Commit", "Installed", "Git branch", "checkout"):
+        assert word not in said, word
+
+    service = SessionService(runtime)
+    # What works only together with another block is not there alone.
+    service.set_blocks(["read", "files", "background"])
+    assert {"read", "grep", "glob"} <= _names(runtime)
+    assert not {"notebook_edit", "edit", "shell", "shell_output"} & _names(runtime)
+    assert "path:line" in _prompt(runtime) and "You cannot open files" not in _prompt(runtime)
+    # Typed by hand a set has them, as in the settings file.
+    assert apply_control(service, ControlAction("blocks", "plan"))["on"] == [*IMPLIED, "plan"]
+    assert apply_control(service, ControlAction("blocks", "bare plan"))["on"] == ["plan"]
+    assert _deserialize_session(_serialize_session(runtime.session_state)).blocks == ["plan"]
+
+
+def test_an_agent_can_say_which_block_it_lacks(project, opened):
+    _, settings = project
+    runtime = opened()
+    # With everything on there is nothing to say, and it costs nothing. What is not set up is not named either.
+    assert _suggested(runtime) == set()
+    service = SessionService(runtime)
+    service.set_blocks(["read", "agents"])
+    assert {"edit", "shell", "web", "memory"} <= _suggested(runtime)
+    assert not {"read", "plan", "agents", "images", "mcp", "knowledge"} & _suggested(runtime)
+    # Subagents have nobody to say it to, nor has a run that nobody watches.
+    assert "suggest_blocks" not in {tool.name for tool in runtime.assembled_base_tools}
+    settings(tools={"blocks": ["bare"]})
+    alone = assemble_runtime(RuntimeConfig(workspace=project[0]), start_automation=False, single_run=True)
+    try:
+        assert _suggested(alone) == set()
+    finally:
+        shutdown_runtime(alone)
+
+    calls = iter([
+        response(calls=[{"name": "suggest_blocks", "arguments": {"blocks": ["edit"]}}]), response(content="I cannot change files."),
+    ])
+
+    class Model:
+        context_limit = 128_000
+
+        def __call__(self, messages, *, tools):
+            yield event(next(calls))
+
+    runtime.agent.llm = runtime.agent._model_turn.llm = Model()
+    assert runtime.agent.run("change it") == "I cannot change files."
+    # It only says so: the block is not on until the user puts it on.
+    assert "edit" not in _names(runtime)
+    assert "/blocks +edit" in outcome("suggest_blocks", {"suggested": ["edit"]}).summary
 
 
 def test_a_block_that_is_not_set_up_costs_nothing(project, opened):
@@ -130,7 +218,7 @@ def test_a_block_that_is_not_set_up_costs_nothing(project, opened):
     assert _names(opened()) == BASIC
     # The board cannot show it, so a choice there leaves it; a preset is meant as it is.
     board = BlockSettings(root)
-    assert board.choose("project", [])["on"] == []
+    assert board.choose("project", BASICS)["on"] == list(BASICS)
     assert set(settings_of(root)) >= {"images", "mcp"}
     board.choose("project", ["minimal"])
     assert settings_of(root) == ("minimal",)
@@ -160,13 +248,13 @@ def test_one_conversation_changes_its_blocks_and_keeps_them(project, opened):
     service = SessionService(runtime)
     before = _fixed(service)
 
-    view = service.set_blocks(["web", "plan"])
-    assert view["on"] == ["web", "plan"] and view["own"] and view["preset"] == ""
-    assert _names(runtime) == BASIC | {"web_fetch", "http_request", "update_plan"} | ({"web_search"} & _names(runtime))
+    view = service.set_blocks([*BASICS, "web", "plan"])
+    assert view["on"] == [*BASICS, "web", "plan"] and view["own"] and view["preset"] == ""
+    assert _names(runtime) == BASIC | {"web_fetch", "update_plan"} | ({"web_search"} & _names(runtime))
     assert runtime.agent.memory is None and "Long-term memory" not in _prompt(runtime)
     assert _fixed(service) < before / 2
     state = runtime.session_state
-    assert _deserialize_session(_serialize_session(state)).blocks == ["web", "plan"]
+    assert _deserialize_session(_serialize_session(state)).blocks == [*BASICS, "web", "plan"]
 
     view = service.set_blocks(None)
     assert view["preset"] == "all" and not view["own"] and runtime.agent.memory is not None
@@ -194,9 +282,38 @@ def test_a_turn_keeps_the_blocks_it_began_with(opened):
 
     runtime.agent.llm = runtime.agent._model_turn.llm = Model()
     assert runtime.agent.run("look") == "done"
-    assert offered[0] == offered[1] > BASIC
+    assert offered[0] == offered[1] > BASIC and "suggest_blocks" not in offered[0]
     assert runtime.agent.run("again") == "done"
-    assert offered[2] == BASIC
+    assert offered[2] == BASIC | {"suggest_blocks"}
+
+
+def test_a_block_put_on_partway_leaves_the_start_of_the_request_as_it_was(opened):
+    runtime = opened()
+    service = SessionService(runtime)
+    service.set_blocks(["minimal"])
+    sent = []
+
+    class Model:
+        context_limit = 128_000
+        model = "one"
+        takes_tool_changes = True
+
+        def __call__(self, request, *, tools):
+            sent.append((tools, list(request.messages)))
+            yield event(response(content="done"))
+
+    runtime.agent.llm = runtime.agent._model_turn.llm = Model()
+    runtime.agent.run("hello")
+    service.set_blocks(["minimal", "plan"])
+    runtime.agent.run("plan it")
+    runtime.agent.run("again")
+    (tools, first), (later_tools, second), (_, third) = sent
+    assert later_tools == tools and second[0] == first[0]
+    assert next(message for message in second if message["role"] == "user") == first[1]
+    [change] = [message for message in second if "tools_added" in message]
+    assert [tool["name"] for tool in change["tools_added"]] == ["update_plan"]
+    assert third[:len(second)] == second
+    assert "update_plan" in runtime.agent._tool_names
 
 
 def test_plan_mode_brings_the_plan(opened):
@@ -209,6 +326,51 @@ def test_plan_mode_brings_the_plan(opened):
     service.set_execution_policy(interaction_mode="agent")
     runtime.agent.refresh_tools()
     assert _names(runtime) == BASIC
+
+
+def _in_full(runtime):
+    [schema] = [schema for schema in runtime.agent.tool_schemas if schema["name"] == "update_plan"]
+    return "steps" in schema["parameters"].get("properties", {})
+
+
+def test_the_plan_is_looked_up_except_in_plan_mode(opened):
+    runtime = opened()
+    service = SessionService(runtime)
+    assert not _in_full(runtime)
+    service.set_execution_policy(interaction_mode="plan")
+    runtime.agent.refresh_tools()
+    assert _in_full(runtime)
+    # Work on the plan follows, and each change of the list costs the prompt cache.
+    service.set_execution_policy(interaction_mode="agent")
+    runtime.agent.refresh_tools()
+    assert _in_full(runtime)
+
+
+def test_the_plan_alone_does_not_bring_the_tools_to_look_it_up(opened):
+    runtime = opened()
+    SessionService(runtime).set_blocks(["minimal", "plan"])
+    runtime.agent.refresh_tools()
+    assert _in_full(runtime) and "tool_search" not in _names(runtime)
+
+
+def test_the_instructions_of_the_project_come_off(project, opened):
+    root, _ = project
+    (root / "AGENTS.md").write_text("Use tabs. " * 50, encoding="utf-8")
+    runtime = opened()
+    service = SessionService(runtime)
+    assert "Use tabs." in _prompt(runtime) and runtime.session_state.project_instructions
+    view = service.blocks()
+    row = next(row for row in view["blocks"] if row["id"] == "project")
+    assert [(Path(file["path"]).name, file["personal"]) for file in row["files"]] == [("AGENTS.md", False)]
+    assert row["tokens"] >= row["files"][0]["tokens"] > 50 and not row["needs"]
+    settings_row = next(row for row in BlockSettings(root).describe()["blocks"] if row["id"] == "project")
+    assert settings_row["tokens"] == pytest.approx(row["tokens"], abs=5) and settings_row["files"] == row["files"]
+
+    service.set_blocks([name for name in view["on"] if name != "project"])
+    runtime.agent.refresh_tools()
+    assert "Use tabs." not in _prompt(runtime) and not runtime.session_state.project_instructions
+    # It is still weighed, so the board can show what putting it on costs.
+    assert next(row for row in service.blocks()["blocks"] if row["id"] == "project")["tokens"] == row["tokens"]
 
 
 def test_the_command_shows_and_changes_them(opened):
@@ -287,7 +449,7 @@ def test_a_single_tool_is_switched_off_and_still_listed(project, opened, monkeyp
     assert _row(view, "browser")["needs"] == "tools" and "browser" not in view["on"]
     assert {"name": "notebook_edit", "off": "edit"}.items() <= next(
         tool for tool in _row(view, "files")["tools"] if tool["name"] == "notebook_edit").items()
-    assert next(tool for tool in view["basic"]["tools"] if tool["name"] == "edit")["off"] == "edit"
+    assert next(tool for tool in _row(view, "edit")["tools"] if tool["name"] == "edit")["off"] == "edit"
 
     view = board.switch_tools(["browser_open", "browser_eval", "edit"], True)
     assert _row(view, "browser") == before and settings_service(project[0]).load().tools.disabled == ()
@@ -297,9 +459,9 @@ def test_a_tool_shows_what_the_model_is_told(project, opened):
     board = BlockSettings(project[0])
     board.switch_tools(["read"], False)
     told = board.tool("read")
-    sent = next(tool for tool in opened().session_tools.prepared.tools if tool.name == "grep")
+    sent = next(tool for tool in opened().session_tools.prepared.tools if tool.name == "edit")
     assert told["parameters"]["type"] == "object" and not told["on_demand"]
-    assert board.tool("grep")["description"] == sent.description
+    assert board.tool("edit")["description"] == sent.description
     assert board.tool("create_schedule")["on_demand"]
     with pytest.raises(ValueError, match="unknown tool"):
         board.tool("wings")

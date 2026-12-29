@@ -27,6 +27,7 @@ from ..i18n.locale import LOCALE_LABELS, SUPPORTED_LOCALES, get_locale, set_loca
 from ..session_operations import run_on_session
 from .auth import BootstrapAuth
 from .branch_routes import add_branch_routes
+from .check_routes import add_check_routes
 from .diff import DiffError
 from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
@@ -44,6 +45,8 @@ class SessionRequest(BaseModel):
     # What a new worktree starts from; empty for what is checked out.
     branch: str = ""
     model: str | None = None
+    # The work it runs as; empty for Wright as the settings make it.
+    work: str = ""
     prompt: str | None = None
     resume: str | None = None
     continue_latest: bool = False
@@ -55,6 +58,8 @@ class SessionRequest(BaseModel):
     interaction_mode: str | None = None
     permission_mode: str | None = None
     execution_mode: Literal["sandbox", "host"] | None = None
+    # On the workbench: in no list, and gone with the page.
+    trial: bool = False
 
 
 class LabelRequest(BaseModel):
@@ -82,6 +87,10 @@ class EffortRequest(BaseModel):
 class SessionBlocksRequest(BaseModel):
     # null follows the settings again.
     blocks: list[str] | None = Field(default=None, max_length=100)
+
+
+class SessionWorkRequest(BaseModel):
+    work: str = Field(default="", max_length=64)
 
 
 class RewindRequest(BaseModel):
@@ -243,6 +252,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
                 environment=body.environment,
                 branch=body.branch,
                 model=body.model,
+                work=body.work,
                 prompt=body.prompt,
                 resume=body.resume,
                 continue_latest=body.continue_latest,
@@ -254,6 +264,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
                 interaction_mode=body.interaction_mode,
                 permission_mode=body.permission_mode,
                 execution_mode=body.execution_mode,
+                trial=body.trial,
             )
             snapshot = handle.snapshot()
             if getattr(handle, "submit_error", None):
@@ -566,6 +577,15 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
+    @router.put("/sessions/{session_id}/work")
+    def set_session_work(session_id: str, body: SessionWorkRequest, request: Request) -> dict[str, Any]:
+        """Let this conversation go on as another work, from its next turn on."""
+        _require_auth(request, auth)
+        try:
+            return manager.set_work(session_id, body.work)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
     @router.post("/sessions/{session_id}/effort")
     def set_session_effort(session_id: str, body: EffortRequest, request: Request) -> dict[str, Any]:
         _require_auth(request, auth)
@@ -734,6 +754,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
 
     add_branch_routes(router, manager, require)
     add_voice_routes(router, manager, Depends(require))
+    add_check_routes(router, Depends(require), manager)
 
     hooks_option = getattr(getattr(manager, "base_args", None), "hooks_config", None)
     add_settings_routes(

@@ -229,8 +229,8 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     ),
     SettingSpec(
         "tools.web_search", "choice", "auto", env=("WRIGHT_SEARCH_PROVIDER",),
-        choices=("auto", "tavily", "brave", "off"),
-        description="Search provider for web_search; auto uses the first one with a key, off removes the tool.",
+        choices=("auto", "openai", "tavily", "brave", "off"),
+        description="Search provider for web_search; auto uses the first one with a key, else OpenAI's through the ChatGPT sign-in. off removes the tool.",
     ),
     SettingSpec(
         "tools.check_edits", "bool", True, env=("WRIGHT_CHECK_EDITS",),
@@ -342,7 +342,8 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
                 description="Auto mode: seconds the reviewer may take before the action is put to you, or refused when nobody can answer."),
     SettingSpec("tools.disabled", "list", (), env=("WRIGHT_DISABLED_TOOLS",), description="Disabled built-in tools."),
     SettingSpec("tools.blocks", "list", ("all",), env=("WRIGHT_BLOCKS",), project_safe=True,
-                description="The blocks an agent is put together from: all, coding, minimal or block ids such as plan, memory and web. "
+                description="The blocks an agent is put together from: all, coding, minimal, bare or block ids such as plan, memory and web. "
+                            "Reading, editing and commands come along unless the list has bare. "
                             "What is left out costs no context. A block with a switch of its own, such as memory.enabled, needs both."),
     SettingSpec("tools.block_sets", "list", (), env=("WRIGHT_BLOCK_SETS",),
                 description="Your own named sets of blocks, each as name: block block."),

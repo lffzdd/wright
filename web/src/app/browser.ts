@@ -50,3 +50,9 @@ export function downloadText(fileName: string, text: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
+
+/** Runs `close` when `open`; says whether it did, for the Escape chain. */
+export const closeIf = (open: boolean, close: () => void) => {
+  if (open) close();
+  return open;
+};

@@ -26,6 +26,8 @@ _EXTRA_COLUMNS: tuple[tuple[str, str], ...] = (
     ("cache_read_tokens", "INTEGER NOT NULL DEFAULT 0"),
     ("cache_write_tokens", "INTEGER NOT NULL DEFAULT 0"),
     ("reasoning_tokens", "INTEGER NOT NULL DEFAULT 0"),
+    # The work the request was made for; none for what no conversation asked for, such as a draft of a work.
+    ("work", "TEXT"),
 )
 
 
@@ -68,6 +70,7 @@ class UsageLedger:
     def begin(
         self, limit_usd: int, bound: float | None, *, session_id: str | None = None,
         model: str | None = None, provider: str | None = None, billing: str | None = None,
+        work: str | None = None,
     ) -> str:
         now = self._now()
         day = now.date().isoformat()
@@ -89,10 +92,10 @@ class UsageLedger:
             db.execute(
                 """INSERT INTO requests (
                     id, day, reserved, cost, tokens, state,
-                    input_tokens, output_tokens, session_id, created_at, settled_at, model, provider, billing
-                ) VALUES (?, ?, ?, NULL, 0, 'pending', 0, 0, ?, ?, NULL, ?, ?, ?)""",
+                    input_tokens, output_tokens, session_id, created_at, settled_at, model, provider, billing, work
+                ) VALUES (?, ?, ?, NULL, 0, 'pending', 0, 0, ?, ?, NULL, ?, ?, ?, ?)""",
                 (identity, day, reserved, session_id or None, now.timestamp(),
-                 model or None, provider or None, billing or None),
+                 model or None, provider or None, billing or None, work or None),
             )
         return identity
 
@@ -130,6 +133,15 @@ class UsageLedger:
                 ),
             )
 
+    def month_by_work(self) -> dict[str, int]:
+        """This month's tokens per work, as ``month`` counts them."""
+        with closing(self._open()) as db:
+            return dict(db.execute(
+                """SELECT work, SUM(tokens) FROM requests
+                    WHERE day LIKE ? AND work IS NOT NULL AND state != 'pending' GROUP BY work""",
+                (self._now().date().isoformat()[:7] + "%",),
+            ))
+
     def month(self) -> dict:
         today = self._now().date()
         month = today.isoformat()[:7]
@@ -161,6 +173,13 @@ class UsageLedger:
                           SUM(reasoning_tokens), SUM(COALESCE(cost, 0)), SUM(state = 'unknown')
                     FROM requests WHERE day LIKE ? AND state != 'pending'
                     GROUP BY 1, 2, 3 ORDER BY SUM(input_tokens) + SUM(output_tokens) DESC""",
+                (month + "%",),
+            ).fetchall()
+            work_rows = db.execute(
+                """SELECT COALESCE(work, ''), COUNT(*), SUM(tokens), SUM(input_tokens), SUM(cache_read_tokens),
+                          SUM(output_tokens)
+                    FROM requests WHERE day LIKE ? AND state != 'pending'
+                    GROUP BY 1 ORDER BY SUM(tokens) DESC""",
                 (month + "%",),
             ).fetchall()
             cache_totals = db.execute(
@@ -232,6 +251,14 @@ class UsageLedger:
             "month": month,
             "days": days,
             "models": models,
+            # Requests of older versions, and those no work made, share an empty one.
+            "works": [
+                {
+                    "work": work, "requests": count, "tokens": tokens or 0, "input_tokens": input_tokens or 0,
+                    "cache_read_tokens": cache_read or 0, "output_tokens": output_tokens or 0,
+                }
+                for work, count, tokens, input_tokens, cache_read, output_tokens in work_rows
+            ],
             "recent_days": recent_days,
             "totals": {
                 "cost_usd": total_cost_usd,

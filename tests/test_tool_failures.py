@@ -22,7 +22,7 @@ from wright.infrastructure.runtime.network import AuthorizedNetwork
 from wright.infrastructure.tools.file import (
     edit_file,
     edit_file_tool,
-    list_directory,
+    glob_files,
     read_file,
     write_file,
 )
@@ -56,7 +56,7 @@ def test_a_path_that_cannot_be_used_says_why(runtime, tmp_path):
     outside = _safe_path(".", runtime).parent
     assert shown(_not_a("file", outside, FileMetadata("missing"), runtime)) == f"{outside} 不存在。"
     assert shown(read_file(".", runtime=runtime)) == f"{tmp_path.resolve()} 是文件夹，不是文件。"
-    assert shown(list_directory("a.txt", runtime=runtime)).endswith("a.txt 是文件，不是文件夹。")
+    assert shown(glob_files(directory="a.txt", runtime=runtime)).endswith("a.txt 是文件，不是文件夹。")
 
 
 def test_an_edit_that_does_not_fit_says_why(runtime):

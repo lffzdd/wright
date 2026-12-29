@@ -139,3 +139,21 @@ def test_month_breaks_usage_down_by_model_and_billing_with_cache_hits(tmp_path):
     assert rows[("deepseek-v4-flash", "key")]["cost_usd"] == pytest.approx(0.02)
     assert rows[("", "")]["unknown"] == 1
     assert month["models"][0]["model"] == "gpt-6-luna"
+
+
+def test_the_month_is_split_by_the_work_that_asked(tmp_path):
+    path = tmp_path / "usage.sqlite3"
+    now = [datetime(2026, 10, 30, tzinfo=timezone.utc)]
+    ledger = UsageLedger(path, clock=lambda: now[0])
+    ledger.settle(ledger.begin(0, None, work="review"), 0, 999)
+    now[0] = datetime(2026, 11, 2, tzinfo=timezone.utc)
+    for work, tokens in (("review", 30), ("wright", 5), ("review", 20), (None, 7)):
+        ledger.settle(ledger.begin(0, None, work=work), 0, tokens, input_tokens=tokens)
+    ledger.begin(0, None, work="review")  # still on its way
+
+    month = ledger.month()
+    assert [(row["work"], row["requests"], row["tokens"]) for row in month["works"]] == [
+        ("review", 2, 50), ("", 1, 7), ("wright", 1, 5),
+    ]
+    assert sum(row["tokens"] for row in month["works"]) == month["totals"]["tokens"]
+    assert ledger.month_by_work() == {"review": 50, "wright": 5}

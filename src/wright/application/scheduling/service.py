@@ -6,8 +6,6 @@ after a change and returns that transition's snapshot.
 
 from __future__ import annotations
 
-import time
-from collections.abc import Callable
 from typing import Any
 
 from ...domain.gateway.scheduling import (
@@ -21,7 +19,6 @@ from ...domain.gateway.scheduling import (
 from ...domain.model.scheduling import TriggerSpec
 from ..execution.identity import (
     ExecutionIdentity,
-    ExecutionWaitCancelled,
 )
 from .scheduler import JobScheduler
 
@@ -49,6 +46,7 @@ class SchedulingService:
         max_retries: int = 0,
         retry_delay_seconds: float = 30,
         run_config: dict[str, Any] | None = None,
+        action: str = "new",
     ):
         record = self._catalog.create_job(
             name=name,
@@ -58,6 +56,7 @@ class SchedulingService:
             max_retries=max_retries,
             retry_delay_seconds=retry_delay_seconds,
             run_config=run_config,
+            action=action,
         )
         self._wake(True)
         return record
@@ -105,7 +104,10 @@ class SchedulingService:
         recovery_policy: str | None = None,
         max_retries: int | None = None,
         retry_delay_seconds: float | None = None,
+        work: str | None = None,
+        action: str | None = None,
     ) -> JobChange:
+        """``work``: the id of the work its runs are done as; empty for Wright as the settings make it."""
         self._identity.require(job_id, "schedule")
         result = self._catalog.update_job(
             job_id,
@@ -115,6 +117,8 @@ class SchedulingService:
             recovery_policy=recovery_policy,
             max_retries=max_retries,
             retry_delay_seconds=retry_delay_seconds,
+            work=work,
+            action=action,
         )
         self._wake(result.changed)
         return result
@@ -160,29 +164,6 @@ class SchedulingService:
     def get_run(self, run_id: str) -> JobRun:
         self._identity.require(run_id, "run")
         return self._runs.get_run(run_id)
-
-    def wait_run(
-        self,
-        run_id: str,
-        *,
-        timeout: float,
-        cancellation_check: Callable[[], bool] | None = None,
-        message_waiting: Callable[[], bool] | None = None,
-    ) -> JobRun:
-        if timeout < 0:
-            raise ValueError("timeout must be >= 0")
-        self._identity.require(run_id, "run")
-        deadline = time.monotonic() + timeout
-        while True:
-            run = self._runs.get_run(run_id)
-            if run.terminal:
-                return run
-            if cancellation_check is not None and cancellation_check():
-                raise ExecutionWaitCancelled(run_id)
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or (message_waiting is not None and message_waiting()):
-                return run
-            time.sleep(min(0.05, remaining))
 
     def cancel_run(self, run_id: str, reason: str) -> tuple[RunCancelResult, str]:
         self._identity.require(run_id, "run")

@@ -16,6 +16,7 @@ from ....domain.model.tool import AccessTarget, ToolAccess, ToolResult
 from ....domain.model.tool_runtime import ToolRuntime
 from ...runtime import AuthorizedExecution, ExecutionPath
 from .history import seen_content
+from .shown import shown_by_command
 
 MAX_READ_CHARS = 1_000_000
 MAX_PAGES = 50
@@ -58,12 +59,23 @@ def _not_a(
     params = {"path": _shown_path(path, runtime)}
     if now.kind == "missing":
         return ToolResult.fail(
-            f"Not a {wanted}: {path.value} does not exist.", data=data, code="error.path_missing", params=params,
+            f"Not a {wanted}: {path.value} does not exist.{_did_you_mean(path, runtime)}", data=data,
+            code="error.path_missing", params=params,
         )
     kind, code = {
         "directory": ("directory", "error.path_is_folder"), "file": ("file", "error.path_is_file"),
     }.get(now.kind, ("special file", "error.path_is_special"))
     return ToolResult.fail(f"Not a {wanted}: {path.value} is a {kind}.", data=data, code=code, params=params)
+
+
+def _did_you_mean(path: ExecutionPath, runtime: ToolRuntime) -> str:
+    try:
+        folder, meant = _backend(runtime).suggest_paths(path)
+    except Exception as exc:  # it only helps along
+        logging.getLogger(__name__).debug("nothing suggested for a missing path: %s", exc)
+        return ""
+    said = f" The nearest folder that exists is {folder}." if folder else ""
+    return said + (f" Did you mean {' or '.join(meant)}?" if meant else "")
 
 
 def _shown_path(path: ExecutionPath, runtime: ToolRuntime) -> str:
@@ -240,7 +252,29 @@ def _remembered_file_view(runtime: ToolRuntime, path: ExecutionPath) -> FileView
         view = _file_views(runtime).get(path.value)
         if view is None and (view := _view_from_history(runtime, path)) is not None:
             _remember_file_view(runtime, path, view)
+        if (view is None or not view.is_complete) and (shown := _view_from_command(runtime, path)) is not None:
+            view = shown
+            _remember_file_view(runtime, path, view)
         return view
+
+
+def _view_from_command(runtime: ToolRuntime, path: ExecutionPath) -> FileView | None:
+    """The file as a command showed it, when all that is in it now is in what the command printed."""
+    shown = shown_by_command(path.value, runtime)
+    if shown is None:
+        return None
+    output, call = shown
+    now = _backend(runtime).metadata(path)
+    # No character takes more than four bytes.
+    if now.kind != "file" or now.size > 4 * len(output):
+        return None
+    content, _ = _read_text(path, runtime, replace=True)
+    if not content.strip() or content not in output:
+        return None
+    return FileView(
+        mtime_ns=now.modified_ns, size=now.size, content=content, origin="write", calls=(call,),
+        digest=hashlib.sha256(content.encode("utf-8")).hexdigest(),
+    )
 
 
 def _view_from_history(runtime: ToolRuntime, path: ExecutionPath) -> FileView | None:

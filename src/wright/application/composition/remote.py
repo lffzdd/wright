@@ -24,6 +24,7 @@ logger = get_logger(__name__)
 
 _POLL_SECONDS = 1.0
 _LOOK_SECONDS = 3.0
+_RETRY_SECONDS = 600
 _LOCAL = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -122,6 +123,8 @@ class RemoteHost:
         self._console = Console(url, cookie)
         self._version = version
         self._look = look
+        # What the push service did not take: the phone, the message and until when it is still worth sending.
+        self._unsent: list[tuple[str, dict[str, Any], float]] = []
         self._store = RemoteStore()
         self._bridge: RemoteBridge | None = None
         self._serving: tuple[str, str] | None = None
@@ -191,19 +194,28 @@ class RemoteHost:
         messages = list(self._look())
         looking = self._bridge.looking()
         waiting = [device for device in listening if device.key not in looking]
-        if not messages or not waiting:
+        unsent, self._unsent = self._unsent, []
+        now = time.monotonic()
+        sending = [(device, message, until) for key, message, until in unsent for device in waiting if device.key == key and now < until]
+        sending += [(device, message, now + _RETRY_SECONDS) for device in waiting for message in messages]
+        if not sending:
             return
         key = self._store.identity().push_key
         with httpx.Client(timeout=15) as client:
-            for device in waiting:
-                for message in messages:
-                    try:
-                        push.send(device.push or {}, message, key, client=client)
-                    except push.PushGone:
-                        self._store.set_push(device.key, None)
-                        break
-                    except (httpx.HTTPError, ValueError) as exc:
-                        logger.warning("a phone could not be notified: %s", type(exc).__name__)
+            gone = set()
+            for device, message, until in sending:
+                if device.key in gone:
+                    continue
+                try:
+                    push.send(device.push or {}, message, key, client=client)
+                except push.PushGone:
+                    self._store.set_push(device.key, None)
+                    gone.add(device.key)
+                except httpx.HTTPError as exc:
+                    self._unsent.append((device.key, message, until))
+                    logger.warning("a phone could not be notified, trying again: %s", type(exc).__name__)
+                except ValueError as exc:
+                    logger.warning("a phone could not be notified: %s", type(exc).__name__)
 
 
 __all__ = ["RemoteAccess", "RemoteError", "RemoteHost", "relay_address"]

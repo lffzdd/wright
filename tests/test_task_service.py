@@ -9,7 +9,6 @@ from wright.application.agent.assembly import prepare_model_tools
 from wright.application.execution.agent_operations import agent_completion_notice
 from wright.application.tool_execution.agent_tools import (
     cancel_agent_tool,
-    get_agent_tool,
     wait_agent_tool,
 )
 from wright.application.tool_execution.command_control import (
@@ -73,13 +72,12 @@ def test_agent_tools_query_and_wait(tmp_path):
     record = _agent_task(session, status="completed")
     runtime = tool_runtime_for_session(session, workspace_dir=tmp_path)
 
-    queried = get_agent_tool.call({"agent_task_id": record.id}, runtime)
     waited = wait_agent_tool.call({"agent_task_id": record.id, "timeout": 0}, runtime)
 
-    assert queried.ok and queried.data["agent_task_id"] == record.id
-    assert queried.data["status"] == "completed"
-    assert "id" not in queried.data
-    assert waited.ok and waited.data["wait_completed"] is True
+    assert waited.ok and waited.data["agent_task_id"] == record.id
+    assert waited.data["status"] == "completed"
+    assert "id" not in waited.data
+    assert waited.data["wait_completed"] is True
     assert waited.data["usage"]["total_tokens"] == 0
 
 
@@ -184,18 +182,17 @@ def test_execution_controls_are_root_only_and_history_does_not_restore_retired_n
         for tool in build_agent_tools(UnusedLLM(), [], depth=1, max_depth=1)
     }
 
-    agent_controls = {"get_agent", "wait_agent", "cancel_agent"}
+    agent_controls = {"wait_agent", "cancel_agent"}
     command_controls = {
-        "shell_output", "shell_kill", "list_commands",
+        "shell_output", "shell_kill",
     }
     autonomy = {
-        "create_schedule", "get_schedule", "list_schedules", "pause_schedule",
-        "resume_schedule", "cancel_schedule", "list_schedule_runs",
-        "get_schedule_run", "wait_schedule_run", "cancel_schedule_run",
+        "create_schedule", "update_schedule", "list_schedules", "cancel_schedule",
     }
     retired = {
         "get_task", "wait_task", "cancel_task", "list_tasks",
-        "schedule_task", "list_task_runs",
+        "schedule_task", "list_task_runs", "get_agent", "get_agent_tree", "list_commands", "pause_schedule",
+        "cancel_schedule_run",
     }
     assert agent_controls <= root_names
     assert command_controls <= root_names

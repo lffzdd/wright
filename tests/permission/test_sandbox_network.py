@@ -5,6 +5,7 @@ from pathlib import PurePosixPath
 import pytest
 from scripts.generate_permission_fixtures import FixturePaths
 
+from tests.http_tool import http_request_tool
 from wright.application.permission.resources import GrantError, resource_change
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.model.tool import ToolAccess, ToolCall
@@ -18,7 +19,6 @@ from wright.domain.policy.permission.settings import (
 from wright.domain.policy.permission.types import InvocationIdentity, PermissionResponse
 from wright.infrastructure.runtime.local import LocalExecutionBackend
 from wright.infrastructure.tools.command import execute_command_tool
-from wright.infrastructure.tools.web_tools import http_request_tool
 
 
 def _network_access(command="uv sync"):

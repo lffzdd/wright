@@ -41,11 +41,38 @@ queued → dispatched → running → completed
 
 定义和运行必须分开：周期定义可以产生很多次运行；暂停定义不应篡改已经完成的历史。
 
+## 到点后做什么
+
+`JobDefinition.action` 决定到期的运行由谁处理。提醒、会话内循环和定时任务共用这一套定义、触发器和运行记录，没有第二个存储。
+
+| action | 到期时 | 谁领取 |
+|---|---|---|
+| `notify` | 只显示文字，不调用模型，不写进任何会话 | 用户自己：处理之前一直算到期 |
+| `here` | 在创建它的会话里接着做一轮 | 打开着这个会话的进程 |
+| `new` | 新建独立会话运行，见下文 | 持有目录锁的宿主 |
+
+- `action` 是 `create_schedule` 的必填参数，没有默认值，由模型按用户的话选择。说明里的规则：只需要知道选 `notify`；要接着前面的话选 `here`；能独立完成或拿不准选 `new`，因为 `here` 每次都带着整段对话。
+- **提醒**：宿主生成到期的运行，状态停在 `queued`，直到用户处理。
+  - 网页和桌面端：`GET /reminders` 读出所有已登记项目里到期未处理的（`application/workspace/reminder_api.py`），和打开着哪个项目、哪个会话无关。「知道了」把运行记为 `completed`；「晚点再说」只推后 `scheduled_for`，原定时间留在 `trigger_payload.scheduled_for`，所以能写明本来是几点的。回答带着 `told_at`：旧页面上的回答不会取消推迟后的那次。
+  - 手机推送和桌面端系统通知：`announce_reminders(channel)` 把已告知的渠道记在 `trigger_payload.told`，每个渠道一次，重启后也不重复。只在终端显示过的，2 分钟内仍会发给手机，因为人可能不在电脑前。
+  - 终端：订阅通知的会话每 5 秒最多检查一次（`SCHEDULE_NOTICES_DUE`），原子地领取自己项目的提醒并发布 `system.notice`（kind 为 `reminder_due`），领取即算处理。发布失败会放回。网页不算终端的观看者，不参与领取。
+  - 重复的提醒没处理就到了下一次：更新同一条运行的时间并重新告知，不另加一条；用户推迟到更晚的，保留用户选的时间。
+  - ACP 不启动宿主，编辑器里没有提醒。
+- **在原会话接着做**：`SessionLoops`（`application/session_runtime/loops.py`）只读自己会话的定义。会话空闲时才生成运行并排入 `LOOP_DUE`，所以忙的时候不会堆积。间隔从上一轮结束时算起。会话没打开就没有人生成，再次打开时补一次。进程中断时正在进行的那次记为 `unknown`，不重跑。
+- `/loop` 建立的就是 `here` + `interval` 的定义。一个会话最多 20 个，间隔至少 5 秒。
+- 重复的 `here` 定义（`interval`、`cron`）从创建起 30 天到期（`ends_at`）：到期后的那次照常运行，事件里带 `last`，由 Agent 告诉用户，然后定义变为 `completed`。做法与 Claude Code 的会话内任务相同，避免忘掉的任务一直用模型。
+- 删除会话，或关闭一个不保存的会话时，它的 `here` 定义随之取消；`notify` 和 `new` 不受影响。
+- `here` 不算宿主的工作：不占运行名额，也不会让后台宿主为它留下。
+- 权限：建立 `notify` 和 `here`、暂停、取消声明 `execution_control`，不需要确认：提醒什么也不做，会话里的每一步仍各自判断权限。建立 `new` 和其余修改声明 `persistent_write`，因为它在没人看着时自己运行。
+- 旧版本的定义没有 `action`，迁移时记为 `new`，行为不变。
+
+**旧承诺的搬迁**：早期版本把提醒存在记忆库的 `commitments` 表里。装配会话和打开定时任务页面时，`move_old_reminders` 把开放的条目搬走：有时间且还没提醒过的变成 `notify` 定义，ID 由原 ID 得出，重复执行不会多出一条；没有时间或已提醒过的变成普通事实。每条先写进记忆目录的 `reminders-before-schedules.json`（0600），新记录存好后才关闭旧条目，失败的留在原处，下次再搬。
+
 ## Scheduler 与单写者边界
 
 Scheduler 线程检查触发条件、写 durable run、原子 claim、投递已领取的 `run_id`。它从不调用 `Agent.run`，也不修改 root transcript。
 
-订阅[承诺提醒](memory.md#承诺)的来源会话还复用 Scheduler 的轮询。每 5 秒最多排入一次 `SCHEDULE_NOTICES_DUE`，等待中的通知检查合并。宿主事件线程执行检查并向在线界面发布通知，调度线程不等待界面。会话关闭时解除订阅，即使 Web 继续保留宿主也不会继续占用该会话。提醒不创建 job 或 run，不使用运行名额，不把个人内容复制到任务库。Headless 宿主没有界面，不消费提醒。
+只提醒和在原会话里接着做的定义不经过它领取，见[到点后做什么](#到点后做什么)。
 
 `ApplicationHost` 是一个执行目录的应用级 owner：拥有 `JobScheduler`、后台 worker、SQLite 连接、
 独立 MCP 连接和控制面。CLI、TUI、Web runtime 在装配时创建或复用它，不借用来源聊天的
@@ -94,7 +121,7 @@ Web 控制台可能一个会话都没开。启动时，以及创建或恢复定�
 
 ## 触发器
 
-- `once`：epoch `run_at` 或相对 `delay_seconds`；
+- `once`：`run_at`、相对的 `delay_seconds`，或 cron 表达式（只取下一次匹配）。最后一种和 Claude Code 的一次性任务相同：「周四下午两点」写成 `0 14 * * 4`，日期由程序算，因为模型换算星期几经常出错；
 - `cron`：五段 cron 表达式，按宿主所在电脑的本地时间计算；春季被跳过的时刻顺延，秋季重复的一小时只触发一次
   （小时段为 `*` 时两次都触发）；错过的只补一次，合并规则同 `interval`；
 - `interval`：固定秒数；上次运行仍活跃时合并 tick，不无限堆积；
@@ -115,7 +142,7 @@ Web 控制台可能一个会话都没开。启动时，以及创建或恢复定�
   无论策略如何都标为 `unknown`。
   不再沿原 transcript 恢复，运行途中也不写 checkpoint。
 - 运行结束时，它的对话以 run id 为会话 id 存到项目状态目录的 `run-sessions/`（每个项目留最近 200 个），
-  不进会话列表。用户在历史里点“打开对话”时才移进 `sessions/`，成为可以继续的普通会话：
+  不进会话列表。在历史里点“打开对话”只是读它；用户接着聊、改名或开旁问时才移进 `sessions/`，成为普通会话：
   用任务名作标题，不带来源会话的授权，只带这次运行自己派出的子 Agent（`Session.as_conversation`）。
   保存失败只记日志，不改变 Run 的结果；被打断的运行没有对话可打开。
 - 只有显式设置 `recovery_policy=retry`、且尚无工具执行过的失败运行才会按预算和 delay 重试。
@@ -123,10 +150,10 @@ Web 控制台可能一个会话都没开。启动时，以及创建或恢复定�
   禁止外层调度器将其降级为普通失败再次执行。即使工具已有确认结果，也不能在缺少幂等契约时
   因后续模型失败而重跑整个任务。领取队列时同样检查工具日志，旧版本遗留的
   不安全 queued/waiting_retry 记录会被终结，不会继续执行。
-- `cancel_schedule_run(run_id)` 对 queued/dispatched/waiting_retry 立即终止，对 running
+- `cancel_schedule(run_id)` 对 queued/dispatched/waiting_retry 立即终止，对 running
   设置取消信号，Agent 和工具在正常协作取消边界观察它。它不改变规则的未来触发。
-  `cancel_schedule` 才会停止未来触发并请求取消该规则的活动运行。`pause_schedule`
-  只暂停未来触发。
+  `cancel_schedule(schedule_id)` 才会停止未来触发并请求取消该规则的活动运行。
+  `update_schedule(paused=true)` 只暂停未来触发。
 
 默认 `manual` 是故意的：任意 Agent prompt 可能写文件、调用网络或触发外部副作用，不能
 仅凭“进程断了”就假定可安全重放。
@@ -172,18 +199,13 @@ provider 原始 call ID，不重写
 调度规则使用 `schedule_id`：
 
 - `create_schedule`
-- `get_schedule` / `list_schedules`
-- `pause_schedule`：暂停未来触发，不取消已经产生的运行
-- `resume_schedule`
-- `cancel_schedule`：停止未来触发，并请求取消该规则的活动运行
+- `update_schedule`：只改给出的字段；`paused` 暂停或恢复未来触发，不影响已经产生的运行
+- `list_schedules`：列出规则；带 `schedule_id` 时返回这条规则和它最近的运行，带 `run_id` 时返回那次运行的完整结果
+- `cancel_schedule`：带 `schedule_id` 时停止未来触发，并请求取消该规则的活动运行；带 `run_id` 时只取消那一次运行
 
-一次具体运行使用 `run_id`。这里的 `run_id` 只指标久化调度运行：
+`run_id` 只指持久化的调度运行，一次调用不能同时给 `schedule_id` 和 `run_id` 来取消。
 
-- `list_schedule_runs`
-- `get_schedule_run` / `wait_schedule_run` / `cancel_schedule_run`
-
-运行结果保留 `queued`、`dispatched`、`waiting_retry` 等原生状态。`cancel_schedule_run`
-只取消这一次运行。`unknown` 表示无法确认，不是成功完成。
+运行结果保留 `queued`、`dispatched`、`waiting_retry` 等原生状态。`unknown` 表示无法确认，不是成功完成。
 
 创建或修改持久化调度会进入 permission `ask`，风险标识为
 `persistent_automation`；bypass 模式同样询问，因为调度会在会话结束后继续运行。无人值守环境不会因此绕过既有工具权限：没有持久化 allow 规则

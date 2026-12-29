@@ -81,7 +81,7 @@ def _choose_session(page, title: str) -> None:
 def test_a_reload_keeps_messages_added_mid_turn_and_how_long_steps_took(stack, console, other):
     console.new_task()
     stack.script([
-        {"reasoning": "Look around.", "content": "Working on it", "hold": "added-1", "tool_calls": [tool_call("q1", "ls", {})]},
+        {"reasoning": "Look around.", "content": "Working on it", "hold": "added-1", "tool_calls": [tool_call("q1", "read", {"file": "hello.txt"})]},
         {"content": "Taking both in", "hold": "added-2"},
     ])
     console.send("start the work", wait_ms=0)
@@ -96,7 +96,7 @@ def test_a_reload_keeps_messages_added_mid_turn_and_how_long_steps_took(stack, c
     _wait_text(console.page, "Taking both in")
     _open(stack, other, "Taking both in")
     _assert_same(console.page, other)
-    assert "TIME" in _view(other)[_view(other).index("List"):][:3]
+    assert "TIME" in _view(other)[_view(other).index("Read"):][:4]
 
     stack.release("added-2")
     _wait_text(console.page, "Done")
@@ -179,7 +179,7 @@ def test_a_reload_keeps_the_image_of_a_finished_message(stack, console):
 def test_a_dropped_stream_catches_up_with_a_turn_that_ended_meanwhile(stack, console, other):
     console.new_task()
     stack.script([
-        {"content": "Before the drop.", "tool_calls": [tool_call("d1", "ls", {})]},
+        {"content": "Before the drop.", "tool_calls": [tool_call("d1", "glob", {})]},
         {"content": "After the drop.", "hold": "drop"},
     ])
     console.send("drop the stream", wait_ms=0)
@@ -202,7 +202,7 @@ def test_a_dropped_stream_catches_up_with_a_turn_that_ended_meanwhile(stack, con
 def test_switching_away_from_a_running_session_and_back_loses_nothing(stack, console, other):
     console.new_task()
     stack.script([
-        {"when": "keep running", "content": "First part.", "tool_calls": [tool_call("w1", "ls", {})]},
+        {"when": "keep running", "content": "First part.", "tool_calls": [tool_call("w1", "glob", {})]},
         {"when": "keep running", "content": "Second part.", "hold": "switch"},
         {"when": "wait in line", "content": "Its turn came."},
     ])
@@ -238,7 +238,7 @@ def test_another_console_on_this_machine_does_not_sign_this_one_out(stack, conso
     second = WebServer(tmp_path, tmp_path / "ws")
     try:
         other.goto(second.start())
-        _wait_text(other, "What do you want to build today?")
+        _wait_text(other, "The all-rounder")
         console.page.reload()
         _wait_text(console.page, "Still here.")
     finally:
@@ -248,7 +248,7 @@ def test_another_console_on_this_machine_does_not_sign_this_one_out(stack, conso
 def test_a_restarted_server_explains_itself_and_the_open_page_recovers(stack, console, other):
     console.new_task()
     stack.script([
-        {"content": "Before the restart.", "tool_calls": [tool_call("r1", "ls", {})]},
+        {"content": "Before the restart.", "tool_calls": [tool_call("r1", "glob", {})]},
         {"content": "Cut off here", "hold": "restart"},
     ])
     console.send("survive a restart", wait_ms=0)

@@ -545,7 +545,7 @@ def test_responses_stream_maps_text_usage_and_tool_continuation_state():
     assert events[-1].tool_calls == [{
         "id": "call_1", "type": "function", "function": {"name": "echo", "arguments": '{"value":"x"}'},
     }]
-    continuation = llm._responses_input([
+    continuation = llm.responses_adapter.encode_input([
         assistant_message(events[-1]),
         {"role": "tool", "tool_call_id": "call_1", "content": "{\"ok\":true}"},
     ])

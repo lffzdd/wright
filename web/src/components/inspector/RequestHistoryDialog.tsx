@@ -105,7 +105,7 @@ export function RequestHistoryDialog({ sessionId, turn = 0, requestIds, onClose 
     </button>
     {model && !reply?.response ? <span className="ctx-request-source">{model}</span> : null}
   </span> : null;
-  return <ContextRequestDialog load={load} label={label} onClose={onClose} title={tr("web.requests.title")} extra={extra}
+  return <ContextRequestDialog load={load} sessionId={sessionId} label={label} onClose={onClose} title={tr("web.requests.title")} extra={extra}
     failedText={tr("web.requests.none")}
     sourceText={tr(reply?.calibrated_used != null ? "web.requests.counted" : "web.context.request_estimated")}
     after={reply?.response ? <Reply response={reply.response} model={model} /> : null} />;

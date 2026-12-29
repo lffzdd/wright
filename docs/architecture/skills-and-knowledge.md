@@ -8,14 +8,14 @@ Agent 有两样按需能力：磁盘上的领域流程（Skill），以及可选
 | 问题 | 所有者 |
 |---|---|
 | 工具是否已注册、是否允许执行 | 组合根注册的工具 + `PermissionResolver` |
-| 工具 schema 当前是否向模型暴露 | 当轮 `encode_tools` 快照；延迟工具只有占位，完整 schema 在 `tool_search` 结果里 |
+| 工具 schema 当前是否向模型暴露 | 当轮 `encode_tools` 快照；延迟工具只有名字或占位，完整 schema 在 `tool_search` 结果里 |
 | MCP 是否已连接、工具是否已发现 | `McpManager.start()`（启动时并行连接，单个 server 超时只记失败） |
 | 技能正文是否留在历史里 | transcript 里的 `load_skill` 结果 |
 | 技能正文是否在当前模型请求里 | `ContextBuilder` 投影；`retention=instruction` 不被折叠 |
 
 `defer_to_model` 只推迟 **schema 暴露**。它不推迟注册、权限或 MCP 连接。
 MCP 工具在 `McpManager.start()` 时已经连接并发现；随后用 `defer_to_model=True`
-让它们在 `tools` 参数里只有占位（名称和一句描述），模型经 `tool_search` 拿到完整
+让它们在请求里只有名字（OpenAI、Claude）或占位（名称和一句描述），模型经 `tool_search` 拿到完整
 schema 后按名称直接调用；超过占位上限的部分（MCP 工具优先）经 `call_tool` 调用
 （见 [native-tool-calling.md](native-tool-calling.md)）。
 
@@ -131,7 +131,8 @@ Checkpoint 不另存一份技能正文。没有 `retention` 的工具结果按�
 ## knowledge_search
 
 默认关闭（`knowledge.enabled`）。关闭时工具不进工具集，避免每个新会话都被一个
-用不上的检索工具占位。开启后不需要另装任何东西。
+用不上的检索工具占位。开启后不需要另装任何东西。作品可以自己装上这块积木，并只查
+选定的资料，见 [作品](works.md#查哪些资料)。
 
 **有哪些资料。** 分两份：本项目的，和所有项目共用的。每份由三类来源组成：
 
@@ -207,9 +208,11 @@ project_safe，克隆来的仓库做不了这个选择。
 
 ## 子 Agent 与 durable run
 
-- **knowledge_search 给子 Agent，不给 durable run。** 它是只读检索，没有跨会话
-  副作用，子任务常常需要查资料。无人值守运行暂不给：接上嵌入模型后它会
-  联网并消耗额度，没有人在场时不替用户花。
+- **knowledge_search 不延迟暴露。** 只给占位时，真实模型不去查它的说明，直接用
+  `grep` 翻文件；而且单为它一个就要带上 `tool_search` 和 `call_tool`，比完整说明还占地方。
+- **knowledge_search 给子 Agent，也给 durable run。** 它只读，没有跨会话副作用。只有
+  用户打开了知识库，或给作品装上了这块积木，运行里才有它；接上嵌入模型后每次搜索
+  只多一次很小的调用，不值得让到点开始的作品查不了资料。
 - **`load_skill` 不给子 Agent，也不给 durable run。** 子 Agent 的契约是自包含任务；
   父 Agent 应在 spawn 描述里写清流程。durable run 把步骤写进调度 prompt，避免
   用步数去发现和展开 skill。两者都没有技能目录。
@@ -217,8 +220,8 @@ project_safe，克隆来的仓库做不了这个选择。
 每个工具在 `Tool.roles` 上声明可以给哪些角色，由 `tools_for_role` 执行
 （见 [Multi-Agent 控制面](multiagent-control-plane.md#谁拿到哪些工具)）。
 默认只有 root：新工具不写声明就不会进子 Agent 或 durable run。共享的基础
-工具（文件、shell、计划、网络、MCP）声明 `ALL_ROLES`，`knowledge_search`
-声明 `INTERACTIVE_ROLES`；`load_skill` 不声明，所以只留在 root。
+工具（文件、shell、计划、网络、MCP）和 `knowledge_search`
+声明 `ALL_ROLES`；`load_skill` 不声明，所以只留在 root。
 
 ## 有意没做的事
 

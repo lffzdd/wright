@@ -48,6 +48,16 @@ class CapabilityAssembly:
     egress_guard: Any = None
 
 
+def _as_its_work(create_job: Callable[..., Any], session: Session | None) -> Callable[..., Any]:
+    """What a conversation schedules is done by the work it runs as."""
+    def create(**values: Any) -> Any:
+        work = str(((session.work if session is not None else None) or {}).get("id") or "")
+        if work:
+            values["run_config"] = {"work": work, **(values.get("run_config") or {})}
+        return create_job(**values)
+    return create
+
+
 def assemble_tool_capabilities(
     session: Session | None,
     services: RuntimeServices | None,
@@ -116,7 +126,7 @@ def assemble_tool_capabilities(
             store, store, identity, services.job_scheduler
         )
         scheduling = SchedulingOperations(
-            create_job=service.create_job,
+            create_job=_as_its_work(service.create_job, session),
             get_job=service.get_job,
             list_jobs=service.list_jobs,
             pause_job=service.pause_job,
@@ -126,7 +136,6 @@ def assemble_tool_capabilities(
             delete_job=service.delete_job,
             list_runs=service.list_runs,
             get_run=service.get_run,
-            wait_run=service.wait_run,
             cancel_run=service.cancel_run,
         )
     return CapabilityAssembly(
@@ -145,7 +154,6 @@ def assemble_tool_capabilities(
                 read_instructions or (services.read_instructions if services is not None else None),
                 runtime_resources,
             ),
-            loop_registry=services.loop_registry if services is not None else None,
             artifacts=(
                 ArtifactOperations(
                     register=services.artifact_store.register_bytes,
@@ -217,6 +225,7 @@ def _delegation(session, services, journal_factory, permission_service, read_ins
     def share_control_plane(child, call_id: str = "") -> None:
         child.control_plane = control
         child.execution_mode = session.execution_mode
+        child.project_instructions = session.project_instructions
         # The same list, so a server the user turns off is off for running children too.
         child.disabled_mcp_servers = session.disabled_mcp_servers
         child.changes_owner = session.changes_owner or (session.session_id, call_id)
@@ -250,7 +259,7 @@ def _delegation(session, services, journal_factory, permission_service, read_ins
         transcript=lambda task_id: control.transcript(task_id),
         reopen_task=lambda task_id, **options: control.reopen_task(task_id, **options),
         send_message=lambda task_id, text, **options: control.send_message(task_id, text, **options),
-        note_user_message=lambda task_id, text: control.note_user_message(task_id, text),
+        note_next_round=lambda task_id, text, by_user: control.note_next_round(task_id, text, by_user=by_user),
         take_messages=lambda task_id, last=False: control.take_messages(task_id, last=last),
         message_waiting=lambda task_id: control.message_waiting(task_id),
         stop_listening=lambda task_id: control.stop_listening(task_id),

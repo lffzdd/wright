@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from wright.application.execution.roles import tools_for_role
+from wright.application.tool_execution.schedule import schedule_tools
 from wright.domain.model.tool import ToolResult
-from wright.domain.model.tool_definition import ALL_ROLES, INTERACTIVE_ROLES, Tool
+from wright.domain.model.tool_definition import ALL_ROLES, Tool
 from wright.infrastructure.tools import ask_user_tool
 from wright.infrastructure.tools import tools as base_tools
-from wright.infrastructure.tools.loop_tools import manage_loop_tool
 
 
 def _tool(name: str, **kwargs) -> Tool:
@@ -35,7 +35,7 @@ def test_undeclared_tool_stays_with_root():
 def test_declared_roles_are_honored():
     tools = [
         _tool("everywhere", roles=ALL_ROLES),
-        _tool("interactive", roles=INTERACTIVE_ROLES),
+        _tool("interactive", roles=frozenset({"root", "child"})),
     ]
 
     assert _names(tools, "child") == {"everywhere", "interactive"}
@@ -50,7 +50,7 @@ def test_shared_base_tools_reach_child_and_durable():
 
 
 def test_root_only_builtins_do_not_reach_child_or_durable():
-    tools = [ask_user_tool, manage_loop_tool]
+    tools = [ask_user_tool, *schedule_tools]
 
     assert _names(tools, "child") == set()
     assert _names(tools, "durable") == set()

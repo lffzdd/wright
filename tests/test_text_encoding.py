@@ -79,3 +79,13 @@ def test_a_file_with_both_kinds_of_line_ends_is_taken_as_it_is(tmp_path, runtime
     read_file("a.txt", runtime=runtime)
     assert edit_file("a.txt", "two\nthree\n", "2\n3\n", runtime=runtime).ok
     assert path.read_bytes() == b"one\r\n2\n3\n"
+
+
+@pytest.mark.parametrize("old", ["2|two\n", "two\n3|three", "2|two"])
+def test_line_numbers_copied_from_read_are_named_as_the_cause(tmp_path, old):
+    path = tmp_path / "w.txt"
+    path.write_text("one\ntwo\nthree\n")
+    runtime = tool_runtime_for_session(Session.create("w", tmp_path), workspace_dir=tmp_path)
+    failed = edit_file("w.txt", old, "2|half", runtime=runtime)
+    assert not failed.ok and "leave them out" in failed.err
+    assert path.read_text() == "one\ntwo\nthree\n"

@@ -66,9 +66,9 @@ def request_view(built: dict[str, Any], session: Any, *, raw: bool) -> dict[str,
     """An assembled request in the layout of the full-request view."""
     from ..application.workspace.context_usage import calibrate
 
-    result = _whole(calibrate(built["report"], getattr(session, "context_history", ())))
+    result = _whole(calibrate(built["report"], getattr(session, "context_history", ())), built["sent"])
     if raw:
-        result["request"] = {"messages": built["messages"], "tools": built["tools"]}
+        result["request"] = built["sent"].body(built["messages"], built["tools"])
     return result
 
 
@@ -85,18 +85,19 @@ def recorded_view(stored: dict[str, Any] | None) -> dict[str, Any]:
         # The provider counted this very request, so its count is the total.
         report = calibrate(report, [{"estimated": report["used"], "actual": actual}])
     return {
-        **_whole(report),
-        "request": {"messages": stored["messages"], "tools": stored["tools"]},
+        **_whole(report, stored["sent"]),
+        "request": stored["sent"].body(stored["messages"], stored["tools"]),
         "meta": stored.get("meta"),
         "response": stored.get("response"),
     }
 
 
-def _whole(report: dict[str, Any]) -> dict[str, Any]:
+def _whole(report: dict[str, Any], sent: Any) -> dict[str, Any]:
     from ..application.workspace.context_usage import context_detail
 
     return {
         **context_detail(report),
+        "params": sent.params,
         "used": report.get("used"),
         "calibrated_used": report.get("calibrated_used"),
         "limit": report.get("limit"),
@@ -524,6 +525,13 @@ class SessionHandle:
             return self.service.set_blocks(chosen)
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
+
+    def set_work(self, work_id: str) -> dict[str, Any]:
+        try:
+            self.service.set_work(work_id)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc)) from exc
+        return self.summary()
 
     def set_mcp_server(self, name: str, enabled: bool) -> list[dict[str, Any]]:
         try:

@@ -11,7 +11,19 @@
 
 ![New schedule form with a one-hour interval and a read-only review prompt](assets/guides/schedules.en.png)
 
-An interval counts elapsed time. To run at 9:00 every morning, or on some weekdays only, choose **At a time of day**; it follows the clock of this computer. For anything else, ask Wright in a session, for example *“Every first of the month at 8:00, …”* or *“Whenever pyproject.toml changes, …”*. Test commands interactively before scheduling them. Unattended runs cannot answer approval prompts.
+## Reminders
+
+Say *“Remind me at 3 PM to push the code.”* Wright shows a notice at that time and does nothing else, so it costs no model call and is not written into any conversation. In the Web console and the desktop app it appears at the top right, whichever project or conversation is open, and stays until you answer it: **Got it**, **Later** (in 10 minutes, in an hour, tomorrow at 9:00) or **Open its conversation**. A [paired phone](phone.md) and the desktop app also get a notification, and so does the browser when notifications are on in the settings. A terminal shows the reminders of its own project once. If no Wright was running at that time, the reminder comes when you open one and says when it was due. A repeated one that you did not answer is told again at its next time, not twice.
+
+## Go on in the same conversation
+
+Say *“Look every 10 minutes whether that test is done.”* Wright then goes on in this conversation, with everything said in it, after a turn that is still going. While the conversation is closed nothing runs. What came due meanwhile is made up for once when you open it. `/loop 10m what to do` sets up the same thing by hand. What repeats ends after 30 days: it runs one last time and says so. Deleting the conversation ends it too, and the console names what would stop before you confirm.
+
+You never have to name the kind. Wright picks it from what you say and tells you what it set up. The **Schedules** page lists all three kinds. Under **Edit** you can change the time, the text and what happens.
+
+## When it runs
+
+An interval counts elapsed time. To run at 9:00 every morning, or on some weekdays only, choose **At a time of day**, or **Once** for a single date and time; it follows the clock of this computer. For anything else, ask Wright in a session, for example *“Every first of the month at 8:00, …”* or *“Whenever pyproject.toml changes, …”*. Test commands interactively before scheduling them. Unattended runs cannot answer approval prompts.
 
 ## Run without a browser
 

@@ -6,6 +6,8 @@ tool output, and is compacted once or twice. Then each fact is asked for.
 
     uv run python scripts/compaction_eval.py
     uv run python scripts/compaction_eval.py --runs 3 --rounds 2
+    uv run python scripts/compaction_eval.py --how pause   # old results left out after a long pause
+    uv run python scripts/compaction_eval.py --how nothing # all of it, to compare with
 
 The default is GPT-6 Luna through Wright's ChatGPT sign-in.
 """
@@ -22,7 +24,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from wright.application.agent.compaction import append_summary, summarize
-from wright.application.agent.context import since_last_summary
+from wright.application.agent.context import (
+    ContextBuilder,
+    ContextCompactor,
+    since_last_summary,
+)
+from wright.application.agent.long_pause import results_to_leave_out
 from wright.application.composition.runtime import load_settings, model_router
 from wright.domain.model.llm.events import ContentDone
 from wright.domain.model.session import Session, compact_summary_message
@@ -102,7 +109,9 @@ def conversation(folder: Path, seed: int, compact) -> Session:
 
 
 def ask(client, session: Session, question: str) -> str:
-    messages = [record.message for record in since_last_summary(session.message_records)]
+    view = ContextBuilder(ContextCompactor()).build(
+        session.message_records, tools=[], left_out=session.left_out_results)
+    messages = view.messages
     messages = [{"role": "system", "content": "You are a coding agent. Answer from the conversation, briefly."}, *messages]
     messages.append({"role": "user", "content": question})
     return next((event.content for event in client(messages) if isinstance(event, ContentDone)), "")
@@ -114,6 +123,8 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=2)
     parser.add_argument("--rounds", type=int, choices=(1, 2), default=2, help="how often the conversation is compacted")
     parser.add_argument("--summary-only", action="store_true", help="leave out what Wright carries over word for word")
+    parser.add_argument("--how", choices=("summary", "pause", "nothing"), default="summary",
+                        help="what became of the conversation before the questions")
     options = parser.parse_args()
     router = model_router(load_settings(None).llm)
 
@@ -123,6 +134,11 @@ def main() -> int:
         return made
 
     def compact(session: Session, position: int) -> None:
+        if options.how != "summary":
+            if options.how == "pause" and position == 2:
+                session.left_out_results, saved = results_to_leave_out(session, ContextCompactor())
+                print(f"{len(session.left_out_results)} results left out, about {saved} tokens")
+            return
         if position == 1 and options.rounds == 1:
             return
         records = since_last_summary(session.message_records)

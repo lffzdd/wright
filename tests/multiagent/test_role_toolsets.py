@@ -22,15 +22,16 @@ from wright.application.execution.services import RuntimeServices
 from wright.application.scheduling.scheduler import JobScheduler
 from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.model.session import Session
+from wright.domain.model.tool_names import SEARCH_TOOLS
 from wright.domain.policy import PermissionSettings
 from wright.infrastructure.persistence.autonomy_store import AutonomyStore
 from wright.infrastructure.storage.skill_registry import SkillRegistry
 from wright.infrastructure.tools import ask_user_tool, tools
 from wright.infrastructure.tools.knowledge import build_knowledge_tools
-from wright.infrastructure.tools.loop_tools import manage_loop_tool
 from wright.infrastructure.tools.skill_tools import build_skill_tools
 
-BASE = {"read", "ls", "glob", "grep", "edit", "write", "shell", "update_plan", "web_fetch", "http_request", "notebook_edit"}
+# Commands do the searching, but not on Windows.
+BASE = {*(SEARCH_TOOLS if sys.platform == "win32" else ()), "read", "edit", "write", "shell", "update_plan", "web_fetch", "notebook_edit"}
 
 
 class RecordingLLM:
@@ -54,7 +55,7 @@ class RecordingLLM:
 def every_tool(tmp_path):
     """The shared tools plus ones only the main agent may have."""
     return [
-        *tools, *build_knowledge_tools(object()), ask_user_tool, manage_loop_tool,
+        *tools, *build_knowledge_tools(object()), ask_user_tool,
         *build_skill_tools(SkillRegistry(tmp_path / "skills")),
     ]
 
@@ -100,9 +101,9 @@ def test_durable_run_and_its_child_tools(tmp_path, every_tool):
     store.close()
 
     durable, child = llm.requests[:2]
-    assert set(durable) == BASE | {"spawn_agent", "tool_search"}
-    # A durable run's child gets no more than the run itself, so no knowledge_search.
-    assert set(child) == BASE | {"tool_search"}
+    assert set(durable) == BASE | {"knowledge_search", "spawn_agent", "tool_search"}
+    # A durable run's child gets no more than the run itself.
+    assert set(child) == BASE | {"knowledge_search", "tool_search"}
     assert _shell_is_foreground_only(durable["shell"]) and _shell_is_foreground_only(child["shell"])
 
 
@@ -120,12 +121,11 @@ def test_root_tools(tmp_path, monkeypatch):
     finally:
         shutdown_runtime(runtime)
     # Memory owns its own tools and tests them.
-    assert {name for name in names if not name.startswith(("memory_", "commitment_"))} == BASE | {
-        "knowledge_search", "ask_user", "manage_loop", "report_findings", "generate_image", "git_push", "create_pull_request", "load_skill", "tool_search", "call_tool",
-        "spawn_agent", "wait_agent", "get_agent", "cancel_agent", "get_agent_tree", "message_agent", "merge_agent",
-        "shell_output", "shell_kill", "list_commands",
+    assert {name for name in names if not name.startswith("memory_")} == BASE | {
+        "knowledge_search", "ask_user", "report_findings", "generate_image", "git_push", "create_pull_request", "load_skill", "tool_search", "call_tool",
+        "spawn_agent", "wait_agent", "cancel_agent", "message_agent", "merge_agent",
+        "shell_output", "shell_kill",
         *(() if sys.platform == "win32" else {
             "browser_open", "browser_act", "browser_read", "browser_screenshot", "browser_eval"}),
-        "create_schedule", "get_schedule", "list_schedules", "pause_schedule", "resume_schedule", "cancel_schedule",
-        "list_schedule_runs", "get_schedule_run", "wait_schedule_run", "cancel_schedule_run",
+        "create_schedule", "update_schedule", "list_schedules", "cancel_schedule",
     }

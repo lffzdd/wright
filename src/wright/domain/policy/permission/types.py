@@ -210,6 +210,8 @@ class PermissionPrompt:
     change: Mapping[str, object] | None = None
     # Where nobody can answer: the rule that would have allowed it, as ``--allow`` takes it.
     allow_rule: str = ""
+    # There too: the narrowest rule a person can still save for the project so that the next run may. A stored record.
+    project_rule: Mapping[str, object] | None = None
     # Private memory this call would send out: ``code`` and ``params``.
     private_memory: Mapping[str, object] | None = None
 

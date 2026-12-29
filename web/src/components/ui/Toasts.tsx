@@ -1,0 +1,10 @@
+import { Warning, X } from "@phosphor-icons/react";
+import { useT } from "../../i18n";
+
+/** The one message over the page: what went wrong, or else what was just done. */
+export function Toasts({ error, done, onDismiss }: { error: string; done: string; onDismiss: () => void }) {
+  const tr = useT();
+  if (error) return <div className="toast" role="alert"><Warning size={16} /><span>{error}</span>
+    <button className="icon-button" onClick={onDismiss} aria-label={tr("web.dismiss")}><X size={14} /></button></div>;
+  return done ? <div className="toast" role="status"><span>{done}</span></div> : null;
+}

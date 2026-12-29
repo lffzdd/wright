@@ -11,7 +11,13 @@ from urllib.parse import urlsplit
 from ...gateway.execution import ExecutionPath, PathResolver
 from ...model.mcp import mcp_server_of
 from ...model.tool import APPROVED_SITE, CHOSEN_PROVIDER, ToolAccess, ToolCall
-from ...model.tool_names import BROWSER_OPEN, SHELL, WEB_FETCH, names_tool
+from ...model.tool_names import (
+    BROWSER_OPEN,
+    SHELL,
+    WEB_FETCH,
+    WEB_SEARCH,
+    names_tool,
+)
 from .approval import (
     ResolvedTarget,
 )
@@ -81,13 +87,18 @@ class _Call:
 
 
 def _ceiling(call: _Call) -> _Outcome | None:
-    """Ask and Plan are hard ceilings; no later stage can widen them."""
+    """Ask and Plan are hard ceilings; no later stage can widen them.
+
+    A command that only reads stays below them, as reading a file does.
+    """
 
     if call.ceiling is None:
         return None
     limit = ASK_OPERATIONS if call.ceiling == "ask" else PLAN_OPERATIONS
     operations = call.access.operations
     if "unknown" not in operations and operations <= limit:
+        return None
+    if _only_reads(call):
         return None
     if call.ceiling == "ask":
         return "deny", "Ask mode blocks this operation", "mode", "permission.ask_denied", {}
@@ -305,20 +316,31 @@ def _package_registry(call: _Call) -> _Outcome | None:
     return "allow", "Commands may reach package registries in this mode", "mode", "permission.package_registry", {}
 
 
+def _web_search(call: _Call) -> _Outcome | None:
+    """The words of a search go only to the search service of the settings, and never with private memory in them."""
+    if call.tool_name != WEB_SEARCH or call.effective.operations != frozenset({"network_read"}):
+        return None
+    if call.mode not in {"acceptEdits", "bypass"}:
+        return None
+    return "allow", "Searching the web needs no question in this mode", "mode", "permission.web_search", {}
+
+
 def _read_only_command(call: _Call) -> _Outcome | None:
     """A sandboxed, offline command made only of known readers needs no prompt.
 
     Deny and ask rules, Plan/Ask ceilings and network requests are decided
     before this stage; the sandbox still limits what the command can read.
     """
-    context = call.context
-    if context is None or not context.read_only or call.execution_mode != "sandbox":
-        return None
-    if call.settings is not None and not call.settings.read_only_commands:
-        return None
-    if not call.in_scope or call.effective.operations != frozenset({"shell"}):
+    if not _only_reads(call) or (call.settings is not None and not call.settings.read_only_commands):
         return None
     return "allow", "Read-only command in the sandbox", "default", "permission.read_only_command", {}
+
+
+def _only_reads(call: _Call) -> bool:
+    context = call.context
+    if context is None or not context.read_only or context.leaves_sandbox or call.execution_mode != "sandbox":
+        return False
+    return call.in_scope and call.access.operations == call.effective.operations == frozenset({"shell"})
 
 
 def _open_read(call: _Call) -> _Outcome | None:
@@ -459,7 +481,7 @@ def _default(call: _Call) -> _Outcome:
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
 _STAGES = (_ceiling, _restrictions, _hook_asks, _beside_task, _publication, _user_browser, _git_control, _sandbox_network, _unknown_effects,
-           _allow_rules, _hook_allows, _named_link, _documentation, _local_service, _package_registry, _read_only_command,
+           _allow_rules, _hook_allows, _named_link, _documentation, _local_service, _package_registry, _web_search, _read_only_command,
            _open_read, _session_temp, _mode_fallback, _chosen_image_model, _bypass_network)
 
 
@@ -997,7 +1019,7 @@ def _rememberable_rule(
     if "user_browser" in access.operations:
         site = site_of(access.subject)
         return PermissionRule.website_grant(site) if site and "network_write" not in access.operations else None
-    if tool_name == "web_search" and access.operations == frozenset({"network_read"}):
+    if tool_name == WEB_SEARCH and access.operations == frozenset({"network_read"}):
         return PermissionRule(tool_name, kind="tool", operations=("network_read",))
     if CHOSEN_PROVIDER in access.risk_flags:
         files = [item.path.value for item in resolved if item.path is not None]

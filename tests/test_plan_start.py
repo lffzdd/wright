@@ -28,7 +28,7 @@ STEPS = [{"title": "read the parser", "status": "completed"}, {"title": "change 
 def _planned(tmp_path, *, interaction="plan", permission="default"):
     session = Session.create("goal", tmp_path)
     session.authorization.set_modes(interaction_mode=interaction, permission_mode=permission)
-    session.plan_manager.apply_steps(STEPS, objective="parse times")
+    session.plan_manager.apply_steps(STEPS)
     return session
 
 
@@ -49,7 +49,7 @@ def test_nothing_is_ready_without_open_steps(tmp_path):
     session = Session.create("goal", tmp_path)
     session.authorization.set_modes(interaction_mode="plan", permission_mode=None)
     assert not plan_ready(session)
-    session.plan_manager.apply_steps([{"title": "look", "status": "completed"}], objective="look")
+    session.plan_manager.apply_steps([{"title": "look", "status": "completed"}])
     assert not plan_ready(session)
 
 
@@ -92,11 +92,11 @@ class Planner(test_session_switching.Model):
             yield from super().__call__(messages, **kwargs)
         elif last["role"] == "user" and "plan it" in text:
             yield response(calls=[{
-                "id": "plan_1", "name": "update_plan", "arguments": {"objective": "parse times", "steps": STEPS},
+                "id": "plan_1", "name": "update_plan", "arguments": {"steps": STEPS},
             }])
         elif last["role"] == "user" and "Carry out" in text:
             yield response(calls=[{
-                "id": "plan_2", "name": "update_plan", "arguments": {"steps": [{"id": "step_2", "status": "completed"}]},
+                "id": "plan_2", "name": "update_plan", "arguments": {"steps": [{**step, "status": "completed"} for step in STEPS]},
             }])
         else:
             yield response(content="answered")

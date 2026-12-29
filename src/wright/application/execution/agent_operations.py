@@ -90,6 +90,7 @@ def agent_completion_notice(control, agent_task_id: str) -> dict | None:
         "status": record.status,
         "root_turn_id": record.root_turn_id[:180],
         "description": record.task[:500],
+        **({"answers": record.last_message[:500]} if record.last_message else {}),
         "result": record.result[:_NOTICE_RESULT],
         "output": "",
         "error": record.error[:1_000],
@@ -108,7 +109,7 @@ def agent_completion_notice(control, agent_task_id: str) -> dict | None:
         "type": "task_notification",
         "follow_up": (
             "This is its whole result." if len(record.result) <= _NOTICE_RESULT
-            else "The result is cut here. Read all of it with get_agent and this agent_task_id."
+            else "The result is cut here. Read all of it with wait_agent and this agent_task_id."
         ),
         "task": body,
     }

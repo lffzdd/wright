@@ -8,12 +8,14 @@
 
 - [快速开始](getting-started.md)
 - [模型与厂商](models.md)
+- [作品：拼一个自己的 Agent](works.md)
 - [选择 Agent 有哪些能力](blocks.md)
 - [配置参考](configuration.md)
 
 ## 在项目中工作
 
 - [Web 控制台与会话](web-console.md)
+- [桌面 app](desktop.md)
 - [用浏览器查看和操作页面](browser.md)
 - [生成和修改图片](images.md)
 - [语音输入](voice.md)

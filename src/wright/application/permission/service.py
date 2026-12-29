@@ -76,6 +76,11 @@ def _leaves_sandbox(session, tool_call: ToolCall) -> bool:
     return session.execution_mode == "sandbox" and tool_call.name == SHELL and tool_call.arguments.get("outside_sandbox") is True
 
 
+def _holds_in_copy(rule: PermissionRule) -> bool:
+    """Whether an allowance still counts in a copy that is thrown away: none that opens other folders or leaves the sandbox."""
+    return rule.kind == "network" or (rule.kind in {"tool", "command", "shell"} and rule.execution_mode != "host")
+
+
 def _without_network_request(tool_call: ToolCall) -> ToolCall:
     if tool_call.name != SHELL or not tool_call.arguments.get("network"):
         return tool_call
@@ -227,12 +232,18 @@ class PermissionService:
             session_versions.append((ancestor.session_id, revision))
         if run_allow or run_deny:
             settings = replace(settings, allow=[*settings.allow, *run_allow], deny=[*settings.deny, *run_deny])
-        # A folder that was added says where to work, not which commands were confirmed.
-        named = tuple(rule for rule in run_allow if rule.kind != "directory")
         states = tuple(item.snapshot() for item in nodes)
         records = tuple(rule for state in states for rule in state.rules)
+        if session.environment == "copy":
+            settings = replace(settings, allow=[rule for rule in settings.allow if _holds_in_copy(rule)])
+            run_allow, records = (tuple(filter(_holds_in_copy, rules)) for rules in (run_allow, records))
+        # A folder that was added says where to work, not which commands were confirmed.
+        named = tuple(rule for rule in run_allow if rule.kind != "directory")
         modes = [(state.permission_mode, state.interaction_mode) for state in states]
         mode, interaction = authorization.combine_modes(states, settings.mode)
+        if session.environment == "copy":
+            # Whatever the user's mode: the copy may be changed, and nobody is there to answer or to read along.
+            mode = "acceptEdits"
         directories = [
             Path(rule.resource_root(str(session.workspace_dir)))
             for rule in (*settings.allow, *records)
@@ -590,7 +601,8 @@ class PermissionService:
             )
         return ShellEgressPolicy(
             grant, rules=rules, approve=approve, commit=commit, tool_call=tool_call,
-            network_policy=self.sandbox_network_policy, package_registries=self.sandbox_package_registries,
+            network_policy=(lambda: "deny") if session is not None and session.environment == "copy" else self.sandbox_network_policy,
+            package_registries=self.sandbox_package_registries,
             user_links=session.authorization.user_links if session is not None else tuple,
         )
 

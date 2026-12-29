@@ -8,6 +8,8 @@ export type DraftPolicy = {
   interaction_mode: string; permission_mode: string; model?: string; effort?: ReasoningEffort;
   /** The blocks of the next session only. */
   blocks?: string[];
+  /** The work it starts as, which useWorks adds; unset for Wright as the settings make it. */
+  work?: string;
 };
 /** Where the composer keeps its text until the project is known. */
 export const LOCAL_DRAFT = "draft:local";
@@ -118,12 +120,12 @@ export function useDrafts() {
     [updateDraft],
   );
 
-  /** What was typed before the project was known goes on as that project's draft. */
+  /** What was typed, or is being sent, before the project was known goes on as that project's draft. */
   const adoptLocalDraft = useCallback((owner: string) => {
     if (owner !== LOCAL_DRAFT && !draftsRef.current[owner]) adopted.current = owner;
     setDrafts((current) => {
       const { [LOCAL_DRAFT]: typed, ...rest } = current;
-      if (!typed || typed.phase !== "idle" || owner === LOCAL_DRAFT || rest[owner]) return current;
+      if (!typed || owner === LOCAL_DRAFT || rest[owner]) return current;
       return { ...rest, [owner]: typed };
     });
   }, []);

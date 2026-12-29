@@ -28,12 +28,17 @@ class KnowledgeStore(Protocol):
         """Drop documents and their chunks."""
         ...
 
-    def keyword_search(self, query: str, limit: int) -> list[tuple[KnowledgeChunk, float]]:
-        """Chunks matching the query's words, best first; higher scores are better."""
+    def keyword_search(self, query: str, limit: int, within: Sequence[str] | None = None) -> list[tuple[KnowledgeChunk, float]]:
+        """Chunks matching the query's words, best first; higher scores are better.
+
+        ``within``: only documents stored as one of these keys or under it; an empty key is all of them.
+        """
         ...
 
-    def vector_search(self, vector: Sequence[float], limit: int) -> list[tuple[KnowledgeChunk, float]]:
-        """Chunks closest to the vector by cosine similarity, best first."""
+    def vector_search(
+        self, vector: Sequence[float], limit: int, within: Sequence[str] | None = None,
+    ) -> list[tuple[KnowledgeChunk, float]]:
+        """Chunks closest to the vector by cosine similarity, best first; ``within`` as above."""
         ...
 
     def chunk_counts(self) -> dict[str, int]:

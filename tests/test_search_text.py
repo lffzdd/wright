@@ -12,7 +12,6 @@ from wright.domain.model.tool_runtime import LastRequest
 from wright.infrastructure.tools.file.search import (
     glob_files,
     grep_files,
-    list_directory,
 )
 
 
@@ -55,7 +54,7 @@ def test_files_only_counts_lines_and_ignores_the_limit_of_matches(runtime):
 
 def test_paths_are_listed_one_per_line(runtime):
     assert _seen(glob_files("src{,/**}", runtime=runtime))["matches"] == "src/\nsrc/a.py\nsrc/b.py"
-    assert _seen(list_directory("src", runtime=runtime))["entries"].splitlines()[1] == "src/b.py (12 bytes)"
+    assert _seen(glob_files(directory="src", runtime=runtime))["matches"].splitlines()[1] == "src/b.py (12 bytes)"
 
 
 def test_a_search_leaves_room_in_a_small_context_window(tmp_path, runtime):
@@ -94,10 +93,10 @@ def test_a_link_is_listed_under_its_own_name(tmp_path, runtime):
     (tmp_path / "AGENTS.md").write_text("rules\n")
     (tmp_path / "CLAUDE.md").symlink_to("AGENTS.md")
     (tmp_path / "lib").symlink_to("src")
-    listed = list_directory(".", runtime=runtime)
-    shown = [line for line in _seen(listed)["entries"].splitlines() if not line.startswith("wright-state")]
+    listed = glob_files(runtime=runtime)
+    shown = [line for line in _seen(listed)["matches"].splitlines() if not line.startswith("wright-state")]
     assert shown == ["AGENTS.md (6 bytes)", "CLAUDE.md -> AGENTS.md", "lib/ -> src", "src/"]
-    assert {"AGENTS.md", "CLAUDE.md", "lib", "src"} <= {item["name"] for item in listed.data["entries"]}
+    assert {"AGENTS.md", "CLAUDE.md", "lib", "src"} <= {item["path"] for item in listed.data["matches"]}
     assert _seen(glob_files("CLAUDE.md", runtime=runtime))["matches"] == "CLAUDE.md -> AGENTS.md"
     assert _seen(glob_files("*.md", runtime=runtime))["matches"] == "AGENTS.md"  # found once, under its real name
 
@@ -107,4 +106,4 @@ def test_a_link_out_of_the_project_stays_unlisted(tmp_path_factory, tmp_path, ru
     outside = tmp_path_factory.mktemp("outside") / "note.txt"
     outside.write_text("x")
     (tmp_path / "note").symlink_to(outside)
-    assert "note" not in str(_seen(list_directory(".", runtime=runtime))["entries"])
+    assert "note" not in str(_seen(glob_files(runtime=runtime))["matches"])

@@ -23,7 +23,7 @@ def summarize_policy(
     mode = permission_mode or (settings.mode if settings else "default")
     baseline = PermissionPolicy(PermissionSettings(mode=mode, read_only_commands=settings.read_only_commands if settings else True))
     categories = (
-        ("file_read", ("read", "ls", "glob", "grep", "code_lookup", "write", "edit", "notebook_edit")),
+        ("file_read", ("read", "glob", "grep", "code_lookup", "write", "edit", "notebook_edit")),
         ("file_write", ("write", "edit", "notebook_edit")),
         ("shell", ("shell",)),
     )

@@ -1,6 +1,6 @@
 """One store for every kind of memory record.
 
-Spaces, facts, episodes, commitments, and the change log share one database so
+Spaces, facts, episodes and the change log share one database so
 a consolidation pass can change several records atomically.
 """
 
@@ -11,7 +11,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
-from ...model.memory import ChangeRecord, Commitment, EpisodeRecord, Fact, Space
+from ...model.memory import ChangeRecord, EpisodeRecord, Fact, Space
 
 
 class IMemoryStore(ABC):
@@ -78,7 +78,6 @@ class IMemoryStore(ABC):
     @abstractmethod
     def delete_episode(self, episode_id: str) -> bool: ...
 
-    # commitments
     @abstractmethod
     def list_vectors(self, model: str, item_ids: Sequence[str]) -> dict[str, tuple[str, Sequence[float]]]:
         """``{item id: (digest of the text, vector)}`` as computed by one embedding model."""
@@ -86,32 +85,6 @@ class IMemoryStore(ABC):
     @abstractmethod
     def save_vectors(self, model: str, vectors: Mapping[str, tuple[str, Sequence[float]]]) -> None:
         """Keep vectors of facts and episodes that still exist. They are deleted with them."""
-
-    @abstractmethod
-    def save_commitment(self, item: Commitment) -> Commitment: ...
-
-    @abstractmethod
-    def get_commitment(self, commitment_id: str) -> Commitment | None: ...
-
-    @abstractmethod
-    def list_commitments(
-        self, *, space_ids: Sequence[str] | None = None, statuses: Sequence[str] | None = None
-    ) -> list[Commitment]: ...
-
-    @abstractmethod
-    def delete_commitment(self, commitment_id: str) -> bool: ...
-
-    @abstractmethod
-    def pending_reminders(self, space_ids: Sequence[str], now: float) -> list[Commitment]:
-        """Open, dated commitments without a delivery or an unexpired claim."""
-
-    @abstractmethod
-    def claim_reminder(self, item: Commitment, token: str, now: float, until: float) -> bool:
-        """Atomically claim the same still-open occurrence, across processes."""
-
-    @abstractmethod
-    def finish_reminder(self, token: str, *, delivered: bool) -> None:
-        """Acknowledge a delivery or release a failed attempt."""
 
     # change log
     @abstractmethod

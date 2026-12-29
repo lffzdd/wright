@@ -11,6 +11,7 @@ import { cacheShare } from "../../ui/CacheRate";
 import { monthName } from "./monthName";
 import { ReleaseCard } from "./ReleaseCard";
 import { UsageByModel } from "./UsageByModel";
+import { UsageByWork } from "./UsageByWork";
 
 export function usageEntries(ctx: SectionContext): Entry[] {
   const budgetItem = ctx.runtime.item("llm.monthly_budget");
@@ -211,6 +212,7 @@ function ModelUsage({ budget, alert, providers }: {
     </dl>
     <UsageChart usage={usage} currency={currency} integer={integer} />
     <UsageByModel rows={usage.models ?? []} currency={currency} providers={providers} />
+    <UsageByWork rows={usage.works ?? []} />
     <BudgetMeter cost={totals.cost_usd} budget={budget} projected={projected} alert={alert} currency={currency} />
     <p className="hint">{tr("web.settings.usage_coverage")} {coverage}</p>
     {totals.pending > 0 && <p className="hint">{tr("web.settings.usage_pending", { count: totals.pending })}</p>}

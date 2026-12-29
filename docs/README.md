@@ -8,12 +8,14 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 
 - [Getting started](getting-started.md)
 - [Models and providers](models.md)
+- [Works: put together an agent of your own](works.md)
 - [Choose what the agent can do](blocks.md)
 - [Configuration](configuration.md)
 
 ## Work on a project
 
 - [Web console and sessions](web-console.md)
+- [Desktop app](desktop.md)
 - [Use pages in a browser](browser.md)
 - [Make and change images](images.md)
 - [Dictate instead of typing](voice.md)

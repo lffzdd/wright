@@ -623,7 +623,7 @@ def test_no_rule_is_named_when_a_rule_of_the_users_own_asks(once):
 
 
 def test_a_plan_comes_with_the_command_that_carries_it_out(once):
-    steps = {"name": "update_plan", "arguments": {"objective": "write it", "steps": [{"title": "Write a.txt", "status": "pending"}]}}
+    steps = {"name": "update_plan", "arguments": {"steps": [{"title": "Write a.txt", "status": "pending"}]}}
     # Models write short plans down in the answer alone.
     for replies in ([response(calls=[steps]), response(content="the plan")], [response(content="the plan")]):
         code, out, err, _model = once("-p", "write it", "--permission-mode", "plan", replies=replies)

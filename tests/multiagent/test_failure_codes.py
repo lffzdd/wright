@@ -17,7 +17,6 @@ from wright.application.agent import make_spawn_agent_tool
 from wright.application.session.directory import SessionDirectory
 from wright.application.tool_execution.agent_tools import (
     agent_execution_view,
-    public_agent_tree,
 )
 from wright.application.workspace.timeline import project_subagents
 from wright.domain.model.agent.control import AgentControlPlane
@@ -75,8 +74,7 @@ def test_the_model_reads_the_same_english_and_no_code(failed):
     assert not result.ok
     assert result.err == "Child Agent did not finish (status=failed, steps=0/200)"
     [record] = session.control_plane._tasks.values()
-    tree = public_agent_tree(session.control_plane.tree(None))
-    seen = json.dumps([result.to_model_dict(), agent_execution_view(record), tree])
+    seen = json.dumps([result.to_model_dict(), agent_execution_view(record)])
     assert "error_code" not in seen and "key_refused" not in seen and SECRET not in seen
 
 

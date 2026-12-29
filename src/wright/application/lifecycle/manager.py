@@ -63,6 +63,11 @@ class LifecycleManager:
             for registration in registrations:
                 self._hooks[registration.event].remove(registration)
 
+    @property
+    def has_hooks(self) -> bool:
+        with self._lock:
+            return any(self._hooks.values())
+
     def is_closed(self) -> bool:
         return self._closed.is_set()
 

@@ -60,6 +60,7 @@ from .knowledge_routes import add_knowledge_routes
 from .mcp_registry_routes import add_mcp_registry_routes
 from .plugin_routes import add_plugin_routes
 from .remote_routes import add_remote_routes
+from .work_routes import add_work_routes
 
 Scope = Literal["user", "project"]
 
@@ -210,6 +211,7 @@ def add_settings_routes(
     _add_user_routes(router, Depends(require))
     _add_hook_routes(router, Depends(require), hooks_option, session_hooks)
     add_plugin_routes(router, Depends(require))
+    add_work_routes(router, Depends(require), resolve_root)
     add_mcp_registry_routes(router, Depends(require))
     add_browser_routes(router, Depends(require))
     add_background_routes(router, Depends(require))

@@ -48,6 +48,8 @@ def test_looking_starts_nothing_and_asking_or_changing_does(stack, console):
         page.get_by_text("Written.").first.wait_for()
 
     def show(name: str) -> None:
+        # Changes makes the panel wider, and a menu closes when its button moves away from it.
+        page.wait_for_function("() => document.getAnimations().every((item) => item.playState !== 'running')")
         page.get_by_role("button", name="Open in a tab").click()
         page.get_by_role("menuitem", name=name).click()
 
@@ -68,7 +70,7 @@ def test_looking_starts_nothing_and_asking_or_changing_does(stack, console):
     page.locator("#inspector-panel-changes").get_by_text("made.txt").first.wait_for()
     _shot(page, "changes")
     show("Permissions")
-    network = page.locator("#inspector-panel-permissions").get_by_role("switch").first
+    network = page.locator("#inspector-panel-permissions").get_by_role("switch", name="Network access")
     network.wait_for()
     _shot(page, "permissions")
     show("Side chat")

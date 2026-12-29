@@ -16,9 +16,9 @@ Open **Settings → Blocks**. The board at the top holds what is on. The longer 
 - On a touch screen, use the switches.
 - The order of the bricks is yours. It changes nothing else.
 
-The brick with a lock is always there: reading, writing and editing files, commands and searching text. Your project's instructions (`AGENTS.md`) have one with a lock too, since they are in every request. Permissions, the sandbox and the check that keeps secrets from leaving are not blocks and cannot be taken off.
+The brick with a lock is always there: the ground rules, such as how it answers and when it asks you first. Permissions, the sandbox and the check that keeps secrets from leaving are not blocks and cannot be taken off.
 
-**Minimal** has only the bricks with a lock. **Coding** leaves out memory, the browser, schedules, the knowledge base and images. **Everything** is the default. In the **…** menu you can save the set you have under a name, or use it only for this project.
+**Empty** has only the bricks with a lock, and no tools at all. **Minimal** adds reading files, changing files, running commands and the project instructions. **Coding** leaves out memory, the browser, schedules, the knowledge base and images. **Everything** is the default. In the **…** menu you can save the set you have under a name, or use it only for this project.
 
 A block that needs something first, such as an image model or an MCP server, shows **Set up**. All MCP servers are one block; single servers are switched on their own page.
 
@@ -34,19 +34,25 @@ In the terminal and in an editor:
 
 ```text
 /blocks                 show them
-/blocks minimal         use a set: minimal, coding or all
+/blocks minimal         use a set: bare, minimal, coding or all
 /blocks +web -memory    change single ones
 /blocks default         follow the settings again
 ```
 
 ## What happens without a block
 
+- **Read files**: it sees only the text of short attachments. It cannot open other files, nor the rest of a long attachment.
+- **Change files**: it cannot change files directly. With commands it still can.
+- **Run commands**: background commands go with it.
+- **Project instructions**: it does not see your own instructions, nor the `AGENTS.md` or `CLAUDE.md` of the project. An agent that does not change the project, such as one that answers letters, does well without them and costs less. The card names the files they come from.
 - **Memory**: nothing is recalled or saved, also not in the background. What is already saved stays.
 - **Background commands**: a command is stopped when its time is up, and no development server can be left running.
-- **Schedules and loops**: the agent cannot make new ones. Those that exist go on.
+- **Schedules and reminders**: the agent cannot make new ones. Those that exist go on.
 - **Task plan**: Plan mode brings it along anyway.
 
 Subagents and scheduled runs start from the same blocks.
+
+When something you ask for needs a block that is missing, the agent says which one, and a card appears in the conversation. **Put it on and go on** gives it to this conversation, and the agent continues. If the conversation runs as a work, you can also **Add to “name” for good**. In a trial on the workbench it always goes into the work. The terminal and editors show the `/blocks` command to type instead. Putting on a block never loosens the permissions.
 
 ## By file
 
@@ -54,4 +60,4 @@ Subagents and scheduled runs start from the same blocks.
 { "tools": { "blocks": ["coding", "memory"] } }
 ```
 
-`tools.blocks` takes the names of sets and blocks: `plan`, `files`, `background`, `git`, `memory`, `skills`, `knowledge`, `agents`, `ask`, `schedule`, `web`, `browser`, `images`, `mcp`. Memory and the knowledge base also need their own switch, `memory.enabled` and `knowledge.enabled`; the board turns it on for you. For one run: `WRIGHT_BLOCKS=minimal wright`.
+`tools.blocks` takes the names of sets and blocks: `read`, `edit`, `shell`, `project`, `plan`, `files`, `background`, `git`, `memory`, `skills`, `knowledge`, `agents`, `ask`, `schedule`, `web`, `browser`, `images`, `mcp`. Reading files, changing files, commands and the project instructions come along without being named; add `bare` to go without them, such as `["bare", "read", "web"]`. Memory and the knowledge base also need their own switch, `memory.enabled` and `knowledge.enabled`; the board turns it on for you. For one run: `WRIGHT_BLOCKS=minimal wright`.

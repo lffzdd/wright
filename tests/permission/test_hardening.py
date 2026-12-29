@@ -9,6 +9,7 @@ from dataclasses import FrozenInstanceError, replace
 import httpx
 import pytest
 
+from tests.http_tool import http_request_tool
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.permission.checkpoint import SessionCheckpoint
 from wright.application.permission.service import PermissionConflict, PermissionService
@@ -29,12 +30,11 @@ from wright.infrastructure.config.permission_store import FilePermissionReposito
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
 from wright.infrastructure.tools.file import (
-    list_directory_tool,
+    glob_tool,
     read_file_tool,
     write_file_tool,
 )
 from wright.infrastructure.tools.web_search import optional_web_search_tools
-from wright.infrastructure.tools.web_tools import http_request_tool
 
 pytestmark = pytest.mark.usefixtures("asks_first")
 
@@ -103,7 +103,7 @@ def test_snapshot_is_deeply_immutable(tmp_path):
     service.validate(session, snapshot.version)
 
 
-@pytest.mark.parametrize('tool,args', [(read_file_tool, {'file': 'a.txt'}), (list_directory_tool, {'directory': '.'})])
+@pytest.mark.parametrize('tool,args', [(read_file_tool, {'file': 'a.txt'}), (glob_tool, {'directory': '.'})])
 def test_resource_checks_do_not_reload_the_whole_repository(tmp_path, tool, args):
     (tmp_path / 'a.txt').write_text('hello')
     for index in range(12):

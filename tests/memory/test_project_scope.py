@@ -17,8 +17,7 @@ def projects(tmp_path):
     other = service.ensure_repo_space("alpha", "/work/alpha")
     fact = write(service, "灰度环境叫蓝鲸", space=other.id, pin=True).fact
     past = service.save_episode(episode("ep-other", project="alpha", goal="部署蓝鲸"))
-    task = service.create_commitment("检查蓝鲸", space_id=other.id)
-    return manager, tools, (fact, past, task)
+    return manager, tools, (fact, past)
 
 
 @pytest.mark.parametrize(
@@ -103,22 +102,19 @@ def test_named_project_must_be_unambiguous(projects, text):
 
 
 def test_other_project_cannot_be_mutated_even_during_search(projects):
-    manager, tools, (fact, past, task) = projects
+    manager, tools, (fact, past) = projects
     manager.observe_session(_session("跨项目搜索记忆"))
     for name, args in [
         ("memory_update", {"id": fact.id, "pin": False}),
         ("memory_write", {"space": fact.space_id, "kind": "fact", "content": "new"}),
-        ("commitment_update", {"id": task.id, "status": "done"}),
-        ("commitment_create", {"space": fact.space_id, "content": "new"}),
-        *(("memory_forget", {"id": item.id}) for item in (fact, past, task)),
+        *(("memory_forget", {"id": item.id}) for item in (fact, past)),
     ]:
         assert not tools[name].call(args).ok
     assert manager.service.get_fact(fact.id) == fact
     assert manager.service.get_episode(past.id) == past
-    assert manager.service.list_commitments() == [task]
 
 
-@pytest.mark.parametrize("action", ["search", "fact", "episode", "commitment"])
+@pytest.mark.parametrize("action", ["search", "fact", "episode"])
 def test_foreign_results_never_become_local_episodes(projects, tmp_path, action):
     manager, tools, items = projects
     manager._side_query = Mock()
@@ -128,7 +124,7 @@ def test_foreign_results_never_become_local_episodes(projects, tmp_path, action)
     else:
         name, args = (
             "memory_read",
-            {"id": items[("fact", "episode", "commitment").index(action)].id},
+            {"id": items[("fact", "episode").index(action)].id},
         )
     result = tools[name].call(args)
     assert result.ok and "蓝鲸" in str(result.data)

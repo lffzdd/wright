@@ -23,13 +23,12 @@ from ...infrastructure.browser import why_unavailable
 from ...infrastructure.tools import tools as base_tools
 from ...infrastructure.tools.browser_tools import browser_tools
 from ...infrastructure.tools.human_input import ask_user_tool
-from ...infrastructure.tools.loop_tools import manage_loop_tool
 from ...infrastructure.tools.publish_tools import publish_tools
 from ...infrastructure.tools.review_tools import report_findings_tool
 from ...infrastructure.tools.skill_tools import resident_skill_tools
-from ...infrastructure.tools.web_search import optional_web_search_tools
 from .capabilities import optional_code_lookup
 from .memory_assembly import memory_tools
+from .web_search import web_search_tools
 
 GENERAL = "general"
 
@@ -41,7 +40,7 @@ def has_browser(mode: str) -> bool:
 
 def shared_tools(mode: str, settings: WrightSettings, workspace_dir: Path, image_tool: Tool) -> list[Tool]:
     """What subagents and scheduled runs start from too, without MCP servers and the knowledge base."""
-    tools = [*base_tools, *optional_web_search_tools(provider=settings.tools.web_search), image_tool]
+    tools = [*base_tools, *web_search_tools(settings.tools.web_search), image_tool]
     if mode == GENERAL:
         coding_only = FILE_CHANGE_TOOLS | {SHELL}
         tools = [tool for tool in tools if tool.name not in coding_only]
@@ -64,7 +63,6 @@ def main_agent_tools(
     tools = [
         *delegating,
         ask_user_tool,
-        manage_loop_tool,
         report_findings_tool,
         # 推送和拉取请求每次都要问人，所以也只给主 Agent。
         *(publish_tools if mode != GENERAL else ()),

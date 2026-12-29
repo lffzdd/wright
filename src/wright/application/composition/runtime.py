@@ -40,6 +40,7 @@ from ...domain.model.llm.pricing import PriceBook, PriceError, parse_price_entry
 from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, Session
 from ...domain.model.session.errors import CheckpointError
+from ...domain.model.session.trial import is_check_session
 from ...domain.model.settings import (
     REASONING_EFFORTS,
     LlmSettings,
@@ -47,6 +48,7 @@ from ...domain.model.settings import (
     WrightSettings,
 )
 from ...domain.model.tool_definition import Tool
+from ...domain.model.work import DEFAULT_WORK
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.policy import (
     PermissionRequest,
@@ -101,11 +103,12 @@ from ..execution.services import RuntimeServices
 from ..lifecycle import LifecycleConfigError
 from ..permission.service import PermissionService
 from ..permission.start import StartPermissions
+from ..scheduling.reminders import deliver_reminders
 from ..session_runtime.events import SessionEvents, session_status
 from ..session_runtime.goal_clock import GoalClock
 from ..session_runtime.interaction import RoutedPrompter, UserPrompter
 from ..session_runtime.live_resources import RuntimeResources
-from ..session_runtime.loops import SessionLoopRegistry
+from ..session_runtime.loops import SessionLoops
 from ..session_runtime.publisher import EventPublisher
 from ..skills import EnabledSkills
 from ..tool_execution.approval import InteractiveApprovalHandler
@@ -121,6 +124,7 @@ from .memory_assembly import (
     assemble_memory_manager,
     egress_guard,
 )
+from .old_reminders import move_old_reminders
 from .project_hooks import ProjectHooks
 from .project_mcp import ProjectMcp
 from .runtime_config import RuntimeConfig
@@ -136,6 +140,8 @@ from .settings import (
 )
 from .stores import agent_worktrees
 from .toolset import has_browser, main_agent_tools, shared_tools
+from .work_agents import WorkAgents
+from .works import works_store
 
 logger = get_logger(__name__)
 # RAGChain's embedder and reranker call SiliconFlow, so its key comes from that provider.
@@ -245,7 +251,7 @@ class _OpenedRuntime:
         self.session_state: Session | None = None
         self.runtime_resources: RuntimeResources | None = None
         self.interaction_broker: Any = None
-        self.loop_registry: SessionLoopRegistry | None = None
+        self.loop_registry: SessionLoops | None = None
         self.background_runtime: AgentBackgroundRuntime | None = None
         self.autonomy_store: AutonomyStore | None = None
         self.created_host: ApplicationHost | None = None
@@ -536,6 +542,7 @@ def _create_llm_clients(
         client.price_book = llm_client.price_book
         client.usage_ledger = usage_ledger()
         client.session_id = session_state.session_id
+        client.current_work = lambda: (session_state.work or {}).get("id") or DEFAULT_WORK
         client.monthly_budget = monthly_model_budget
         client.max_output_tokens = llm.output_limit
         client.idle_timeout = float(llm.idle_timeout)
@@ -738,6 +745,7 @@ def assemble_runtime(
         automation_session_id or session_state.session_id,
         application_host,
     )
+    move_old_reminders(project_root, project_id(project_root))
     opened.background_runtime = background_runtime
     opened.autonomy_store = autonomy_store
     from ..command.execution import CommandExecution
@@ -766,7 +774,7 @@ def assemble_runtime(
         ),
     )
     opened.runtime_resources = runtime_resources
-    loop_registry = SessionLoopRegistry(event_queue, agent_idle)
+    loop_registry = SessionLoops(autonomy_store, event_queue, agent_idle, stop_turn=cancellation_event.set)
     opened.loop_registry = loop_registry
     services = RuntimeServices(
         agent_background=background_runtime,
@@ -897,9 +905,8 @@ def assemble_runtime(
     active_base_tools = shared_tools(
         config.mode, settings, workspace_dir, image_tool(project_root, _live_price_book(settings.llm)),
     )
-    knowledge_tools = optional_knowledge_tools(
-        settings.knowledge, project_root, enabled=True if config.with_rag else None, router=router,
-    )
+    # There whatever the settings say: a work can have the block all the same. Nothing is read before the first search.
+    knowledge_tools = optional_knowledge_tools(settings.knowledge, project_root, enabled=True, router=router)
 
     # defer_to_model 只推迟 MCP 工具的 schema 暴露，连接在 McpManager.start() 里已经开始。
     # 连得慢的服务器和之后的工具变化由 SessionTools 在两次模型请求之间补进来。
@@ -913,17 +920,17 @@ def assemble_runtime(
         )
         if tool.name not in settings.tools.disabled
     ]
-    # ask_user、manage_loop、记忆与 load_skill 只给主 Agent:都在 build_agent_tools 之后
+    # ask_user、记忆与 load_skill 只给主 Agent:都在 build_agent_tools 之后
     # 【单独追加】，不进 base_tools。子 Agent 不能绕过父 Agent 直接打断人；
     # 它若信息不足，应把缺口作为结果交回父 Agent。子 Agent 也保持无长期记忆、
     # 无 skill 加载器的纯净上下文——委派时把需要的流程写进任务描述。
-    # loop 同理：会话内重跑必须看见当前对话，不能下放到隔离的子 Agent。
     store_manager = assemble_memory_manager(
         llm_client,
         selector_llm=selector_llm,
         session_repository=checkpoint_store,
         turn_recall=settings.memory.recall,
-        auto_extract=settings.memory.auto_extract,
+        # Asking the same question again is nothing to remember.
+        auto_extract=settings.memory.auto_extract and not is_check_session(session_state.session_id),
         embedding_model=settings.memory.embedding_model,
         router=router,
     )
@@ -940,6 +947,7 @@ def assemble_runtime(
         write_disabled_skills(project_root),
     )
     request_log = _open_request_log(config, settings, project_root, session_state.session_id)
+    work_agents = WorkAgents(FileAgentDefinitions(agent_directories(workspace_dir), plugins, shared_folders))
     tools = main_agent_tools(
         build_agent_tools(
             llm_client.fast_client or llm_client,
@@ -951,7 +959,7 @@ def assemble_runtime(
             publisher=publisher,
             permission_service=permissions,
             request_log=request_log,
-            definitions=FileAgentDefinitions(agent_directories(workspace_dir), plugins, shared_folders),
+            definitions=work_agents,
         ),
         mode=config.mode, disabled=settings.tools.disabled, browser=runtime_resources.browser, memory=memory_manager,
         skills=skill_registry,
@@ -968,6 +976,7 @@ def assemble_runtime(
             # Host builds its own MCP wrappers and never retains tools bound
             # to the Session-owned manager above.
             base_tools=tools_of([*active_base_tools, *knowledge_tools], blocks),
+            every_tool=[*active_base_tools, *knowledge_tools],
             permission_service=permissions,
             mcp_configs=mcp_configs,
             artifact_store=artifact_store,
@@ -993,7 +1002,8 @@ def assemble_runtime(
     session_tools = SessionTools(
         mcp_manager, session_state, base=assembled_base, tools=tools,
         slot=sum(tool.name not in settings.tools.disabled for tool in active_base_tools),
-        disabled=settings.tools.disabled, blocks=blocks,
+        disabled=settings.tools.disabled, blocks=blocks, works=works_store(), agents=work_agents,
+        suggests=not single_run,
     )
     prepared = session_tools.prepared
     role_instruction = get_role_instruction(config.mode)
@@ -1047,13 +1057,15 @@ def assemble_runtime(
         summary_at=_summary_watermark(settings.llm),
         tool_source=session_tools,
     )
-    session_tools.describe_with(agent.render_prompt, lambda: agent.project_instructions)
+    session_tools.describe_with(agent.render_prompt, lambda: agent.tool_lookup)
     bind_root_checkpoint(agent)
 
     try:
         if start_automation:
             constructed_application_host.start()
-        loop_registry.start()
+        # A single run answers and exits; nobody waits for what its conversation planned.
+        if not single_run:
+            loop_registry.start()
     except Exception:
         abort_assembly()
         raise
@@ -1097,7 +1109,7 @@ def assemble_runtime(
         model_choices=lambda: live_model_choices(project_root, settings.llm),
     )
     runtime.unsubscribe_reminders = services.job_scheduler.subscribe_notices(
-        lambda: agent.memory.poll_reminders(publisher) if agent.memory is not None else None
+        lambda: deliver_reminders(autonomy_store, publisher)
     )
     return runtime
 
@@ -1112,6 +1124,12 @@ def _extract_what_is_left(rt: WrightRuntime) -> None:
         logger.info("memory_shutdown_flush failure_type=%s", type(exc).__name__)
     if rt.agent.checkpoint_store is not None:
         rt.agent.checkpoint()  # with the receipts of what was extracted
+
+
+def _is_kept(rt: WrightRuntime) -> bool:
+    """Whether the conversation can be opened again, so that its schedules have somewhere to go on."""
+    store = rt.agent.checkpoint_store
+    return store is not None and store.exists(rt.session_state.session_id)
 
 
 def shutdown_runtime(rt: WrightRuntime) -> None:
@@ -1151,6 +1169,8 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         rt.agent.checkpoint()
     if rt.services.loop_registry is not None:
         rt.services.loop_registry.close()
+    if rt.autonomy_store is not None and not rt.autonomy_store.closed and not _is_kept(rt):
+        rt.autonomy_store.end_conversation(rt.session_state.session_id, "the conversation was not kept")
     if rt.services.goal_clock is not None:
         rt.services.goal_clock.close()
     if rt.services.agent_background is not None:

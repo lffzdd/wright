@@ -15,8 +15,12 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ...application.composition.memory_assembly import assemble_memory_service
+from ...application.composition.old_reminders import move_old_reminders
+from ...application.composition.run_refusals import allow_refused, refusals_of_run
 from ...application.composition.settings import open_in_editor, skill_switches
 from ...application.composition.stores import open_autonomy_store, skill_store
+from ...application.composition.work_recent import recent_of_works, runs_beside, see_run
+from ...application.permission.defaults import PermissionDefaultsError
 from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session_runtime.errors import SessionServiceError
 from ...application.workspace.catalog import WorkspaceCatalogError
@@ -35,13 +39,11 @@ from ...application.workspace.journal import ChangeJournalError
 from ...application.workspace.memory_view import (
     MemoryViewError,
     confirm_fact,
-    create_commitment,
     create_fact,
     forget,
     item_changes,
     project_memory,
     revert_change,
-    update_commitment,
     update_fact,
 )
 from ...application.workspace.schedule_api import (
@@ -95,6 +97,7 @@ class WorkspaceSessionBody(BaseModel):
     # What a new worktree starts from; empty for what is checked out.
     branch: str = ""
     model: str | None = None
+    work: str = ""
     prompt: str | None = None
     resume: str | None = None
     continue_latest: bool = False
@@ -106,6 +109,8 @@ class WorkspaceSessionBody(BaseModel):
     interaction_mode: str | None = None
     permission_mode: str | None = None
     execution_mode: Literal["sandbox", "host"] | None = None
+    # On the workbench: in no list, and gone with the page.
+    trial: bool = False
 
 
 class PolicyBody(BaseModel):
@@ -179,18 +184,6 @@ class FactPatchBody(BaseModel):
     expected_revision: int | None = None
 
 
-class CommitmentBody(BaseModel):
-    content: str
-    due: str = ""
-    space: str = ""
-
-
-class CommitmentPatchBody(BaseModel):
-    status: str | None = None
-    due: str | None = None
-    content: str | None = None
-
-
 class SkillBody(BaseModel):
     scope: Literal["project", "user"] = "project"
     # A new skill comes from these two, an edited one from the whole file.
@@ -213,6 +206,10 @@ class ScheduleBody(BaseModel):
     recovery_policy: str | None = None
     max_retries: int | None = None
     retry_delay_seconds: float | None = None
+    # What happens when it is due; left out it is a new conversation each time.
+    action: Literal["notify", "here", "new"] | None = None
+    # The work that does it; empty for Wright as the settings make it.
+    work: str | None = Field(default=None, max_length=64)
     confirm: bool = False
 
 
@@ -300,6 +297,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
                 environment=body.environment,
                 branch=body.branch,
                 model=body.model,
+                work=body.work,
                 prompt=body.prompt,
                 resume=body.resume,
                 continue_latest=body.continue_latest,
@@ -311,6 +309,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
                 interaction_mode=body.interaction_mode,
                 permission_mode=body.permission_mode,
                 execution_mode=body.execution_mode,
+                trial=body.trial,
             )
             snapshot = handle.snapshot()
             if getattr(handle, "submit_error", None):
@@ -397,7 +396,9 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     @router.get("/workspaces/{registered_id}/schedules")
     def project_schedules(registered_id: str, request: Request) -> list[dict[str, Any]]:
         require(request)
-        return list_project_schedules(open_autonomy_store, resolve_project_root(manager, registered_id))
+        root = resolve_project_root(manager, registered_id)
+        move_old_reminders(root, project_id(root))
+        return list_project_schedules(open_autonomy_store, root)
 
     @router.post("/workspaces/{registered_id}/schedules")
     def new_project_schedule(registered_id: str, body: ScheduleBody, request: Request) -> dict[str, Any]:
@@ -406,7 +407,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         if not body.name or not body.prompt or not body.trigger:
             raise HTTPException(status_code=400, detail="name, prompt, and trigger are required")
         try:
-            created = create_schedule(open_autonomy_store, root, **body.model_dump(exclude={"confirm"}))
+            created = create_schedule(open_autonomy_store, root, **body.model_dump(exclude={"confirm", "action"}), action=body.action or "new")
         except ScheduleApiError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         manager.run_schedules(registered_id)
@@ -421,14 +422,54 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return [{**run, "openable": manager.can_open_run(registered_id, str(run["id"]))} for run in runs]
 
-    @router.post("/workspaces/{registered_id}/runs/{run_id}/open")
-    def open_scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
-        """Make a finished run a session, so that it can be read and continued."""
+    @router.get("/workspaces/{registered_id}/works/recent")
+    def works_recent(registered_id: str, request: Request) -> dict[str, Any]:
+        """What the works did lately, besides the conversations that are listed anyway."""
         require(request)
         try:
-            return {"session_id": manager.open_run(registered_id, run_id)}
-        except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+            return recent_of_works(resolve_project_root(manager, registered_id))
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/workspaces/{registered_id}/runs/{run_id}")
+    def scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
+        """The schedule of a run, with its other runs."""
+        require(request)
+        try:
+            return runs_beside(resolve_project_root(manager, registered_id), run_id)
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @router.post("/workspaces/{registered_id}/runs/{run_id}/seen")
+    def see_scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
+        """Someone knows how it went, so it is not pointed out any more."""
+        require(request)
+        try:
+            see_run(resolve_project_root(manager, registered_id), run_id)
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"seen": True}
+
+    @router.get("/workspaces/{registered_id}/runs/{run_id}/refused")
+    def refused_in_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
+        """What a run was not allowed to do, and which of it a person can allow for the project."""
+        require(request)
+        try:
+            return refusals_of_run(resolve_project_root(manager, registered_id), run_id)
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionDefaultsError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @router.post("/workspaces/{registered_id}/runs/{run_id}/refused/{item_id}/allow")
+    def allow_refused_in_run(registered_id: str, run_id: str, item_id: str, request: Request) -> dict[str, Any]:
+        require(request)
+        try:
+            return allow_refused(resolve_project_root(manager, registered_id), run_id, item_id)
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionDefaultsError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.post("/workspaces/{registered_id}/schedules/{schedule_id}/{action}")
     def project_schedule_action(
@@ -441,7 +482,9 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         require(request)
         root = resolve_project_root(manager, registered_id)
         try:
-            changed = project_action(open_autonomy_store, root, schedule_id, action, **body.model_dump())
+            changed = project_action(
+                open_autonomy_store, root, schedule_id, action, new_action=body.action, **body.model_dump(exclude={"action"}),
+            )
         except ScheduleApiError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if action in {"resume", "run"}:
@@ -706,24 +749,6 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             return item_changes(service, item_id, bound_project_id=bound)
         except MemoryViewError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    @router.post("/workspaces/{registered_id}/memory/commitments")
-    def post_commitment(registered_id: str, body: CommitmentBody, request: Request) -> dict[str, Any]:
-        require(request)
-        service, bound = memory_scope(registered_id)
-        try:
-            return create_commitment(service, bound_project_id=bound, content=body.content, due=body.due, space=body.space)
-        except MemoryViewError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    @router.patch("/workspaces/{registered_id}/memory/commitments/{commitment_id}")
-    def patch_commitment(registered_id: str, commitment_id: str, body: CommitmentPatchBody, request: Request) -> dict[str, Any]:
-        require(request)
-        service, bound = memory_scope(registered_id)
-        try:
-            return update_commitment(service, commitment_id, bound_project_id=bound, **body.model_dump(exclude_none=True))
-        except MemoryViewError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.post("/workspaces/{registered_id}/memory/changes/{change_id}/revert")
     def post_revert_change(registered_id: str, change_id: int, request: Request) -> dict[str, Any]:

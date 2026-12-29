@@ -63,7 +63,7 @@ sessions.
 | `knowledge.paths` | list of paths in the project | `docs`, `README.md` | `WRIGHT_KNOWLEDGE_PATHS` | yes |
 | `knowledge.embedding_model` | `provider/model` | empty (keyword search only) | `WRIGHT_KNOWLEDGE_EMBEDDING_MODEL` | no |
 | `knowledge.rerank_model` | `provider/model` | empty (keep the merged ranking) | `WRIGHT_KNOWLEDGE_RERANK_MODEL` | no |
-| `tools.web_search` | `auto` \| `tavily` \| `brave` \| `off` | `auto` (first provider with a key) | `WRIGHT_SEARCH_PROVIDER` | no |
+| `tools.web_search` | `auto` \| `openai` \| `tavily` \| `brave` \| `off` | `auto` (first provider with a key, else `openai`: OpenAI's search through the ChatGPT sign-in) | `WRIGHT_SEARCH_PROVIDER` | no |
 | `tools.check_edits` | boolean | true | `WRIGHT_CHECK_EDITS` | no |
 | `tools.blocks` | list of sets and block ids | `all` | `WRIGHT_BLOCKS` | yes |
 | `tools.block_sets` | list of `name: block block` | empty | `WRIGHT_BLOCK_SETS` | no |
@@ -132,6 +132,10 @@ when it starts.
 - `summary`: past the threshold, the conversation is summarized and later
   requests start from the summary.
 
+With automatic compaction on, going on after a pause of more than three hours also leaves
+large old tool results out, whatever the strategy: by then the provider's cache of the
+conversation is gone (see [native-tool-calling.md](native-tool-calling.md)).
+
 `llm.compact_model` names the model that writes summaries, for automatic
 compaction and for `/compact [instructions]`; empty uses the session's model. A
 summary that fails leaves the conversation as it was.
@@ -149,7 +153,7 @@ a change counts at once. All of them are user-only: a repository must not choose
 who reviews its commands or what is let through. A damaged `auto_mode.block` or
 `auto_mode.never` is an error instead of an empty list.
 `tools.blocks` chooses what an agent is put together from (see [blocks.md](blocks.md)). A project file may
-set it: it adds and removes tools, but loosens no permission and turns on neither memory nor knowledge.
+set it. Reading, editing and commands come along unless the list has `bare`. The setting adds and removes tools, but loosens no permission and turns on neither memory nor knowledge.
 `tools.disabled` excludes named built-ins from new sessions and their subagents, `tools.shell_timeout`
 caps command lifetime, and `tools.shell_output` sets how many bytes of a command's output one result
 shows the model (8,000 by default). Subagents and scheduled runs keep to both. The setting does not
@@ -356,7 +360,7 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `POST /settings/knowledge/sources/remove` | take a source off; deletes only copies that Wright made |
 | `POST /settings/knowledge/files` | store one uploaded file (multipart: `where`, `name`, `file`); indexing starts with the next `index` |
 | `POST /settings/knowledge/search` | a trial search (`query`, `top_k` 1–10) returning the hits, the mode and any fallback note |
-| `GET /settings/memory/summary` | read-only counts of active/quarantined facts, episodes and open commitments, plus the memory storage directory |
+| `GET /settings/memory/summary` | read-only counts of active/quarantined facts and episodes, plus the memory storage directory |
 | `GET /settings/files/{key}` | one of Wright's configuration files, read-only and at most 256 KB; `key` is `settings`, `permissions`, `keys`, `mcp`, or with a project `project_settings`, `project_permissions`, `project_mcp`. The `.env` behind `keys` comes back with every value masked |
 | `GET /settings/hooks/runs` | the last 30 hook runs in this project, read from the end of its newest traces, with secrets masked; empty without a project |
 | `POST /settings/files/{key}/open` | opens that file in the desktop's default text editor (`open -t`, `xdg-open`, the Windows file association), or its nearest folder when the file does not exist yet. Only these names are accepted, never a path |

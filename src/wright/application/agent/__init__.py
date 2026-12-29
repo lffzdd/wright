@@ -5,6 +5,7 @@ from .assembly import (
     bind_root_checkpoint,
     ensure_system_prompt,
     prepare_model_tools,
+    shell_searches,
 )
 from .background import AgentBackgroundRuntime
 from .cancellation import CancellationToken
@@ -56,4 +57,5 @@ __all__ = [
     "ensure_system_prompt",
     "make_spawn_agent_tool",
     "prepare_model_tools",
+    "shell_searches",
 ]

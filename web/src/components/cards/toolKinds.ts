@@ -1,4 +1,4 @@
-import { ArrowsClockwise, ArrowsSplit, BookOpen, Brain, ChatCircleDots, Eye, FilePlus, FolderSimple, Globe, ListChecks, MagnifyingGlass, PencilSimple, TerminalWindow, Wrench, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { ArrowsSplit, BookOpen, Brain, ChatCircleDots, Eye, FilePlus, FolderSimple, Globe, ListChecks, MagnifyingGlass, PencilSimple, TerminalWindow, Wrench, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 /** Display titles aligned with backend tool names where possible. */
 const REFERENCE_TOOL_LABELS: Record<string, string> = {
@@ -36,8 +36,9 @@ const BUILTIN_TOOL_KEYS: Record<string, string> = {
   ls: "list", list_dir: "list", list_directory: "list",
   code_lookup: "lookup",
   update_plan: "update_plan", plan: "update_plan",
-  web_search: "web_search", web_fetch: "web_fetch",
-  submit_result: "submit_result", report_findings: "report_findings", generate_image: "generate_image",
+  web_search: "web_search", web_fetch: "web_fetch", http_request: "http_request",
+  submit_result: "submit_result", report_findings: "report_findings", suggest_blocks: "suggest_blocks",
+  suggest_instructions: "suggest_instructions", generate_image: "generate_image",
   spawn_agent: "spawn_agent", message_agent: "message_agent", merge_agent: "merge_agent", ask_user: "ask_user",
   memory_search: "memory_search", search_memory: "memory_search",
   memory_save: "memory_save", save_memory: "memory_save",
@@ -103,10 +104,10 @@ export function toolCategory(name: string, kind?: string): StepCategory {
   if (lowered.startsWith("web_") || lowered.startsWith("http")) return "web";
   // Most often a page of this computer, so it is not "the web".
   if (lowered.startsWith("browser_")) return "browser";
-  // Follow-ups on a background command: shell_output, shell_kill, list_commands (and older names).
+  // Follow-ups on a background command: shell_output, shell_kill (and older names).
   if (lowered.startsWith("shell_") || /_commands?$/.test(lowered)) return "background";
   // Memory and knowledge lookups are recall, not code search, even when named "search_*".
-  if (/memory|episode|knowledge|commitment/.test(lowered)) return "memory";
+  if (/memory|episode|knowledge/.test(lowered)) return "memory";
   if (lowered.includes("plan")) return "plans";
   if (isDirectoryTool(lowered)) return "directories";
   if (/grep|glob|search|code_lookup/.test(lowered)) return "searches";
@@ -136,7 +137,6 @@ export function toolIcon(name: string, category: StepCategory, refKind?: string)
     default:
       if (lowered === "spawn_agent") return ArrowsSplit;
       if (lowered === "ask_user") return ChatCircleDots;
-      if (lowered.includes("loop")) return ArrowsClockwise;
       return Wrench;
   }
 }

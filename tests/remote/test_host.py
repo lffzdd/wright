@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 from websockets.exceptions import ConnectionClosed
 
@@ -92,6 +93,18 @@ def test_who_is_notified(host, relay, monkeypatch):
     host.news.append({"title": "told"})
     wait_until(lambda: sent, "the phone was not told")
     assert sent == ["told"]
+
+    tries: list = []
+
+    def refused_once(subscription, message, key, client):
+        tries.append(message["title"])
+        if len(tries) == 1:
+            raise httpx.ConnectError("no network")
+
+    monkeypatch.setattr(module.push, "send", refused_once)
+    host.news.append({"title": "after a while"})
+    wait_until(lambda: len(tries) == 2, "it was not tried again")
+    assert tries == ["after a while", "after a while"]
 
     def gone(*_args, **_named):
         raise module.push.PushGone

@@ -43,6 +43,13 @@ export function resultSubject(name: string, data: unknown, display: unknown): st
   return typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
 }
 
+/** The address a web request goes to, with what it does there unless it only reads. */
+export function webSubject(args?: Record<string, unknown>): string {
+  const method = arg(args, ["method"]).toUpperCase();
+  const url = arg(args, ["url"]);
+  return url && method && method !== "GET" ? `${method} ${url}` : url;
+}
+
 /** The agent's own words for a long command, such as an inline script; empty when it gave none. */
 export function commandNote(args?: Record<string, unknown>): string {
   return arg(args, ["command", "cmd"]) ? arg(args, ["description"]).replace(/\s+/g, " ") : "";

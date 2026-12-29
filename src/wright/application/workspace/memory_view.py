@@ -41,7 +41,7 @@ def visible_spaces(service: MemoryService, bound_project_id: str) -> list[str]:
 
 # Fields worth showing when a change is listed; bookkeeping (revision, stamps,
 # use counts) changes on almost every write and says nothing to the user.
-_SHOWN_FIELDS = ("content", "why", "kind", "tier", "status", "sensitivity", "shareable", "space_id", "due", "goal", "outcome")
+_SHOWN_FIELDS = ("content", "why", "kind", "tier", "status", "sensitivity", "shareable", "space_id", "goal", "outcome")
 CHANGE_LIMIT = 100
 
 
@@ -50,8 +50,6 @@ def _target_type(target_id: str) -> str:
         return "fact"
     if target_id.startswith("ep-"):
         return "episode"
-    if target_id.startswith("c-"):
-        return "commitment"
     return "other"
 
 
@@ -97,7 +95,6 @@ def project_memory(service: MemoryService | None, *, bound_project_id: str) -> d
     facts = service.list_facts(space_ids=spaces, statuses=["active", "quarantined", "superseded"])
     episodes = service.list_episodes(project_ids=[bound_project_id]) if bound_project_id else []
     sessions = {item.id: item.session_id for item in episodes}
-    commitments = service.list_commitments(space_ids=spaces)
     return {
         "project_id": bound_project_id,
         "current_space": repo_space_id(bound_project_id) if bound_project_id else GLOBAL_SPACE_ID,
@@ -117,8 +114,8 @@ def project_memory(service: MemoryService | None, *, bound_project_id: str) -> d
             }
             for item in episodes
         ],
-        "commitments": [item.to_dict() for item in commitments],
-        "changes": [change_view(item) for item in service.changes(limit=CHANGE_LIMIT, scopes=spaces)],
+        "changes": [change_view(item) for item in service.changes(limit=CHANGE_LIMIT, scopes=spaces)
+                    if _target_type(item.target_id) != "other"],
     }
 
 
@@ -208,40 +205,8 @@ def _require_visible(service: MemoryService, item_id: str, bound_project_id: str
     if item_id.startswith("f-"):
         fact = service.get_fact(item_id)
         space_id = fact.space_id if fact is not None else ""
-    elif item_id.startswith("c-"):
-        found = [item for item in service.list_commitments() if item.id == item_id]
-        space_id = found[0].space_id if found else ""
     if space_id.startswith("repo:") and space_id != (repo_space_id(bound_project_id) if bound_project_id else ""):
         raise MemoryViewError("this belongs to another project")
-
-
-def create_commitment(
-    service: MemoryService | None, *, bound_project_id: str, content: str, due: str = "", space: str = "",
-) -> dict[str, Any]:
-    service = _require(service)
-    current = service.ensure_repo_space(bound_project_id).id if bound_project_id else GLOBAL_SPACE_ID
-    try:
-        space_id = service.resolve_space(space or "current", current=current, allow_create=True)
-        return service.create_commitment(content, space_id=space_id, due=due, actor="user").to_dict()
-    except MemoryServiceError as exc:
-        raise MemoryViewError(str(exc)) from exc
-
-
-def update_commitment(
-    service: MemoryService | None,
-    commitment_id: str,
-    *,
-    bound_project_id: str,
-    status: str | None = None,
-    due: str | None = None,
-    content: str | None = None,
-) -> dict[str, Any]:
-    service = _require(service)
-    _require_visible(service, commitment_id, bound_project_id)
-    try:
-        return service.update_commitment(commitment_id, actor="user", status=status, due=due, content=content).to_dict()
-    except MemoryServiceError as exc:
-        raise MemoryViewError(str(exc)) from exc
 
 
 def revert_change(service: MemoryService | None, change_id: int, *, bound_project_id: str) -> dict[str, Any]:
@@ -261,13 +226,11 @@ __all__ = [
     "MemoryViewError",
     "change_view",
     "confirm_fact",
-    "create_commitment",
     "create_fact",
     "forget",
     "item_changes",
     "project_memory",
     "revert_change",
-    "update_commitment",
     "update_fact",
     "visible_spaces",
 ]

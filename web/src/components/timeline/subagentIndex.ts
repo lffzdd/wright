@@ -13,6 +13,8 @@ export type SubagentInfo = {
   task: string;
   /** A few words naming the job, when the model gave them; see `subagentTitle`. */
   title: string;
+  /** The work or the definition it runs as; "" for an ordinary subagent. */
+  agent?: string;
   steps: number | null;
   step_budget: number | null;
   /** Unix seconds; how long it ran is `subagentElapsed`. */
@@ -61,7 +63,7 @@ export function subagentIndex(
     index.set(item.task_id, {
       task_id: item.task_id, parent_id: item.parent_id ?? "", tool_call_id: item.tool_call_id ?? "",
       depth: item.depth ?? 1, cost_usd: numberOr(item.cost_usd, null),
-      status: item.status ?? "running", task: item.task ?? "", title: item.title ?? "",
+      status: item.status ?? "running", task: item.task ?? "", title: item.title ?? "", agent: item.agent ?? "",
       started_at: numberOr(item.started_at, null), ended_at: numberOr(item.ended_at, null),
       steps: numberOr(item.steps_used, null), step_budget: numberOr(item.step_budget, null),
       total_tokens: numberOr(item.total_tokens, null), error: item.error ?? "", result: item.result ?? "",
@@ -88,6 +90,7 @@ function mergeLive(base: SubagentInfo | undefined, agent: AgentView): SubagentIn
     status: agent.status || base?.status || "running",
     task: agent.task || base?.task || "",
     title: agent.title || base?.title || "",
+    agent: agent.agent || base?.agent || "",
     steps: numberOr(agent.steps, base?.steps ?? null),
     step_budget: numberOr(agent.step_budget, base?.step_budget ?? null),
     started_at: numberOr(agent.started_at, base?.started_at ?? null),

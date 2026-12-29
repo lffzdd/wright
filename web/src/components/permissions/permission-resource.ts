@@ -38,7 +38,7 @@ export function commandRuleDetails(resource: PermissionResource): string {
 }
 
 export function networkRuleLabel(resource: PermissionResource, fallback: string, methods?: string[]): string {
-  // Host rules (any tool, no methods) cover Shell egress, web_fetch and http_request alike.
+  // Host rules (any tool, no methods) cover Shell egress and web_fetch alike.
   if (resource.tool_name === "*") {
     return t(resource.allow_private ? "web.grant_line.network_host_private" : "web.grant_line.network_host", { target: fallback });
   }

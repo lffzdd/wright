@@ -4,17 +4,20 @@
 
 1. `protocol.encode_tools` 把模型可见工具放入 API `tools` 参数；
    过长或含特殊字符的 MCP 名称使用稳定别名，执行和权限仍使用原名。
-   内置文件和 Shell 工具名为 `read`、`write`、`edit`、`ls`、`shell`。旧名
-   （`read_file`、`write_file`、`edit_file`、`list_directory`、`execute_command`）
+   内置文件和 Shell 工具名为 `read`、`write`、`edit`、`glob`、`shell`。旧名
+   （`read_file`、`write_file`、`edit_file`、`list_directory`、`ls`、`execute_command`）
    只在 `domain/model/tool_names.py` 一处映射：模型回放旧名、checkpoint 中的调用、
    权限规则（含已保存的授权文件）、钩子 matcher 和 skill `allowed-tools`
    读入时换成新名，只输出新名。旧规则按新名匹配，范围不变，不会因改名失效。
    后台命令的 `get_command`、`wait_command` 合并为 `shell_output`（带 `timeout`
    时先等待），`terminate_command` 改为 `shell_kill`，同样登记在这张表里。
+   `list_commands` 并入 `shell_output`，`get_agent` 并入 `wait_agent`，定时任务的读取和等待并入 `list_schedules`，也在表里。
+   `pause_schedule`、`resume_schedule`、`cancel_schedule_run` 的参数或范围不同，不做别名：接替它们的
+   `update_schedule`、`cancel_schedule` 能做得更多，所以旧的“禁止”和“询问”规则照样管住新工具（`WIDER_TOOL_NAMES`），
+   旧的“允许”规则不放行新工具。
    计划工具 `create_plan`、`replan`、`get_plan` 已删除，`update_plan` 改为提交
-   步骤列表：按 id（未给时按标题）匹配已有步骤，按 id 更新时可以不带标题；匹配不到的步骤
-   作为新步骤加入（必须有标题，给的 `step_N` id 没被占用就沿用）。未列出的步骤保持原状，放弃步骤要显式标
-   `skipped`；完成的步骤可以重开，几步也可以同时进行；不同的 objective 加全新步骤表示替换计划。未完成的计划会带到下一轮用户消息，
+   完整的步骤列表，每步只有标题和状态，新列表直接换掉旧的（与 Codex 一致）；不要的步骤从列表里去掉。
+   标题没变的步骤沿用原来的计时，没有一个标题相同就算新计划。未完成的计划会带到下一轮用户消息，
    本轮更新前不参与完成检查。参数形状不同，不做别名，模型调用旧工具会收到“不可用”错误后改用新工具。
 2. `llm.py` 接收 `assistant.tool_calls`，按索引拼接流式函数名和参数；
    保留供应商调用 ID、正文、可用的推理字段和结束原因。
@@ -39,9 +42,17 @@
 `parsed.final_answer` 等是程序内部记录字段，不再要求模型生成这个信封。
 `reasoning` 只记录供应商实际返回的推理内容；它不代表模型完整的内部思考。
 模型有时把一个工具的参数写在另一个工具名下，例如只带 `file` 去调 `shell`。参数里没有一个属于被点名的工具、并且本轮只有一个内置工具能接受这组参数时，Runner 在记录回复之前就把工具名改对（`intended_tool`、`rename_call`），后面的权限检查、执行、记录和回传给厂商的历史都以改后的为准。能对上多个工具时不猜，报错并列出它们。MCP 工具不参与。
-工具结果有两份：`ToolResult.data` 是界面和执行记录用的结构化数据，`to_model_dict()` 是模型读到的内容，里面不带空字段。同样的事实写成文字省得多时，工具另给一份 `model_data`：`grep` 和 `code_lookup` 按文件分组，路径只写一次，下面每行是 `行号: 内容`（`grep` 的上下文行是 `行号- 内容`）；`glob` 和 `ls` 每行一个路径。以前每条匹配都重复路径和字段名，小窗口里会把读过的文件挤出去，模型只好重读。
+工具结果有两份：`ToolResult.data` 是界面和执行记录用的结构化数据，`to_model_dict()` 是模型读到的内容，里面不带空字段。同样的事实写成文字省得多时，工具另给一份 `model_data`：`grep` 和 `code_lookup` 按文件分组，路径只写一次，下面每行是 `行号: 内容`（`grep` 的上下文行是 `行号- 内容`）；`glob` 每行一个路径（不给 `pattern` 就是列出一个文件夹）。以前每条匹配都重复路径和字段名，小窗口里会把读过的文件挤出去，模型只好重读。
+
+对话里存的结果是 JSON，发给模型时（`domain/model/llm/tool_text.py`，三个适配器共用）把其中转义最多的一段文字移到 JSON 后面原样发出：
+转义多占 2%～11% 的 token，而且模型写 `edit` 时要的正是原文。文件里的内容不会因此变成指令，系统提示词照样把工具结果当数据。
 上下文压缩只作用于当次请求投影：它折叠可丢弃的旧工具结果正文，保留角色和调用 ID；完整结果仍在执行记录中。带 `retention=instruction` 的结果（技能正文、`tool_search` 返回的 schema）不会被换成占位符。
-折叠按批进行：请求超过水位线时，从最旧的结果起一次折到水位线的三分之二（75% 时折到 50%），之后这批保持不变；折叠后的请求再次超过水位线才追加下一批。这样折叠边界不会每次请求都后移一格，提示缓存只在加批那一次失效。最近 3 条看过的结果、每条指令的最新版本，以及模型还没看到的结果（最后一次回复之后返回的）不折。只有这些新结果加起来连上下文上限都放不下时才从最大的折起，占位里写明模型没见过它、需要时单独再调用。
+折叠按批进行：请求超过水位线时，从最旧的结果起一次折到水位线的三分之二（75% 时折到 50%），之后这批保持不变；折叠后的请求再次超过水位线才追加下一批。这样折叠边界不会每次请求都后移一格，提示缓存只在加批那一次失效。最近 3 条看过的结果、每条指令的最新版本，以及模型还没看到的结果（最后一次回复之后返回的）不折。只有这些新结果加起来连上下文上限都放不下时才从最大的折起，占位里写明模型没见过它、需要时单独再调用；这些消息 id 存在会话里（`unseen_results`），重启后占位也不会改说“看过”，隔久了再继续时也不把它们留在外面。用户对 `ask_user` 的回答是用户的话，从不折叠。
+
+隔了 3 小时以上再继续时（`application/agent/long_pause.py`），服务商的缓存多半已经失效，整段对话都要重新付费，所以这时把旧工具结果留在请求之外不再多花什么。
+不调用模型：最近 3 条或约 1 万 token 的结果、300 token 以下的短结果、指令和用户的回答留下，能省 2 万 token 以上才做。对话里说过的话都在。留在外面的消息 id 存在会话里
+（`left_out_results`），之后的请求和重启后都用同一份开头，新的缓存因此有效；完整结果仍在记录里。自动压缩关着时不做。
+3 小时来自 ChatGPT 登录的真实使用日志：停顿 1 小时内缓存都在，1～3 小时 11 次里在 9 次，3～12 小时 9 次里只在 2 次。
 
 工具能看到发起调用的那次请求（`ToolRuntime.last_request`）：
 - 哪些调用的结果当时完整地在请求里。`read` 只在上次读取的内容仍在模型眼前时才回“未变化”；内容被折叠或写进摘要后，再读会重新给出全文。
@@ -69,7 +80,39 @@
 
 写摘要的请求按摘要模型的上限裁剪：先截短工具结果和回复，再去掉中间部分，保留开头（最初的要求或上一次的摘要）和结尾。仍被拒时减半重试，最多 3 次。写摘要期间可以按停止。
 
+## 延迟工具：官方加载
+
+不常用的工具（内置的一部分和全部 MCP 工具，标了 `defer_to_model`）用不到时不占请求。
+服务商能把搜到的工具直接加载进来时：
+
+- 请求开头只有常用工具和一个 `tool_search`，没有占位，也没有 `call_tool`。
+- 系统提示词的 `# More tools` 一节按组列出工具名，每组最多 30 个。内置工具的组是积木，MCP 工具的组是
+  server；没装的不出现，没选图片模型时也不列图片工具。只写每组是做什么的更省，但选错的次数明显更多。
+- 内置工具里，每次请求都带的只有几乎每次都用到的：读、写、改文件，`shell`，`spawn_agent`，
+  `web_fetch`、`web_search`，`ask_user`，`load_skill`，记忆的写、搜、读，以及接了知识库时的 `knowledge_search`。
+  打开网页（`browser_open`）、看和停后台命令、子 Agent 的后续操作（等、追问、合并）都是用到才加载，要用时结果里会提到它们的名字。
+- `update_plan` 平时也是用到才加载：模型不列清单也能跟住长任务，Codex、OpenCode 和较新模型上的 Claude Code
+  默认都不给。计划模式要靠它记录步骤，所以带着；进过计划模式的会话之后一直带着，免得来回变动损失缓存。
+- 命令能搜文件时不带 `glob` 和 `grep`（`shell_searches`），与 Claude Code、Codex 一致。没有 `shell` 的 Agent、不用沙箱的会话和 Windows 上仍然带。
+- 模型先选 `group`，再用 `names` 或 `query` 在组里找，搜索由 Wright 在本地做；组里没有就找全部。
+- 找到的工具按名称直接调用，参数校验、权限和审批都不变。
+
+transcript 里始终是普通的工具调用和结果，发送时才转成各家的格式（`domain/model/llm/tool_lookup.py`、
+两个适配器），所以重启、换模型后照常可用；压缩折掉搜索结果后要重新搜。
+
+| 传输 | 条件 | 发出的格式 |
+|---|---|---|
+| `responses` | OpenAI，GPT-5.4 及以上 | `tool_search`（`execution: "client"`），结果是带完整定义的 `tool_search_output` |
+| `messages` | `api.anthropic.com`，Claude 4.5 及以上 | 延迟工具带 `defer_loading` 放进 `tools`，搜索结果是 `tool_reference` |
+| 其他 | | 不用这一套，见下一节 |
+
+Claude 的延迟定义虽然发出去了，但模型在引用之前看不到，所以不计入上下文；完整请求页面把它们单独列为
+“模型还看不到的工具”。服务商拒绝这种格式时（400 或 422），这次请求改为把已找到的工具直接列出来重发，
+之后这个地址和模型都用占位，不报错给用户。
+
 ## 延迟工具：占位 schema、`tool_search` 与 `call_tool`
+
+其他服务商没有加载的办法。实测去掉占位、都经 `call_tool` 调用，有的模型几乎选不对工具，所以保留占位。
 
 `defer_to_model=True` 的工具（MCP、定时任务、子 Agent 管理、部分记忆工具等）
 已注册、受权限约束，但完整 schema 不进入请求的 `tools` 参数。`encode_tools`
@@ -103,10 +146,10 @@
    包一个 `tools` 里已有的工具，含义都很明确，检查也完全相同。名称未知、指向 `call_tool`
    自身或 `expose_to_model=False` 的工具时，只让这一个调用失败。
 
-为什么这样做：`tools` 参数排在服务商前缀缓存的最前面，任何改动都让整段缓存失效。
+为什么这样做：`tools` 参数排在服务商前缀缓存的最前面，改动它可能让整段缓存失效。
 占位 schema 在整个会话里固定不变，发现新工具只往 transcript 末尾追加内容，不改 `tools`，
 也不需要"已激活集合"、上限和淘汰。模型用原生方式调用真实名称，比间接的 `call_tool`
-更稳；`call_tool` 只兜底超出上限的部分。这一方案不依赖任何服务商的 beta 能力。
+更稳；`call_tool` 只兜底超出上限的部分。占位和查找不依赖任何服务商的 beta 能力。
 参数校验本来就由 Wright 在执行前用 jsonschema 完成（请求里发的是 `strict: false`），
 所以占位 schema 不会让校验变弱。
 
@@ -134,7 +177,33 @@ Plan 模式下，计划里留着没做的步骤就可以结束回合，完成检
 
 代价是模型仍能看到被禁止工具的名字，偶尔会去试一次；安全性不受影响。关掉 server
 也不再省掉它的占位 token（MCP 页的 token 数照实计入）。于是 `tools` 在整个会话里
-保持逐字节不变，唯一的例外是 MCP server 的工具真的变了。
+保持逐字节不变，例外是换了积木，或 MCP server 的工具真的变了，见下一节。
+
+## 工具中途增减
+
+服务商按请求开头匹配缓存，开头就是工具列表和 system prompt。所以这两样保持会话开始时的样子，
+后来的变化写成一条消息，接在当时最新的消息之后，以后每次请求都留在原位。
+`application/agent/tool_changes.py` 的 `follow_tools` 比较上一次和现在，决定写什么：
+
+- 新增或定义变了的工具带上完整定义（延迟工具仍是占位）；拿掉的工具只说明不能再用，
+  模型仍去调用时由分发层拒绝。
+- 随工具出现的说明段落、新出现的带标题的节（如 Skills）也放在这条消息里。原来就有的节变了或
+  没了，在开头就地更新：旧的项目指令不能留在请求里。常驻记忆块照旧在开头。
+- `suggest_blocks` 只是少列几块时不重发。
+- 还没有回复、刚压缩过、换了模型，或服务商不支持时，全部重新放到开头。变化只存在内存里，
+  重启后也从头开始。回退时，跟着被撤消息的变化一起撤掉，再按现状重算。
+
+内部消息是带 `tools_added`、`tools_removed` 的 system 消息（`domain/model/llm/tool_changes.py`），
+不写入 transcript，由各传输层编码成服务商自己的格式：
+
+| 传输 | 条件 | 发出的格式 |
+|---|---|---|
+| `responses` | OpenAI，GPT-5.4 及以上 | `additional_tools` 输入项，后面跟一条 developer 消息 |
+| `messages` | `api.anthropic.com`，Opus 4.8 和 5 及以上 | `role: system` 消息里的 `tool_addition`、`tool_removal`，beta `inline-tools-2026-09-15` |
+| 其他 | | `with_tools_upfront` 并进开头的 `tools` 和 system prompt |
+
+Claude 要求这条消息在用户回合之后、下一次回复之前，编码时会挪到这个位置。服务商以 400 拒绝时，
+记住这个地址和模型，改成放在开头重发；用户看不到这次失败。
 
 ## MCP server 的工具可以中途变化
 
@@ -142,7 +211,7 @@ Plan 模式下，计划里留着没做的步骤就可以结束回合，完成检
 `tools/list_changed` 时，`composition/mcp_tools.py` 的 `SessionMcpTools` 在两次模型请求
 之间换上新列表，从不在一次请求或一批工具调用中间换：
 
-- 只有名称、描述或 schema 真的变了才换，所以断线重连不影响缓存；换一次就损失一次缓存。
+- 只有名称、描述或 schema 真的变了才换，所以断线重连不影响请求；真的变了见[工具中途增减](#工具中途增减)。
 - MCP 工具放回原来的位置，设置里关掉的工具仍然去掉，子 Agent 从同一份列表开始。
   已在运行的子 Agent 不会中途换。
 - 有 server 连不上时，请求里有临时提醒 `<mcp-servers-unavailable>`，只含配置里的名字和
@@ -192,8 +261,8 @@ schema 由 server 提供，所以校验不能被它拖住（`application/tool_ex
 恢复的会话因此跟着当前配置走：换了 MCP server、开了知识检索、关掉了
 `memory.enabled`，提示里的 "Always available" 和记忆说明都会对上实际的工具。
 
-渲染是确定的，同一个 Agent 的每次请求逐字节相同，不影响提示缓存；只有配置变了
-提示才变，而那时 `tools` 也变了，缓存本来就要失效一次。
+渲染是确定的，同一个 Agent 的每次请求逐字节相同，不影响提示缓存；会话中途配置变了，
+多出来的部分放在哪里见[工具中途增减](#工具中途增减)。
 
 各节按变化频率从低到高排：角色、工具说明、通用规则（含行为指引）、记忆说明、
 `# Skills`（技能目录）、`# Project instructions`（AGENTS.md，包在
@@ -239,8 +308,8 @@ schema 由 server 提供，所以校验不能被它拖住（`application/tool_ex
 `domain/model/llm/anthropic_adapter.py`，不含 SDK 类型。约定与其他传输相同：
 
 - `tools` 按会话固定的顺序编码为 `name`/`description`/`input_schema`，不发 `strict`；
-  延迟工具照样只发占位（`input_schema` 为 `{"type": "object"}`），超出上限的经
-  `call_tool` 调用，请求里的工具数组只在 MCP server 的工具真的变了时才变。
+  不能加载延迟工具的端点只发占位（`input_schema` 为 `{"type": "object"}`），超出上限的经
+  `call_tool` 调用。中途增减的写法见[工具中途增减](#工具中途增减)。
 - 第一条 system 消息成为顶层 `system`；连续的 `role=tool` 合成一条带 `tool_result`
   的 user 消息，工具图片放在同一条消息里。
 - 来自该 API 的 assistant 回合把原始内容块存进 `provider_state["anthropic_content"]`，

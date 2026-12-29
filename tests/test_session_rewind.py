@@ -18,7 +18,7 @@ def _turn(session: Session, prompt: str, answer: str, *, tool: str | None = None
         session.record_assistant_turn("", {"tool_calls": []}, "tool_calls", [ToolCall("read", {"path": "a"}, tool)])
         session.record_tool_execution(tool, ToolResult.success("ok"))
     if plan is not None:
-        session.plan_manager.apply_steps([{"title": plan, "status": "pending"}], objective=plan)
+        session.plan_manager.apply_steps([{"title": plan, "status": "pending"}])
     session.append_message({"role": "assistant", "content": answer}, source="model")
     session.mark_completed()
     return user_id
@@ -52,7 +52,7 @@ def test_truncate_drops_the_turn_and_everything_after_it(tmp_path):
     assert session.active_run_id is None
     assert session.committed_turn_ids == [f"source:{session.user_message_index(ids[0])}"]
     assert session.agent_root_turn_id == ""
-    assert session.plan_manager.objective == "plan one"
+    assert [step.title for step in session.plan_manager.steps] == ["plan one"]
     # A dropped id is never reused, so live views cannot confuse old and new items.
     assert session.append_user_message("again") == f"msg_{counter + 1}"
 

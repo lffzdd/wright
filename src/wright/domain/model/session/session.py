@@ -108,6 +108,10 @@ class Session:
     disabled_mcp_servers: list[str] = field(default_factory=list)
     # The blocks this conversation is put together from; None follows the settings it is opened with.
     blocks: list[str] | None = None
+    # Whether the project's instructions are in its prompt, and in those of its subagents. Follows the blocks.
+    project_instructions: bool = True
+    # The work it runs as, as it was last seen; see ``domain.model.work``. None is Wright as the settings make it.
+    work: dict[str, Any] | None = None
     # Root 与所有子 Agent 共享同一个控制面；子 session 用 agent_task_id
     # 标记自己在任务树中的位置，root 则为 None。
     control_plane: AgentControlPlane = field(default_factory=AgentControlPlane)
@@ -144,6 +148,10 @@ class Session:
     # Per request, oldest first: the tokenizer estimate and, once the request
     # returned, the provider's prompt token count. Feeds the Context tab.
     context_history: list[dict[str, int]] = field(default_factory=list)
+    # Tool results no longer sent to the model since a long pause, by message id. The records keep them.
+    left_out_results: list[str] = field(default_factory=list)
+    # Tool results left out of a request before the model saw them, by message id, as they were too large together.
+    unseen_results: list[str] = field(default_factory=list)
     # Non-image uploads. Bytes stay outside the edited workspace.
     documents: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Resolved once for a session.  A transcript with Responses reasoning items
@@ -765,6 +773,8 @@ class Session:
             self.active_run_id = None
 
         del self.message_records[end:]
+        self.left_out_results = [item for item in self.left_out_results if item not in dropped_ids]
+        self.unseen_results = [item for item in self.unseen_results if item not in dropped_ids]
         self.turns = kept_turns
         for call_id in dropped_calls:
             self.tool_executions.pop(call_id, None)

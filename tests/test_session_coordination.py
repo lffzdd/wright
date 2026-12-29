@@ -42,6 +42,7 @@ def _state(session_id: str, root: Path) -> SimpleNamespace:
         base_commit="", base_branch=None,
         branch_name="",
         user_goal="",
+        work=None,
         message_records=[],
         turns=[],
         runs={},
