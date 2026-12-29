@@ -12,9 +12,8 @@
    后台命令的 `get_command`、`wait_command` 合并为 `shell_output`（带 `timeout`
    时先等待），`terminate_command` 改为 `shell_kill`，同样登记在这张表里。
    计划工具 `create_plan`、`replan`、`get_plan` 已删除，`update_plan` 改为提交
-   步骤列表：按 id（未给时按标题）匹配已有步骤，按 id 更新时可以不带标题；匹配不到的步骤
-   作为新步骤加入（必须有标题，给的 `step_N` id 没被占用就沿用）。未列出的步骤保持原状，放弃步骤要显式标
-   `skipped`；完成的步骤可以重开，几步也可以同时进行；不同的 objective 加全新步骤表示替换计划。未完成的计划会带到下一轮用户消息，
+   完整的步骤列表，每步只有标题和状态，新列表直接换掉旧的（与 Codex 一致）；不要的步骤从列表里去掉。
+   标题没变的步骤沿用原来的计时，没有一个标题相同就算新计划。未完成的计划会带到下一轮用户消息，
    本轮更新前不参与完成检查。参数形状不同，不做别名，模型调用旧工具会收到“不可用”错误后改用新工具。
 2. `llm.py` 接收 `assistant.tool_calls`，按索引拼接流式函数名和参数；
    保留供应商调用 ID、正文、可用的推理字段和结束原因。
@@ -80,9 +79,11 @@
 - 请求开头只有常用工具和一个 `tool_search`，没有占位，也没有 `call_tool`。
 - 系统提示词的 `# More tools` 一节按组列出工具名，每组最多 30 个。内置工具的组是积木，MCP 工具的组是
   server；没装的不出现，没选图片模型时也不列图片工具。只写每组是做什么的更省，但选错的次数明显更多。
-- 内置工具里，每次请求都带的只有几乎每次都用到的：读、写、改文件，`shell`，`update_plan`，`spawn_agent`，
+- 内置工具里，每次请求都带的只有几乎每次都用到的：读、写、改文件，`shell`，`spawn_agent`，
   `web_fetch`、`web_search`，`ask_user`，`load_skill`，记忆的写、搜、读，以及接了知识库时的 `knowledge_search`。
   打开网页（`browser_open`）、看和停后台命令、子 Agent 的后续操作（等、追问、合并）都是用到才加载，要用时结果里会提到它们的名字。
+- `update_plan` 平时也是用到才加载：模型不列清单也能跟住长任务，Codex、OpenCode 和较新模型上的 Claude Code
+  默认都不给。计划模式要靠它记录步骤，所以带着；进过计划模式的会话之后一直带着，免得来回变动损失缓存。
 - 命令能搜文件时不带 `glob` 和 `grep`（`shell_searches`），与 Claude Code、Codex 一致。没有 `shell` 的 Agent、不用沙箱的会话和 Windows 上仍然带。
 - 模型先选 `group`，再用 `names` 或 `query` 在组里找，搜索由 Wright 在本地做；组里没有就找全部。
 - 找到的工具按名称直接调用，参数校验、权限和审批都不变。

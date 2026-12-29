@@ -33,6 +33,7 @@ from ...domain.model.tool_names import (
     NOTEBOOK_EDIT,
     SHELL,
     SPAWN_AGENT,
+    UPDATE_PLAN,
 )
 from ...domain.model.work import Work, WorkError, from_snapshot
 from ...infrastructure.tools.block_tools import suggest_blocks_tool
@@ -57,13 +58,22 @@ def tools_of(tools: Sequence[Tool], blocks: Collection[str], knowledge: Sequence
     kept = [tool for tool in tools if not (owner := block_of(tool.name)) or owner in blocks]
     if EDITING not in blocks:
         kept = [tool for tool in kept if tool.name != NOTEBOOK_EDIT]
-    if all(tool.name == GENERATE_IMAGE and not tool.stub_to_model for tool in kept if tool.defer_to_model):
-        # Without a model it only says how to choose one, which is not worth the tools for looking it up.
-        kept = [tool for tool in kept if tool.name != GENERATE_IMAGE]
+    if all(
+        tool.name == UPDATE_PLAN or (tool.name == GENERATE_IMAGE and not tool.stub_to_model)
+        for tool in kept if tool.defer_to_model
+    ):
+        # Neither is worth the tools for looking it up: without a model the one only says how to choose one,
+        # and the other is shorter than they are.
+        kept = _at_hand([tool for tool in kept if tool.name != GENERATE_IMAGE])
     kept = [knowledge_tool_for(tool, knowledge) if tool.name == KNOWLEDGE_SEARCH else tool for tool in kept]
     if BACKGROUND in blocks:
         return kept
     return [foreground_shell_tool(tool) if tool.name == SHELL else tool for tool in kept]
+
+
+def _at_hand(tools: Sequence[Tool]) -> list[Tool]:
+    """With the plan tool sent in full, not only named among those to look up."""
+    return [replace(tool, defer_to_model=False) if tool.name == UPDATE_PLAN else tool for tool in tools]
 
 
 def leaves_files_alone(tools: Sequence[Tool], blocks: Collection[str], manager: McpManager) -> bool:
@@ -134,6 +144,8 @@ class SessionTools:
         # In a turn that runs beside others in the directory.
         self._beside = False
         self._shell_searches = shell_searches(session)
+        # Once it is, it stays: each change of the list costs the prompt cache.
+        self._plan_at_hand = ceiling_for(session) == "plan" or session.plan_manager.status not in {"empty", "completed"}
         self.prepared = self._assemble()
 
     @staticmethod
@@ -202,6 +214,9 @@ class SessionTools:
             # The user moved the commands in or out of the sandbox.
             self._shell_searches = not self._shell_searches
             same = False
+        if new_turn and not self._plan_at_hand and ceiling_for(self._session) == "plan":
+            self._plan_at_hand = True
+            same = False
         if fresh is None and not (new_turn and not (same and self._wanted() == self._active)):
             return None
         self.prepared = self._assemble(self._wanted() if new_turn else self._active)
@@ -232,7 +247,7 @@ class SessionTools:
             _seen[self._session.project_root] = of_servers
         for everything, offered in zip(self._everything, self._offered, strict=True):
             offered[:] = tools_of(everything, self._active, self._work.knowledge if self._work else ())
-        tools = self._everything[1]
+        tools = _at_hand(self._everything[1]) if self._plan_at_hand else self._everything[1]
         if self._suggests and (offer := suggest_blocks_tool(self._missing())):
             tools = [*tools, offer]
         if self._suggests and self._work is not None:

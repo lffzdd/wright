@@ -14,10 +14,9 @@ def plan_prompt_block(manager: PlanManager) -> str:
         return ""
     # 时间戳和 revision 只给界面用；模型只需要能推进计划的字段。
     state = {
-        "objective": snapshot["objective"],
-        "status": snapshot["status"],
+        **({"objective": snapshot["objective"]} if snapshot["objective"] else {}),
         "steps": [
-            {key: step[key] for key in ("id", "title", "status", "note") if key != "note" or step["note"]}
+            {key: step[key] for key in ("title", "status", "note") if step[key]}
             for step in snapshot["steps"]
         ],
     }
@@ -32,10 +31,10 @@ def plan_prompt_block(manager: PlanManager) -> str:
         lines.append(
             "This unfinished plan is left from an earlier turn. If the latest user message continues "
             "that work, update it and carry on; if it asks for something else, answer without it or "
-            "start a new plan with a different objective. It does not hold back your answer until you update it."
+            "start a new plan. It does not hold back your answer until you update it."
         )
     lines += [
-        "Call update_plan as steps move or the route changes; use step ids to keep or rename existing steps.",
+        "Call update_plan with the whole list as steps move or the route changes.",
         "</system-reminder>",
     ]
     return "\n".join(lines)

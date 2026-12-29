@@ -130,7 +130,7 @@ def test_plan_timestamps_are_stable_across_pause_resume_and_restore(monkeypatch)
             step["note"] = note
         return [step, {"title": "second", "status": "pending"}]
 
-    manager.apply_steps(first("pending"), objective="goal")
+    manager.apply_steps(first("pending"))
     assert manager.snapshot()["steps"][0]["started_at"] is None
     manager.apply_steps(first("in_progress"))
     now[0] = 102.0
@@ -149,7 +149,7 @@ def test_plan_timestamps_are_stable_across_pause_resume_and_restore(monkeypatch)
     restored.apply_steps(first("completed", "done"))
     assert restored.snapshot()["steps"][0]["ended_at"] == completed["ended_at"] == 105.0
     assert project_plan(restored.snapshot(), [])["steps"][0]["elapsed_ms"] == 5000
-    restored.apply_steps([{"title": "second", "status": "skipped"}, {"title": "new route", "status": "pending"}])
+    restored.apply_steps([*first("completed")[:1], {"title": "second", "status": "completed"}, {"title": "new route", "status": "pending"}])
     assert restored.snapshot()["steps"][1]["ended_at"] == 110.0
     assert restored.snapshot()["steps"][2]["started_at"] is None
     assert manager.snapshot()["steps"][0]["ended_at"] is None
@@ -158,7 +158,7 @@ def test_plan_timestamps_are_stable_across_pause_resume_and_restore(monkeypatch)
 def test_unstarted_terminal_steps_do_not_invent_elapsed_and_invalid_updates_are_atomic():
     manager = PlanManager()
     manager.apply_steps(
-        [{"title": "first", "status": "pending"}, {"title": "second", "status": "pending"}], objective="goal"
+        [{"title": "first", "status": "pending"}, {"title": "second", "status": "pending"}]
     )
     original = manager.snapshot()
     with pytest.raises(PlanError):
@@ -174,7 +174,7 @@ def test_unstarted_terminal_steps_do_not_invent_elapsed_and_invalid_updates_are_
 @pytest.mark.parametrize("bad", [True, -1, float("inf"), float("nan"), "100"])
 def test_plan_restore_rejects_invalid_timestamps_transactionally(bad):
     manager = PlanManager()
-    snapshot = manager.apply_steps([{"title": "first", "status": "pending"}], objective="goal")
+    snapshot = manager.apply_steps([{"title": "first", "status": "pending"}])
     snapshot["steps"][0]["started_at"] = bad
     with pytest.raises(PlanError):
         manager.restore(snapshot)
@@ -184,7 +184,7 @@ def test_plan_restore_rejects_invalid_timestamps_transactionally(bad):
 def test_history_timing_freezes_at_checkpoint_observation(tmp_path, monkeypatch):
     manager = PlanManager()
     monkeypatch.setattr("wright.domain.model.planning.plan.time.time", lambda: 100.0)
-    manager.apply_steps([{"title": "first", "status": "in_progress"}], objective="goal")
+    manager.apply_steps([{"title": "first", "status": "in_progress"}])
     session = Session.create("goal", tmp_path)
     session.plan_manager = manager
     repository = FileSessionRepository(tmp_path / "checkpoints")
@@ -201,7 +201,7 @@ def test_history_timing_freezes_at_checkpoint_observation(tmp_path, monkeypatch)
 
 def test_wait_projection_preserves_step_state_and_isolates_actual_principals():
     manager = PlanManager()
-    manager.apply_steps([{"title": "first", "status": "in_progress"}], objective="goal")
+    manager.apply_steps([{"title": "first", "status": "in_progress"}])
     pending = [
         {"request_id": "root-p", "kind": "permission", "principal": "session"},
         {"request_id": "root-q", "kind": "ask_user"},
@@ -229,7 +229,7 @@ def test_wait_projection_preserves_step_state_and_isolates_actual_principals():
 
 def test_broker_updates_plan_on_permission_resolution_and_cancel(tmp_path):
     session = Session.create("goal", tmp_path, session_id="session")
-    session.plan_manager.apply_steps([{"title": "first", "status": "in_progress"}], objective="goal")
+    session.plan_manager.apply_steps([{"title": "first", "status": "in_progress"}])
     publisher = EventPublisher(project_id="p", session_id="session")
     broker = InteractionBroker(publisher)
     bind_plan_events(publisher, session, broker)
@@ -279,7 +279,7 @@ def test_broker_updates_plan_on_permission_resolution_and_cancel(tmp_path):
 
 def test_concurrent_approval_requests_keep_root_and_child_waits_separate(tmp_path):
     session = Session.create("goal", tmp_path, session_id="session")
-    session.plan_manager.apply_steps([{"title": "first", "status": "in_progress"}], objective="goal")
+    session.plan_manager.apply_steps([{"title": "first", "status": "in_progress"}])
     publisher = EventPublisher(project_id="p", session_id="session")
     broker = InteractionBroker(publisher)
     bind_plan_events(publisher, session, broker)
@@ -345,7 +345,7 @@ def test_plan_projection_publishes_after_root_lifecycle_and_reset(
     tmp_path, monkeypatch
 ):
     session = Session.create("goal", tmp_path)
-    session.plan_manager.apply_steps([{"title": "first", "status": "pending"}], objective="goal")
+    session.plan_manager.apply_steps([{"title": "first", "status": "pending"}])
     publisher = EventPublisher(project_id="p", session_id=session.session_id)
     bind_plan_events(publisher, session, SimpleNamespace(snapshot=list))
     monkeypatch.setattr(
@@ -585,7 +585,7 @@ def test_scripted_web_session_projects_diff_wait_policy_and_history(
 
     script = iter(
         [
-            ("update_plan", {"objective": "edit file", "steps": [{"title": "apply edit", "status": "pending"}]}),
+            ("update_plan", {"steps": [{"title": "apply edit", "status": "pending"}]}),
             ("update_plan", {"steps": [{"title": "apply edit", "status": "in_progress"}]}),
             ("read", {"file": "file.txt"}),
             (
@@ -777,7 +777,6 @@ def test_carried_plan_freezes_the_active_timer_and_keeps_new_waits_off_it(monkey
     manager = PlanManager()
     manager.apply_steps(
         [{"title": "done", "status": "completed"}, {"title": "active", "status": "in_progress"}],
-        objective="goal",
     )
     manager.begin_turn()
     pending = [{"request_id": "root-p", "kind": "permission", "principal": "session"}]
@@ -790,7 +789,7 @@ def test_carried_plan_freezes_the_active_timer_and_keeps_new_waits_off_it(monkey
     assert view["wait_reason"] == {"kind": "permission", "request_ids": ["root-p"]}
 
     now[0] = 200.0
-    manager.apply_steps([{"title": "active", "status": "in_progress"}])
+    manager.apply_steps([{"title": "done", "status": "completed"}, {"title": "active", "status": "in_progress"}])
     resumed = project_plan(manager.snapshot(), pending, owner_session_id="session", observed_at=250.0)
     assert resumed["steps"][1]["elapsed_ms"] == 150_000
     assert resumed["steps"][1]["wait_reason"]["request_ids"] == ["root-p"]

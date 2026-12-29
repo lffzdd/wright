@@ -20,7 +20,6 @@ class PlanningLLM:
                         {
                             "name": "update_plan",
                             "arguments": {
-                                "objective": "完成复杂任务",
                                 "steps": [
                                     {"title": "检查", "status": "pending"},
                                     {"title": "实现", "status": "pending"},
@@ -51,7 +50,7 @@ def test_a_new_plan_only_adds_to_the_request(tmp_path):
     first, second = llm.seen_messages
     assert second[:len(first)] == first
     assert [message["role"] for message in second[len(first):]] == ["assistant", "tool"]
-    assert "完成复杂任务" in str(second[-2]["tool_calls"])
+    assert "检查" in str(second[-2]["tool_calls"])
     assert not any("<system-reminder>" in str(message.get("content", "")) for message in [*first, *second])
 
     # reminder 是每轮临时 wire 状态，不复制进持久 transcript。
@@ -75,7 +74,6 @@ class TwoTurnLLM:
             content = response(content=None, calls=[{
                 "name": "update_plan",
                 "arguments": {
-                    "objective": "迁移配置",
                     "steps": [
                         {"title": "改代码", "status": "in_progress"},
                         {"title": "补测试", "status": "pending"},

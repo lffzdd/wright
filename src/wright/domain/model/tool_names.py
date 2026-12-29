@@ -26,6 +26,7 @@ WEB_SEARCH = "web_search"
 # The fixed wrapper that runs deferred tools past the stub limit: call_tool(name, arguments).
 CALL_TOOL = "call_tool"
 TOOL_SEARCH = "tool_search"
+UPDATE_PLAN = "update_plan"
 SPAWN_AGENT = "spawn_agent"
 MESSAGE_AGENT = "message_agent"
 MERGE_AGENT = "merge_agent"
@@ -79,7 +80,7 @@ FILE_SAFE_TOOLS = frozenset({
     CODE_LOOKUP, "commitment_create", "commitment_update", GENERATE_IMAGE, "glob", "grep",
     KNOWLEDGE_SEARCH, "load_skill", "memory_forget", "memory_read", "memory_search", "memory_space",
     "memory_update", "memory_write", READ, REPORT_FINDINGS, SUGGEST_BLOCKS, SUGGEST_INSTRUCTIONS, TOOL_SEARCH,
-    "update_plan", WEB_FETCH, "web_search",
+    UPDATE_PLAN, WEB_FETCH, "web_search",
     # They only plan work. What is planned waits for the directory itself, as far as it needs it.
     "cancel_schedule", "cancel_schedule_run", "create_schedule", "get_schedule", "get_schedule_run",
     "list_schedule_runs", "list_schedules", "manage_loop", "pause_schedule", "resume_schedule", "wait_schedule_run",

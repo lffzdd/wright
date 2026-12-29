@@ -25,13 +25,12 @@ PlanStatus = Literal["empty", "pending", "in_progress", "blocked", "completed"]
 
 # 计划是给模型持续阅读的执行摘要，而非项目管理系统。限制规模和文本长度，既能
 # 防止单次 tool call 把上下文塞满，也能促使步骤保持可执行、可追踪。
-MAX_PLAN_STEPS = 12
-MAX_TOTAL_PLAN_STEPS = 24
+MAX_PLAN_STEPS = 24
 MAX_OBJECTIVE_LENGTH = 240
 MAX_STEP_TITLE_LENGTH = 160
 MAX_NOTE_LENGTH = 240
 _TERMINAL_STATUSES = frozenset({"completed", "skipped"})
-_NEW_STEP_ID = re.compile(r"step_[1-9]\d{0,5}")
+# ``skipped`` and notes come only from plans stored earlier: now a step that is not needed leaves the list.
 _VALID_STEP_STATUSES = frozenset(
     {"pending", "in_progress", "completed", "blocked", "skipped"}
 )
@@ -127,114 +126,36 @@ class PlanManager:
             self.revision += 1
             return True
 
-    def apply_steps(self, steps: list[dict], *, objective: str | None = None) -> dict:
-        """Apply a submitted step list atomically.
+    def apply_steps(self, steps: list[dict]) -> dict:
+        """Put this list in place of the current one, or change nothing when it is not valid.
 
-        A submitted step matches an existing one by ``id`` when it carries one
-        (which also renames it, or keeps the title when none is given), otherwise
-        by title, so matched steps keep their ids and timestamps. A step that
-        matches nothing is added: it keeps a free ``step_N`` id it was given and
-        is numbered after the others otherwise, and it needs a title. Existing steps left out of the list keep their
-        status and their place relative to the submitted steps; dropping a step
-        takes an explicit ``skipped``. Steps may start and finish in any order,
-        several may be in progress at once (subagents, background commands), and
-        a finished step may reopen, as when a later check fails. A list
-        starts a new plan when there is none, or when it brings a different
-        objective and none of its steps match the current plan; a different
-        objective with matching steps only renames the goal.
+        A step with the title of a current one goes on as that step, with its id and times. A list
+        that shares no title with the current one is a new plan.
         """
         items = self._clean_items(steps)
-        cleaned_objective = (
-            self._clean_text(objective, "objective", max_length=MAX_OBJECTIVE_LENGTH)
-            if objective is not None else None
-        )
         with self._lock:
-            fresh = not self.steps or (
-                cleaned_objective is not None
-                and cleaned_objective != self.objective
-                and not any(
-                    any(step.id == step_id or step.title == title for step in self.steps)
-                    for step_id, title, _status, _note in items
-                )
-            )
-            if fresh and cleaned_objective is None:
-                raise PlanError("objective is required to start a plan", code="plan.field_required", field="objective")
-            existing = [] if fresh else [PlanStep(**step.to_dict()) for step in self.steps]
-            position = {id(step): index for index, step in enumerate(existing)}
+            before = self._snapshot_unlocked()
+            left = [PlanStep(**step.to_dict()) for step in self.steps]
+            titles = {title for title, _status in items}
+            fresh = not any(step.title in titles for step in left)
             counter = 0 if fresh else self._step_counter
             now = time.time()
-            unmatched = list(existing)
             route: list[PlanStep] = []
-            # Ids the caller gave to new steps, kept when they are free, so the
-            # plan uses the names the caller will refer back to.
-            taken = {item.id for item in existing}
-            wanted = {
-                step_id for step_id, _title, _status, _note in items
-                if step_id is not None and step_id not in taken and _NEW_STEP_ID.fullmatch(step_id)
-            }
-            for index, (step_id, title, status, note) in enumerate(items):
-                if step_id is not None and any(item.id == step_id for item in route):
-                    raise PlanError(
-                        f"{step_id} appears more than once in steps",
-                        code="plan.duplicate_step", step_id=step_id,
-                    )
-                step = next((item for item in unmatched if item.id == step_id), None) if step_id else None
-                if step is None and title is not None:
-                    step = next((item for item in unmatched if item.title == title), None)
+            for title, status in items:
+                step = None if fresh else next((item for item in left if item.title == title), None)
                 if step is None:
-                    if title is None:
-                        raise PlanError(
-                            f"steps[{index}].title is required for a new step",
-                            code="plan.field_required", field=f"steps[{index}].title",
-                        )
-                    if step_id in wanted:
-                        new_id = step_id
-                        counter = max(counter, int(step_id.split("_")[1]))
-                    else:
-                        counter += 1
-                        while f"step_{counter}" in wanted:
-                            counter += 1
-                        new_id = f"step_{counter}"
-                    taken.add(new_id)
-                    step = PlanStep(id=new_id, title=title)
+                    counter += 1
+                    step = PlanStep(id=f"step_{counter}", title=title)
                 else:
-                    unmatched.remove(step)
-                    step.title = title or step.title
+                    left.remove(step)
                 self._transition(step, status, now)
-                if note is not None:
-                    step.note = note
                 route.append(step)
-            # Omitted steps keep their status and stay ahead of the first
-            # submitted step that followed them in the old list. A new step
-            # also goes after the finished history ahead of its next anchor.
-            final: list[PlanStep] = []
-            for index, step in enumerate(route):
-                if id(step) in position:
-                    limit, finished_only = position[id(step)], False
-                else:
-                    anchor = next((position[id(item)] for item in route[index + 1:] if id(item) in position), None)
-                    limit, finished_only = (len(existing) if anchor is None else anchor), True
-                for omitted in [
-                    item for item in unmatched
-                    if position[id(item)] < limit and (not finished_only or item.status in _TERMINAL_STATUSES)
-                ]:
-                    unmatched.remove(omitted)
-                    final.append(omitted)
-                final.append(step)
-            final.extend(unmatched)
-            if len(final) > MAX_TOTAL_PLAN_STEPS:
-                raise PlanError(
-                    f"Plan history plus new steps cannot exceed {MAX_TOTAL_PLAN_STEPS}. Finish or skip the open steps, then start a new plan with a new objective.",
-                    code="plan.too_long", limit=MAX_TOTAL_PLAN_STEPS,
-                )
-            before = self._snapshot_unlocked()
-            if cleaned_objective is not None:
-                self.objective = cleaned_objective
-            self.steps = final
+            if fresh:
+                self.objective = ""
+                self.generation += 1
+            self.steps = route
             self._step_counter = counter
             self.carried = False
-            if fresh:
-                self.generation += 1
             if fresh or self._snapshot_unlocked() != before:
                 self.revision += 1
             return self._snapshot_unlocked()
@@ -252,7 +173,7 @@ class PlanManager:
         step.status = status
 
     @classmethod
-    def _clean_items(cls, values: object) -> list[tuple[str | None, str | None, PlanStepStatus, str | None]]:
+    def _clean_items(cls, values: object) -> list[tuple[str, PlanStepStatus]]:
         if not isinstance(values, list):
             raise PlanError("steps must be an array of objects", code="plan.steps_type")
         if not values:
@@ -263,25 +184,14 @@ class PlanManager:
         for index, value in enumerate(values):
             if not isinstance(value, dict):
                 raise PlanError("steps must be an array of objects", code="plan.steps_type")
-            raw_id = value.get("id")
-            step_id = (
-                cls._clean_text(raw_id, f"steps[{index}].id", max_length=64)
-                if raw_id not in (None, "") else None
-            )
-            # A step named by its id may leave the title out to keep the one it has.
-            raw_title = value.get("title")
-            title = (
-                cls._clean_text(raw_title, f"steps[{index}].title", max_length=MAX_STEP_TITLE_LENGTH)
-                if raw_title not in (None, "") or step_id is None else None
-            )
+            title = cls._clean_text(value.get("title"), f"steps[{index}].title", max_length=MAX_STEP_TITLE_LENGTH)
             status = value.get("status", "pending")
             if status not in _VALID_STEP_STATUSES:
                 raise PlanError(
-                    "Invalid step status. It must be pending, in_progress, completed, blocked, or skipped.",
+                    "Invalid step status. It must be pending, in_progress, completed, or blocked.",
                     code="plan.bad_status",
                 )
-            note = cls._clean_note(value["note"]) if value.get("note") is not None else None
-            items.append((step_id, title, status, note))
+            items.append((title, status))
         return items
 
     def snapshot(self) -> dict:
@@ -302,27 +212,18 @@ class PlanManager:
         raw_steps = snapshot.get("steps")
         if not isinstance(raw_steps, list):
             raise PlanError("plan snapshot.steps must be an array", code="plan.snapshot")
-        if len(raw_steps) > MAX_TOTAL_PLAN_STEPS:
+        if len(raw_steps) > MAX_PLAN_STEPS:
             raise PlanError(
-                f"plan snapshot.steps cannot exceed {MAX_TOTAL_PLAN_STEPS} items",
+                f"plan snapshot.steps cannot exceed {MAX_PLAN_STEPS} items",
                 code="plan.snapshot",
             )
 
-        objective_value = snapshot.get("objective", "")
-        if raw_steps:
-            objective = self._clean_text(
-                objective_value,
-                "objective",
-                max_length=MAX_OBJECTIVE_LENGTH,
-            )
-        elif objective_value in (None, ""):
-            objective = ""
-        else:
-            objective = self._clean_text(
-                objective_value,
-                "objective",
-                max_length=MAX_OBJECTIVE_LENGTH,
-            )
+        # Only plans from before the list became the whole plan have a goal.
+        objective_value = snapshot.get("objective")
+        objective = (
+            self._clean_text(objective_value, "objective", max_length=MAX_OBJECTIVE_LENGTH)
+            if objective_value not in (None, "") else ""
+        )
 
         revision = snapshot.get("revision", 0)
         if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:

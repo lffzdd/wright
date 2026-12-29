@@ -266,8 +266,8 @@ def test_builtin_capabilities_use_hybrid_loading():
     }
 
     assert core <= by_name.keys()
-    # Few projects have notebooks, so their tool costs a line until it is needed.
-    assert {tool.name for tool in built_in_tools if tool.defer_to_model} == {"notebook_edit"}
+    # Few projects have notebooks, and models follow long work without a list: each costs a line until it is needed.
+    assert {tool.name for tool in built_in_tools if tool.defer_to_model} == {"notebook_edit", "update_plan"}
 
     schemas, _ = encode_tools(built_in_tools)
     assert {

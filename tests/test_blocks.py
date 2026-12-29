@@ -328,6 +328,31 @@ def test_plan_mode_brings_the_plan(opened):
     assert _names(runtime) == BASIC
 
 
+def _in_full(runtime):
+    [schema] = [schema for schema in runtime.agent.tool_schemas if schema["name"] == "update_plan"]
+    return "steps" in schema["parameters"].get("properties", {})
+
+
+def test_the_plan_is_looked_up_except_in_plan_mode(opened):
+    runtime = opened()
+    service = SessionService(runtime)
+    assert not _in_full(runtime)
+    service.set_execution_policy(interaction_mode="plan")
+    runtime.agent.refresh_tools()
+    assert _in_full(runtime)
+    # Work on the plan follows, and each change of the list costs the prompt cache.
+    service.set_execution_policy(interaction_mode="agent")
+    runtime.agent.refresh_tools()
+    assert _in_full(runtime)
+
+
+def test_the_plan_alone_does_not_bring_the_tools_to_look_it_up(opened):
+    runtime = opened()
+    SessionService(runtime).set_blocks(["minimal", "plan"])
+    runtime.agent.refresh_tools()
+    assert _in_full(runtime) and "tool_search" not in _names(runtime)
+
+
 def test_the_instructions_of_the_project_come_off(project, opened):
     root, _ = project
     (root / "AGENTS.md").write_text("Use tabs. " * 50, encoding="utf-8")
