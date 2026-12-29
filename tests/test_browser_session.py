@@ -300,8 +300,8 @@ def test_arguments_are_checked(browser):
     assert run(browser, "browser_read", {"what": "network", "filter": "500"}).data == {"lines": ["GET /b -> 500"], "count": 1}
 
 
-def test_the_model_learns_of_every_ability_without_a_search(browser):
-    assert not tools(browser)["browser_open"].defer_to_model
+def test_the_first_sentence_of_each_tool_says_what_it_can_do(browser):
+    assert all(tool.defer_to_model for tool in tools(browser).values())
     first = {name: _stub_description(tool.description) for name, tool in tools(browser).items()}
     assert "phone" in first["browser_act"] and "dark mode" in first["browser_act"] and "fetch()" in first["browser_eval"]
     assert "console" in first["browser_read"] and not any(text.endswith("...") for text in first.values())

@@ -427,6 +427,7 @@ class _Children:
                 "additionalProperties": False,
             },
             call=self.message,
+            defer_to_model=True,
             access_descriptor=lambda args: ToolAccess(
                 frozenset({"execution_control"}),
                 subject=str(args.get("message") or ""),

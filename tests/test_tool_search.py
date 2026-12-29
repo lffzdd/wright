@@ -126,7 +126,7 @@ def test_search_drops_stop_word_only_false_positives():
 
 
 def test_search_reports_baseline_tools_instead_of_activating_lookalikes():
-    directory = _tool("ls", "List the immediate children of a directory")
+    directory = _tool("glob", "List the immediate children of a directory")
     schedules = _tool(
         "list_schedules", "List durable schedules", deferred=True
     )
@@ -134,7 +134,7 @@ def test_search_reports_baseline_tools_instead_of_activating_lookalikes():
         {"query": "list directory"}, ToolRuntime(tool_name="tool_search")
     )
 
-    assert result.data["already_available"] == ["ls"]
+    assert result.data["already_available"] == ["glob"]
     assert result.data["tools"] == []
 
 
@@ -255,7 +255,6 @@ def test_builtin_capabilities_use_hybrid_loading():
     assert built_in_tools
     by_name = {tool.name: tool for tool in built_in_tools}
     core = {
-        "ls",
         "glob",
         "grep",
         "read",
@@ -264,7 +263,6 @@ def test_builtin_capabilities_use_hybrid_loading():
         "shell",
         "update_plan",
         "web_fetch",
-        "http_request",
     }
 
     assert core <= by_name.keys()
@@ -301,16 +299,17 @@ def test_core_tools_are_baseline_and_follow_ups_are_deferred(tmp_path):
     by_name = {tool.name: tool for tool in tools}
     baseline = {
         "web_search",
-        "http_request",
         "spawn_agent",
-        "wait_agent",
-        "shell_output",
-        "shell_kill",
         "memory_write",
         "memory_search",
         "memory_read",
     }
     deferred = {
+        "wait_agent",
+        "message_agent",
+        "merge_agent",
+        "shell_output",
+        "shell_kill",
         "get_agent_tree",
         "get_agent",
         "cancel_agent",

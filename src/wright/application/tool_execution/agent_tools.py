@@ -226,6 +226,7 @@ wait_agent_tool = Tool(
         "additionalProperties": False,
     },
     call=wait_agent,
+    defer_to_model=True,
     access_descriptor=_describe_read,
     required_capabilities=frozenset({"agents"}),
     is_concurrency_safe=lambda args: True,

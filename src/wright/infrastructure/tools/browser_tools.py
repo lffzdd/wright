@@ -199,7 +199,7 @@ def browser_tools(browser: BrowserPort, *, unavailable: str = "") -> tuple[Tool,
             name=BROWSER_OPEN,
             roles=ROOT_ONLY,
             # The way in to the others, which the model otherwise knows by one sentence each.
-            defer_to_model=bool(unavailable),
+            defer_to_model=True,
             description=(
                 "Open a page in Wright's own browser and get its text with a ref for every element, plus errors the page "
                 "caused. Use it to check a change to a web page. A page that needs no server, a picture such as an SVG chart, "

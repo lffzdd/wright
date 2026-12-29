@@ -116,6 +116,7 @@ merge_agent_tool = Tool(
         "additionalProperties": False,
     },
     call=_call,
+    defer_to_model=True,
     access_descriptor=lambda args: ToolAccess(
         frozenset({"execution_control"}),
         subject=str(args.get("agent_task_id") or ""),

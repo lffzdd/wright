@@ -98,6 +98,8 @@ shell_output_tool = Tool(
         "required": ["command_id"],
     },
     call=lambda args, runtime: shell_output(**args, runtime=runtime),
+    # The result of a command that goes on, or that was cut, names it.
+    defer_to_model=True,
     required_capabilities=frozenset({"commands"}),
     access_descriptor=lambda _: ToolAccess.internal_read(),
     timeout_owner="tool",
@@ -112,6 +114,7 @@ shell_kill_tool = Tool(
         "required": ["command_id"],
     },
     call=lambda args, runtime: shell_kill(**args, runtime=runtime),
+    defer_to_model=True,
     required_capabilities=frozenset({"commands"}),
     access_descriptor=lambda _: ToolAccess(frozenset({"execution_control"})),
 )
