@@ -36,10 +36,13 @@ from ...domain.gateway.runtime_types import (
     SearchMatch,
     SearchSkips,
 )
+from ...domain.policy.permission.environment import withheld_variables
+from .host import person_environment
 from .listeners import listening_ports, listens
 from .orphan_guard import orphan_guard
 from .path_glob import find_paths
 from .process_group import OwnedProcessGroup
+from .sandbox_log import sandbox_log
 from .sandbox_profile import commands_read
 
 # Files searched by one rg. The first group is small, so that a common pattern
@@ -110,9 +113,11 @@ def _metadata_of(status: os.stat_result) -> FileMetadata:
 class LocalProcessHandle:
     """Adapt a local subprocess to :class:`ProcessHandle`."""
 
-    def __init__(self, process: subprocess.Popen, backend: LocalExecutionBackend, cwd_file: Path, egress=None):
+    def __init__(self, process: subprocess.Popen, backend: LocalExecutionBackend, cwd_file: Path, egress=None,
+                 *, confined: bool = False):
         self._process = process
         self._egress = egress
+        self._confined = confined
         self._backend = backend
         self._cwd_file = cwd_file
         self._cwd_result: ExecutionPath | None = None
@@ -146,6 +151,15 @@ class LocalProcessHandle:
     def network_denials(self) -> list[dict]:
         """Hosts the egress proxy refused for this command."""
         return self._egress.denials() if self._egress is not None else []
+
+    def withheld_variables(self) -> tuple[str, ...]:
+        """Names of the user's variables that a sandboxed command does not get, since they look like secrets."""
+        return withheld_variables(person_environment()) if self._confined else ()
+
+    def sandbox_refusals(self) -> list[dict[str, str]]:
+        """What the sandbox kept this command from, where the system tells: ``program``, ``operation`` and ``target``."""
+        mark = getattr(self._process, "sandbox_mark", "")
+        return sandbox_log.refusals(mark) if mark else []
 
     def read_output(self, max_bytes: int) -> bytes | None:
         if not self._pending:
@@ -728,7 +742,7 @@ class LocalExecutionBackend:
             raise
         if hasattr(process, "read_output"):
             return process
-        return LocalProcessHandle(process, self, cwd_path, lease)
+        return LocalProcessHandle(process, self, cwd_path, lease, confined=grant.execution_mode == "sandbox")
 
     def start_own_shell(
         self, command: str, *, cwd: ExecutionPath, environment: Mapping[str, str] | None = None,

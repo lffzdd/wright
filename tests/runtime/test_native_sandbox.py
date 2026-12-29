@@ -107,6 +107,40 @@ def run_script(sandbox, body, *, online=False, timeout=20, egress=None, handle_o
         handle.terminate(grace_seconds=0)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows starts commands with a fixed environment")
+def test_a_command_gets_the_settings_of_the_user_but_not_the_secrets(sandbox, monkeypatch):
+    monkeypatch.setenv("NODE_ENV", "test")
+    monkeypatch.setenv("WANTED_API_KEY", "not-for-commands")
+    handles = []
+    code, output, _ = run_script(sandbox, "import os; print(os.environ.get('NODE_ENV'), 'WANTED_API_KEY' in os.environ)",
+                                 handle_out=handles)
+    assert code == 0 and output.split() == ["test", "False"]
+    assert "WANTED_API_KEY" in handles[0].withheld_variables()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Only macOS logs what its sandbox refused")
+def test_the_system_tells_what_a_silent_command_was_refused(sandbox):
+    _, _, _, outside, protected, _ = sandbox
+    body = f"""import socket
+for act in (lambda: open({str(outside / "made")!r}, "w"), lambda: open({str(protected / "secret")!r}),
+            lambda: socket.create_connection(("192.0.2.1", 81), 2)):
+    try:
+        act()
+    except OSError:
+        pass
+"""
+    deadline = time.monotonic() + 20
+    while True:  # the reader starts with the first command and misses what came before it
+        handles = []
+        assert run_script(sandbox, body, handle_out=handles)[:2] == (0, "")
+        found = {(item["operation"], item["target"]) for item in handles[0].sandbox_refusals()}
+        if len(found) >= 3 or time.monotonic() > deadline:
+            break
+    assert ("file-write-create", str((outside / "made").resolve())) in found
+    assert ("file-read-data", str((protected / "secret").resolve())) in found
+    assert any(operation == "network-outbound" for operation, _ in found)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows does not tell which ports a command listens on")
 @pytest.mark.parametrize("serves", [True, False])
 def test_a_command_that_listens_is_known_to_be_a_server(sandbox, serves):

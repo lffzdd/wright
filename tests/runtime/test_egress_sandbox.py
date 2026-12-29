@@ -33,7 +33,7 @@ def grant(tmp_path):
 
 def _network_rules(profile, scratch):
     """Rules that open the network. Unix sockets reach none, as long as they are in the command's own folder."""
-    rules = [line for line in profile.splitlines() if "network" in line]
+    rules = [line for line in profile.splitlines() if "network" in line and not line.startswith("(deny ")]
     local = [line for line in rules if "unix-socket" in line]
     assert len(local) == 2 and all(f'unix-socket (subpath {json.dumps(str(scratch.resolve()))})' in line for line in local)
     return [line for line in rules if line not in local]

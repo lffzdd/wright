@@ -36,11 +36,15 @@ from ..execution.identity import (
 from ..execution.paging import bounded_page_limit, decode_cursor, encode_cursor
 from .output_log import DEFAULT_MAX_BYTES, CommandOutputLog, OutputSlice
 from .sandbox_denial import (
+    already_there_message,
     describe_sandbox_denial,
     needs_outside_message,
     network_denial_message,
     other_process_message,
+    refusal_message,
+    refused_file,
     sandbox_denial_message,
+    withheld_message,
 )
 
 logger = get_logger(__name__)
@@ -349,7 +353,7 @@ class CommandExecution:
             data["command_id"] = record.command_id
         if record.disposition == "unknown":
             data["outcome"] = "unconfirmed"
-        network_denials = _network_denials(process)
+        network_denials = _told_by(process, "network_denials")
         if network_denials:
             data["network_denials"] = network_denials
             data["message"] = network_denial_message(network_denials, succeeded=process.returncode == 0)
@@ -359,10 +363,19 @@ class CommandExecution:
         if process_hint := other_process_message(page.text, grant, self._left_running(), record.command):
             data["message"] = process_hint
         elif (denial := describe_sandbox_denial(page.text, grant)) is not None:
+            refusals = _told_by(process, "sandbox_refusals")
+            if not denial["path"] and (path := refused_file(refusals)):
+                # The output does not say what it was; the system does.
+                denial = describe_sandbox_denial(page.text, grant, path) or denial
             data["sandbox_denial"] = denial
             data["message"] = sandbox_denial_message(denial)
-        elif outside := needs_outside_message(page.text, grant):
-            data["message"] = outside
+        elif hint := (
+            needs_outside_message(page.text, grant)
+            or already_there_message(record.command, page.text, data["cwd"])
+            or withheld_message(page.text, _told_by(process, "withheld_variables"))
+            or (not network_denials and refusal_message(_told_by(process, "sandbox_refusals"), page.text))
+        ):
+            data["message"] = hint
         return CommandOutcome(
             False,
             f"Command exited with code {process.returncode}",
@@ -882,7 +895,7 @@ class CommandExecution:
             view["outcome"] = status
         else:
             view["outcome"] = "waiting"
-        denials = _network_denials(live.process) if live is not None else []
+        denials = _told_by(live.process, "network_denials") if live is not None else []
         if denials:
             view["network_denials"] = denials
             if not summary:
@@ -956,8 +969,9 @@ class CommandExecution:
         return {"cwd": execution.display_path(now or execution.cwd())}
 
 
-def _network_denials(process) -> list[dict]:
-    collect = getattr(process, "network_denials", None)
+def _told_by(process, name: str) -> list:
+    """What a backend may tell about a command; empty for one that cannot."""
+    collect = getattr(process, name, None)
     try:
         return list(collect()) if callable(collect) else []
     except Exception:
