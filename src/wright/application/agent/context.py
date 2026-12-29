@@ -16,6 +16,7 @@ from typing import Any
 
 from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord
 from ...domain.model.session.quotes import for_model
+from ...domain.model.tool_names import CALL_TOOL, called_tool
 from ...utils import estimate_message_tokens, estimate_tools_tokens
 from .reminders import PlacedReminder
 from .tool_changes import ToolChange
@@ -240,8 +241,19 @@ def _user_answers(entries: Sequence[ContextEntry]) -> set[str]:
     """The calls that asked the user something."""
     return {
         str(call.get("id") or "") for entry in entries for call in entry.message.get("tool_calls") or ()
-        if (call.get("function") or {}).get("name") == ASK_USER
+        if _asks_user(call.get("function") or {})
     }
+
+
+def _asks_user(function: dict[str, Any]) -> bool:
+    name, arguments = str(function.get("name") or ""), str(function.get("arguments") or "")
+    if name == CALL_TOOL and ASK_USER in arguments:
+        try:
+            given = json.loads(arguments)
+        except json.JSONDecodeError:
+            return False
+        name, _ = called_tool(name, given if isinstance(given, dict) else {})
+    return name == ASK_USER
 
 
 def _change_entry(change: ToolChange) -> ContextEntry:
@@ -381,10 +393,19 @@ class ContextCompactor:
             index for index in range(replies[-1] + 1, len(copied)) if self._is_tool_result_message(copied[index].message)
         } if replies else set()
 
-    def replacements(self, entries: Sequence[ContextEntry]) -> dict[int, str]:
-        """Placeholder content for every result the model has read and that may be left out, by position."""
+    def read_results(self, entries: Sequence[ContextEntry]) -> tuple[dict[int, str], frozenset[str]]:
+        """Placeholders for the results the model has read, by position, and the ids of those folded already.
+
+        Without instructions: which copy of one is the latest changes when the conversation goes back.
+        """
+        with self._compact_lock:
+            folded, unread = frozenset(self._folded - self._unread), set(self._unread)
         waiting = self.waiting(entries)
-        return {index: text for index, text in self._replacements(entries, waiting).items() if index not in waiting}
+        return {
+            index: text for index, text in self._replacements(entries, waiting).items()
+            if index not in waiting and entries[index].record_id not in unread
+            and _instruction_key(entries[index].message) is None
+        }, folded
 
     def _replacements(self, copied: Sequence[ContextEntry], waiting: set[int]) -> dict[int, str]:
         """Placeholder content for every tool result that may be folded, by position.

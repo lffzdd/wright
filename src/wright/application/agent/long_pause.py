@@ -24,7 +24,7 @@ LONG_PAUSE_SECONDS = 3 * 3600
 LEAST_SAVED_TOKENS = 20_000
 # A short result says much for little, such as how a test run ended.
 SHORT_RESULT_TOKENS = 300
-# The newest results stay, for whoever goes on right where they stopped.
+# The newest results stay, for whoever goes on right where they stopped; the last three whatever their size.
 RECENT_RESULT_TOKENS = 10_000
 
 
@@ -36,15 +36,20 @@ def results_to_leave_out(
     recent = RECENT_RESULT_TOKENS
     chosen: list[str] = []
     saved = 0
-    for index, text in sorted(compactor.replacements(entries).items(), reverse=True):
+    placeholders, folded = compactor.read_results(entries)
+    for index in range(len(entries) - 1, -1, -1):
         record_id, message = entries[index].record_id, entries[index].message
-        if record_id is None or record_id in already:
+        if record_id is None or record_id in already or message.get("role") != "tool":
+            continue
+        text = placeholders.get(index)
+        if record_id in folded and text is not None:
+            # Out already, so nothing is saved; but with less to send, folding would bring it back.
+            chosen.append(record_id)
             continue
         size = estimate_message_tokens(message)
-        if recent > 0:
-            recent -= size
-            if recent >= 0:
-                continue
+        recent -= size
+        if text is None or recent >= 0:
+            continue
         saving = size - estimate_message_tokens({**message, "content": text})
         if saving >= SHORT_RESULT_TOKENS:
             chosen.append(record_id)
