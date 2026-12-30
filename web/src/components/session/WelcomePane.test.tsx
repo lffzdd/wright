@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../../api";
 import type { ModelOverview, Work } from "../../types";
 import { emptyDraft } from "../composer/draft";
 import { noRuns } from "../works/testRuns";
@@ -18,6 +19,29 @@ const nothing = {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("WelcomePane", () => {
+  it("offers what is under way here, and writes the first message for the one picked", async () => {
+    const matter = (id: string, space_id: string, status = "open") => (
+      { id, space_id, title: id, progress: "half", next_step: "test it", status, updated_at: "2026-12-30T10:00:00+00:00" });
+    vi.spyOn(api, "memory").mockResolvedValue({
+      spaces: [{ id: "personal:trip", type: "personal", name: "trip" }],
+      matters: [matter("Login bug", "repo:p"), matter("Flights", "personal:trip"), matter("Old thing", "repo:p", "done")],
+    });
+    const finish = vi.spyOn(api, "updateMatter").mockResolvedValue({});
+    const updateDraft = vi.fn();
+    render(<WelcomePane work={work} {...nothing} draftKey="draft:p" draft={emptyDraft()} updateDraft={updateDraft} projectName="p"
+      railToggle={null} branchChip={null} git={false} workLabel="/p"
+      composer={{ projectId: "p", models: ["a"], currentModel: "a", onModel: vi.fn(), interactionMode: "agent",
+        permissionMode: "default", onPolicy: async () => undefined, submit: async () => "accepted" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Login bug/ }));
+    expect(updateDraft.mock.lastCall?.[1](emptyDraft()).prompt).toBe("Let's go on with: Login bug");
+    expect(screen.queryByText("Flights")).toBeNull();
+    expect(screen.queryByText("Old thing")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /: Login bug$/ }));
+    await vi.waitFor(() => expect(screen.queryByText("Login bug")).toBeNull());
+    expect(finish).toHaveBeenCalledWith("p", "Login bug", { status: "done" });
+  });
+
   it("lets the model be picked before the session exists", () => {
     const onModel = vi.fn();
     render(<WelcomePane work={work} {...nothing} draftKey="draft:p" draft={emptyDraft()} updateDraft={() => undefined} projectName="p"

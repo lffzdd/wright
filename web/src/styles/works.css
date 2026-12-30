@@ -90,6 +90,11 @@
 .work-recent em[data-tone="wait"] { color: var(--warning); }
 .work-recent em[data-tone="live"] { color: var(--accent); }
 .work-recent li span { flex: 1 1 0; min-width: 0; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.pick-up li { display: flex; align-items: center; }
+.pick-up li:hover { background: var(--bg-hover); }
+.pick-up li > button:first-child:not(:disabled):hover { background: none; }
+.pick-up li > button:first-child { flex: 1; min-width: 0; width: auto; }
+.pick-up li > .icon-button { flex: none; justify-content: center; width: 28px; height: 28px; margin-right: 6px; padding: 0; }
 .work-recent time { flex: none; margin-left: auto; font-size: 12px; }
 .work-begin { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; max-width: 640px; margin-bottom: 14px; }
 .work-begin > .button { font-weight: 400; }
