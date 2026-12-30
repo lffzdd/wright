@@ -101,14 +101,14 @@ describe("dateGroup", () => {
   const now = new Date(2026, 10, 18, 15, 0);
   const at = (day: number, month = 10, year = 2026) => new Date(year, month, day, 9, 30).toISOString();
 
-  it("groups like the reference: today, yesterday, this week from Monday, this month, earlier", () => {
+  it("counts back from today: today, the last week, the last month, earlier", () => {
     expect(dateGroup(undefined, now)).toBe("today");
     expect(dateGroup(at(18), now)).toBe("today");
-    expect(dateGroup(at(17), now)).toBe("yesterday");
-    expect(dateGroup(at(16), now)).toBe("week");
-    expect(dateGroup(at(15), now)).toBe("month");
-    expect(dateGroup(at(1), now)).toBe("month");
-    expect(dateGroup(at(31, 9), now)).toBe("older");
+    expect(dateGroup(at(17), now)).toBe("week");
+    expect(dateGroup(at(12), now)).toBe("week");
+    expect(dateGroup(at(11), now)).toBe("month");
+    expect(dateGroup(at(20, 9), now)).toBe("month");
+    expect(dateGroup(at(19, 9), now)).toBe("older");
   });
 
   it("says how long ago today, the clock yesterday and the weekday this week", () => {

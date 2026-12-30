@@ -471,7 +471,7 @@ describe("SessionRail", () => {
     const { container } = render(
       <SessionRail sessions={sessions} selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open />,
     );
-    expect([...container.querySelectorAll(".sb-group")].map((node) => node.textContent)).toEqual(["Today", "Yesterday", "Earlier"]);
+    expect([...container.querySelectorAll(".sb-group")].map((node) => node.textContent)).toEqual(["Today", "Last 7 days", "Earlier"]);
     expect(within(screen.getByRole("region", { name: "Today" })).getAllByRole("button", { name: /task|Task/ })).toHaveLength(9);
     expect(screen.getByRole("button", { name: /Yesterday task/ }).textContent).toMatch(/Yesterday \d\d:\d\d/);
     expect(screen.getByRole("button", { name: /Task 3/ }).textContent).toContain("5 min ago");

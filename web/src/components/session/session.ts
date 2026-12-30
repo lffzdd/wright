@@ -14,8 +14,8 @@ export function formatAgo(iso?: string): string {
   return `${Math.max(1, Math.round(delta / 86_400_000))}d`;
 }
 
-export type DateGroup = "today" | "yesterday" | "week" | "month" | "older";
-export const DATE_GROUPS: DateGroup[] = ["today", "yesterday", "week", "month", "older"];
+export type DateGroup = "today" | "week" | "month" | "older";
+export const DATE_GROUPS: DateGroup[] = ["today", "week", "month", "older"];
 
 /** Calendar days between `then` and `now` in local time (0 = same day). */
 function daysBefore(then: Date, now: Date): number {
@@ -24,8 +24,8 @@ function daysBefore(then: Date, now: Date): number {
 }
 
 /**
- * The sidebar bucket for a session, as the reference groups them: 今天 / 昨天 /
- * 本周 (calendar week from Monday) / 本月 / 更早. One never saved is happening now.
+ * The sidebar bucket for a session: 今天 / 最近一周 / 最近一月 / 更早. They count back from today, so that nothing
+ * moves far on a Monday or the first of a month. One never saved is happening now.
  */
 export function dateGroup(iso: string | undefined, now = new Date()): DateGroup {
   const timestamp = iso ? Date.parse(iso) : Number.NaN;
@@ -33,11 +33,9 @@ export function dateGroup(iso: string | undefined, now = new Date()): DateGroup 
   const then = new Date(timestamp);
   const days = daysBefore(then, now);
   if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  const sinceMonday = (now.getDay() + 6) % 7;
-  if (days <= sinceMonday) return "week";
-  if (then.getFullYear() === now.getFullYear() && then.getMonth() === now.getMonth()) return "month";
-  return "older";
+  // Under seven days, so that the weekday on a row can only be one day.
+  if (days < 7) return "week";
+  return days < 30 ? "month" : "older";
 }
 
 /** The time a sidebar row shows: relative today, then clock, weekday or date as it ages. */
@@ -54,8 +52,8 @@ export function rowTime(iso: string | undefined, now = new Date()): string {
       if (delta < 3_600_000) return t("web.minutes_ago", { count: Math.floor(delta / 60_000) });
       return t("web.hours_ago", { count: Math.floor(delta / 3_600_000) });
     }
-    case "yesterday": return t("web.yesterday_at", { time: clock() });
-    case "week": return date.toLocaleDateString(locale, { weekday: "short" });
+    case "week": return daysBefore(date, now) === 1 ? t("web.yesterday_at", { time: clock() })
+      : date.toLocaleDateString(locale, { weekday: "short" });
     default: return date.toLocaleDateString(locale, date.getFullYear() === now.getFullYear() ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
   }
 }
