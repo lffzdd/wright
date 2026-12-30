@@ -12,6 +12,7 @@ from wright.application.models import (
     ModelDirectory,
     ProviderConfigService,
 )
+from wright.domain.model.llm.catalog import AUTO_CONTEXT_LIMIT
 from wright.domain.model.llm.metadata import (
     MetadataCatalog,
     MetadataFetchResult,
@@ -377,8 +378,9 @@ def test_directory_shows_only_usable_live_models_sorted_with_consistent_context_
     by_name = {item["name"]: item for item in openai_models}
     router = directory.router(LlmSettings())
     for item in openai_models:
-        # Display context window and runtime router context_limit always agree.
-        assert item["context_window"] == router.context_limit(item["ref"])
+        # The page and the router read the same window; a session fills at most the automatic share of it.
+        assert item["context_window"] == router.context_window(item["ref"])
+        assert router.context_limit(item["ref"]) == min(item["context_window"], AUTO_CONTEXT_LIMIT)
     assert by_name["gpt-6.3-astra"]["context_window"] == 272_000
     assert by_name["gpt-6.2-astra"]["context_window"] == 272_000
     assert by_name["gpt-6.2-sol"]["context_window"] == 500_000

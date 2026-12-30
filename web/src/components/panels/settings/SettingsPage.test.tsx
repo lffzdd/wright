@@ -273,7 +273,7 @@ describe("SettingsPage rows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Search provider" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Brave" }));
     openSection("Context & cost");
-    fireEvent.click(await screen.findByRole("button", { name: "More for Context limit" }));
+    fireEvent.click(await screen.findByRole("button", { name: "More for Context to use" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Reset" }));
     openSection("General");
     fireEvent.click(screen.getByRole("switch", { name: "Name sessions automatically" }));
@@ -298,15 +298,15 @@ describe("SettingsPage rows", () => {
     stubServer();
     page();
     openSection("Context & cost");
-    const limit = await screen.findByLabelText("Context limit");
+    const limit = await screen.findByRole("button", { name: "Context to use" });
     const refusal = {
       message: "llm.context_limit must be at least 0",
       code: "error.setting_minimum", params: { key: "llm.context_limit", minimum: "0" },
     };
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: refusal }), { status: 400 })));
-    fireEvent.change(limit, { target: { value: "-1" } });
-    fireEvent.blur(limit);
-    expect((await screen.findByRole("alert")).textContent).toBe("Context limit must be at least 0.");
+    fireEvent.click(limit);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "200K tokens" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Context to use must be at least 0.");
   });
 
   it("matches trigger width and aligns settings dropdowns to the right edge", async () => {
@@ -352,8 +352,8 @@ describe("SettingsPage rows", () => {
     ]));
 
     openSection("Context & cost");
-    const more = await screen.findByRole("button", { name: "More for Context limit" });
-    const limit = screen.getByLabelText("Context limit");
+    const more = await screen.findByRole("button", { name: "More for Context to use" });
+    const limit = screen.getByRole("button", { name: "Context to use" });
     expect(Boolean(more.compareDocumentPosition(limit) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 

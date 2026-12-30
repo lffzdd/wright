@@ -130,11 +130,11 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec(
         "llm.context_limit", "int", 0, env=("OPENAI_CONTEXT_LIMIT",),
         project_safe=True, minimum=0,
-        description="Context window for every model, in tokens; 0 uses the built-in catalog, then 128000.",
+        description="How much of a model's context window a conversation may fill, in tokens, up to the window itself; 0 is automatic: the window, at most 400000.",
     ),
     SettingSpec(
         "llm.context_limits", "list", (), env=("WRIGHT_CONTEXT_LIMITS",), project_safe=True,
-        description="Context windows of single models, as model=tokens; they take precedence over llm.context_limit.",
+        description="Context windows of single models whose known window is missing or wrong, as model=tokens; used as they are, whatever llm.context_limit says.",
     ),
     SettingSpec(
         "llm.prices", "list", (), env=("WRIGHT_MODEL_PRICES",),

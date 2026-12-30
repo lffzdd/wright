@@ -46,6 +46,9 @@ from .providers import PROTOCOLS, SIGN_IN_NAMES, ProviderRegistry, ProviderSpec
 
 CATALOG_CHECKED = "2026-11-18"
 DEFAULT_CONTEXT_LIMIT = 128_000
+# A larger window is not filled unless the user asks for it: a long conversation costs
+# more on every request, and models find less in it. Claude Code draws the line here too.
+AUTO_CONTEXT_LIMIT = 400_000
 
 
 _VTR: tuple[ModelCapability, ...] = ("vision", "tools", "reasoning")
@@ -323,23 +326,26 @@ class ModelRouter:
         return self._listed.get(provider_id, ())
 
     def context_limit(self, model: str) -> int:
-        """llm.context_limits, then llm.context_limit, then what the provider
-        reported in its model list, then live metadata, then the catalog, then 128000."""
+        """How much of the model's window a conversation may fill.
+
+        ``llm.context_limits`` is taken as it is. Otherwise ``llm.context_limit``, or
+        AUTO_CONTEXT_LIMIT without one, up to the model's own window.
+        """
         override = self.context_override(model)
         if override:
             return override
-        if self._default_limit > 0:
-            return self._default_limit
-        reported = self.reported_context(model)
-        if reported:
-            return reported
-        meta_window = self.metadata_context(model)
-        if meta_window:
-            return meta_window
+        window = self.context_window(model)
+        if window is None:
+            return self._default_limit or DEFAULT_CONTEXT_LIMIT
+        return min(window, self._default_limit or AUTO_CONTEXT_LIMIT)
+
+    def context_window(self, model: str) -> int | None:
+        """What the provider reported in its model list, then live metadata, then the catalog."""
+        found = self.reported_context(model) or self.metadata_context(model)
+        if found:
+            return found
         known = self.catalog.model(model)
-        if known is not None and known.context_window:
-            return known.context_window
-        return DEFAULT_CONTEXT_LIMIT
+        return (known.context_window or None) if known is not None else None
 
     def context_override(self, model: str) -> int | None:
         """Per-model ``llm.context_limits`` override, if configured."""
@@ -507,6 +513,7 @@ class ModelRouter:
 
 
 __all__ = [
+    "AUTO_CONTEXT_LIMIT",
     "CATALOG_CHECKED",
     "DEFAULT_CONTEXT_LIMIT",
     "CatalogModel",
