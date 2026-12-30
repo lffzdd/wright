@@ -61,7 +61,11 @@ export function useSaveStatus(): { notice: Notice; run: Run; report: (notice: No
   const [notice, setNotice] = useState<Notice>({ tone: "idle", text: "" });
   const generation = useRef(0);
   const timeout = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timeout.current), []);
+  useEffect(() => () => {
+    // A save that ends later has nothing to report to.
+    generation.current += 1;
+    window.clearTimeout(timeout.current);
+  }, []);
   const run: Run = async (work, { success = true } = {}) => {
     const request = ++generation.current;
     window.clearTimeout(timeout.current);
