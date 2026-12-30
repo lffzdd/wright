@@ -1,16 +1,19 @@
+import { useMemo } from "react";
 import { useT } from "../../../i18n";
 import { formatTokens } from "../../../numbers";
 import type { RuntimeSetting } from "../../../types";
 import { promptDialog } from "../../ui/dialogs";
 import { Select } from "../../ui/Select";
+import { RangeControl } from "./AppearanceControls";
 import type { ControlProps } from "./fields";
 
 type AmountProps = ControlProps & { item: RuntimeSetting };
 
 const OUTPUT_PRESETS = [8_000, 16_000, 32_000, 64_000];
-const CONTEXT_PRESETS = [200_000, 400_000, 1_000_000];
 /** What the server keeps to when nothing is picked (AUTO_CONTEXT_LIMIT). */
 const CONTEXT_AUTO = 400_000;
+/** For a model whose window is not known. */
+const UNKNOWN_WINDOW = 1_000_000;
 
 /** "300k", "1.5M" and "300000" in tokens; anything else stays as typed, for the server to refuse. */
 export function parseTokens(text: string): number | string {
@@ -28,14 +31,36 @@ export function OutputLimit(props: AmountProps) {
     custom={tr("web.models.output_custom")} hint={tr("web.models.output_custom_hint")} />;
 }
 
-/** How much of the window a conversation may fill; automatic says what that comes to for the main model. */
-export function ContextAmount({ window, ...props }: AmountProps & { window?: number | null }) {
+/** The lengths on offer up to the window: round numbers, and the window itself at the end. */
+export function contextStops(window: number): number[] {
+  const step = window > 500_000 ? 50_000 : 10_000;
+  const count = Math.ceil(window / step) - 1;
+  const round = Array.from({ length: count }, (_, index) => (index + 1) * step);
+  return [...round.filter((value) => value >= 20_000), window];
+}
+
+/** How long a conversation may get, up to the window of the main model. Untouched, it follows that model. */
+export function ContextLength({ item, window, label, disabled, apply }: AmountProps & { window?: number | null }) {
   const tr = useT();
-  const automatic = window
-    ? tr("web.models.context_auto_now", { count: formatTokens(Math.min(window, CONTEXT_AUTO)) })
+  const stops = useMemo(() => contextStops(window || UNKNOWN_WINDOW), [window]);
+  const nearest = (count: number) => {
+    const at = stops.findIndex((stop) => stop >= count);
+    return at < 0 ? stops.length - 1 : at;
+  };
+  const chosen = Number(item.value);
+  const automatic = window ? tr("web.models.context_auto_now", { count: formatTokens(Math.min(window, CONTEXT_AUTO)) })
     : tr("web.models.context_auto");
-  return <TokenAmount {...props} presets={CONTEXT_PRESETS} automatic={automatic}
-    custom={tr("web.models.context_custom")} hint={tr("web.models.context_custom_hint")} />;
+  const saved = nearest(chosen || CONTEXT_AUTO);
+  const say = (at: number) => {
+    if (at !== saved) return formatTokens(stops[at]);
+    return chosen ? formatTokens(window ? Math.min(chosen, window) : chosen) : automatic;
+  };
+  return <>
+    {chosen > 0 && !disabled && <button type="button" className="text-button" onClick={() => apply(null)}>
+      {tr("web.models.context_auto")}</button>}
+    <RangeControl label={label} stored={saved} disabled={disabled} fallback={saved}
+      min={0} max={stops.length - 1} step={1} actions={[]} say={say} apply={(at) => apply(stops[Number(at)])} />
+  </>;
 }
 
 function TokenAmount({ item, label, disabled, apply, presets, automatic, custom, hint }: AmountProps & {

@@ -5,13 +5,13 @@ import { useT } from "../../i18n";
 import type { SkillFileRow, SkillFileView } from "../../types";
 import { confirmDialog } from "../ui/dialogs";
 import type { MenuEntry } from "../ui/Menu";
-import { CapabilityPage, EmptyState, Row, Switch, Tag } from "./capability";
+import { CapabilityPage, EmptyState, Row, Tag } from "./capability";
 import { noteOf, PageNotice, type Notice } from "./shared";
 import { NewSkill, SkillEditor } from "./SkillEditor";
 
 const QUIET: Notice = { tone: "idle", text: "" };
 
-/** Every skill the project can use: read, edit, switch, add and delete them. */
+/** Every skill the project can use: read, edit, add and delete them. They are switched in the settings. */
 export function SkillsPage({ projectId, onChanged }: { projectId: string | null; onChanged?: () => void }) {
   const tr = useT();
   const [skills, setSkills] = useState<SkillFileRow[]>([]);
@@ -57,20 +57,6 @@ export function SkillsPage({ projectId, onChanged }: { projectId: string | null;
     setOpened(loaded);
     setNotice(QUIET);
   });
-  const toggle = (skill: SkillFileRow, enabled: boolean) => attempt(async () => {
-    const key = `${skill.scope}-${skill.id}`;
-    if (busyKey === key) return;
-    setBusyKey(key);
-    try {
-      const view = await api.setSkillSwitch(projectId, skill.id, enabled);
-      const on = new Map(view.skills.map((item) => [item.id, item.enabled]));
-      setSkills((rows) => rows.map((row) => ({ ...row, enabled: on.get(row.id) ?? row.enabled })));
-      setNotice(view.locked ? { tone: "error", text: tr("web.skills.locked") } : QUIET);
-      onChanged?.();
-    } finally {
-      setBusyKey((cur) => cur === key ? null : cur);
-    }
-  });
   const remove = (skill: SkillFileRow) => attempt(async () => {
     const key = `${skill.scope}-${skill.id}`;
     if (!projectId || busyKey === key) return;
@@ -102,15 +88,12 @@ export function SkillsPage({ projectId, onChanged }: { projectId: string | null;
       menu.push({ label: tr("web.panel.delete"), danger: true, disabled: busy,
         onSelect: () => { remove(skill).catch(() => undefined); } });
     }
-    const usable = !skill.shadowed && !skill.error;
     return <Row key={key} title={skill.id} preview={skill.error || skill.description} menu={menu}
       onOpen={() => { open(skill).catch(() => undefined); }}
       meta={<><Tag tone={own ? "accent" : "neutral"}>{tr(`web.panel.scope_tag_${skill.scope}`)}</Tag>
         {skill.shadowed && <Tag tone="warning">{tr("web.panel.shadowed")}</Tag>}
-        {skill.error && <Tag tone="danger">{tr("web.panel.skill_error")}</Tag>}</>}
-      side={usable && <Switch label={tr("web.skills.toggle", { name: skill.id })} title={tr("web.skills.toggle_hint")}
-        checked={skill.enabled} disabled={busy}
-        onChange={(next) => { toggle(skill, next).catch(() => undefined); }} />} />;
+        {!skill.enabled && !skill.shadowed && !skill.error && <Tag>{tr("web.tools.is_off")}</Tag>}
+        {skill.error && <Tag tone="danger">{tr("web.panel.skill_error")}</Tag>}</>} />;
   };
 
   let content;

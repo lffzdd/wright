@@ -9,10 +9,12 @@ import { toolText } from "./toolText";
 import type { BlocksState } from "./useBlocks";
 
 /** One tool: what it is for, what it costs and its switch. Opened, it shows what the model is told. */
-export function ToolRow({ tool, blocks, fixed = false }: {
+export function ToolRow({ tool, blocks, fixed = false, sole = false }: {
   tool: BlockTool; blocks: BlocksState;
   /** Only shown: it is switched on the page of the tools, for every preset. */
   fixed?: boolean;
+  /** The only one of its group, whose heading has the name and the switch. */
+  sole?: boolean;
 }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -27,10 +29,10 @@ export function ToolRow({ tool, blocks, fixed = false }: {
       <button type="button" className="tool-name" aria-expanded={open} aria-label={tr("web.tools.show_told", { name })}
         onClick={() => setOpen(!open)}>
         <Icon name="chevron" size={12} />
-        <span><strong>{name}</strong><code>{tool.name}</code></span>
+        <span>{!sole && <strong>{name}</strong>}<code>{tool.name}</code></span>
       </button>
-      <span className="tool-cost">{tool.tokens ? tool.tokens.toLocaleString() : tr("web.blocks.on_demand")}</span>
-      {!fixed && <Switch compact label={tr("web.tools.toggle", { name })} title={why} checked={!tool.off}
+      <ToolCost tokens={tool.tokens} />
+      {!fixed && !sole && <Switch compact label={tr("web.tools.toggle", { name })} title={why} checked={!tool.off}
         disabled={Boolean(needed || lockedBy)}
         onChange={(on) => { void blocks.switchTools([tool.name], on); }} />}
       {fixed && tool.off && <span className="tag">{tr("web.tools.is_off")}</span>}
@@ -39,6 +41,14 @@ export function ToolRow({ tool, blocks, fixed = false }: {
     {needed && <p className="hint">{tr("web.tools.off_with", { name: needed })}</p>}
     {open && <Told name={tool.name} projectId={blocks.projectId} />}
   </li>;
+}
+
+/** What it adds to every request; a ring for one that adds nothing before it is used. */
+function ToolCost({ tokens }: { tokens: number }) {
+  const tr = useT();
+  if (tokens) return <span className="tool-cost">{tokens.toLocaleString()}</span>;
+  return <span className="tool-cost"><span className="tool-later" role="img" aria-label={tr("web.blocks.on_demand")}
+    data-tip={tr("web.blocks.on_demand")} /></span>;
 }
 
 function Told({ name, projectId }: { name: string; projectId: string | null }) {

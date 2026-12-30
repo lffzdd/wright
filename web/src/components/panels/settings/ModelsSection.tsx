@@ -11,7 +11,7 @@ import { ModelRolePicker } from "./ModelRolePicker";
 import { MODEL_ROLES, resolveCatalogModel } from "./modelCatalog";
 import { ModelChoices } from "./ModelChoices";
 import { ProvidersCard } from "./ProvidersCard";
-import { ContextAmount, OutputLimit } from "./TokenAmount";
+import { ContextLength, OutputLimit } from "./TokenAmount";
 import { display } from "./useRuntimeSettings";
 
 /** Every use of a model, with the same picker. */
@@ -20,11 +20,19 @@ export function assignmentEntries(ctx: SectionContext): Entry[] {
   const overview = runtime.view?.models;
   const main = resolveCatalogModel(overview, display(runtime.item("llm.model")?.value));
   const modelsItem = runtime.item("llm.models");
+  const effort = runtime.item("llm.reasoning_effort");
+  const contextLimit = runtime.item("llm.context_limit");
   const [primaryKey, ...secondaryKeys] = MODEL_ROLES;
   const off = (section: "knowledge" | "memory") =>
     runtime.item(`${section}.enabled`)?.value === false ? tr(`web.models.${section}_off`) : undefined;
   return present([
     roleEntry(ctx, primaryKey, overview, main, "models"),
+    effort && ctx.row(effort.key, {
+      showMenu: false, control: (props) => <ReasoningEffort item={effort} levels={main?.efforts} {...props} />,
+    }, "models"),
+    contextLimit && ctx.row(contextLimit.key, {
+      control: (props) => <ContextLength item={contextLimit} window={main?.context_window} {...props} />,
+    }, "models"),
     modelsItem && {
       id: modelsItem.key, group: "models", terms: settingTerms(tr, modelsItem),
       node: <ModelChoices key={ctx.projectId ?? ""} item={modelsItem} ctx={ctx} />,
@@ -53,25 +61,6 @@ export function providerEntries(ctx: SectionContext): Entry[] {
   return [{ id: "connection", group: "connection", terms, node: <ProvidersCard ctx={ctx} /> }, ...keyStorageEntries(ctx)];
 }
 
-export function optionEntries(ctx: SectionContext): Entry[] {
-  const { tr, runtime } = ctx;
-  const main = resolveCatalogModel(runtime.view?.models, display(runtime.item("llm.model")?.value));
-  const effort = runtime.item("llm.reasoning_effort");
-  const output = runtime.item("llm.output_limit");
-  const idle = runtime.item("llm.idle_timeout");
-  return present([
-    effort && ctx.row(effort.key, {
-      showMenu: false, control: (props) => <ReasoningEffort item={effort} levels={main?.efforts} {...props} />,
-    }, "reasoning"),
-    output && ctx.row(output.key, {
-      showMenu: false, control: (props) => <OutputLimit item={output} {...props} />,
-    }, "reasoning"),
-    idle && ctx.row(idle.key, {
-      control: (props) => <TextSetting item={idle} {...props} suffix={tr("web.unit.seconds")} />,
-    }, "reasoning"),
-  ]);
-}
-
 export function contextEntries(ctx: SectionContext): Entry[] {
   const { tr, runtime } = ctx;
   const overview = runtime.view?.models;
@@ -79,11 +68,15 @@ export function contextEntries(ctx: SectionContext): Entry[] {
   const autoCompact = runtime.item("llm.auto_compact")?.value !== false;
   const suggestions = runtime.view?.models?.models.map((model) => model.ref) ?? [];
   const listOf = (stored: unknown) => Array.isArray(stored) ? stored.map(String) : [];
-  const contextLimit = runtime.item("llm.context_limit");
+  const output = runtime.item("llm.output_limit");
+  const idle = runtime.item("llm.idle_timeout");
   return present([
-    contextLimit && ctx.row("llm.context_limit", {
-      control: (props) => <ContextAmount item={contextLimit} window={main?.context_window} {...props} />,
-    }, "amount"),
+    output && ctx.row(output.key, {
+      showMenu: false, control: (props) => <OutputLimit item={output} {...props} />,
+    }, "reply"),
+    idle && ctx.row(idle.key, {
+      control: (props) => <TextSetting item={idle} {...props} suffix={tr("web.unit.seconds")} />,
+    }, "reply"),
     ctx.row("llm.auto_compact", {}, "compact"),
     autoCompact && ctx.row("llm.compact_strategy", {}, "compact"),
     autoCompact && ctx.row("llm.compact_threshold", { control: (props) =>

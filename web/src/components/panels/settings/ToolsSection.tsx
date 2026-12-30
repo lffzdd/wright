@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useT } from "../../../i18n";
+import type { SkillView } from "../../../types";
 import { Icon } from "../../ui/Icon";
 import { Switch } from "../capability";
 import { toolsOff } from "../../../blocks";
+import { BlockIcon } from "./blocks/BlockIcon";
 import { toolGroupEntries } from "./blocks/ToolGroups";
 import { toolsSection } from "./blocks/setup";
 import { present, type Entry, type SectionContext } from "./entries";
@@ -70,17 +72,33 @@ function SkillsCard({ skills, onOpenSkills }: { skills: SkillSwitchesState; onOp
   return <div className="skill-switches">
     {view.locked && <p className="hint">{tr("web.skills.locked")}</p>}
     {view.skills.length === 0 && <p className="hint">{tr("web.skills.none")}</p>}
-    {view.skills.map((skill) => <div key={skill.id} className="settings-row srow">
-      <div className="runtime-meta row-txt">
-        <span className="settings-label row-t">{skill.name || skill.id}</span>
-        {skill.description && <p className="hint">{skill.description}</p>}
-      </div>
-      <Switch label={tr("web.skills.toggle", { name: skill.name || skill.id })} checked={skill.enabled}
-        disabled={view.locked || busyId === skill.id} onChange={(next) => toggleSkill(skill.id, next)} />
-    </div>)}
+    {view.skills.length > 0 && <ul className="tool-groups">
+      {view.skills.map((skill) => <SkillRow key={skill.id} skill={skill} disabled={view.locked || busyId === skill.id}
+        onToggle={(next) => toggleSkill(skill.id, next)} />)}</ul>}
     {view.errors.map((error) => <p key={error} className="settings-problem">{error}</p>)}
     {onOpenSkills && <button type="button" className="button sbtn skill-files-open" onClick={onOpenSkills}>
       {tr("web.skills.manage_open")}<Icon name="chevron" size={12} />
     </button>}
   </div>;
+}
+
+/** Like a group of tools: one line, and opened, all of what the model reads about it. */
+function SkillRow({ skill, disabled, onToggle }: {
+  skill: SkillView; disabled: boolean; onToggle: (next: boolean) => void;
+}) {
+  const tr = useT();
+  const [open, setOpen] = useState(false);
+  const name = skill.name || skill.id;
+  return <li className="tool-group" data-group="knowledge" data-skill={skill.id}>
+    <div className="tool-group-head">
+      <button type="button" className="tool-group-name" aria-expanded={open}
+        aria-label={tr("web.tools.show_group", { name })} onClick={() => setOpen(!open)}>
+        <span className="block-tile"><BlockIcon id="skills" size={15} /></span>
+        <span className="tool-group-text"><strong>{name}</strong>{!open && <span>{skill.description}</span>}</span>
+      </button>
+      <Switch compact label={tr("web.skills.toggle", { name })} checked={skill.enabled} disabled={disabled} onChange={onToggle} />
+      <Icon name="chevron" size={13} className={open ? "turned" : ""} />
+    </div>
+    {open && <p className="hint skill-about">{skill.description}</p>}
+  </li>;
 }

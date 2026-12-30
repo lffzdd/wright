@@ -275,7 +275,7 @@ describe("SettingsPage rows", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Search provider" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Brave" }));
-    openSection("Models", "Context & cost");
+    openSection("Models", "Models");
     fireEvent.click(await screen.findByRole("button", { name: "More for Context length" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Reset" }));
     openSection("General");
@@ -300,15 +300,15 @@ describe("SettingsPage rows", () => {
   it("shows a server refusal", async () => {
     stubServer();
     page();
-    openSection("Models", "Context & cost");
-    const limit = await screen.findByRole("button", { name: "Context length" });
+    openSection("Models", "Models");
+    const limit = await screen.findByRole("slider", { name: "Context length" });
     const refusal = {
       message: "llm.context_limit must be at least 0",
       code: "error.setting_minimum", params: { key: "llm.context_limit", minimum: "0" },
     };
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: refusal }), { status: 400 })));
-    fireEvent.click(limit);
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "200K tokens" }));
+    fireEvent.change(limit, { target: { value: "3" } });
+    fireEvent.pointerUp(limit);
     expect((await screen.findByRole("alert")).textContent).toBe("Context length must be at least 0.");
   });
 
@@ -354,9 +354,9 @@ describe("SettingsPage rows", () => {
       { scope: "user", key: "tools.web_search", value: null },
     ]));
 
-    openSection("Models", "Context & cost");
+    openSection("Models", "Models");
     const more = await screen.findByRole("button", { name: "More for Context length" });
-    const limit = screen.getByRole("button", { name: "Context length" });
+    const limit = screen.getByRole("slider", { name: "Context length" });
     expect(Boolean(more.compareDocumentPosition(limit) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 

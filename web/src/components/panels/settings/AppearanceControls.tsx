@@ -22,16 +22,16 @@ export function AccentSwatches({ label, stored, disabled, apply, effective = "in
 }
 
 export function RangeControl({
-  label, stored, disabled, apply, min, max, step, fallback, unit, onPreview,
+  label, stored, disabled, apply, min, max, step, fallback, unit, say, onPreview,
 }: ControlProps & {
-  min: number; max: number; step: number; fallback: number; unit: "px" | "%"; onPreview?: (value: number) => void;
+  min: number; max: number; step: number; fallback: number; unit?: "px" | "%"; say?: (value: number) => string; onPreview?: (value: number) => void;
 }) {
   const current = Number(stored ?? fallback);
   const [value, setValue] = useDraft(current);
   const save = () => { if (value !== current) apply(String(value)); };
   return <>
     <input type="range" className="rng" aria-label={label} value={value} min={min} max={max} step={step}
-      style={{ "--p": `${(value - min) / (max - min) * 100}%` } as CSSProperties}
+      aria-valuetext={say?.(value)} style={{ "--p": `${(value - min) / (max - min) * 100}%` } as CSSProperties}
       disabled={disabled} onChange={(event) => {
         const next = Number(event.target.value);
         setValue(next);
@@ -40,7 +40,7 @@ export function RangeControl({
       onPointerUp={save} onKeyUp={(event) => {
         if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) save();
       }} />
-    <output className="rng-v">{value}{unit}</output>
+    <output className="rng-v">{say ? say(value) : `${value}${unit ?? ""}`}</output>
   </>;
 }
 

@@ -187,7 +187,6 @@ it("groups compaction into Context & cost, aligns stacked row menus in row-top, 
 
   openSection("Models", "Context & cost");
   expect(await screen.findByRole("switch", { name: "Automatically compact context" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Context length" }).textContent).toContain("Automatic");
   expect(screen.queryByLabelText("Model list refresh")).toBeNull();
 
   const stacked = container.querySelector('[data-setting="llm.context_limits"]');

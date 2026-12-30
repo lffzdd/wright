@@ -531,16 +531,17 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .mcp-toolbar .button { flex: none; }
 .mcp-copy-status { font-size: 12px; color: var(--text-3); }
 .mcp-copy-status:not(:empty) { margin: 0 0 12px; }
-.mcp-settings-list { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
-.mcp-server { padding: 12px 12px 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-elev); transition: border-color .15s; }
-.mcp-server:hover { border-color: var(--border-strong); }
-.mcp-server-row { display: flex; align-items: center; gap: 12px; }
-.mcp-server-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--bg-sub); border: 1px solid var(--border); color: var(--text-2); }
+.mcp-settings-list { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+/* The same list as the tools: a small tile, a name, what is known, a switch. */
+.mcp-server { padding: 9px 0; }
+.mcp-server + .mcp-server { border-top: 1px solid var(--border-subtle); }
+.mcp-server-row { display: flex; align-items: center; gap: 10px; }
+.mcp-server-icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--wash-violet); color: var(--tint-violet); }
 .mcp-server-main { flex: 1; min-width: 0; line-height: 1.45; }
 .mcp-server.off :is(.mcp-server-main, .mcp-server-icon) { opacity: .55; }
 .mcp-server-title, .mcp-server-status { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .mcp-server-title { gap: 8px; flex-wrap: wrap; }
-.mcp-server-name { min-width: 0; overflow-wrap: anywhere; font: 500 13.5px var(--font-mono); color: var(--text-primary); }
+.mcp-server-name { min-width: 0; overflow-wrap: anywhere; font: 500 13.5px var(--font-sans); color: var(--text-primary); }
 .mcp-server-status { font-size: 12px; color: var(--text-3); }
 .mcp-server-status.warning { color: var(--warning); }
 .mcp-server-status.danger { color: var(--danger); align-items: flex-start; }
@@ -662,7 +663,7 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .plugin-limits { padding: 10px 12px; border: 1px solid var(--amber-border); border-radius: 9px; background: var(--amber-soft); font-size: 12px; }
 .plugin-limits > b { display: flex; align-items: center; gap: 6px; font-weight: 500; }
 .plugin-limits ul { margin: 6px 0 0; padding-left: 18px; color: var(--text-2); line-height: 1.55; overflow-wrap: anywhere; }
-.mcp-server-details { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 0 46px; overflow-wrap: anywhere; }
+.mcp-server-details { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 0 38px; overflow-wrap: anywhere; }
 .mcp-card > .settings-problem { overflow-wrap: anywhere; }
 .mcp-pairs { display: flex; flex-direction: column; gap: 6px; }
 .mcp-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 28px; gap: 6px; align-items: center; }

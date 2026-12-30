@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { RuntimeSetting } from "../../../types";
-import { ContextAmount, parseTokens } from "./TokenAmount";
+import { ContextLength, contextStops, parseTokens } from "./TokenAmount";
 
 afterEach(cleanup);
 
@@ -15,20 +15,27 @@ it("reads amounts the way people write them", () => {
     .toEqual([300_000, 1_500_000, 300_000, "a lot"]);
 });
 
-it("says what automatic comes to for the model, and stores a pick", () => {
+it("ends at the window of the model", () => {
+  expect(contextStops(272_000).slice(-2)).toEqual([270_000, 272_000]);
+  expect(contextStops(1_000_000).slice(-2)).toEqual([950_000, 1_000_000]);
+  expect(contextStops(16_000)).toEqual([16_000]);
+});
+
+it("says what automatic comes to for the model, stores a pick, and goes back", () => {
   const apply = vi.fn();
-  const { rerender } = render(<ContextAmount item={item(0)} window={1_000_000} label="Context" stored={0}
+  const { rerender } = render(<ContextLength item={item(0)} window={1_000_000} label="Context" stored={0}
     disabled={false} apply={apply} actions={[]} />);
-  const button = screen.getByRole("button", { name: "Context" });
-  expect(button.textContent).toContain("Automatic (400K)");
-  fireEvent.click(button);
-  fireEvent.click(screen.getByRole("menuitemradio", { name: "1M tokens" }));
+  const slider = screen.getByRole("slider", { name: "Context" });
+  expect(slider.getAttribute("aria-valuetext")).toBe("Automatic (400K)");
+  expect(screen.queryByRole("button")).toBeNull();
+  fireEvent.change(slider, { target: { value: slider.getAttribute("max") } });
+  fireEvent.pointerUp(slider);
   expect(apply).toHaveBeenLastCalledWith(1_000_000);
 
-  rerender(<ContextAmount item={item(300_000)} window={272_000} label="Context" stored={300_000}
+  // A smaller model: no more than it has, whatever was picked for the one before.
+  rerender(<ContextLength item={item(1_000_000)} window={272_000} label="Context" stored={1_000_000}
     disabled={false} apply={apply} actions={[]} />);
-  expect(button.textContent).toContain("300K tokens");
-  fireEvent.click(button);
-  fireEvent.click(screen.getByRole("menuitemradio", { name: "Automatic (272K)" }));
+  expect(slider.getAttribute("aria-valuetext")).toBe("272K");
+  fireEvent.click(screen.getByRole("button", { name: "Automatic" }));
   expect(apply).toHaveBeenLastCalledWith(null);
 });

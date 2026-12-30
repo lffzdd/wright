@@ -20,15 +20,11 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-it("switches a skill where it is listed, but not one that is not used", async () => {
-  const set = vi.spyOn(api, "setSkillSwitch").mockResolvedValue({
-    errors: [], locked: false, skills: [{ id: "notes", name: "notes", description: "", enabled: false }],
-  });
+it("says which skill is off, and leaves switching it to the settings", async () => {
+  vi.spyOn(api, "skillFiles").mockResolvedValue({ errors: [], skills: [row("notes", "project", { enabled: false })] });
   render(<SkillsPage projectId="ws" />);
-  expect(await screen.findAllByRole("switch")).toHaveLength(2);
-  fireEvent.click(screen.getByRole("switch", { name: "Turn notes on or off" }));
-  await waitFor(() => expect(screen.getByRole("switch", { name: /notes/ }).getAttribute("aria-checked")).toBe("false"));
-  expect(set).toHaveBeenCalledWith("ws", "notes", false);
+  expect(await screen.findByText("Off")).toBeTruthy();
+  expect(screen.queryByRole("switch")).toBeNull();
 });
 
 it("edits the file of a skill, also of one that does not load", async () => {
