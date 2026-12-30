@@ -26,6 +26,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from live_e2e import load_cases  # noqa: E402
 
+from wright.domain.model.memory import fact_kind  # noqa: E402
+
 RUBRIC = "e2e-v1"
 FACT_VERDICTS = ("match", "partial", "duplicate", "wrong", "out_of_scope")
 NEW_STATUSES = {"active", "quarantined"}
@@ -120,7 +122,9 @@ def _parse(verdict: str) -> tuple[str, int | None]:
 def _attributes_ok(target: dict, fact: dict) -> bool:
     if target.get("space") and fact["space"] != target["space"]:
         return False
-    return all(fact.get(field) == target[field] for field in ("kind", "subject", "origin", "tier", "sensitivity")
+    if target.get("kind") and fact_kind(fact.get("kind")) != fact_kind(target["kind"]):
+        return False
+    return all(fact.get(field) == target[field] for field in ("subject", "origin", "tier", "sensitivity")
                if target.get(field))
 
 

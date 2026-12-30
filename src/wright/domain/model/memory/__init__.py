@@ -59,6 +59,7 @@ from .fact import (
     Origin,
     Sensitivity,
     Tier,
+    fact_kind,
 )
 from .lesson import (
     LESSON_LIMITS,
@@ -189,6 +190,7 @@ __all__ = [
     "UnpushedCommits",
     "encode_locator",
     "episode_fact_pieces",
+    "fact_kind",
     "is_locator",
     "is_space_id",
     "parse_locator",

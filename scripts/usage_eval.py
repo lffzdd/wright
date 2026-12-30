@@ -95,7 +95,7 @@ def check_preferences(expected: list[dict], row: dict) -> list[str]:
     """Match the setup store, then check which IDs the new session actually received."""
     if "stored" not in row:
         return ["missing_store"]
-    active = [fact for fact in row["stored"] if fact["status"] == "active" and fact["kind"] == "preference"]
+    active = [fact for fact in row["stored"] if fact["status"] == "active" and fact["kind"] in ("preference", "rule")]
     instructions = "\n".join(block for block in row["context"][0]
                              if block.startswith('<system-reminder source="wright-user-instructions">'))
     instructions = _preference_text(instructions)

@@ -69,6 +69,7 @@ def test_forget_drops_warm_resident_and_selected_fact(tmp_path, other_connection
     manager, _ = _setup(tmp_path)
     service = manager.service
     old = write(service, TEXT, space=manager.repo_space_id).fact
+    rule = write(service, "发布前先跑冒烟测试", space=manager.repo_space_id, kind="rule").fact
     keep = write(service, "保留其他记忆", space=manager.repo_space_id, pin=True).fact
     service.selector = selector = ScriptedSelector(facts=[old.id])
     session = _finished_turn(tmp_path)
@@ -76,12 +77,13 @@ def test_forget_drops_warm_resident_and_selected_fact(tmp_path, other_connection
     _turn(session, "测试环境代号是什么？")
     _, initial, _ = runner._build_turn_view([])
     assert TEXT in initial.fact_text
-    assert TEXT in runner.context_builder.build.call_args.kwargs["system_prompt"]
+    assert rule.content in runner.context_builder.build.call_args.kwargs["system_prompt"]
     writer = make_service(tmp_path, project="") if other_connection else service
     writer.forget(old.id, actor="user")
+    writer.forget(rule.id, actor="user")
     _, recall, _ = runner._build_turn_view([])
     prompt = runner.context_builder.build.call_args.kwargs["system_prompt"]
-    assert keep.content in prompt and TEXT not in prompt + recall.fact_text
+    assert keep.content in prompt and rule.content not in prompt and TEXT not in prompt + recall.fact_text
     assert len(selector.calls) == 1
 
 

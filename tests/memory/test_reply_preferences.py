@@ -30,7 +30,7 @@ def test_topic_suspends_project_preferences_but_keeps_project_facts_readable(tmp
     repo = manager.repo_space_id
     global_pref = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
     project_pref = preference(manager, repo, "只在本项目用英文回答。", pin=True)
-    project_fact = write(manager.service, "This project uses uv.", space=repo).fact
+    project_fact = write(manager.service, "Use uv in this project.", space=repo, kind="rule", subject="project").fact
     topic = manager.enter_space("旅行")
     local_pref = preference(manager, topic, "在旅行话题里，请用日语回答。")
 
@@ -77,7 +77,7 @@ def test_unverified_project_preference_cannot_bypass_the_user_wording_check(tmp_
     said = "只在这个仓库里，今后请用英文回答，其他项目继续保持原来的习惯。"
     manager.observe_session(_session(said))
     args = {
-        "kind": "preference",
+        "kind": "rule",
         "subject": "project",
         "space": "repo",
         "content": "Reply in English in this repository.",
@@ -475,7 +475,7 @@ def test_archiving_an_override_drops_its_already_selected_episode(tmp_path):
     assert not manager.recall_for_turn(session).selected_episode_ids
 
 
-def test_idle_override_releases_pinned_default_during_consolidation(tmp_path):
+def test_an_override_holds_until_the_user_sets_it_aside(tmp_path):
     manager, _ = _setup(tmp_path)
     service = manager.service
     service.clock = clock = Clock()
@@ -484,9 +484,11 @@ def test_idle_override_releases_pinned_default_during_consolidation(tmp_path):
                   subject="user", overrides=common.id).fact
     assert common.id not in manager.resident_block() and local.id in manager.reply_instructions()
     generation = service.resident_generation
-    clock.advance(days=91)
+    # What the user said does not wear off. Only they set it aside.
+    clock.advance(days=400)
     service.consolidate()
-    assert service.get_fact(local.id).tier == "archived"
+    assert service.get_fact(local.id).tier == "indexed" and local.id in manager.reply_instructions()
+    service.update_fact(local.id, tier="archived", actor="user")
     assert service.resident_generation > generation
     assert common.id in manager.reply_instructions() and common.id not in manager.resident_block()
     assert local.id not in manager.reply_instructions()

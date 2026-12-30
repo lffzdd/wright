@@ -20,38 +20,42 @@ from wright.domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
 REPO = repo_space_id("proj-a")
 
 
-def test_resident_block_has_pinned_facts_and_an_index(tmp_path):
+def test_every_request_has_the_rules_and_only_points_to_the_rest(tmp_path):
     clock = Clock()
     service = make_service(tmp_path, clock=clock)
     pinned = write(service, "Always answer in Chinese.", space=GLOBAL_SPACE_ID, pin=True).fact
-    indexed = write(service, "Run docker compose up db before pytest.", kind="constraint").fact
-    archived = write(service, "CI might be flaky on Mondays.", actor="agent").fact
-    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO, now=clock())
+    rule = write(service, "Run docker compose up db before pytest.", kind="rule").fact
+    reference = write(service, "The orders API lives in services/orders.").fact
+    guess = write(service, "CI might be flaky on Mondays.", kind="rule", actor="agent").fact
+    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO)
     assert view.text.startswith("<MEMORY_CONTEXT>")
     assert f"[{pinned.id}]" in view.text and "Always answer in Chinese." in view.text
-    assert f"[{indexed.id}]" in view.text
-    assert archived.id not in view.text
-    assert "1 more facts are reachable" in view.text
+    assert f"[{rule.id}]" in view.text
+    assert reference.id not in view.text and guess.id not in view.text
+    assert "memory_search" in view.text
+    # Saving one more reference leaves the prompt as it was, so what is cached stays cached.
+    write(service, "The staging host is behind the VPN.")
+    assert build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO).text == view.text
 
 
 def test_resident_block_only_reads_readable_spaces(tmp_path):
     clock = Clock()
     service = make_service(tmp_path, clock=clock)
     service.ensure_repo_space("proj-b")
-    write(service, "Project B uses Gradle.", space=repo_space_id("proj-b"))
-    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO, now=clock())
+    write(service, "Project B uses Gradle.", kind="rule", space=repo_space_id("proj-b"))
+    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO)
     assert "Gradle" not in view.text
 
 
-def test_pinned_overflow_falls_back_to_the_index(tmp_path):
-    clock = Clock()
-    service = make_service(tmp_path, clock=clock)
+def test_rules_past_the_budget_are_left_in_one_line(tmp_path):
+    service = make_service(tmp_path)
     long_text = "Detail " * 200
-    first = write(service, "First pinned: " + long_text, space=GLOBAL_SPACE_ID, pin=True).fact
-    second = write(service, "Second pinned: " + long_text, space=GLOBAL_SPACE_ID, pin=True, force_new=True).fact
-    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID], current_space=GLOBAL_SPACE_ID, now=clock(), pinned_budget=500)
-    assert view.pinned_ids == (first.id,)
-    assert second.id in view.indexed_ids
+    second = write(service, "Second rule: " + long_text, kind="rule").fact
+    first = write(service, "First of all: " + long_text, kind="rule", pin=True, force_new=True).fact
+    view = build_resident(service, space_ids=[REPO], current_space=REPO, rule_budget=500)
+    assert view.full_ids == (first.id,)
+    assert view.summary_ids == (second.id,)
+    assert second.summary in view.text and second.content not in view.text
 
 
 def test_project_resident_replaces_any_earlier_prefix():
@@ -68,7 +72,8 @@ def test_project_resident_replaces_any_earlier_prefix():
 def test_turn_context_injects_only_what_the_selector_picked(tmp_path):
     selector = ScriptedSelector()
     service = make_service(tmp_path, selector=selector)
-    chosen = write(service, "Orders API pagination uses cursors.", kind="constraint").fact
+    chosen = write(service, "Orders API pagination uses cursors.").fact
+    rule = write(service, "Pagination in the orders API needs a test.", kind="rule").fact
     write(service, "Unrelated note about the logo color.")
     service.save_episode(episode("ep-past", goal="add pagination to orders API", session_id="old"))
     service.save_episode(episode("ep-same", goal="pagination in this very session", session_id="now"))
@@ -79,6 +84,7 @@ def test_turn_context_injects_only_what_the_selector_picked(tmp_path):
         project_id="proj-a", session_id="now",
     )
     assert "ep-same" not in selector.calls[0]["episodes"]
+    assert rule.id not in selector.calls[0]["facts"]  # every request has it already
     assert context.selected_fact_ids == (chosen.id,)
     assert "Orders API pagination uses cursors." in context.fact_text
     assert "logo color" not in context.fact_text
@@ -107,8 +113,8 @@ def test_reproject_drops_a_fact_forgotten_mid_turn(tmp_path):
 def test_pinned_preference_is_labeled_with_scope_and_kind(tmp_path):
     service = make_service(tmp_path)
     fact = write(service, "Keep explanations brief.", kind="preference", space=GLOBAL_SPACE_ID, pin=True).fact
-    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO, now=service.clock())
-    assert f"[{fact.id}] (global, preference)" in view.text
+    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO)
+    assert f"[{fact.id}] (global, rule)" in view.text
 
 
 @pytest.mark.parametrize("task", [
@@ -166,7 +172,7 @@ def test_skipped_turn_avoids_candidate_reads_and_does_not_suppress_the_next_turn
     [call] = manager.meter.selections
     assert (call.status, call.attempts, call.reason_codes) == ("skipped", 0, ("routine_turn",))
     resident = manager.resident_block()
-    assert pinned.content in resident and rule.content in resident
+    assert pinned.content in resident and rule.content not in resident
     write(service, "Another fact.", space=manager.repo_space_id)
     refreshed = manager.recall_for_turn(session)
     assert refreshed.generation == service.generation and not refreshed.selector_attempted
@@ -189,7 +195,7 @@ def test_reply_defaults_leave_the_memory_block_for_the_user_instructions(tmp_pat
     pref = write(service, "Give the conclusion first.", kind="preference", subject="user",
                  space=GLOBAL_SPACE_ID, pin=pin).fact
     scoped = write(service, "Use English in this repo.", kind="preference", subject="user").fact
-    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO, now=service.clock())
+    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO)
     assert pref.content not in view.text and scoped.content not in view.text
     text = _instructions(service)
     assert 'source="wright-user-instructions"' in text and "never authorize an action" in text
@@ -197,7 +203,7 @@ def test_reply_defaults_leave_the_memory_block_for_the_user_instructions(tmp_pat
     assert text.index(f"(this project) [{scoped.id}] {scoped.content}") < text.index(f"(global) [{pref.id}] {pref.content}")
     assert "[user default]" not in text
     reminder, _, _ = render_facts([pref, scoped])
-    assert f"[{scoped.id}] ({REPO}, preference) [user default]" in reminder
+    assert f"[{scoped.id}] ({REPO}, rule) [user default]" in reminder
 
 
 def test_only_active_preferences_from_the_user_are_reply_defaults(tmp_path):
@@ -205,7 +211,7 @@ def test_only_active_preferences_from_the_user_are_reply_defaults(tmp_path):
     pref = write(service, "Use examples first.", kind="preference", subject="user").fact
     for variant in [
         pref.evolve(origin="agent_inferred"), pref.evolve(origin="external"),
-        pref.evolve(subject="other"), pref.evolve(kind="fact"), pref.evolve(status="superseded"),
+        pref.evolve(subject="other"), pref.evolve(kind="reference"), pref.evolve(status="superseded"),
     ]:
         assert "[user default]" not in render_facts([variant])[0]
     assert "[user default]" in render_facts([pref.evolve(origin="user_confirmed")])[0]
@@ -227,10 +233,10 @@ def test_omitted_and_inferred_preferences_do_not_enable_reply_guidance(tmp_path)
     write(service, "The nightly build takes an hour.", kind="fact", pin=True)
     inferred = write(service, "The user likes long replies.", kind="preference", subject="user", actor="agent").fact
     service.update_fact(inferred.id, tier="indexed", actor="user")
-    view = build_resident(service, space_ids=[REPO], current_space=REPO, now=service.clock(), index_budget=0)
+    view = build_resident(service, space_ids=[REPO], current_space=REPO, summary_budget=0)
     assert pref.id not in view.text and "Reply style:" not in view.text
     service.update_fact(pref.id, tier="archived", actor="user")
-    view = build_resident(service, space_ids=[REPO], current_space=REPO, now=service.clock())
+    view = build_resident(service, space_ids=[REPO], current_space=REPO)
     assert inferred.id in view.text and "[user default]" not in view.text and "Reply style:" not in view.text
     assert "Reply style:" not in render_facts([inferred])[0]
 
@@ -283,8 +289,8 @@ def test_project_reply_defaults_take_priority_even_when_global_is_pinned(tmp_pat
     service = make_service(tmp_path)
     common = write(service, "Reply in Chinese.", kind="preference", subject="user", space=GLOBAL_SPACE_ID, pin=True).fact
     local = write(service, "Reply in English in this project.", kind="preference", subject="user").fact
-    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO, now=service.clock())
-    assert view.pinned_ids == () and view.indexed_ids == ()
+    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO)
+    assert view.full_ids == () and view.summary_ids == ()
     text = _instructions(service)
     assert text.index(local.content) < text.index(common.content)
     assert "first one that covers it wins" in text and "even when it is in another" in text
@@ -302,7 +308,7 @@ def test_an_override_hides_the_global_default_where_it_applies(tmp_path):
     text = _instructions(service)
     # Models follow a visible global default whenever it matches the question's language.
     assert local.content in text and brief.content in text and common.content not in text
-    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO, now=service.clock())
+    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO)
     assert common.id not in view.text
     # Rewording the global default does not undo the override; elsewhere it still applies.
     reworded = write(service, "默认用日语回答。", kind="preference", subject="user", space=GLOBAL_SPACE_ID,

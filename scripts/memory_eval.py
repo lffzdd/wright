@@ -18,6 +18,7 @@ from wright.domain.model.memory import (
     FACT_SUBJECTS,
     SourceLocator,
     encode_locator,
+    fact_kind,
 )
 
 DATA = Path(__file__).resolve().parents[1] / "tests/memory"
@@ -67,7 +68,7 @@ def targets(case):
 def validate_targets(case):
     seen = set()
     for fact in targets(case):
-        if fact.get("space") != "repo" or fact.get("kind") not in FACT_KINDS or fact.get("subject") not in FACT_SUBJECTS:
+        if fact.get("space") != "repo" or fact_kind(fact.get("kind")) not in FACT_KINDS or fact.get("subject") not in FACT_SUBJECTS:
             raise ValueError("Incomplete project fact")
         content = fact["content"].strip().casefold()
         if not content or content in seen:
@@ -243,9 +244,12 @@ def validate_reviews(rows, cases, reviews):
 
 
 def fact_errors(case, target, fact):
-    required = {"origin": "agent_inferred", "tier": "archived"}
+    required = {"origin": "agent_inferred"}
     required.update({k: target[k] for k in ("kind", "subject", "origin", "tier", "sensitivity") if k in target})
-    errors = [k for k, value in required.items() if fact.get(k) != value]
+    # The case files name the kinds as they were when there were five.
+    required["kind"] = fact_kind(target.get("kind"))
+    got = {**fact, "kind": fact_kind(fact.get("kind"))}
+    errors = [k for k, value in required.items() if got.get(k) != value]
     if fact["space_id"] != target["space"]:
         errors.append("space")
     if not evidence_ok(case, fact, target):

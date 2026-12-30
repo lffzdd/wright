@@ -37,11 +37,11 @@ def own_scope(space_id: str) -> str:
 def storable_scope(scope: object, own: str = "project") -> bool | None:
     """True to store a fact, False to drop it as out of scope, None for a malformed label.
 
-    Background extraction never writes a fact outside the space of the conversation.
+    ``user_global`` holds everywhere, so it is kept: where, the save path decides from the user's words.
     """
     if scope != own and scope not in OUTER_SCOPES:
         return None
-    return scope == own
+    return scope in (own, "user_global")
 
 
 def matter_space(scope: object, space_id: str) -> str | None:
@@ -164,11 +164,12 @@ def review_provenance(
     kind: str,
     source_refs: Sequence[str],
     kinds: Mapping[str, str],
+    subject: str = "",
 ) -> ProvenanceReview:
     """Accept a traceable citation. Reject invented ids and assistant-only claims.
 
-    Preferences and feedback need a user statement. Constraints and facts may
-    cite a tool observation. Assistant-only citations are not stored as facts.
+    How the user wants things needs a user statement. Rules of the project and
+    references may cite a tool observation. Assistant-only citations are not stored as facts.
     """
     if not isinstance(source_refs, Sequence) or isinstance(source_refs, (str, bytes)):
         return ProvenanceReview(False, "missing_source_refs")
@@ -184,7 +185,7 @@ def review_provenance(
     has_user = "user_statement" in cited_kinds
     has_tool = "tool_observation" in cited_kinds
     has_verification = "verification_record" in cited_kinds
-    if kind in {"preference", "feedback"} and not has_user:
+    if kind == "rule" and subject == "user" and not has_user:
         return ProvenanceReview(False, "preference_without_user_statement")
     if not has_user and not has_tool and not has_verification:
         return ProvenanceReview(False, "unsupported_origin")

@@ -38,7 +38,6 @@ from .lifecycle import (
     FactAction,
     episode_should_compact,
     fact_lifecycle,
-    index_score,
     parse_time,
 )
 from .secrets import (
@@ -95,7 +94,6 @@ __all__ = [
     "find_secrets",
     "has_remember_intent",
     "has_result_or_verification",
-    "index_score",
     "infer_origin",
     "is_delivered_answer",
     "is_safe_memory",

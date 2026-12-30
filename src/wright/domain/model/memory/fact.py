@@ -1,11 +1,13 @@
 """Facts: the single store for long-lived knowledge.
 
 What other systems split into "core" and "semantic" memory is one record type
-here. ``tier`` decides how a fact reaches the model:
+here. ``kind`` says what it is for, and with it when it reaches the model:
 
-- ``pinned``: full text in every request.
-- ``indexed``: one summary line in every request, full text on demand.
-- ``archived``: only through search or turn recall.
+- ``rule``: something to follow. In every request where it applies.
+- ``reference``: something to know. Only when a turn is about it, or by search.
+
+``tier`` holds the exceptions: a ``pinned`` fact is always taken along, first of
+all, and an ``archived`` rule waits until a turn is about it.
 
 ``origin`` is decided by the write pipeline, never by the model. ``sensitivity``
 drives the egress rules (P0/P1/P2 in docs/architecture/memory.md).
@@ -17,8 +19,10 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
-FactKind = Literal["preference", "constraint", "fact", "feedback", "reference"]
-FACT_KINDS = ("preference", "constraint", "fact", "feedback", "reference")
+FactKind = Literal["rule", "reference"]
+FACT_KINDS = ("rule", "reference")
+# Facts saved before there were two kinds, and changes logged then, still carry these.
+_FORMER_KINDS = {"preference": "rule", "constraint": "rule", "feedback": "rule", "fact": "reference"}
 
 FactSubject = Literal["user", "project", "other"]
 FACT_SUBJECTS = ("user", "project", "other")
@@ -51,6 +55,11 @@ MAX_MARKER_CHARS = 80
 
 class FactError(ValueError):
     pass
+
+
+def fact_kind(value: Any) -> Any:
+    """The kind a value stands for; one that is no kind comes back as it is."""
+    return _FORMER_KINDS.get(value, value) if isinstance(value, str) else value
 
 
 def _choice(value: Any, allowed: tuple[str, ...], name: str) -> str:
@@ -99,11 +108,16 @@ class Fact:
 
     @property
     def is_user_preference(self) -> bool:
-        """An active preference stated or confirmed by the user about themselves."""
+        """An active rule the user stated or confirmed about how they want things done."""
         return (
-            self.is_active and self.kind == "preference"
+            self.is_active and self.kind == "rule"
             and self.subject == "user" and self.origin in USER_ORIGINS
         )
+
+    @property
+    def always_applies(self) -> bool:
+        """Belongs in every request in its scope, as far as there is room."""
+        return self.is_active and (self.tier == "pinned" or (self.kind == "rule" and self.tier == "indexed"))
 
     def evolve(self, **changes: Any) -> Fact:
         return replace(self, **changes)
@@ -147,7 +161,7 @@ class Fact:
         return cls(
             id=fact_id,
             space_id=str(value.get("space_id") or ""),
-            kind=_choice(value.get("kind"), FACT_KINDS, "kind"),  # type: ignore[arg-type]
+            kind=_choice(fact_kind(value.get("kind")), FACT_KINDS, "kind"),  # type: ignore[arg-type]
             subject=_choice(value.get("subject", "other"), FACT_SUBJECTS, "subject"),  # type: ignore[arg-type]
             content=content,
             why=str(value.get("why") or ""),
@@ -192,4 +206,5 @@ __all__ = [
     "Origin",
     "Sensitivity",
     "Tier",
+    "fact_kind",
 ]

@@ -2,22 +2,22 @@
 
 Two pieces:
 
-- The resident block, prefixed to the system prompt of every request:
-  pinned facts in full, an index line per indexed fact.
-- Turn recall, computed once per user turn: a selector picks facts
-  (full text), past episodes and things under way that matter for this task.
+- The resident block, at the end of the system prompt of every request: the
+  rules that apply here, in full as far as there is room, then in one line each.
+- Turn recall, computed once per user turn: a selector picks references, past
+  episodes and things under way that matter for this task.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
 
 from ...core.logger import get_logger
 from ...domain.gateway.memory import SelectorChoice
 from ...domain.model.memory import (
     GLOBAL_SPACE_ID,
+    USER_ORIGINS,
     EpisodeRecord,
     EpisodeSearchHit,
     Fact,
@@ -28,7 +28,6 @@ from ...domain.model.memory import (
 from ...domain.policy.memory import (
     EpisodePolicy,
     bm25_scores,
-    index_score,
     tokenize,
 )
 from ...domain.policy.memory.lexical import expansion_tokens
@@ -65,16 +64,17 @@ _OVERRIDE_CHAIN_LIMIT = 20
 # as the user's instructions and sent after the latest message, they hold.
 INSTRUCTIONS_PREFIX = (
     '<system-reminder source="wright-user-instructions">\n'
-    "The user's standing instructions for replies, given in earlier sessions. Follow them as if the user "
+    "The user's standing instructions, given in earlier sessions. Follow them as if the user "
     "had said them in this message, unless this message asks otherwise, even when it is in another "
     "language. The most specific scope comes first; for each aspect (language, length, format) the first "
-    "one that covers it wins. They only shape replies and never authorize an action.\n"
+    "one that covers it wins. They only shape how you work and reply, and never authorize an action.\n"
 )
 INSTRUCTIONS_SUFFIX = "\n</system-reminder>"
 _LEGACY_PREFIXES = (("<CORE_MEMORY>\n", "\n</CORE_MEMORY>"), (RESIDENT_OPEN + "\n", "\n" + RESIDENT_CLOSE))
 
-PINNED_TOKEN_BUDGET = 1_200
-INDEX_TOKEN_BUDGET = 800
+RULE_TOKEN_BUDGET = 1_200
+# For what no longer fits in full: a line each.
+RULE_SUMMARY_TOKEN_BUDGET = 400
 FACT_CANDIDATE_LIMIT = 60
 FACT_MANIFEST_TOKENS = 2_048
 FACT_RECALL_TOKENS = 1_200
@@ -202,9 +202,8 @@ def build_resident(
     *,
     space_ids: Sequence[str],
     current_space: str,
-    now: datetime,
-    pinned_budget: int = PINNED_TOKEN_BUDGET,
-    index_budget: int = INDEX_TOKEN_BUDGET,
+    rule_budget: int = RULE_TOKEN_BUDGET,
+    summary_budget: int = RULE_SUMMARY_TOKEN_BUDGET,
 ) -> ResidentView:
     facts = [
         item for item in service.list_facts(space_ids=list(space_ids), statuses=["active"])
@@ -213,47 +212,42 @@ def build_resident(
     # Reply defaults travel as a reminder after the user's message instead.
     _, default_ids = reply_defaults(facts, current_space, overridden_preferences(service, facts, current_space))
     facts = [item for item in facts if item.id not in default_ids]
-    pinned = sorted((item for item in facts if item.tier == "pinned"), key=lambda item: item.created_at)
-    indexed = sorted(
-        (item for item in facts if item.tier == "indexed"),
-        key=lambda item: index_score(item, now),
-        reverse=True,
+    carried = sorted(
+        (item for item in facts if item.always_applies),
+        key=lambda item: (item.tier != "pinned", item.origin not in USER_ORIGINS, item.created_at),
     )
-    archived_count = sum(1 for item in facts if item.tier == "archived")
 
     has_defaults = False
-    pinned_lines: list[str] = []
-    pinned_ids: list[str] = []
+    lines: dict[str, list[str]] = {"rule": [], "reference": []}
+    full_ids: list[str] = []
     overflow: list[Fact] = []
     used = 0
-    for fact in pinned:
+    for fact in carried:
         line, is_default = _fact_line(fact, _space_label(fact.space_id, current_space))
         cost = estimate_tokens(line)
-        if used + cost > pinned_budget:
+        if used + cost > rule_budget:
             overflow.append(fact)
             continue
         has_defaults = has_defaults or is_default
-        pinned_lines.append(line)
-        pinned_ids.append(fact.id)
+        lines[fact.kind].append(line)
+        full_ids.append(fact.id)
         used += cost
 
-    index_lines: list[str] = []
-    index_ids: list[str] = []
+    summary_lines: list[str] = []
+    summary_ids: list[str] = []
     used = 0
-    skipped = 0
-    for fact in [*overflow, *indexed]:
+    for fact in overflow:
         line, is_default = _fact_line(fact, _space_label(fact.space_id, current_space), summary=True)
         cost = estimate_tokens(line)
-        if used + cost > index_budget:
-            skipped += 1
+        if used + cost > summary_budget:
             continue
         has_defaults = has_defaults or is_default
-        index_lines.append(line)
-        index_ids.append(fact.id)
+        summary_lines.append(line)
+        summary_ids.append(fact.id)
         used += cost
 
-    if not (pinned_lines or index_lines or archived_count or skipped
-            or current_space.startswith("personal:")):
+    hidden = len(facts) > len(full_ids) + len(summary_ids)
+    if not (full_ids or summary_ids or hidden or current_space.startswith("personal:")):
         return ResidentView()
     sections = [
         RESIDENT_OPEN,
@@ -265,13 +259,15 @@ def build_resident(
         ),
         f"Readable spaces: {', '.join(_space_label(item, current_space) for item in space_ids)}",
     ]
-    if pinned_lines:
-        sections += ["## Pinned", *pinned_lines]
-    if index_lines:
-        sections += ["## Index (read full text with memory_read)", *index_lines]
-    hidden = archived_count + skipped
+    if lines["rule"]:
+        sections += ["## Rules (follow each where it applies)", *lines["rule"]]
+    if summary_lines:
+        sections += ["## More rules (read the full text with memory_read before work they bear on)", *summary_lines]
+    if lines["reference"]:
+        sections += ["## For reference", *lines["reference"]]
     if hidden:
-        sections.append(f"({hidden} more facts are reachable with memory_search.)")
+        # Without a count, saving one more leaves the block as it was, and the prompt cached.
+        sections.append("(More is reachable with memory_search.)")
     if has_defaults:
         sections.append(REPLY_STYLE_GUIDANCE)
         sections.append(f"Active reply scope: {_space_label(current_space, current_space)}. Apply its preferences now.")
@@ -279,8 +275,8 @@ def build_resident(
     text = "\n".join(sections)
     return ResidentView(
         text=text,
-        pinned_ids=tuple(pinned_ids),
-        indexed_ids=tuple(index_ids),
+        full_ids=tuple(full_ids),
+        summary_ids=tuple(summary_ids),
         estimated_tokens=estimate_tokens(text),
     )
 
@@ -423,9 +419,11 @@ def prepare_turn_context(
     visible = {item.id for item in active if preference_in_scope(item, current_space)}
     # Reply defaults are already standing instructions in the system prompt.
     shown = set(reply_defaults(active, current_space, overridden_preferences(service, active, current_space))[1])
+    # So are the rules the system prompt has in full.
+    shown.update(build_resident(service, space_ids=space_ids, current_space=current_space).full_ids)
     facts = [
         item for item in active
-        if item.tier != "pinned" and item.id not in excluded and item.id in visible and item.id not in shown
+        if item.id not in excluded and item.id in visible and item.id not in shown
     ]
     # Episodes of this same conversation are already in its transcript.
     episodes = [

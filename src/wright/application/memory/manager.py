@@ -425,7 +425,6 @@ class MemoryManager:
                 self.service,
                 space_ids=self.readable_space_ids,
                 current_space=self.current_space_id,
-                now=self.service.clock(),
             ).text
         except Exception as exc:
             logger.info("memory_resident failure_type=%s", type(exc).__name__)

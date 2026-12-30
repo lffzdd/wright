@@ -184,9 +184,10 @@ def test_forget_cannot_be_reverted(tmp_path):
 def test_consolidation_moves_tiers_and_expires(tmp_path):
     clock = Clock()
     service = make_service(tmp_path, clock=clock)
-    idle = write(service, "Old project rule nobody uses.").fact
+    said = write(service, "Old project rule nobody uses.", kind="rule").fact
+    idle = write(service, "Rule read from what the user said.", kind="rule", actor="extractor", set_by_user=True).fact
     quarantined = write(service, "Copied claim.", actor="agent", external_texts=("Copied claim.",)).fact
-    inferred = write(service, "Inferred but confirmed twice.", actor="extractor", sources=("ep-1", "ep-2")).fact
+    inferred = write(service, "Inferred but confirmed twice.", kind="rule", actor="extractor", sources=("ep-1", "ep-2")).fact
     service.save_episode(episode("ep-old", created_at="2026-09-01T00:00:00+00:00"))
     clock.advance(days=100)
     changes = service.consolidate()
@@ -196,6 +197,7 @@ def test_consolidation_moves_tiers_and_expires(tmp_path):
     assert ("promote", inferred.id) in actions
     assert ("compact", "ep-old") in actions
     assert service.get_fact(idle.id).tier == "archived"
+    assert service.get_fact(said.id).always_applies
     assert service.get_fact(inferred.id).tier == "indexed"
     assert service.get_episode("ep-old").compacted
     assert service.consolidate_if_due() == []

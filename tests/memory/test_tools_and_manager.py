@@ -133,7 +133,7 @@ def test_extraction_writes_inferred_facts_with_sources(tmp_path):
     assert outcome.written == 1
     assert set(outcome.reason_codes) >= {"assistant_only", "unknown_source_ref"}
     [fact] = manager.service.list_facts(space_ids=[manager.repo_space_id])
-    assert (fact.content, fact.origin, fact.tier) == ("Use pnpm, not npm.", "agent_inferred", "archived")
+    assert (fact.content, fact.origin, fact.tier) == ("Use pnpm, not npm.", "agent_inferred", "indexed")
     assert fact.sources[0] == "ep-x" and fact.sources[1].startswith("sess=")
 
 
