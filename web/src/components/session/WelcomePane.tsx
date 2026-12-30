@@ -11,6 +11,7 @@ import { WorktreeSetupApproval } from "../composer/WorktreeStart";
 import type { Draft } from "../composer/draft";
 import { draftEffort } from "../composer/effort";
 import type { ReasoningEffort, RuntimeSettingsView, Work } from "../../types";
+import { PickUp, usePickUp } from "./PickUp";
 import { WorkFront, WorkStarters } from "../works/WorkFront";
 import { useWorkRecent, WorkRecent, type RecentSource } from "../works/WorkRecent";
 
@@ -65,7 +66,10 @@ export function WelcomePane({
   const composerKey = useComposerKey(draftKey);
   const chosen = composer.currentModel;
   const lately = useWorkRecent(work, composer.projectId ?? null, recent);
+  const remembers = view?.settings.find((item) => item.key === "memory.enabled")?.value !== false;
+  const underWay = usePickUp(composer.projectId ?? null, Boolean(picker) || !remembers);
   const used = !picker && lately.rows.length > 0;
+  const busy = used || underWay.matters.length > 0;
   const isolated = draft.environment === "worktree";
   const setup = useWorktreeSetup(composer.projectId ?? null, isolated);
   // The complaint about a missing model is over once there is one.
@@ -89,10 +93,11 @@ export function WelcomePane({
         <div className="conversation-main">
           <div className="timeline welcome-pane empty">
             {picker || <WorkFront work={work} projectName={projectName} onEdit={onEditWork} />}
+            {underWay.matters.length > 0 && <PickUp {...underWay} onPick={applyStarter} onError={onError} />}
             {used && <WorkRecent {...lately} work={work} source={recent} onError={onError} />}
             {composer.modelOverview && !chosen && !composer.models?.length
               ? <ConnectModel onConnect={composer.onManageModels} />
-              : !picker && <WorkStarters work={work} compact={used} onPick={applyStarter} />}
+              : !picker && <WorkStarters work={work} compact={busy} onPick={applyStarter} />}
             <EnvironmentChoice sessionId={draftKey} draft={draft} updateDraft={updateDraft}
               git={git} workLabel={workLabel} setup={setup} />
           </div>

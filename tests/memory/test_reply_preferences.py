@@ -6,12 +6,9 @@ from unittest.mock import Mock
 import pytest
 
 from tests.memory.helpers import Clock, ScriptedSelector, episode, write
-from tests.memory.test_extraction import _finished_turn
 from tests.memory.test_tools_and_manager import _session, _setup, _snapshot
 from wright.application.memory.extract import extract_from_snapshot
 from wright.application.memory.llm_util import SideQueryResult
-from wright.application.memory.turn_snapshot import turn_handled_facts
-from wright.domain.model.tool import ToolCall
 
 
 def preference(manager, space, text, *, pin=False):
@@ -519,31 +516,15 @@ def test_superseded_fact_cannot_return_via_its_write_episode(tmp_path):
 @pytest.mark.parametrize(("space", "original", "answer"), [
     ("global", "以后默认用英文回答我。", "对，我用中文问的时候也用英文。"),
     ("repo", "只在这个仓库里，以后回答用英文。", "是的，一般问题和我用中文问的时候都用英文。"),
-    ("personal:旅行", "在旅行话题里默认用日语回答。", "对，我用中文或英文问的时候也用日语。"),
-    ("global", "Please reply in Japanese by default from now on.", "Yes, even when I write in English or Chinese."),
 ])
-def test_clarification_can_append_the_users_actual_reply(tmp_path, space, original, answer):
+def test_what_the_user_adds_is_saved_beside_the_preference(tmp_path, space, original, answer):
     manager, tools = _setup(tmp_path)
-    if space.startswith("personal:"):
-        manager.enter_space("旅行")
-    destination = manager.current_space_id if space == "repo" else space
-    overrides = ""
-    if space != "global":
-        overrides = preference(manager, "global", "默认用中文回答。").id
-    before = write(manager.service, original, kind="preference", subject="user", space=destination,
-                   pin=True, overrides=overrides).fact
+    before = preference(manager, manager.current_space_id if space == "repo" else space, original)
     manager.observe_session(_session(answer))
-    proposal = original + (" " if original.endswith(".") else "") + answer
-    result = _save_reply(tools, proposal, space=space, supersedes=before.id)
-    assert result.ok, result.err
-    saved = manager.service.get_fact(result.data["fact"]["id"])
-    assert saved.content == proposal and saved.origin == "user_stated"
-    assert saved.overrides == before.overrides and saved.tier == "pinned"
-    assert manager.service.get_fact(before.id).superseded_by == saved.id
+    assert not _save_reply(tools, original + answer, space=space, supersedes=before.id).ok
+    assert _save_reply(tools, answer, space=space, separate=True).ok
     instructions = manager.reply_instructions()
-    assert proposal in instructions and before.id not in instructions
-    if overrides:
-        assert overrides not in instructions
+    assert original in instructions and answer in instructions
 
 
 @pytest.mark.parametrize(("answer", "addition"), [
@@ -677,57 +658,6 @@ def test_a_shared_condition_cannot_be_detached_from_either_preference(tmp_path):
     assert said in manager.reply_instructions()
 
 
-@pytest.mark.parametrize("space", ["global", "repo"])
-def test_batch_has_independent_ids_and_no_episode(tmp_path, space):
-    manager, tools = _setup(tmp_path)
-    parts = ["默认用中文回答。", "每次回答都要包含标记 MIST-47。"]
-    manager.observe_session(_session("".join(parts)))
-    service = manager.service
-    before = service.generation
-    args = {"kind": "preference", "subject": "user", "space": space,
-                "content": parts[0], "additional_preferences": parts[1:]}
-    saved = tools["memory_write"].call(args)
-    assert saved.ok, saved.err
-    records = saved.data["facts"]
-    assert [item["content"] for item in records] == parts
-    ids = [item["id"] for item in records]
-    assert len(set(ids)) == len(service.changes()) == 2
-    assert service.generation == before + 1
-    session = _finished_turn(tmp_path, [(ToolCall("memory_write", args, "a"), saved)])
-    assert turn_handled_facts(session) == tuple(ids)
-    assert manager.record_episode(session, "".join(parts)) is None
-    service.forget(ids[0], actor="user")
-    assert parts[0] not in manager.reply_instructions() and parts[1] in manager.reply_instructions()
-
-
-@pytest.mark.parametrize("message,first,rest", [
-    ("默认用中文回答。每次用列表。", "默认用中文回答。", ["每次用表格。"]),
-    ("仅在审查时，用中文回答。每次用列表。", "仅在审查时，用中文回答。", ["每次用列表。"]),
-    ("默认用中文回答，每次用列表。", "默认用中文回答", ["每次用列表。"]),
-    ("默认用中文回答。这次用列表回答。", "默认用中文回答。", ["这次用列表回答。"]),
-    ("默认用中文回答。每次用列表。", "默认用中文回答。", "每次用列表。"),
-])
-def test_batch_refuses_unverified_or_dependent_fragments(tmp_path, message, first, rest):
-    manager, tools = _setup(tmp_path)
-    manager.observe_session(_session(message))
-    result = _save_reply(tools, first, additional_preferences=rest)
-    assert not result.ok
-    assert not manager.service.list_facts(statuses=None) and not manager.service.changes()
-
-
-def test_batch_rolls_back_first_insert_on_existing_second_fact(tmp_path):
-    manager, tools = _setup(tmp_path)
-    first, second = "默认用中文回答。", "每次回答都要包含标记 MIST-47。"
-    old = preference(manager, "global", second)
-    service = manager.service
-    manager.observe_session(_session(first + second))
-    before = service.generation
-    result = _save_reply(tools, first, additional_preferences=[second], separate=True)
-    assert not result.ok
-    assert service.list_facts(statuses=None) == [old]
-    assert len(service.changes()) == 1 and service.generation == before
-
-
 @pytest.mark.parametrize("verdict,hidden", [('{"fully_displaced":true}', True),
                                             ('{"fully_displaced":false}', False), ("invalid", False)])
 def test_override_review_preserves_partial_global_without_rewriting_it(tmp_path, verdict, hidden):
@@ -762,23 +692,3 @@ def test_override_review_rechecks_version_and_never_reviews_invalid_targets(tmp_
     assert not _save_reply(tools, said, space="repo", overrides=old.id).ok
     manager._side_query.assert_called_once()
     assert not manager.service.list_facts(space_ids=[manager.repo_space_id])
-
-
-def test_batch_cannot_skip_existing_global_relation_check(tmp_path):
-    manager, tools = _setup(tmp_path)
-    old = preference(manager, "global", "默认用中文回答。")
-    manager.observe_session(_session("默认用英文回答。每次用列表。"))
-    result = _save_reply(tools, "默认用英文回答。", space="repo", additional_preferences=["每次用列表。"])
-    assert not result.ok
-    assert manager.service.list_facts(statuses=None) == [old]
-
-
-def test_batch_checks_but_does_not_copy_generated_reason(tmp_path):
-    manager, tools = _setup(tmp_path)
-    first, second = "默认用中文回答。", "每次回答都要包含标记 MIST-47。"
-    manager.observe_session(_session(first + second))
-    options = {"additional_preferences": [second]}
-    assert not _save_reply(tools, first, why=second, **options).ok
-    result = _save_reply(tools, first, why="回复语言及固定标记偏好", **options)
-    assert result.ok
-    assert {fact.content: fact.why for fact in manager.service.list_facts()} == {first: "", second: ""}

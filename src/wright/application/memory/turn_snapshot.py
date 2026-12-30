@@ -26,7 +26,6 @@ from ...domain.policy.memory import (
     tool_failure_text,
     tool_target,
 )
-from ...domain.policy.memory.personal_scope import TopicRequest, topic_request
 from ...domain.policy.memory.user_text import requests_memory_pause
 
 MEMORY_LOOKUPS = frozenset({"memory_read", "memory_search", "memory_space"})
@@ -61,11 +60,6 @@ def real_user_texts(session_state: Any) -> list[str]:
 def turn_pauses_memory(session_state: Any) -> bool:
     """An interjection can pause the rest of a turn, but cannot silently re-enable it."""
     return any(requests_memory_pause(text) for text in real_user_texts(session_state))
-
-
-def turn_topic_request(session_state: Any) -> TopicRequest | None:
-    texts = real_user_texts(session_state)
-    return topic_request(texts[-1]) if texts else None
 
 
 _COMMIT_LINE = re.compile(r"^\[[^\]\s]+(?: \(root-commit\))? ([0-9a-f]{7,40})\]", re.MULTILINE)
@@ -403,14 +397,6 @@ def _tool_invocation(call: Any) -> tuple[str, dict]:
     return call.name, args
 
 
-def turn_asked_user(session_state: Any) -> bool:
-    start = int(getattr(session_state, "active_turn_start_step", 0))
-    return any(
-        execution.step > start and _tool_invocation(execution.call)[0] == "ask_user"
-        for execution in getattr(session_state, "tool_executions", {}).values()
-    )
-
-
 def turn_write_results(session_state: Any) -> list[dict[str, Any]]:
     """Successful fact write results for this turn, including deferred calls."""
     start = int(getattr(session_state, "active_turn_start_step", 0))
@@ -425,10 +411,8 @@ def turn_write_results(session_state: Any) -> list[dict[str, Any]]:
 
 
 def _written_facts(data: Any) -> tuple[dict, ...]:
-    if not isinstance(data, dict):
-        return ()
-    items = data.get("facts", [data.get("fact")])
-    return tuple(item for item in items if isinstance(item, dict)) if isinstance(items, list) else ()
+    fact = data.get("fact") if isinstance(data, dict) else None
+    return (fact,) if isinstance(fact, dict) else ()
 
 
 @dataclass(frozen=True)
@@ -514,13 +498,6 @@ def turn_memory_activity(session_state: Any, topic: str = "") -> str:
     "personal_space" means the turn touched a personal topic other than ``topic``,
     the one it belongs to, so it cannot be kept as part of where it took place.
     """
-    # A direct switch or lookup may need no tool call, including on exit.
-    request = turn_topic_request(session_state)
-    if request and request.action in ("enter", "leave", "save", "restricted") and (
-        request.action in ("leave", "restricted") or request.space_id != topic
-    ):
-        return "personal_space"
-
     def foreign(space_id: Any) -> bool:
         return str(space_id).startswith("personal:") and space_id != topic
 
@@ -742,7 +719,6 @@ __all__ = [
     "root_run_identity",
     "sync_snapshot_agents",
     "terminal_status",
-    "turn_asked_user",
     "turn_evidence",
     "turn_forgot_memory",
     "turn_handled_facts",

@@ -301,11 +301,11 @@ def test_deferred_multi_write_beyond_episode_tool_limit_leaves_no_project_copy(t
     message = "默认用中文回答。每次用列表。"
     manager.observe_session(_session(message))
     actions = [(ToolCall("memory_search", {}, str(i)), ToolResult.success({})) for i in range(120)]
-    args = {"kind": "preference", "subject": "user", "content": "默认用中文回答。",
-            "additional_preferences": ["每次用列表。"]}
-    saved = tools["memory_write"].call(args)
-    assert saved.ok
-    actions.append((ToolCall("call_tool", {"name": "memory_write", "arguments": args}, "x"), saved))
+    for content in ("默认用中文回答。", "每次用列表。"):
+        args = {"kind": "preference", "subject": "user", "content": content, "separate": True}
+        saved = tools["memory_write"].call(args)
+        assert saved.ok
+        actions.append((ToolCall("call_tool", {"name": "memory_write", "arguments": args}, content), saved))
     session = _finished_turn(tmp_path, actions)
     assert manager.record_episode(session, message) is None
     assert not manager.service.list_episodes()

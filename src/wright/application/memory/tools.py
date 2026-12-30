@@ -51,9 +51,6 @@ def _read_access(arguments: dict[str, Any]) -> ToolAccess:
 
 def _write_access(arguments: dict[str, Any]) -> ToolAccess:
     subject = str(arguments.get("id") or arguments.get("content") or arguments.get("name") or "")
-    parts = arguments.get("additional_preferences")
-    if isinstance(parts, list) and parts:
-        subject = f"[{1 + len(parts)} preferences] " + " ".join([subject, *map(str, parts)])
     return ToolAccess(
         frozenset({"persistent_write"}),
         subject=subject[:200],
@@ -112,11 +109,6 @@ def _write_result(outcome: WriteOutcome, requested_space: str, *, proposed_why: 
         data["fact"] = record
         if outcome.status == "created" and fact.is_user_preference and _LANGUAGE.search(fact.content):
             data["next"] = LANGUAGE_DEFAULT
-    if outcome.additional_facts:
-        data["facts"] = [data["fact"], *(
-            {"id": item.id, "space_id": item.space_id, "content": item.content}
-            for item in outcome.additional_facts
-        )]
     if outcome.related:
         data["related_ids"] = [item.id for item in outcome.related]
     if outcome.superseded:
@@ -219,11 +211,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             user_texts=user_texts,
             external_texts=tool_texts,
         )
-        if "additional_preferences" in args:
-            parts = args["additional_preferences"]
-            if not isinstance(parts, list) or not parts or not all(isinstance(part, str) for part in parts):
-                return _fail("additional_preferences requires a nonempty array of complete sentences.")
-            return _write_result(manager.service.write_preferences(request, tuple(parts)), space_id)
         return _write_result(
             manager.write_agent_fact(request), space_id,
             proposed_why="" if request.duplicate_of else request.why.strip(),
@@ -321,12 +308,12 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 return _fail(str(exc))
             key = "entered" if action == "enter" else "left"
             return ToolResult.success({key: changed, "readable": list(manager.readable_space_ids)})
-        spaces = manager.tool_spaces()
-        return read_result({
+        # Names alone: they say nothing of what the other spaces hold.
+        return ToolResult.success({
             "current": manager.current_space_id,
             "readable": list(manager.readable_space_ids),
-            "spaces": [item.to_dict() for item in spaces],
-        }, [item.id for item in spaces])
+            "spaces": [{"id": item.id, "type": item.type, "name": item.name} for item in manager.tool_spaces()],
+        })
 
     tools = [
         Tool(
@@ -346,11 +333,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "content": {
                         "type": "string",
                         "description": "The user's whole sentence copied exactly, from its first word: language, conditions, "
-                        "scope and values. Leave out unrelated sentences.",
-                    },
-                    "additional_preferences": {
-                        "type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3,
-                        "description": "Further independent preferences from the same message, one exact sentence each.",
+                        "scope and values. Leave out unrelated sentences. Independent preferences are saved one by one.",
                     },
                     "kind": {
                         "type": "string", "enum": [*FACT_KINDS, MATTER_KIND],
@@ -367,7 +350,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "space": {
                         "type": "string",
                         "description": '"global": holds for the user everywhere, such as how to reply. "repo": this project. '
-                        'A personal topic: its name. "current": the entered personal topic, else this project.',
+                        'A personal topic: its bare name, "travel" for the travel topic. "current": the entered personal topic, else this project.',
                     },
                     "markers": {
                         "type": "array", "items": {"type": "string"},
@@ -452,10 +435,9 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "query": {"type": "string", "description": "Words to look for; empty lists the newest."},
                     "spaces": {
                         "description": (
-                            'Omit for the current scope. An empty result means unknown. Use "all" only for an '
-                            'explicit cross-project memory lookup. It includes only projects requested by the '
-                            'user this turn. Attribute other_projects results to their source, never to this repo. '
-                            'Use a list for specific space IDs or personal topics the user asked about.'
+                            'Omit for the current scope. An empty result means unknown. A list of topic names or '
+                            'space IDs when the user asks about another topic or project, "all" when they ask '
+                            'across projects. Attribute other_projects results to their source, never to this repo.'
                         ),
                         "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}],
                     },
@@ -489,12 +471,16 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_space",
-            description="List visible spaces or confirm a topic switch explicitly requested by the user this turn.",
+            description=(
+                "Open or leave a personal topic when the user wants to start one, go on with one or stop, or list the "
+                "spaces. An open topic takes what is saved and stays open until left. A name that is not there "
+                "starts a new topic, so list them first if unsure. Not for merely mentioning a subject."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "enum": ["list", "enter", "leave"], "default": "list"},
-                    "name": {"type": "string", "description": "Personal space name for enter."},
+                    "name": {"type": "string", "description": "For enter, the bare name of the topic, such as travel."},
                 },
                 "required": [],
                 "additionalProperties": False,

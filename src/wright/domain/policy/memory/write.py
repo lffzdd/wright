@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Literal
 
@@ -401,36 +400,6 @@ def bare_correction(content: str, old: str) -> tuple[str, str] | None:
     return None if subjects(content) & subjects(old) else pair
 
 
-@dataclass(frozen=True)
-class PendingCorrection:
-    old: str
-    new: str
-    versions: tuple[tuple[str, int], ...]
-
-    @classmethod
-    def capture(cls, values: tuple[str, str], candidates: Sequence[Fact]) -> PendingCorrection | None:
-        old, new = values
-        matches = [fact for fact in candidates if states_value(fact.content, [old])]
-        if len(matches) < 2 or any(fact.sensitivity == "sensitive" for fact in matches):
-            return None
-        return cls(old, new, tuple(sorted((fact.id, fact.revision) for fact in matches)))
-
-    def selects(self, target: Fact, proposal: str, texts: Sequence[str]) -> bool:
-        """Only a short direct label can complete the exact pending substitution."""
-        if (target.id, target.revision) not in self.versions or len(texts) != 1:
-            return False
-        reply = texts[0].strip()
-        if list(user_statements(reply)) != [reply]:
-            return False
-        label = reply.rstrip("。.!！").removesuffix("那条").strip()
-        before = _pieces(target.content)
-        return (
-            len(label) >= 2 and label.casefold() in target.content.casefold()
-            and before.count(self.old) == 1
-            and _pieces(proposal) == [self.new if token == self.old else token for token in before]
-        )
-
-
 def adds_scope(old: str, new: str, texts: Sequence[str]) -> bool:
     """Check for a qualifier before the old subject, even if omitted in the proposal."""
     before, after = _pieces(old), _pieces(new)
@@ -575,7 +544,6 @@ __all__ = [
     "RELATED_SIMILARITY",
     "REMEMBER_INTENT",
     "USER_COVERAGE",
-    "PendingCorrection",
     "adds_scope",
     "bare_correction",
     "can_agent_supersede",
