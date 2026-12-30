@@ -232,8 +232,8 @@ def test_opening_a_topic_shows_how_far_it_is(tmp_path):
     assert recalled(manager, "你好呀", runs=3).matter_text == ""
     for number, goal in ((1, "订酒店"), (2, "比较航班")):
         manager.service.save_episode(replace(episode(
-            f"ep-{number}", project=manager.current_project_id, goal=goal, created_at=f"2026-12-0{number}T10:00:00+00:00",
-        ), space_id=space))
+            f"ep-{number}", project="", goal=goal, created_at=f"2026-12-0{number}T10:00:00+00:00",
+        ), topic=space))
     context = recalled(manager, "咱们接着聊旅行吧", turn="t2", runs=4)
     assert "东京旅行" in context.matter_text
     assert "比较航班" in context.episode_text and "订酒店" not in context.episode_text
