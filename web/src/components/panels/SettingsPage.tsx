@@ -19,6 +19,7 @@ import {
   useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useReloadOnChange, useSecrets, useSkillSwitches,
 } from "./settings/resources";
 import { BlockSets, blocksEntries } from "./settings/blocks/BlocksSection";
+import { WorksControl, worksEntries, type WorksHost } from "../works/WorksSection";
 import { useBlocks } from "./settings/blocks/useBlocks";
 import { pluginEntries } from "./settings/PluginsCard";
 import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
@@ -32,6 +33,7 @@ const BUILDERS: Record<SectionId, (ctx: SectionContext) => Entry[]> = {
   appearance: appearanceEntries,
   models: modelsEntries,
   blocks: blocksEntries,
+  works: worksEntries,
   context: contextEntries,
   permissions: permissionsEntries,
   tools: toolsEntries,
@@ -59,7 +61,7 @@ function writeShowKeys(value: boolean) {
 export function SettingsPage({
   theme, thoughtStyle = "quiet", turnSteps = "fold", inspectorOpen, save, projectId = null,
   section: requestedSection, onSection, onClose, openSession, onOpenSkills, onRuntimeSaved, onPermissionDefault,
-  onConfigurationApplied, liveMcp, shown = true,
+  onConfigurationApplied, liveMcp, works, shown = true,
 }: {
   theme: "dark" | "light" | "system";
   thoughtStyle?: ThoughtStyle;
@@ -73,6 +75,7 @@ export function SettingsPage({
   openSession?: (id: string) => void;
   onOpenSkills?: () => void;
   liveMcp?: SectionContext["liveMcp"];
+  works?: WorksHost;
   shown?: boolean;
   onPermissionDefault?: (mode: string) => void;
   onRuntimeSaved?: (view: RuntimeSettingsView) => void;
@@ -108,7 +111,7 @@ export function SettingsPage({
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
     tr, projectId, searching: Boolean(needle), modelsTab, runtime, run: status.run, field,
-    secrets, permissions, skills, mcp, plugins, blocks, hooks, showKeys, liveMcp, openSession, onOpenSkills,
+    secrets, permissions, skills, mcp, plugins, blocks, works, hooks, showKeys, liveMcp, openSession, onOpenSkills,
     openSection: (id, tab) => {
       if (tab) setModelsTab(tab);
       go(id);
@@ -219,6 +222,7 @@ export function SettingsPage({
 /** What stands beside the title of a section. */
 function sectionControl(ctx: SectionContext, section: SectionId) {
   if (section === "blocks") return <BlockSets blocks={ctx.blocks} hasProject={Boolean(ctx.projectId)} />;
+  if (section === "works") return ctx.works && <WorksControl {...ctx.works} />;
   return section === "memory" || section === "knowledge" ? sectionSwitch(ctx, section) : undefined;
 }
 

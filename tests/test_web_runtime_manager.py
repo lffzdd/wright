@@ -1271,6 +1271,19 @@ def test_the_console_lists_and_selects_the_project_it_starts_in(offline_manager,
     assert manager.project_root_for(launched) == manager.project_root
 
 
+def test_a_conversation_without_a_folder_has_an_empty_one_of_its_own(offline_manager):
+    from wright.core.paths import chat_dir
+
+    manager, _ = offline_manager
+    assert not any(item["chat"] for item in manager.workspaces()["projects"])
+    first, again = manager.register_chat(), manager.register_chat()
+    assert first["project_id"] == again["project_id"]
+    listed = manager.workspaces()
+    assert [item["project_id"] for item in listed["projects"] if item["chat"]] == [first["project_id"]]
+    assert listed["selected_project_id"] != first["project_id"]
+    assert manager.project_root_for(str(first["project_id"])) == chat_dir() and not any(chat_dir().iterdir())
+
+
 def test_an_unlisted_project_is_explained_by_its_code(offline_manager):
     from wright.interfaces.web.errors import error_detail
 

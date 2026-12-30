@@ -26,7 +26,7 @@ function StateMark({ state, pending }: { state: string; pending?: boolean }) {
   return <span className={`recent-mark sdot st-${status}${extras}`} aria-hidden="true" />;
 }
 
-type WorkspaceRow = { project_id: string; name: string; root?: string; selected?: boolean };
+type WorkspaceRow = { project_id: string; name: string; root?: string; selected?: boolean; chat?: boolean };
 
 type RowActions = {
   onRenameStart?: (session: SessionSummary) => void;
@@ -160,7 +160,7 @@ function ProjectSwitcher({
       };
     });
     if (onRegister) entries.push("separator", { label: tr("web.add_project"), icon: <Plus size={14} />, onSelect: onRegister });
-    if (onUnregister && current) {
+    if (onUnregister && current && !current.chat) {
       if (!onRegister) entries.push("separator");
       entries.push({ label: tr("web.remove_project", { name: current.name }), icon: <Trash size={14} />, danger: true, onSelect: () => onUnregister(current) });
     }
@@ -195,7 +195,7 @@ function ProjectSwitcher({
 
 export function SessionRail({
   sessions, selected, onSelect, onCreate, open, collapsed = false, children, nav, projectName, projectRoot, search,
-  newSessionShortcut, works, workOf,
+  newSessionShortcut, news, workOf,
   footer, connectionLatency = null, workspaces = [], onSelectWorkspace, onRegisterWorkspace, onUnregisterWorkspace,
   renaming = null, onRenameStart, onRenameSubmit, onRenameCancel, onCopyId, onArchive, onDelete, onClose, archived,
 }: {
@@ -208,8 +208,8 @@ export function SessionRail({
   /** Docked list folded away on wide screens; it slides out and leaves the tab order. */
   collapsed?: boolean;
   children?: ReactNode;
-  /** The works, above the conversations. */
-  works?: ReactNode;
+  /** What the schedules did, above the conversations. */
+  news?: ReactNode;
   workOf?: (session: SessionSummary) => Work | undefined;
   /** Fixed navigation pinned below the scrolling session list. */
   nav?: ReactNode;
@@ -291,7 +291,7 @@ export function SessionRail({
     </button>
     {search}
     <nav className="sidebar-scroll sb-list" aria-label={tr("web.recent_tasks")}>
-      {works}
+      {news}
       {DATE_GROUPS.filter((group) => groups.has(group)).map((group) => <section className="sb-section" key={group} aria-label={tr(`web.group.${group}`)}>
         <div className="sb-group">{tr(`web.group.${group}`)}</div>
         {groups.get(group)!.map(row)}

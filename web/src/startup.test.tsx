@@ -183,9 +183,9 @@ describe("web startup", () => {
     expect(calls.filter((call) => !call.includes("/auth/exchange"))).toEqual([]);
 
     release();
-    await waitFor(() => expect(screen.getByText("demo")).toBeTruthy());
+    await waitFor(() => expect(screen.getAllByText("demo").length).toBeGreaterThan(0));
     expect(screen.getByRole("heading", { level: 1, name: "New session" })).toBeTruthy();
-    expect(document.querySelector(".welcome-pane .environment-choice")).toBeTruthy();
+    expect(document.querySelector(".welcome-body .environment-choice")).toBeTruthy();
     expect(document.querySelector(".composer .environment-choice")).toBeNull();
     expect(screen.queryByText(/Offline/)).toBeNull();
     expect(document.getElementById("workspace-inspector")).toBeNull();
@@ -319,7 +319,7 @@ describe("web startup", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /^New session/ })[0]);
     list();
     expect(await within(screen.getByRole("navigation", { name: "Recent sessions" })).findByText("Fix Redis leak")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Wright" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What can I do for you?" })).toBeTruthy();
     expect(read.some((path) => path.includes("/preview"))).toBe(false);
   });
 
@@ -384,7 +384,7 @@ describe("web startup", () => {
       return jsonResponse({});
     }));
     render(<App />);
-    await screen.findByText("Actual workspace");
+    await screen.findAllByText("Actual workspace");
     expect(calls).toContain("/api/v1/project");
     expect(calls).toContain("/api/v1/sessions?all_projects=true");
     expect(screen.queryByText("api-gateway")).toBeNull();

@@ -12,10 +12,6 @@
 .welcome-pane > .hint { max-width: 640px; text-align: center; }
 .welcome-pane.empty p, .welcome-pane.empty .hint { color: var(--text-2); margin: 0 0 28px; font-size: 14px; }
 .welcome-pane .logo svg, .welcome-pane .welcome-mark svg { display: block; }
-.welcome-pane .sug:hover { border-color: var(--border-strong); transform: translateY(-1px); box-shadow: 0 6px 18px -10px rgba(0,0,0,.25); }
-.welcome-pane .sug b { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13.5px; margin-bottom: 3px; }
-.welcome-pane .sug b .ic { color: var(--accent); flex: none; }
-.welcome-pane .sug span { font-size: 12.5px; color: var(--text-3); line-height: 1.5; display: block; }
 
 /* ── .search-results ── */
 .search-results mark { background: color-mix(in srgb, var(--warning) 28%, transparent); color: inherit; border-radius: 2px; }
@@ -75,6 +71,9 @@
 .cap-notice.busy { padding: 0; background: transparent; color: var(--text-muted); font-size: var(--text-xs); animation: fade-in var(--dur-base) var(--ease-out) 150ms both; }
 /* New session: the composer sits with the greeting, not at the window's foot. */
 .welcome-body .welcome-pane { padding-bottom: 20px; }
+.welcome-body .welcome-pane.empty { flex: none; padding-top: 24px; }
+.welcome-body .welcome-after { padding: 0 0 20px; }
+.welcome-body .welcome-after:empty { display: none; }
 
 /* ── .welcome-pane ── */
 .welcome-pane.empty {
@@ -105,7 +104,6 @@
 .cap-page .button { height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-sm); }
 
 /* ── .welcome-pane ── */
-.welcome-pane .sug { transition: border-color .15s, transform .15s, box-shadow .15s; padding: 14px 14px 13px; }
 .cap-page .button:not(.primary):not(:disabled):hover { border-color: var(--border-strong); color: var(--text-primary); }
 .cap-form { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-card); }
 .cap-form textarea { resize: none; field-sizing: content; min-height: 88px; max-height: 260px; }
@@ -166,9 +164,7 @@
 .search-results .cv-card { max-height: none; overflow: visible; }
 
 /* ── .welcome-pane ── */
-.welcome-pane .sugs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 640px; }
 @media (max-width: 860px) {
-  .welcome-pane .sugs { grid-template-columns: 1fr; }
 }
 
 /* ── .search-results ── */

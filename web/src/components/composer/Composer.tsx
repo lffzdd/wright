@@ -15,7 +15,6 @@ import { AttachmentChips } from "./AttachmentChips";
 import { DictationButton, dictationKey, DictationStrip } from "./voice/Dictation";
 import { insertSpoken } from "./voice/insertSpoken";
 import { useDictation } from "./voice/useDictation";
-import { EnvironmentChoice } from "./EnvironmentChoice";
 import { emptyDraft, hasDraftContent, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
 import { nextMode } from "./nextMode";
@@ -39,26 +38,12 @@ const MODE_ICONS = {
 } as const;
 const permIcon = (mode: string) => <Icon name={permissionModeIconName(mode)} size={15} />;
 
-/** The keys worth knowing, shown where a session starts; Settings lists them all. */
-export function ComposerHints({ sendWithModifier = false }: { sendWithModifier?: boolean }) {
-  const tr = useT();
-  const sendKey = sendWithModifier ? formatShortcut("Mod+Enter", true) : "↵";
-  const newlineKey = sendWithModifier ? "↵" : formatShortcut("Shift+Enter", true);
-  return <div className="composer-hints hint" aria-hidden="true">
-    <span><kbd>{sendKey}</kbd>{tr("web.hint.send")}</span>
-    <span><kbd>{newlineKey}</kbd>{tr("web.hint.newline")}</span>
-    <span><kbd>/</kbd>{tr("web.hint.commands")}</span>
-    <span><kbd>@</kbd>{tr("web.hint.files")}</span>
-    <span><kbd>{formatShortcut("Shift+Tab")}</kbd>{tr("web.hint.mode")}</span>
-  </div>;
-}
-
 export function Composer({
   sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running,
   waitingQuestion = false, models = [], currentModel = "", modelOverview, interactionMode = "agent",
   permissionMode = "default", executionMode = "sandbox", onPermissionPanel, onModel, effort, onEffort,
-  onManageModels, onPolicy, projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment,
-  git = false, workLabel = "", blocks, context, mcpServers, placeholder,
+  onManageModels, onPolicy, projectId = null, deferUploads = false,
+  context, mcpServers, placeholder,
 }: {
   sessionId: string;
   connection: ViewState["connection"];
@@ -87,12 +72,7 @@ export function Composer({
   onPermissionPanel?: () => void;
   /** Opens the side conversation. */
   projectId?: string | null;
-  chooseEnvironment?: boolean;
   deferUploads?: boolean;
-  git?: boolean;
-  workLabel?: string;
-  /** What the agent is put together from, beside the model. */
-  blocks?: ReactNode;
   /** Context usage meter, shown beside the mode and model it depends on. */
   context?: ReactNode;
   /** Said in the empty box in place of the usual words. */
@@ -261,10 +241,6 @@ export function Composer({
       hints={tr("web.mention_choose")}
       onPick={applyMenu}
     />}
-    {chooseEnvironment && (
-      <EnvironmentChoice sessionId={sessionId} draft={draft} updateDraft={updateDraft} git={git}
-        workLabel={workLabel} />
-    )}
     <AttachmentChips sessionId={sessionId} draft={draft} updateDraft={updateDraft} />
     <textarea ref={box} aria-label={tr("web.message")} rows={2} value={draft.prompt} placeholder={(!running && placeholder) || tr(placeholderKey)} onChange={(event) => {
       const value = event.target.value;
@@ -356,7 +332,6 @@ export function Composer({
         placement="above" wide menuHeader={tr("web.model_menu_h")} menuItems={modelMenuItems} onChange={onModel}
         menuHeaderAction={onManageModels && { label: tr("web.settings.manage_models"), icon: <GearSix size={14} />, onSelect: onManageModels }}
         menuFooter={effort && onEffort && <EffortSlider effort={effort} pick={onEffort} />} />}
-      {blocks}
       {!onModel && currentModel && <span className="composer-model-static pill">{currentModel}</span>}
       <span className="spacer" />
       {context && <span className="ctx-btn">{context}</span>}

@@ -32,6 +32,11 @@ def wright_home() -> Path:
     return home
 
 
+def chat_dir() -> Path:
+    """Where a conversation without a folder works: an empty one of its own."""
+    return wright_home() / "chat"
+
+
 def user_instructions_path() -> Path:
     """The user's instructions for every project, like a project's AGENTS.md."""
     return wright_home() / "AGENTS.md"

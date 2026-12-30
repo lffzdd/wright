@@ -9,7 +9,7 @@ import { UsageByWork } from "../panels/settings/UsageByWork";
 import { recentRows } from "./recentRows";
 import { SessionWork } from "./SessionWork";
 import { useWorkRecent, WorkRecent } from "./WorkRecent";
-import { WorksNav } from "./WorksNav";
+import { WorkNews } from "./WorkNews";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -79,7 +79,7 @@ function show(answer: WorksRecent, where: "nav" | "front", notify = false, list:
   function App() {
     const runs = useScheduledRuns("p", notify, list, openSession, { onEdit }, onError);
     return where === "nav" ? <>
-      <WorksNav works={[review]} current="" runs={runs} onStart={vi.fn()} /><RunSwitch runs={runs} /></> : <Front runs={runs} />;
+      <WorkNews runs={runs} onMore={vi.fn()} /><RunSwitch runs={runs} /></> : <Front runs={runs} />;
   }
   render(<App />);
   const next = async (later: WorksRecent) => {
@@ -100,7 +100,7 @@ describe("a scheduled run on screen", () => {
     )),
   };
 
-  it("stands under its work only while it is read, and leads to the runs before and after it", async () => {
+  it("is in the sidebar only while it is read, and leads to the runs before and after it", async () => {
     vi.spyOn(api, "scheduledRun").mockResolvedValue(beside);
     const { seeRun, openSession } = show(told(null), "nav", false, { selected: "run_2", sessions: [] });
     expect((await screen.findByText("Weekly")).closest("[aria-current=page]")).toBeTruthy();
@@ -123,7 +123,7 @@ describe("a scheduled run on screen", () => {
 });
 
 describe("what a work did by itself", () => {
-  it("names a schedule that went wrong under its work, and opens the run at once", async () => {
+  it("names a schedule that went wrong, and opens the run at once", async () => {
     const { seeRun, openSession } = show(told(news("failed", { error: "no connection", count: 3 })), "nav");
     fireEvent.click(await screen.findByRole("button", { name: /job0.*Failed ×3/ }));
     await waitFor(() => expect(openSession).toHaveBeenCalledWith("failed-run"));
@@ -140,20 +140,21 @@ describe("what a work did by itself", () => {
     expect(screen.queryByText("job0")).toBeNull();
   });
 
-  it("only has a dot for one that went well, which is gone after the front page showed it", async () => {
-    show(told(news("done")), "nav");
-    expect(await screen.findByRole("img", { name: "A scheduled run has a new result" })).toBeTruthy();
-    expect(screen.queryByText("job0")).toBeNull();
+  it("names one that went well after those that did not, until the front page showed it", async () => {
+    show(told(news("done"), news("failed")), "nav");
+    await screen.findByText("job0");
+    expect(screen.getAllByRole("button", { name: /New result|Failed/ }).map((item) => item.textContent))
+      .toEqual(["job1Failed", "job0New result"]);
     cleanup();
     const { seeRun } = show(told(news("done"), news("failed")), "front");
     await screen.findByText("job0");
     expect(seeRun).toHaveBeenCalledExactlyOnceWith("p", "done-run");
   });
 
-  it("names two and counts the rest", async () => {
+  it("names three and counts the rest", async () => {
     show(told(...["a", "b", "c", "d"].map((id) => news("failed", { run_id: id }))), "nav");
-    expect(await screen.findByText("2 more schedules went wrong")).toBeTruthy();
-    expect(screen.queryByText("job2")).toBeNull();
+    expect(await screen.findByText("1 more")).toBeTruthy();
+    expect(screen.queryByText("job3")).toBeNull();
   });
 
   it("sends one notice when a schedule begins to go wrong, and none for what was there or went well", async () => {

@@ -86,13 +86,13 @@
 .composer-wrap button.rb-act:hover { color: var(--text-primary); }
 .composer-wrap .rb-stop:hover { background: var(--hover); color: var(--text); }
 .composer-wrap .queue:empty { display: none; }
-.environment-choice { display: grid; justify-items: center; gap: 8px; max-width: 640px; width: 100%; }
+.environment-choice { display: grid; gap: 8px; margin-top: 10px; }
 
 /* ── .run-status ── */
 .run-status { min-width: 0; line-height: 1.5; margin: 0 0 8px; }
 .run-status .dot { color: var(--warning); flex: 0 0 auto; }
 
-.environment-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.environment-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ── .env-pill ── */
 .env-pill {
@@ -102,12 +102,10 @@
 }
 .env-pill svg { flex: 0 0 auto; color: var(--text-muted); }
 button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var(--border-strong); color: var(--text-primary); }
-.env-pill.static { background: transparent; border-color: transparent; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); }
 .env-pill.warn, .env-pill.warn svg { color: var(--warning); }
 /* The line above already names the project, and on a phone the choices need the row. */
-@media (max-width: 600px) { .env-pill.static { display: none; } }
 .env-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.environment-warning { max-width: 520px; text-align: center; color: var(--warning); }
+.environment-warning { margin: 0 4px; color: var(--warning); }
 .queue-item { border: 1px dashed var(--border-strong); border-radius: 10px; padding: 6px 8px 6px 12px; font-size: var(--text-sm); color: var(--text-secondary); }
 
 /* ── .composer-inner ── */
@@ -268,17 +266,6 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 .composer-status { min-width: 0; padding-inline: 6px; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
 .composer-status[role="alert"] { color: var(--danger); }
 .composer-status:empty { display: none; }
-
-/* ── .composer-hints ── */
-.composer-hints {
-  grid-column: 2; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin-top: 8px;
-  color: var(--text-muted); font-size: 11.5px;
-}
-.composer-hints span { display: inline-flex; align-items: center; gap: 5px; }
-.composer-hints kbd { font-size: 10px; line-height: 15px; }
-@container conversation (max-width: 640px) {
-  .composer-hints { display: none; }
-}
 
 /* Too narrow for every label: keep the permission posture readable and fold only the workflow label. */
 @container conversation (max-width: 480px) {

@@ -1,8 +1,6 @@
-"""The blocks: put on and taken off by hand in the settings, and changed for one conversation at the composer."""
+"""The blocks: put on and taken off by hand in the settings."""
 
 from __future__ import annotations
-
-import json
 
 import pytest
 
@@ -13,14 +11,6 @@ expect = pytest.importorskip("playwright.sync_api").expect
 
 # What the smallest ready-made set is put together from, with the brick that is always on.
 MINIMAL = 5
-DONE = [{"content": "Hello.", "finish_reason": "stop"}]
-
-
-def _sent_tools(stack) -> set[str]:
-    """The tools of the last request that had any: a title or a summary has none."""
-    lines = [json.loads(line) for line in (stack.root / "requests.jsonl").read_text().splitlines()]
-    tools = next(line["tools"] for line in reversed(lines) if line.get("tools"))
-    return {tool["function"]["name"] for tool in tools}
 
 
 def _board(page):
@@ -164,34 +154,3 @@ def test_the_tools_page_and_the_details_share_their_switches(page):
     expect(group).to_contain_text("2 tools")
     _saved(page)
     _close(page)
-
-
-def test_a_conversation_has_a_set_of_its_own(stack, console):
-    page = console.page
-    board = _board(page)
-    page.get_by_role("radio", name="Minimal", exact=True).click()
-    expect(board.locator("[data-brick]")).to_have_count(MINIMAL)
-    page.wait_for_timeout(500)
-    _close(page)
-
-    # Chosen before the conversation exists, for that one only.
-    console.new_task()
-    page.get_by_role("button", name="Blocks", exact=True).click()
-    page.get_by_role("menuitemcheckbox", name="Task plan").click()
-    page.keyboard.press("Escape")
-    stack.script(DONE)
-    console.send("hello")
-    assert _sent_tools(stack) == {"read", "write", "edit", "shell", "suggest_blocks", "update_plan"}
-
-    # And in the middle of it, from the next message on.
-    page.get_by_role("button", name="Blocks", exact=True).click()
-    page.get_by_role("menuitemradio", name="Coding").click()
-    page.wait_for_timeout(500)
-    stack.script(DONE)
-    console.send("again")
-    assert {"web_fetch", "shell_output"} <= _sent_tools(stack)
-
-    console.new_task()
-    stack.script(DONE)
-    console.send("another one")
-    assert _sent_tools(stack) == {"read", "write", "edit", "shell", "suggest_blocks"}

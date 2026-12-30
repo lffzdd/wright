@@ -4,6 +4,10 @@
 
 Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free port. With `wright --no-open`, open the printed URL yourself. It contains a one-time sign-in token. Keep it private.
 
+## Start a conversation
+
+Type into the box in the middle of the page. The folder it works in is right below; it starts with the one you used last, and what you typed stays when you change it. Choose **No folder** for questions and anything that needs none of your files.
+
 ## Follow a task
 
 1. Choose **New session**, confirm the project and [working directory](worktrees.md), then send a request.

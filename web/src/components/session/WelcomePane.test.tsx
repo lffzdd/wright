@@ -28,8 +28,8 @@ describe("WelcomePane", () => {
     });
     const finish = vi.spyOn(api, "updateMatter").mockResolvedValue({});
     const updateDraft = vi.fn();
-    render(<WelcomePane work={work} {...nothing} draftKey="draft:p" draft={emptyDraft()} updateDraft={updateDraft} projectName="p"
-      railToggle={null} branchChip={null} git={false} workLabel="/p"
+    render(<WelcomePane work={work} {...nothing} draftKey="draft:p" draft={emptyDraft()} updateDraft={updateDraft}
+      railToggle={null} branchChip={null} git={false}
       composer={{ projectId: "p", models: ["a"], currentModel: "a", onModel: vi.fn(), interactionMode: "agent",
         permissionMode: "default", onPolicy: async () => undefined, submit: async () => "accepted" }} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Login bug/ }));
@@ -44,8 +44,8 @@ describe("WelcomePane", () => {
 
   it("lets the model be picked before the session exists", () => {
     const onModel = vi.fn();
-    render(<WelcomePane work={work} {...nothing} draftKey="draft:p" draft={emptyDraft()} updateDraft={() => undefined} projectName="p"
-      railToggle={null} branchChip={null} git={false} workLabel="/p"
+    render(<WelcomePane work={work} {...nothing} draftKey="draft:p" draft={emptyDraft()} updateDraft={() => undefined}
+      railToggle={null} branchChip={null} git={false}
       composer={{ projectId: null, models: ["model-a", "model-b"], currentModel: "model-a", onModel,
         interactionMode: "agent", permissionMode: "default", onPolicy: async () => undefined,
         submit: async () => "accepted" }} />);
@@ -56,8 +56,7 @@ describe("WelcomePane", () => {
 
   const overview = { providers: [], models: [], config: { path: "", error: "" }, templates: [] } as unknown as ModelOverview;
   const pane = (updateDraft: () => void, onManageModels: () => void, currentModel = "") => <WelcomePane work={work} {...nothing}
-    draftKey="draft:p" draft={{ ...emptyDraft(), phase: "rejected", reason: "No model" }} updateDraft={updateDraft}
-    projectName="p" railToggle={null} branchChip={null} git={false} workLabel="/p"
+    draftKey="draft:p" draft={{ ...emptyDraft(), phase: "rejected", reason: "No model" }} updateDraft={updateDraft} railToggle={null} branchChip={null} git={false}
     composer={{ projectId: null, models: [], currentModel, onModel: vi.fn(), modelOverview: overview, onManageModels,
       interactionMode: "agent", permissionMode: "default", onPolicy: async () => undefined, submit: async () => "rejected" }} />;
 
@@ -65,7 +64,6 @@ describe("WelcomePane", () => {
     const onManageModels = vi.fn();
     const updateDraft = vi.fn();
     const { rerender } = render(pane(updateDraft, onManageModels));
-    expect(screen.queryByText("Explain this codebase")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Connect a model" }));
     fireEvent.click(screen.getByRole("button", { name: "Model settings" }));
     expect(onManageModels).toHaveBeenCalledTimes(2);

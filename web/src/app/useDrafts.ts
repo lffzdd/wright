@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { emptyDraft, type Draft } from "../components/composer/draft";
+import { emptyDraft, hasDraftContent, type Draft } from "../components/composer/draft";
 import type { Quote } from "../components/quote/quotes";
 import type { ExecutionMode, FileReference, ReasoningEffort } from "../types";
 
 /** Choices made on the new-session screen; `model` and `effort` stay unset until someone picks one. */
 export type DraftPolicy = {
   interaction_mode: string; permission_mode: string; model?: string; effort?: ReasoningEffort;
-  /** The blocks of the next session only. */
-  blocks?: string[];
   /** The work it starts as, which useWorks adds; unset for Wright as the settings make it. */
   work?: string;
 };
@@ -120,6 +118,16 @@ export function useDrafts() {
     [updateDraft],
   );
 
+  /** What was typed for a new conversation goes along to another folder, without what belongs to the first one. */
+  const moveDraft = useCallback((from: string, to: string) => {
+    if (from === to) return;
+    setDrafts((current) => {
+      const { [from]: typed, ...rest } = current;
+      if (!typed || !hasDraftContent(typed)) return current;
+      return { ...rest, [to]: { ...typed, references: [], environment: "local", branch: undefined } };
+    });
+  }, []);
+
   /** What was typed, or is being sent, before the project was known goes on as that project's draft. */
   const adoptLocalDraft = useCallback((owner: string) => {
     if (owner !== LOCAL_DRAFT && !draftsRef.current[owner]) adopted.current = owner;
@@ -148,7 +156,7 @@ export function useDrafts() {
   }, []);
 
   return {
-    draftsRef, draftPolicy, updateDraft, draftFor, currentDraft, resetDraft, adoptLocalDraft,
+    draftsRef, draftPolicy, updateDraft, draftFor, currentDraft, resetDraft, moveDraft, adoptLocalDraft,
     setDefaultExecution, setDefaultPermission, chooseDraftPolicy,
   };
 }

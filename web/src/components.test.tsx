@@ -5,7 +5,9 @@ import { AssistantMessage, UserMessage } from "./components/cards/Messages";
 import { InteractionCard } from "./components/cards/InteractionCard";
 import { ToolCard, toolCardFromTimeline } from "./components/cards/ToolCard";
 import { SessionRail } from "./components/session/SessionRail";
-import { Composer, visibleModels } from "./components/composer/Composer";
+import { visibleModels } from "./components/composer/Composer";
+import { emptyDraft } from "./components/composer/draft";
+import { EnvironmentChoice } from "./components/composer/EnvironmentChoice";
 import { sessionTitle } from "./components/session/session";
 import { DiffViewer } from "./components/code/DiffViewer";
 import { MarkdownContent } from "./components/code/Markdown";
@@ -155,18 +157,7 @@ describe("visibleModels", () => {
 
 describe("draft environment", () => {
   it("offers the current checkout by default and an explicit isolated option", () => {
-    render(<Composer
-      sessionId="draft:project"
-      connection="connected"
-      draft={{ prompt: "", attachments: [], commandId: null, phase: "idle", reason: "", environment: "local" }}
-      updateDraft={() => undefined}
-      submit={async () => "accepted"}
-      cancel={async () => undefined}
-      running={false}
-      chooseEnvironment
-      git
-      workLabel="/tmp/project"
-    />);
+    render(<EnvironmentChoice sessionId="draft:project" draft={emptyDraft()} updateDraft={() => undefined} git />);
     fireEvent.click(screen.getByRole("button", { name: "Where the session works" }));
     expect(screen.getByRole("menuitemradio", { name: /This checkout/ }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("menuitemradio", { name: /Isolated execution/ }).hasAttribute("disabled")).toBe(false);

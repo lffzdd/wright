@@ -1,9 +1,11 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { confirmDialog } from "../components/ui/dialogs";
 import { useT } from "../i18n";
 
-export type WorkspaceRow = { project_id: string; name: string; root: string; selected?: boolean; exists?: boolean };
+export type WorkspaceRow = { project_id: string; name: string; root: string; selected?: boolean; exists?: boolean;
+  /** The place for conversations without a folder. */
+  chat?: boolean };
 type Registry = Awaited<ReturnType<typeof api.workspaces>>;
 
 /**
@@ -13,7 +15,9 @@ type Registry = Awaited<ReturnType<typeof api.workspaces>>;
  */
 export function useWorkspaces(onError: (message: string) => void) {
   const tr = useT();
-  const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([]);
+  const [listed, setWorkspaces] = useState<WorkspaceRow[]>([]);
+  const workspaces = useMemo(() => listed.map((row) => (
+    row.chat ? { ...row, name: tr("web.folder.none"), root: "" } : row)), [listed, tr]);
   const workspaceId = useRef<string | null>(null);
   const launchId = useRef<string | null>(null);
   const launchRoot = useRef<string | undefined>(undefined);
@@ -54,9 +58,16 @@ export function useWorkspaces(onError: (message: string) => void) {
 
   /** Adds a folder, or with `cloneFrom` the repository that is fetched into it. */
   const registerWorkspace = useCallback(async (path: string, cloneFrom?: string) => {
-    if (cloneFrom) await api.cloneWorkspace(cloneFrom, path);
-    else await api.registerWorkspace(path);
+    const added = cloneFrom ? await api.cloneWorkspace(cloneFrom, path) : await api.registerWorkspace(path);
     await reload();
+    return String(added.project_id);
+  }, [reload]);
+
+  /** Makes the place for conversations without a folder. */
+  const registerChat = useCallback(async () => {
+    const { project_id } = await api.registerChat();
+    await reload();
+    return project_id;
   }, [reload]);
 
   /** Asks first; false when the person kept it. */
@@ -73,6 +84,6 @@ export function useWorkspaces(onError: (message: string) => void) {
 
   return {
     reload, workspaces, workspaceId, launchId, launchRoot, projectKey,
-    setLaunchProject, applyRegistry, selectWorkspace, registerWorkspace, unregisterWorkspace,
+    setLaunchProject, applyRegistry, selectWorkspace, registerWorkspace, registerChat, unregisterWorkspace,
   };
 }

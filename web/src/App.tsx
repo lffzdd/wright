@@ -15,6 +15,7 @@ import { useConsoleBoot } from "./app/useConsoleBoot";
 import { useConsolePreferences } from "./app/useConsolePreferences";
 import { useCapabilityCounts } from "./app/useCapabilityCounts";
 import { LOCAL_DRAFT, useDrafts } from "./app/useDrafts";
+import { useFolders } from "./app/useFolders";
 import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
 import { useGitStatus } from "./app/useGitStatus";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
@@ -35,10 +36,9 @@ import { useWorkspaces } from "./app/useWorkspaces";
 import { useWorkActions } from "./app/useWorkActions";
 import { useWorks, WorksContext } from "./app/useWorks";
 import { SessionWork } from "./components/works/SessionWork";
-import { WorksNav } from "./components/works/WorksNav";
+import { WorkNews } from "./components/works/WorkNews";
 import { hasDraftContent, withFileReference } from "./components/composer/draft";
 import { effortOf } from "./components/composer/effort";
-import { SessionBlocksPill } from "./components/composer/BlocksPill";
 import { ComposerBars } from "./components/composer/ComposerBars";
 import { Composer } from "./components/composer/Composer";
 import { MainPage, type Page } from "./app/MainPage";
@@ -129,7 +129,7 @@ export default function App() {
     { open: inspectorShown && !page, tab: inspectorView.tab, close: closeInspector }, showInspectorTab));
   const shellsBusy = useShellsBusy(phone ? null : selectedProjectId || null, Boolean(state) && !terminal.open);
   const git = useGitStatus({ state, projectId: booted ? selectedProjectId || null : null, shellsBusy,
-    launchBranch: workspaceId.current === workspaces.launchId.current ? project?.branch : null });
+    launch: workspaces.projectKey() === workspaces.launchId.current ? project : null });
   const review = useReviewLayout(
     layout, Boolean(!page && state && selected), selected, hasReviewableChanges(git, state),
   );
@@ -140,12 +140,12 @@ export default function App() {
   const cancelTurn = useTurnCancel(sendCommand);
 
   const openInEditor = useOpenInEditor(selected, state?.session.project_id, settingsView?.editors, setToast);
-  const startDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
-
-  const newDraft = () => { startDraft(); list.remember(null); };
+  const showDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
   const workActions = useWorkActions({ works, clearChoices: drafts.chooseDraftPolicy,
-    start: () => { newDraft(); setRailOpen(false); },
-    showWorkbench: () => { setPage("workbench"); setRailOpen(false); }, onError: fail });
+    start: () => { settings.close(); showDraft(); list.remember(null); setRailOpen(false); },
+    showWorkbench: () => { settings.close(); setPage("workbench"); setRailOpen(false); }, onError: fail });
+  const startDraft = () => { workActions.reset(); showDraft(); };
+  const newDraft = () => { startDraft(); list.remember(null); };
 
   useGlobalShortcuts({
     overrides: ui.shortcuts,
@@ -187,7 +187,7 @@ export default function App() {
     setRenaming(null);
     actions.renameSession(session, title).catch(fail);
   };
-  const leaveWorkspace = () => { list.showDraft(); setState(null); focus.clearFileFocus(); };
+  const leaveWorkspace = () => { list.showDraft(); setState(null); focus.clearFileFocus(); setRailOpen(false); };
 
   const execution = state?.session.execution ?? state?.session.status ?? "";
   const running = ["running", "waiting_for_input"].includes(execution), directoryQueued = execution === "queued";
@@ -199,6 +199,8 @@ export default function App() {
   const draft = drafts.draftFor(composerOwner);
   const selectedWorkspace = workspaces.workspaces.find((item) => item.project_id === workspaceId.current);
   const projectName = String(selectedWorkspace?.name ?? project?.name ?? tr("web.local"));
+  const folders = useFolders({ workspaces, drafts, name: projectName, onLeave: leaveWorkspace,
+    begins: !selected && !page, add: phone ? undefined : () => setAddingWorkspace(true), onError: fail });
   // The same list Settings assigns roles from, so the two never disagree.
   const models = settingsView?.models?.role_choices
     ?? (Array.isArray(project?.models) ? project.models as string[] : []);
@@ -236,13 +238,13 @@ export default function App() {
     projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt}
     onCommandEnd={git.refresh} /> : null;
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
-    draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName} view={settingsView}
-    railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
-    effort={drafts.draftPolicy.effort ?? works.effort} {...workActions.front({ sessions, openSession, runs }, fail)}
-    workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
+    draftKey={draftKey} draft={draft} updateDraft={updateDraft} view={settingsView}
+    railToggle={railToggle} branchChip={branchChip} git={git.repo}
+    effort={drafts.draftPolicy.effort ?? works.effort} work={works.current} onEditWork={workActions.onEdit}
+    recent={{ sessions, openSession, runs }} onError={fail}
+    folders={folders}
     composer={{
-      ...draftComposer(drafts, projectKey() || null, defaultModel, settingsView, openSettings, fail,
-        works.current, workActions.onEditCurrent),
+      ...draftComposer(drafts, projectKey() || null, defaultModel, settingsView, openSettings, works.current),
       sendWithModifier: ui.sendWithModifier, models,
       submit: (commandId, prompt, attachmentIds, documentIds, references, quotes) =>
         actions.beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds, references, quotes),
@@ -269,15 +271,14 @@ export default function App() {
           settingsShortcut={resolvedShortcut("settings", ui.shortcuts)} onSettings={(trigger) => openSettings(undefined, trigger)}
           onTheme={() => savePreference({ theme: appearance.theme === "dark" ? "light" : "dark" }).catch(fail)}
           onUpdate={() => openSettings("about")} />}
-        works={<WorksNav works={works.works} current={works.shown(page, selected)} runs={runs} {...workActions} />}
+        news={<WorkNews runs={runs} onMore={() => { setPage("schedules"); setRailOpen(false); }} />}
         workOf={(session) => works.find(session.work)} sessions={sessions}
         selected={page ? null : selected} onSelect={selectSession}
         onCreate={newDraft}
         open={railOpen} collapsed={!sidebarOpen && !compactViewport}
         connectionLatency={state?.connection === "reconnecting" ? null : serverLatency}
         workspaces={workspaces.workspaces}
-        onSelectWorkspace={(projectId) => {
-          workspaces.selectWorkspace(projectId); leaveWorkspace(); setRailOpen(false); }}
+        onSelectWorkspace={folders.onView}
         onRegisterWorkspace={phone ? undefined : () => setAddingWorkspace(true)}
         onUnregisterWorkspace={phone ? undefined : (target) => {
           workspaces.unregisterWorkspace(target)
@@ -336,8 +337,6 @@ export default function App() {
               sendWithModifier={ui.sendWithModifier}
               sessionId={state.session.session_id}
               context={typeof breakdown?.total === "number" && <ContextRing total={breakdown.calibrated_used ?? breakdown.used ?? breakdown.total} limit={breakdown.limit} onClick={() => showInspectorTab("context")} />}
-              blocks={browsing === "live" && <SessionBlocksPill sessionId={state.session.session_id} onError={fail}
-                moment={`${Boolean(running)} ${state.session.interaction_mode}`} onManage={() => openSettings("blocks")} />}
               projectId={projectKey() || null} mcpServers={state.mcp_servers}
               deferUploads={browsing === "preview"}
               connection={composerConnection(state, browsing === "preview")}
@@ -404,11 +403,11 @@ export default function App() {
         workspaces.reload().then(refreshSessions, fail);
       }}
       thoughtStyle={appearance.thoughtStyle} turnSteps={appearance.turnSteps} inspectorOpen={inspectorOpen}
-      onSection={settings.setSection} projectId={selectedProjectId || null} section={settings.section}
-      openSession={(id) => { settings.close(); void openSession(id); }}
+      works={{ works: works.works, ...workActions }} section={settings.section} onSection={settings.setSection}
+      projectId={selectedProjectId || null} openSession={(id) => { settings.close(); void openSession(id); }}
       onOpenSkills={() => { settings.close(); setPage("skills"); setRailOpen(false); }} onClose={settings.close} />}
     {addingWorkspace && <AddWorkspaceDialog close={() => setAddingWorkspace(false)}
-      register={async (path, url) => { await workspaces.registerWorkspace(path, url); await refreshSessions(); }} />}
+      register={async (path, url) => { await folders.register(path, url); await refreshSessions(); }} />}
     <DialogHost /><TooltipHost />
   </WorksContext></CodeWrapContext></div>;
 }

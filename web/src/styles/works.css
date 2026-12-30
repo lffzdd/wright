@@ -7,18 +7,6 @@
 .work-icon.medium { width: 34px; height: 34px; border-radius: 9px; }
 .work-icon.large { width: 52px; height: 52px; border-radius: 14px; }
 
-.works-head { display: flex; align-items: center; justify-content: space-between; }
-.sidebar .works-head { padding: 4px 2px 2px 8px; }
-.works-head .icon-button, .work-edit { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); }
-.works-head .icon-button:hover, .work-edit:hover { background: var(--bg-hover); color: var(--text); }
-.work-row { position: relative; display: flex; align-items: center; border-radius: 8px; }
-.work-row:hover { background: var(--sidebar-hover); }
-.work-row.selected { background: var(--sidebar-selected); }
-.work-start { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; height: 32px; padding: 0 32px 0 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: 400 13px var(--font-sans); text-align: left; }
-.work-row.selected .work-start { font-weight: 500; }
-.work-start > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.work-dot { flex: none; width: 6px; height: 6px; margin: 0 -19px 0 auto; border-radius: 50%; background: var(--text-3); }
-.work-row:is(:hover, .selected) .work-dot { display: none; }
 /* Beside the title of a conversation. */
 .session-work { display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 160px; height: 24px; padding: 0 8px 0 3px; border: 0; border-radius: 6px; background: none; color: var(--text-2); font: 400 12px var(--font-sans); }
 .session-work:not(:disabled):hover { background: var(--bg-hover); color: var(--text); }
@@ -33,25 +21,22 @@
 .run-switch-end { margin-left: 18px; color: var(--text-3); font-style: normal; font-size: 12px; }
 .run-switch-end[data-tone="bad"] { color: var(--danger); }
 .run-switch-end[data-tone="wait"] { color: var(--warning); }
-/* The run one reads, under its work; it goes when one leaves. */
-.work-run { display: flex; align-items: center; gap: 8px; height: 26px; margin: 0 0 2px 38px; padding: 0 8px; border-radius: 7px; background: var(--active); font-size: 12px; }
+/* The run one reads; it goes when one leaves. */
+.work-run { display: flex; align-items: center; gap: 8px; height: 26px; margin: 0 0 2px; padding: 0 8px; border-radius: 7px; background: var(--active); font-size: 12px; }
 .work-run span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-run time { flex: none; margin-left: auto; color: var(--text-3); }
-/* A schedule that went wrong, under the work it belongs to. */
-.work-news { display: flex; align-items: center; margin: 0 0 2px 38px; border-radius: 7px; }
+/* What a schedule did that nobody has seen. */
+.work-news { display: flex; align-items: center; margin: 0 0 2px; border-radius: 7px; }
 .work-news:hover { background: var(--sidebar-hover); }
 .work-news > button:first-child { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 26px; padding: 0 0 0 8px; border: 0; border-radius: 7px; background: none; color: var(--text-2); font: 400 12px var(--font-sans); text-align: left; }
 .work-news > button:first-child:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .work-news span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-news em { flex: none; margin-left: auto; color: var(--danger); font-style: normal; }
 .work-news[data-kind="refused"] em { color: var(--warning); }
+.work-news[data-kind="done"] em { color: var(--text-3); }
 .work-news .icon-button { flex: none; width: 22px; height: 22px; margin: 0 2px; border: 0; background: none; color: var(--text-3); }
-.work-news-more { margin: 0 0 4px 46px; padding: 0; border: 0; background: none; color: var(--text-3); font: 400 12px var(--font-sans); }
+.work-news-more { margin: 0 0 4px 8px; padding: 0; border: 0; background: none; color: var(--text-3); font: 400 12px var(--font-sans); }
 .work-news-more:hover { color: var(--text); }
-.work-start:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.work-edit { position: absolute; right: 4px; opacity: 0; }
-.work-row:is(:hover, .selected) .work-edit, .work-edit:focus-visible { opacity: 1; }
-@media (pointer: coarse) { .work-edit { opacity: 1; } }
 .work-sources, .work-sources fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .work-sources > header { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 6px; }
 .work-sources h3 { margin: 0; }
@@ -61,9 +46,6 @@
 .work-sources label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-sources > .hint { margin: 8px 0 0; }
 
-.work-more { display: flex; align-items: center; gap: 14px; width: 100%; height: 28px; padding: 0 8px 0 13px; border: 0; border-radius: 8px; background: none; color: var(--text-3); font: 400 12px var(--font-sans); cursor: pointer; }
-.work-more:hover { background: var(--sidebar-hover); color: var(--text-2); }
-.work-more[aria-expanded="true"] > svg { transform: rotate(-90deg); }
 .sess-work { position: relative; display: grid; flex: none; }
 .sidebar .sess-work > .recent-mark.sdot { position: absolute; right: -3px; top: -3px; }
 .sidebar .sess-work > .sdot:not(.st-idle) { outline: 2px solid var(--bg-sidebar); }
@@ -99,16 +81,7 @@
 .work-begin { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; max-width: 640px; margin-bottom: 14px; }
 .work-begin > .button { font-weight: 400; }
 
-.welcome-pane .sug > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
-.work-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 640px; margin-bottom: 20px; }
-.work-picker > button { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); color: var(--text); font: 400 13.5px var(--font-sans); text-align: left; cursor: pointer; }
-.work-picker > button:hover { border-color: var(--border-strong); }
-.work-picker > .own { border-style: dashed; background: none; }
-.work-picker span:last-child { display: grid; gap: 2px; min-width: 0; }
-.work-picker b { font-weight: 500; }
-.work-picker small { color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
-@media (max-width: 620px) { .work-picker { grid-template-columns: 1fr; } }
 
 .workbench-body { container: bench / inline-size; display: flex; flex: 1; min-height: 0; }
 .work-build { flex: 1 1 58%; min-width: 0; overflow: auto; padding: 20px 24px 40px; }
@@ -223,3 +196,11 @@
 .check-diffs > section { min-width: 0; }
 .check-diffs h3 { display: flex; gap: 8px; margin: 0 0 6px; font-size: var(--text-md); font-weight: 500; }
 @container checks (min-width: 440px) { .check-answers.two { grid-template-columns: 1fr 1fr; } }
+
+/* In the settings. */
+.work-entry { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.work-entry-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.work-entry-text b { font-weight: 500; }
+.work-entry-text small { color: var(--text-2); font-size: 12.5px; }
+.works-control { display: inline-flex; gap: 8px; }
+.works-control .button { display: inline-flex; align-items: center; gap: 6px; }

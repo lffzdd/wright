@@ -75,13 +75,13 @@ const BUSY = new Set(["running", "queued", "waiting_for_input", "cancelling"]);
  * It is read again after tools and turns that may have changed files, after a command in the
  * console's terminal, after a reconnect, and when the window is back in front.
  */
-export function useGitStatus({ state, projectId, shellsBusy, launchBranch }: {
+export function useGitStatus({ state, projectId, shellsBusy, launch }: {
   state: ViewState | null;
   /** The project in view, or null while the page is loading. */
   projectId: string | null;
   shellsBusy: boolean;
-  /** The launch project's branch, when that project is in view: shown until Git has answered. */
-  launchBranch?: unknown;
+  /** The launch project, when it is the one in view: what is known until Git has answered. */
+  launch?: { branch?: unknown; git?: boolean } | null;
 }) {
   // Kept per directory, so going back to a session shows its last number until the new one arrives.
   const [known, setKnown] = useState<Record<string, GitStatus | null>>({});
@@ -133,6 +133,7 @@ export function useGitStatus({ state, projectId, shellsBusy, launchBranch }: {
   }, [key, turnBusy, shellsBusy, away, refresh]);
 
   const status = known[key] ?? null;
-  const branch = String(status?.branch ?? state?.session.branch_name ?? state?.session.git_branch ?? launchBranch ?? "");
-  return { branch, uncommitted: status?.uncommitted_count ?? null, refresh, refreshNow };
+  const branch = String(status?.branch ?? state?.session.branch_name ?? state?.session.git_branch ?? launch?.branch ?? "");
+  const repo = status?.git ?? launch?.git ?? Boolean(branch);
+  return { branch, repo, uncommitted: status?.uncommitted_count ?? null, refresh, refreshNow };
 }

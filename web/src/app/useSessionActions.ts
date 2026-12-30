@@ -93,10 +93,6 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
         sessionId = created.session.session_id;
         bind(sessionId);
         if (drafts.draftPolicy.effort) await api.setEffort(sessionId, drafts.draftPolicy.effort);
-        if (drafts.draftPolicy.blocks) {
-          await api.setSessionBlocks(sessionId, drafts.draftPolicy.blocks);
-          drafts.chooseDraftPolicy({ blocks: undefined });
-        }
       }
       if (!sessionId) return "rejected";
       updateDraft(owner, (item) => ({ ...item, reason: tr("web.sending_message") }));

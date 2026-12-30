@@ -7,32 +7,12 @@ import { useWorkDrafts } from "./useWorkDrafts";
 
 /** Wright as the settings make it: the work that is there without any other. */
 export const DEFAULT_WORK = "wright";
-const LAST_WORK = "wright.work";
-const RECENT_WORKS = "wright.works.recent";
-const STARTERS = ["explain", "fix_test", "review", "tests"];
 
-function lastWork(): string {
-  try { return localStorage.getItem(LAST_WORK) || DEFAULT_WORK; } catch { return DEFAULT_WORK; }
-}
-
-/** Ids of the works, the one used last first. */
-export function recentWorks(): string[] {
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(RECENT_WORKS) ?? "[]");
-    return Array.isArray(kept) ? kept.map(String) : [];
-  } catch { return []; }
-}
-
-function neverChose(): boolean {
-  try { return !localStorage.getItem(LAST_WORK); } catch { return false; }
-}
-
-/** The works, and the one a new conversation starts with: the one used last. */
+/** The works, and the one a new conversation starts with: Wright itself unless another was just picked. */
 export function useWorks(booted: boolean, onError: (error: unknown) => void) {
   const tr = useT();
   const [saved, setSaved] = useState<Work[]>([]);
-  const [chosen, setChosen] = useState(lastWork);
-  const [first, setFirst] = useState(neverChose);
+  const [chosen, choose] = useState(DEFAULT_WORK);
   /** The one on the workbench. */
   const [editing, setEditing] = useState(DEFAULT_WORK);
   const [saving, setSaving] = useState(0);
@@ -47,22 +27,11 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
     id: DEFAULT_WORK, name: tr("web.work.default"), description: tr("web.work.default_help"), icon: "cube", color: "gray",
     instructions: "", instruction_tokens: 0, model: "", effort: "", blocks: null, works: [], knowledge: [],
     mention_tokens: 0, builtin: true, changed: false,
-    starters: STARTERS.map((key) => ({
-      title: tr(`web.starter.${key}.title`), prompt: tr(`web.starter.${key}.prompt`),
-    })),
+    starters: [],
   }, ...saved], [saved, tr]);
   const find = (id?: string) => works.find((work) => work.id === (id || DEFAULT_WORK));
   const current = find(chosen) ?? works[0];
 
-  const choose = (id: string) => {
-    setChosen(id);
-    setFirst(false);
-    try {
-      localStorage.setItem(LAST_WORK, id);
-      const recent = [id, ...recentWorks().filter((item) => item !== id)].slice(0, 20);
-      localStorage.setItem(RECENT_WORKS, JSON.stringify(recent));
-    } catch { /* storage unavailable */ }
-  };
   const put = (work: Work) => setSaved((now) => (
     now.some(({ id }) => id === work.id) ? now.map((item) => item.id === work.id ? work : item) : [...now, work]
   ));
@@ -83,14 +52,7 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
   };
   const drafts = useWorkDrafts({ save, untitled: tr("web.work.untitled"), onError });
   return {
-    /** Nothing was ever chosen in this browser. */
-    first,
     works, current, find, choose, reload, editing, edit: setEditing, saving: saving > 0,
-    /** Which one the main area is about; empty while it is a conversation. */
-    shown: (page: string | null, session: string | null) => {
-      if (page === "workbench") return editing;
-      return page || session ? "" : current.id;
-    },
     effort: (current.effort || undefined) as ReasoningEffort | undefined,
     /** The drafts, with the work that a session made from them starts as. */
     asDraft: <T extends { draftPolicy: DraftPolicy }>(drafts: T): T => ({

@@ -495,6 +495,9 @@ class RuntimeManager:
         except WorkspaceCatalogError as exc:
             raise RuntimeManagerError(str(exc), status_code=400) from exc
 
+    def register_chat(self) -> dict[str, Any]:
+        return self._catalog().register_chat()
+
     def unregister_workspace(self, project_id: str) -> dict[str, Any]:
         from ...application.workspace.catalog import WorkspaceCatalogError
 

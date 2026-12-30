@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ...common.errors import coded
+from ...core.paths import chat_dir, project_id
 from ...core.true_paths import resolved as resolved_path
 from ...core.workspace_registry import (
     changing_registry,
@@ -33,6 +34,7 @@ class WorkspaceCatalog:
     def list_projects(self) -> dict[str, object]:
         data = load_registry(self.path)
         selected = data.get("selected_project_id")
+        chat = project_id(chat_dir())
         projects = []
         for item in data["projects"]:
             root = Path(str(item.get("root", "")))
@@ -40,6 +42,8 @@ class WorkspaceCatalog:
                 **item,
                 "exists": root.is_dir(),
                 "selected": item.get("project_id") == selected,
+                # Its name is for the interface to say, in its language.
+                "chat": item.get("project_id") == chat,
             })
         return {"selected_project_id": selected, "projects": projects}
 
@@ -65,6 +69,12 @@ class WorkspaceCatalog:
             if not data.get("selected_project_id"):
                 data["selected_project_id"] = identifier
         return {**existing, "selected": data["selected_project_id"] == identifier}
+
+    def register_chat(self) -> dict[str, object]:
+        """The place for conversations that need no folder."""
+        root = chat_dir()
+        root.mkdir(parents=True, exist_ok=True)
+        return self.register(root)
 
     def unregister(self, project_id: str) -> dict[str, object]:
         with changing_registry(self.path) as data:

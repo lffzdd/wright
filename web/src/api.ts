@@ -212,6 +212,7 @@ export const api = {
   }),
   registerWorkspace: (path: string) => json<Record<string, unknown>>("/api/v1/workspaces", { method: "POST", body: JSON.stringify({ path }) }),
   selectWorkspace: (projectId: string) => json<Record<string, unknown>>("/api/v1/workspaces/select", { method: "POST", body: JSON.stringify({ project_id: projectId }) }),
+  registerChat: () => json<{ project_id: string }>("/api/v1/workspaces/chat", { method: "POST" }),
   unregisterWorkspace: (projectId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}`, { method: "DELETE" }),
   /** Branch and uncommitted-file count of a session's own directory; never opens the session. */
   sessionGit: (sessionId: string, projectId?: string) => json<GitStatus>(sessionRead(sessionId, "git", projectId)),

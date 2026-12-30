@@ -259,6 +259,11 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 400, detail=error_detail(exc)) from exc
 
+    @router.post("/workspaces/chat")
+    def register_chat(request: Request) -> dict[str, Any]:
+        require(request)
+        return manager.register_chat()
+
     @router.post("/workspaces/clone")
     def clone_workspace(body: WorkspaceClone, request: Request) -> dict[str, Any]:
         require(request)

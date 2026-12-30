@@ -72,5 +72,5 @@ it("has no button once the instructions are others or the work is gone", () => {
     <Host start={text} proposal={{ ...change("", "x"), work: "gone" }} /></>);
   expect(screen.queryByRole("button")).toBeNull();
   screen.getByText("The instructions have been changed since.");
-  screen.getByText("This work is no longer there.");
+  screen.getByText("This preset is no longer there.");
 });

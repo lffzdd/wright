@@ -26,11 +26,9 @@ New conversations use what you choose here. Those that are open keep theirs.
 
 ## One conversation
 
-The button beside the model shows how much the blocks of this conversation take. Choose another set there, or switch single blocks. It applies from your next message, and to this conversation only.
+In the terminal and in an editor, `/blocks` changes the blocks of the open conversation only, from your next message on.
 
 Changing blocks in the middle of a conversation costs a little more once: the provider can no longer reuse what it had cached.
-
-In the terminal and in an editor:
 
 ```text
 /blocks                 show them

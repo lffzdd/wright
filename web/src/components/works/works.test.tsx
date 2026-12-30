@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
+import type { SectionContext } from "../panels/settings/entries";
 import type { DraftPolicy } from "../../app/useDrafts";
 import { useWorks } from "../../app/useWorks";
 import type { KnowledgeStatusView, Work } from "../../types";
@@ -8,11 +9,9 @@ import { DialogHost } from "../ui/dialogs";
 import { SharedWorkView } from "./SharedWorkView";
 import { InstructionsBrick, StartersEditor } from "./WorkCard";
 import { fromBoard, WorkBricksContext } from "./workBricks";
-import { noRuns } from "./testRuns";
-import { WorkPicker } from "./WorkPicker";
 import { WorkSchedules } from "./WorkSchedules";
 import { WorkSources } from "./WorkSources";
-import { shortList, WorksNav } from "./WorksNav";
+import { worksEntries, type WorksHost } from "./WorksSection";
 
 const review: Work = {
   id: "review", name: "Review", description: "Reads changes", icon: "review", color: "orange", instructions: "Be strict.",
@@ -23,13 +22,14 @@ const review: Work = {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); localStorage.clear(); });
 
 describe("works", () => {
-  it("starts with the work used last, and with Wright once that is gone", async () => {
-    localStorage.setItem("wright.work", "review");
+  it("starts with Wright, with a work once it is picked, and with Wright again when that is gone", async () => {
     vi.spyOn(api, "works").mockResolvedValue({ works: [review] });
     vi.spyOn(api, "deleteWork").mockResolvedValue({ works: [] });
     const drafts: { draftPolicy: DraftPolicy } = { draftPolicy: { interaction_mode: "agent", permission_mode: "default" } };
     const { result } = renderHook(() => useWorks(true, vi.fn()));
-    await waitFor(() => expect(result.current.current.id).toBe("review"));
+    await waitFor(() => expect(result.current.works).toHaveLength(2));
+    expect(result.current.current.id).toBe("wright");
+    act(() => result.current.choose("review"));
     expect(result.current.asDraft(drafts).draftPolicy.work).toBe("review");
     await act(() => result.current.remove("review"));
     expect(result.current.current.id).toBe("wright");
@@ -51,9 +51,13 @@ describe("works", () => {
   it("begins a conversation with one click and opens the workbench with another", () => {
     const onStart = vi.fn();
     const onEdit = vi.fn();
-    render(<WorksNav runs={noRuns()} works={[review]} current="review" onStart={onStart} onEdit={onEdit} />);
-    fireEvent.click(screen.getByRole("button", { name: "Review" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open Review on the workbench" }));
+    const works: WorksHost = { works: [{ ...review, id: "wright", name: "Wright" }, review], onStart, onEdit };
+    const entries = worksEntries({ tr: (key: string) => key, works } as unknown as SectionContext);
+    // Wright itself is what there is without any.
+    expect(entries.map(({ id }) => id)).toEqual(["work-review"]);
+    render(<>{entries[0].node}</>);
+    fireEvent.click(screen.getByRole("button", { name: "web.work.use: Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "web.work.edit_named" }));
     expect(onStart).toHaveBeenCalledWith("review");
     expect(onEdit).toHaveBeenCalledWith("review");
   });
@@ -119,28 +123,6 @@ it("shows what a file brings before the work is added", () => {
   }} />);
   expect([...container.querySelectorAll("pre")].map((item) => item.textContent)).toEqual(["Ask others.", "Be strict."]);
   expect(screen.getAllByText("Task plan").length + screen.getAllByText(/nowhere/).length).toBe(3);
-});
-
-it("asks which work to begin with until one was chosen", async () => {
-  vi.spyOn(api, "works").mockResolvedValue({ works: [review] });
-  const { result } = renderHook(() => useWorks(true, vi.fn()));
-  await waitFor(() => expect(result.current.works).toHaveLength(2));
-  expect(result.current.first).toBe(true);
-  render(<WorkPicker works={result.current.works} onStart={(id) => result.current.choose(id)} />);
-  fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
-  await waitFor(() => expect(result.current.current.id).toBe("review"));
-  expect(result.current.first).toBe(false);
-});
-
-it("lists the works used last when there are many, in their usual order", () => {
-  const works = Array.from({ length: 9 }, (_, at) => ({ ...review, id: `w${at}`, name: `Work ${at}` }));
-  const ids = (current: string, recent: string[]) => shortList(works, current, recent).map(({ id }) => id);
-  expect(ids("w8", ["w7", "w2"])).toEqual(["w0", "w1", "w2", "w3", "w7", "w8"]);
-  expect(shortList(works.slice(0, 6), "", [])).toHaveLength(6);
-  render(<WorksNav runs={noRuns()} works={works} current="" onStart={vi.fn()} />);
-  expect(screen.queryByText("Work 8")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "3 more" }));
-  expect(screen.getByText("Work 8")).toBeTruthy();
 });
 
 it("keeps a work to the documents picked for it", async () => {

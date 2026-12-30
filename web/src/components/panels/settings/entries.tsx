@@ -5,19 +5,20 @@ import type { McpServerView, RuntimeSetting } from "../../../types";
 import type { ThoughtStyle } from "../../../thoughtStyle";
 import type { TurnSteps } from "../../../turnSteps";
 import { SettingRow, type FieldContext } from "./fields";
+import type { WorksHost } from "../../works/WorksSection";
 import type { BlocksState } from "./blocks/useBlocks";
 import type { HooksState, McpConfigState, PermissionDefaultsState, PluginsState, SecretsState, SkillSwitchesState } from "./resources";
 import type { Run, RuntimeSettingsState } from "./useRuntimeSettings";
 
 export const SECTION_ICONS = {
-  general: "sliders", appearance: "brush", models: "cpu", blocks: "brick", permissions: "shield", tools: "terminal",
-  mcp: "plug", plugins: "box", shortcuts: "keyboard", usage: "card",
+  general: "sliders", appearance: "brush", models: "cpu", blocks: "brick", works: "box", permissions: "shield", tools: "terminal",
+  mcp: "plug", plugins: "puzzle", shortcuts: "keyboard", usage: "card",
   context: "gauge", memory: "sparkle", knowledge: "book", advanced: "wrench", about: "info",
 } as const satisfies Record<string, IconName>;
 export type SectionId = keyof typeof SECTION_ICONS;
 export const SECTION_GROUPS: ReadonlyArray<{ id: string; sections: readonly SectionId[] }> = [
   { id: "preferences", sections: ["general", "appearance", "shortcuts"] },
-  { id: "models_capabilities", sections: ["models", "blocks", "context", "tools", "mcp", "plugins", "memory", "knowledge"] },
+  { id: "models_capabilities", sections: ["models", "blocks", "works", "context", "tools", "mcp", "plugins", "memory", "knowledge"] },
   { id: "safety", sections: ["permissions"] },
   { id: "system", sections: ["usage", "advanced", "about"] },
 ];
@@ -57,6 +58,7 @@ export type SectionContext = {
   mcp: McpConfigState;
   plugins: PluginsState;
   blocks: BlocksState;
+  works?: WorksHost;
   liveMcp?: { id: string; servers: McpServerView[] };
   hooks: HooksState;
   /** Appearance preferences live in preferences.json, not in settings. */

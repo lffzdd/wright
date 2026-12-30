@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from
 import { LOCAL_DRAFT } from "../../app/useDrafts";
 import { focusComposer } from "../../app/useWorkspaceLayout";
 import { useT } from "../../i18n";
-import { Composer, ComposerHints } from "../composer/Composer";
+import { DEFAULT_WORK } from "../../app/useWorks";
+import { Composer } from "../composer/Composer";
 import { EnvironmentChoice } from "../composer/EnvironmentChoice";
+import type { Folders } from "../composer/FolderChoice";
 import { ProjectHooksApproval } from "../composer/HooksApproval";
 import { ProjectMcpApproval } from "../composer/McpApproval";
 import { useWorktreeSetup } from "../composer/useWorktreeSetup";
@@ -17,7 +19,7 @@ import { useWorkRecent, WorkRecent, type RecentSource } from "../works/WorkRecen
 
 type ComposerProps = ComponentProps<typeof Composer>;
 
-/** Stands in for the starters while there is no model that could answer them. */
+/** Shown while there is no model that could answer. */
 function ConnectModel({ onConnect }: { onConnect?: () => void }) {
   const tr = useT();
   return <section className="welcome-connect" aria-label={tr("web.connect_model_title")}>
@@ -35,41 +37,37 @@ function useComposerKey(owner: string): string {
   return next.key;
 }
 
-/** The new-session screen: starters, where the work runs, and the first prompt. Nothing is created until it is sent. */
+/** The new-session screen: the first prompt, its folder, and what is under way. Nothing is created until it is sent. */
 export function WelcomePane({
-  draftKey, draft, updateDraft, projectName, railToggle, branchChip, git, workLabel, composer, view, effort, work,
-  onEditWork, picker, recent, onError,
+  draftKey, draft, updateDraft, railToggle, branchChip, git, folders, composer, view, effort, work,
+  onEditWork, recent, onError,
 }: {
   /** Who will answer. */
   work: Work;
-  onEditWork?: () => void;
-  /** Stands in for the work until one was chosen for the first time. */
-  picker?: ReactNode;
+  onEditWork?: (id: string) => void;
   recent: RecentSource;
   onError: (error: unknown) => void;
   draftKey: string;
   draft: Draft;
   updateDraft: ComposerProps["updateDraft"];
-  projectName: string;
   railToggle: ReactNode;
   branchChip: ReactNode;
   git: boolean;
-  workLabel: string;
+  folders?: Folders;
   view?: RuntimeSettingsView | null;
   /** The reasoning effort chosen here, if any. */
   effort?: ReasoningEffort;
   composer: Pick<ComposerProps,
     "sendWithModifier" | "projectId" | "models" | "currentModel" | "modelOverview" | "onModel" | "onEffort" | "onManageModels"
-    | "interactionMode" | "permissionMode" | "onPolicy" | "submit" | "blocks">;
+    | "interactionMode" | "permissionMode" | "onPolicy" | "submit">;
 }) {
   const tr = useT();
   const composerKey = useComposerKey(draftKey);
   const chosen = composer.currentModel;
   const lately = useWorkRecent(work, composer.projectId ?? null, recent);
   const remembers = view?.settings?.find((item) => item.key === "memory.enabled")?.value !== false;
-  const underWay = usePickUp(composer.projectId ?? null, Boolean(picker) || !remembers);
-  const used = !picker && lately.rows.length > 0;
-  const busy = used || underWay.matters.length > 0;
+  const underWay = usePickUp(composer.projectId ?? null, !remembers);
+  const own = work.id !== DEFAULT_WORK;
   const isolated = draft.environment === "worktree";
   const setup = useWorktreeSetup(composer.projectId ?? null, isolated);
   // The complaint about a missing model is over once there is one.
@@ -92,14 +90,10 @@ export function WelcomePane({
       <div className="conversation-scroll">
         <div className="conversation-main">
           <div className="timeline welcome-pane empty">
-            {picker || <WorkFront work={work} projectName={projectName} onEdit={onEditWork} />}
-            {underWay.matters.length > 0 && <PickUp {...underWay} onPick={applyStarter} onError={onError} />}
-            {used && <WorkRecent {...lately} work={work} source={recent} onError={onError} />}
+            {own ? <WorkFront work={work} onEdit={onEditWork && (() => onEditWork(work.id))} />
+              : <h1 className="welcome-title">{tr("web.welcome_title")}</h1>}
             {composer.modelOverview && !chosen && !composer.models?.length
-              ? <ConnectModel onConnect={composer.onManageModels} />
-              : !picker && <WorkStarters work={work} compact={busy} onPick={applyStarter} />}
-            <EnvironmentChoice sessionId={draftKey} draft={draft} updateDraft={updateDraft}
-              git={git} workLabel={workLabel} setup={setup} />
+              && <ConnectModel onConnect={composer.onManageModels} />}
           </div>
           <div className="composer-wrap">
             <div className="composer-inner">
@@ -119,8 +113,14 @@ export function WelcomePane({
                 executionMode={draft.execution_mode ?? "sandbox"}
                 cancel={async () => undefined}
               />
-              <ComposerHints sendWithModifier={composer.sendWithModifier} />
+              <EnvironmentChoice sessionId={draftKey} draft={draft} updateDraft={updateDraft}
+                git={git} folders={folders} setup={setup} />
             </div>
+          </div>
+          <div className="timeline welcome-pane welcome-after">
+            {own && <WorkStarters work={work} onPick={applyStarter} />}
+            {underWay.matters.length > 0 && <PickUp {...underWay} onPick={applyStarter} onError={onError} />}
+            {own && lately.rows.length > 0 && <WorkRecent {...lately} work={work} source={recent} onError={onError} />}
           </div>
         </div>
       </div>

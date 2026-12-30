@@ -194,6 +194,7 @@ export function sectionSwitch(ctx: SectionContext, section: "memory" | "knowledg
 /** The "?" beside the title of a section. */
 export function sectionHelp(section: string, tr: SectionContext["tr"]): ReactNode {
   if (section === "memory") return <MemoryHelp />;
+  if (section === "works") return <HelpTip text={tr("web.works.intro")} />;
   if (section === "plugins") return <HelpTip text={tr("web.plugins.intro")} />;
   if (section === "mcp") return <HelpTip text={tr("web.mcp.intro")} />;
   return section === "knowledge" && <HelpTip text={tr("web.knowledge.intro")} />;
