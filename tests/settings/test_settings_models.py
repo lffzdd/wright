@@ -455,7 +455,7 @@ def test_a_reported_context_window_is_cached_and_used_when_the_table_has_none(tm
     directory.refresh("google")
     assert directory.cache.load("google").context_windows == {"gemini-3.5-flash-lite": 1_048_576}
     router = directory.router(LlmSettings())
-    assert router.context_limit("gemini-3.5-flash-lite") == 1_048_576
+    assert router.context_window("gemini-3.5-flash-lite") == 1_048_576
     assert router.context_limit("mystery-model") == 128_000
     # Settings still win over what the provider says.
     overridden = directory.router(LlmSettings(context_limits=("gemini-3.5-flash-lite=200000",)))

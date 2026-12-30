@@ -12,6 +12,7 @@ from wright.application.models import EnvironmentCredentials
 from wright.application.session.service import SessionServiceError, set_session_model
 from wright.domain.gateway.credentials import CredentialError
 from wright.domain.model.llm.catalog import (
+    AUTO_CONTEXT_LIMIT,
     DEFAULT_CONTEXT_LIMIT,
     ModelCatalog,
     ModelRouteError,
@@ -56,7 +57,7 @@ def test_catalog_model_goes_to_its_provider_with_its_own_key():
     assert route.base_url == "https://api.deepseek.com"
     assert route.api_key == "sk-deepseek"
     assert route.provider == "deepseek"
-    assert route.context_limit == 1_000_000
+    assert route.context_limit == AUTO_CONTEXT_LIMIT
 
 
 def test_gateway_prefix_and_dated_snapshot_find_the_family():
@@ -204,7 +205,12 @@ def test_display_ref_is_bare_only_for_the_catalog_owner():
 def test_context_limit_precedence():
     assert _router().context_limit("my-local-model") == DEFAULT_CONTEXT_LIMIT
     assert _router().context_limit("gpt-4o") == 128_000
-    assert _router().context_limit("claude-opus-5-5") == 1_000_000
+    # A window this large is not filled unless the user asks for it.
+    assert _router().context_limit("claude-opus-5-5") == AUTO_CONTEXT_LIMIT
+    assert _router(context_limit=1_000_000).context_limit("claude-opus-5-5") == 1_000_000
+    # What the user picked never goes past the model's own window.
+    assert _router(context_limit=1_000_000).context_limit("gpt-4o") == 128_000
+    assert _router(context_limit=64_000).context_limit("my-local-model") == 64_000
     # A published window of None falls back to the default.
     assert _router().context_limit("gpt-5-mini") == DEFAULT_CONTEXT_LIMIT
     assert _router(context_limit=64_000).context_limit("claude-opus-5-5") == 64_000
@@ -274,7 +280,7 @@ def test_retarget_same_provider_keeps_the_sdk_client_and_updates_context():
     sdk = client.client
     client.retarget("gpt-6.2-astra")
     assert client.client is sdk
-    assert client.context_limit == 1_050_000
+    assert client.context_limit == AUTO_CONTEXT_LIMIT
 
 
 def test_unreachable_model_leaves_the_client_unchanged():

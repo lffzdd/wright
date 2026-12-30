@@ -511,7 +511,7 @@ class ModelDirectory:
                 if known is not None else None
             )
             merged = merge_metadata(reported_meta, live_meta, catalog_meta)
-            # Same precedence as ModelRouter.context_limit(): user override > provider reported > live metadata > catalog.
+            # The model's own window, with the precedence of ModelRouter.context_window(); a session may use less of it.
             context_window = router.context_override(ref) or merged.context_window
             price_obj = prices.price_for(name, provider=provider.id)
             tool_capable = merged.capabilities is None or "tools" in merged.capabilities

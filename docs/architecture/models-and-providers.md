@@ -197,10 +197,11 @@ the next lower level it has, or its lowest (`nearest_effort`). It goes out as
 
 ## Context windows and pricing
 
-A session's context window (and what Settings shows) comes from, in order:
-`llm.context_limits` for that model, `llm.context_limit` (runtime), the window
-the serving provider reported in its model list for the active credential, the
-cached `models.dev` metadata catalog, the built-in model table, then 128000. A
+A model's context window (what Settings shows) comes from, in order:
+`llm.context_limits` for that model, the window the serving provider reported in its model list for the active credential, the
+cached `models.dev` metadata catalog, then the built-in model table. A session fills it up to
+`llm.context_limit`, or up to 400000 tokens when that is 0; see
+[settings.md](settings.md). A
 provider reports one in a list row's `context_length`, `context_window`,
 `max_context_length`, `max_input_tokens`, `inputTokenLimit` or
 `top_provider.context_length`; most report none. Google's OpenAI-compatible

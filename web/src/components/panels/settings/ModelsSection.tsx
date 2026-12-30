@@ -1,8 +1,6 @@
 import { useT } from "../../../i18n";
 import type { ModelOverview, RuntimeSetting } from "../../../types";
-import { promptDialog } from "../../ui/dialogs";
 import { SegmentedControl } from "../../ui/SegmentedControl";
-import { Select } from "../../ui/Select";
 import { RangeControl } from "./AppearanceControls";
 import { contextFormat, EntryTable, priceFormat } from "./EntryTable";
 import { MODELS_TABS, present, settingTerms, type Entry, type SectionContext } from "./entries";
@@ -13,6 +11,7 @@ import { ModelRolePicker } from "./ModelRolePicker";
 import { MODEL_ROLES, resolveCatalogModel } from "./modelCatalog";
 import { ModelChoices } from "./ModelChoices";
 import { ProvidersCard } from "./ProvidersCard";
+import { ContextAmount, OutputLimit } from "./TokenAmount";
 import { display } from "./useRuntimeSettings";
 
 export function modelsEntries(ctx: SectionContext): Entry[] {
@@ -88,17 +87,15 @@ export function contextEntries(ctx: SectionContext): Entry[] {
   const listOf = (stored: unknown) => Array.isArray(stored) ? stored.map(String) : [];
   const contextLimit = runtime.item("llm.context_limit");
   return present([
+    contextLimit && ctx.row("llm.context_limit", {
+      control: (props) => <ContextAmount item={contextLimit} window={main?.context_window} {...props} />,
+    }, "amount"),
     ctx.row("llm.auto_compact", {}, "compact"),
     autoCompact && ctx.row("llm.compact_strategy", {}, "compact"),
     autoCompact && ctx.row("llm.compact_threshold", { control: (props) =>
       <RangeControl {...props} min={50} max={95} step={5} unit="%"
         fallback={Number(runtime.item("llm.compact_threshold")?.value ?? 75)} /> }, "compact"),
     roleEntry(ctx, "llm.compact_model", overview, main, "compact"),
-    contextLimit && ctx.row("llm.context_limit", {
-      control: (props) => <TextSetting item={contextLimit} {...props}
-        suffix={tr("web.unit.tokens")}
-        placeholder={Number(contextLimit.value ?? 0) === 0 ? tr("web.settings.model_default") : undefined} />,
-    }, "overrides"),
     ctx.row("llm.context_limits", {
       stacked: true,
       control: ({ label, stored, disabled, apply }) => <EntryTable label={label} format={contextFormat(tr)}
@@ -161,31 +158,4 @@ function ReasoningEffort({ item, levels, label, disabled, apply }: ControlProps 
       return { value, title, ariaLabel: title, label: value === "default" ? tr("web.models.effort_default") : title };
     })}
     onChange={(value) => apply(value === item.default ? null : value)} />;
-}
-
-const OUTPUT_PRESETS = [8_000, 16_000, 32_000, 64_000];
-
-function OutputLimit({ item, label, disabled, apply }: ControlProps & { item: RuntimeSetting }) {
-  const tr = useT();
-  const limit = Number(item.value);
-  const options = [
-    { value: "0", label: tr("web.setting.choice.llm.reasoning_effort.default") },
-    ...OUTPUT_PRESETS.map((value) => ({
-      value: String(value), label: tr("web.models.output_tokens", { count: `${value / 1000}k` }),
-    })),
-  ];
-  const custom = async () => {
-    const value = await promptDialog({
-      title: tr("web.models.output_custom"),
-      message: tr("web.models.output_custom_hint"),
-      initial: limit ? String(limit) : "",
-    });
-    if (value !== null) apply(value.trim());
-  };
-  const valueLabel = options.find(({ value }) => value === String(limit))?.label
-    ?? tr("web.models.output_tokens", { count: String(limit) });
-  return <Select className="field-select" ariaLabel={label} disabled={disabled} value={String(limit)}
-    align="end" matchWidth
-    valueLabel={valueLabel} options={options} onChange={(value) => apply(value === "0" ? null : Number(value))}
-    actions={["separator", { label: tr("web.models.output_custom"), onSelect: () => { void custom(); } }]} />;
 }

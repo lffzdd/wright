@@ -34,7 +34,7 @@ sessions.
 | Key | Type | Default | Env override | Project file |
 |---|---|---|---|---|
 | `llm.model` | string | empty | `OPENAI_MODEL` | yes |
-| `llm.context_limit` | integer ≥ 0 | 0 (catalog, then 128000) | `OPENAI_CONTEXT_LIMIT` | yes |
+| `llm.context_limit` | integer ≥ 0 | 0 (automatic: the window, at most 400000) | `OPENAI_CONTEXT_LIMIT` | yes |
 | `llm.context_limits` | list of `model=tokens` | empty | `WRIGHT_CONTEXT_LIMITS` (comma-separated) | yes |
 | `llm.memory_model` | string | empty (uses `llm.model`) | `OPENAI_MEMORY_MODEL` | yes |
 | `llm.models` | list of strings | empty (presets of ready providers) | `WRIGHT_MODELS` (comma-separated) | no |
@@ -174,12 +174,14 @@ short: set a provider's key and its models work; add any OpenAI- or
 Anthropic-compatible endpoint as a provider of its own; name a model bare
 (`gpt-5`) or as `provider/model`.
 
-**Context window.** The first of these that applies:
+**Context window.** `llm.context_limit` says how much of a model's window a
+conversation may fill, up to the window itself. At 0 that is automatic: the
+whole window, but at most 400000 tokens (`AUTO_CONTEXT_LIMIT`), because long
+conversations cost more on every request and models find less in them. Where
+the window is unknown, the setting is used as it is, or 128000 without one.
 
-1. `llm.context_limits`, entries `model=tokens` for single models;
-2. `llm.context_limit`, when not 0, for every model;
-3. the catalog's value for the model;
-4. 128000.
+`llm.context_limits`, entries `model=tokens`, corrects the window of single
+models. It is used as it is, whatever `llm.context_limit` says.
 
 Where a provider publishes an input limit below the context window, the
 catalog uses the input limit. A malformed `llm.context_limits` entry is
