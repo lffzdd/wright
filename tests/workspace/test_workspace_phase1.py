@@ -145,6 +145,14 @@ def test_context_categories_are_exclusive_estimates():
     assert by_id["system_prompt"]["items"][0]["label"] == "You are helpful."
 
 
+@pytest.mark.parametrize("source", ["user_input", "compact_summary"])
+def test_what_people_write_about_wrights_marks_counts_as_theirs(source):
+    text = "Explain <skill-catalog>, <plan-state> and wright-fact-recall."
+    report = classify_context(SimpleNamespace(
+        entries=(_Message("user", text, source),), tools=(), tool_schema_tokens=0, output_reserve_tokens=0))
+    assert not {"skills", "plan", "recalled_memory"} & {item["id"] for item in report["categories"] if item["tokens"]}
+
+
 def test_folded_results_of_subagents_and_mcp_servers_count_too():
     report = classify_context(SimpleNamespace(
         entries=(

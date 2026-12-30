@@ -17,6 +17,7 @@ from typing import Any
 from ...common.constants import BYTES_PER_TOKEN, DEFAULT_CONTEXT_LIMIT
 from ...domain.model.session import USER_AUTHORED_SOURCES, Session
 from ...domain.model.session.quotes import with_quotes
+from ...domain.model.session.side import MAIN_CONVERSATION_SOURCE
 from ...domain.model.session.user_text import user_words
 from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ...utils.token_counter import estimate_tokens
@@ -46,8 +47,10 @@ def carried_over(session: Session, context_limit: int | None) -> str:
 def _user_messages(session: Session, budget: int) -> str:
     kept: list[str] = []
     left_out = ""
-    asked = user_questions(session.message_records)
-    for record in reversed(session.message_records):
+    # A side conversation has those of the main one only to look at.
+    records = [record for record in session.message_records if record.source != MAIN_CONVERSATION_SOURCE]
+    asked = user_questions(records)
+    for record in reversed(records):
         message, content = record.message, record.message.get("content")
         if not isinstance(content, str):
             continue
@@ -64,10 +67,12 @@ def _user_messages(session: Session, budget: int) -> str:
         if budget <= 0:
             left_out = " Older ones were left out."
             break
-        cost = estimate_tokens(words) + estimate_tokens(question)
+        question = _shorten(question, budget // 4)
+        budget -= estimate_tokens(question)
+        cost = estimate_tokens(words)
         if cost > budget:
             words = _shorten(words, budget)
-        if words and question:
+        if words and message.get("role") == "tool":
             kept.append(f"<answer to={json.dumps(question, ensure_ascii=False)}>\n{words}\n</answer>")
         elif words:
             kept.append(f"<message>\n{words}{' [attached content left out]' if attached else ''}\n</message>")
@@ -183,6 +188,8 @@ def _head(text: str, tokens: int) -> str:
 
 def _shorten(text: str, tokens: int) -> str:
     """Start and end of a message that does not fit; nothing when hardly any of it would."""
+    if estimate_tokens(text) <= tokens:
+        return text
     if tokens < 50:
         return ""
     half = tokens * BYTES_PER_TOKEN // 2

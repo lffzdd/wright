@@ -25,6 +25,7 @@ from typing import Any
 from ...domain.model.llm.tool_changes import is_tool_change
 from ...domain.model.llm.tool_lookup import is_held_back
 from ...domain.model.mcp import mcp_server_of
+from ...domain.model.session import COMPACT_SUMMARY_SOURCE, USER_AUTHORED_SOURCES
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
 from ...domain.prompt import MORE_TOOLS, system_prompt_parts
 from ...utils.token_counter import (
@@ -60,6 +61,7 @@ _CATEGORIES: tuple[tuple[str, str], ...] = (
 )
 # Categories whose items are also summed per tool name.
 _BY_TOOL = frozenset({"tool_calls", "tool_output", "mcp_output", "subagent_output"})
+_THEIR_WORDS = frozenset({*USER_AUTHORED_SOURCES, COMPACT_SUMMARY_SOURCE})
 _SUBAGENT_TOOLS = frozenset({"spawn_agent", "wait_agent", "cancel_agent", "message_agent", "merge_agent"})
 # Same flat charge per image as ``estimate_message_tokens``.
 _IMAGE_TOKENS = 1024
@@ -394,15 +396,17 @@ def _classify(message: dict[str, Any], source: str, walk: _Pass) -> None:
         return
     # Checked by its text as Wright keeps it, shown as it is sent.
     shown = {"content": lambda: walk.sent.text(message), "frame": walk.sent.frame(message)}
-    if "wright-fact-recall" in content:
+    # People and summaries write about these marks too.
+    marks = "" if source in _THEIR_WORDS else content
+    if "wright-fact-recall" in marks:
         walk.add("recalled_memory", tokens, "Recalled facts", key="recalled_facts", **shown)
-    elif "wright-episode-recall" in content:
+    elif "wright-episode-recall" in marks:
         walk.add("recalled_memory", tokens, "Recalled episodes", key="recalled_episodes", **shown)
-    elif "wright-user-instructions" in content:
+    elif "wright-user-instructions" in marks:
         walk.add("recalled_memory", tokens, "Reply defaults", key="reply_defaults", **shown)
-    elif "<skill-catalog>" in content:
+    elif "<skill-catalog>" in marks:
         walk.add("skills", tokens, "Skill catalog", key="skill_catalog", count=content.count("\n- "), **shown)
-    elif "<plan-state>" in content:
+    elif "<plan-state>" in marks:
         walk.add("plan", tokens, "Plan", key="plan", **shown)
     elif source == "transient":
         walk.add("reminders", tokens, _first_line(_strip_tags(content)) or "Reminder", prose=True, **shown)

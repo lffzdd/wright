@@ -26,6 +26,7 @@ from wright.domain.model.session import (
     compact_summary_text,
 )
 from wright.domain.model.session.records import ToolExecutionRecord
+from wright.domain.model.session.side import MAIN_CONVERSATION_SOURCE
 from wright.domain.model.tool import ToolCall, ToolResult
 from wright.utils.token_counter import estimate_tokens
 
@@ -69,6 +70,20 @@ def test_what_the_user_answered_stays_word_for_word_too(session):
     places = [text.index(part) for part in ("Set up", "Which port?", "8123, never 80", "Which host?", "beta", "Go on.")]
     assert places == sorted(places)
     assert "nobody answered" not in text and "not a word" not in text
+
+
+def test_an_answer_keeps_to_its_room_and_to_its_own_conversation(session):
+    def ask(call_id, question, answer, **source):
+        session.append_message({"role": "assistant", "content": "", "tool_calls": [
+            {"id": call_id, "type": "function", "function": {"name": "ask_user", "arguments": "{}"}}]}, **source)
+        result = ToolResult.success({"question": question, "answer": answer})
+        session.append_message({"role": "tool", "tool_call_id": call_id, "content": json.dumps(result.to_dict())}, **source)
+
+    ask("main", "Deploy now?", "yes, deploy", source=MAIN_CONVERSATION_SOURCE)
+    ask("long", "Why? " * 400, "Because-of-this")
+    text = carried_over(session, 4_000)
+    assert "deploy" not in text
+    assert text.count("Because-of-this") == 1 and estimate_tokens(text) < 500
 
 
 def test_the_users_messages_stay_word_for_word_in_order(session):
