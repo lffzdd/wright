@@ -402,19 +402,19 @@ def prepare_turn_context(
     policy: EpisodePolicy | None = None,
     project_name: str = "",
 ) -> MemoryContextDTO:
-    """``going_on``: the user goes on without saying with what, so what is under way here is shown without asking."""
+    """``going_on``: the user goes on without saying with what, so where things stand here is shown without asking."""
     selector = service.selector
     current_space = current_space or (repo_space_id(project_id) if project_id else GLOBAL_SPACE_ID)
+    policy = policy or service.episode_policy
     under_way = matters_here(service, current_space) if going_on else []
+    last_time = last_episode(service, current_space, session_id) if going_on else []
     skip = should_skip_turn_recall(task)
     if skip or selector is None:
-        matter_text, shown_matters = render_matters(under_way)
-        return MemoryContextDTO(
-            matters=tuple(shown_matters), matter_text=matter_text,
+        return replace(
+            _going_on(under_way, last_time, policy),
             space_ids=tuple(space_ids), project_id=project_id, generation=service.generation,
             selector_skip_reason="routine_turn" if skip else "no_selector_call",
         )
-    policy = policy or service.episode_policy
     before_selection = service.resident_generation
     excluded = set(exclude_fact_ids)
     active = service.list_facts(space_ids=list(space_ids), statuses=["active"])
@@ -444,13 +444,12 @@ def prepare_turn_context(
         item.id: item for item in matter_candidates(service, terms, current_space) if item not in under_way
     }
     if not (offered.facts or offered.episodes or offered_matters):
-        matter_text, shown_matters = render_matters(under_way)
-        return MemoryContextDTO(
-            matters=tuple(shown_matters), matter_text=matter_text,
+        return replace(
+            _going_on(under_way, last_time, policy),
             space_ids=tuple(space_ids), project_id=project_id, generation=service.generation,
         )
     chosen_facts: list[Fact] = []
-    chosen_episodes: dict[str, EpisodeRecord] = {}
+    chosen_episodes = {item.id: item for item in last_time}
     # Only the first pass may suggest terms. Validate ids against each pass
     # separately, always using the original task to judge the candidates.
     for allow_expansion in (can_expand, False):
@@ -546,6 +545,26 @@ def render_facts(facts: Sequence[Fact], *, budget: int = FACT_RECALL_TOKENS) -> 
         kept.append(fact)
         text, tokens = trial, cost
     return text, tokens, kept
+
+
+def last_episode(service: MemoryService, current_space: str, session_id: str) -> list[EpisodeRecord]:
+    """What was done here last, in another conversation."""
+    found = [
+        item for item in service.list_episodes(space_ids=[current_space])
+        if not item.memory_fact_id and not (session_id and item.session_id == session_id)
+    ]
+    return [max(found, key=lambda item: item.created_at)] if found else []
+
+
+def _going_on(matters: Sequence[Matter], episodes: Sequence[EpisodeRecord], policy: EpisodePolicy) -> MemoryContextDTO:
+    matter_text, shown = render_matters(matters)
+    episode_text, rendered, skipped, tokens = render_episodes(episodes, policy)
+    return MemoryContextDTO(
+        matters=tuple(shown), matter_text=matter_text,
+        episodes=tuple(item for item in episodes if item.id in rendered), episode_text=episode_text,
+        selected_episode_ids=tuple(item.id for item in episodes), rendered_episode_ids=tuple(rendered),
+        budget_skipped_episode_ids=tuple(skipped), episode_estimated_tokens=tokens,
+    )
 
 
 def matters_here(service: MemoryService, current_space: str) -> list[Matter]:

@@ -22,6 +22,7 @@ from ...domain.model.memory import (
 )
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
+from ...domain.policy.memory.matter import asks_to_note
 from .dto import WriteOutcome, WriteRequest
 from .manager import MemoryManager
 from .prompt import FORGET_MANUAL, LANGUAGE_DEFAULT, WRITE_MANUAL
@@ -168,6 +169,14 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             return _write_result(WriteOutcome("rejected", message=str(exc)), "")
         user_texts, tool_texts = manager.turn_sources()
         if args.get("kind") == MATTER_KIND:
+            if not asks_to_note(user_texts):
+                # One writer: two would each keep their own version of how far it is.
+                return ToolResult.success(
+                    {"status": "later"}, summary="Nothing to do now: what is under way and how far it is gets noted "
+                    "by itself after the conversation.",
+                )
+            if args.get("supersedes"):
+                return _fail("To say how far a matter is or that it is done, use memory_update with its id.")
             closed = space_id not in manager.readable_space_ids
             try:
                 matter = manager.service.open_matter(
@@ -339,8 +348,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "kind": {
                         "type": "string", "enum": [*FACT_KINDS, MATTER_KIND],
                         "description": "preference: how the user likes things done. feedback: a correction of your behavior. "
-                        "constraint: a rule of the project. reference: where something lives. matter: something they "
-                        "ask you to note that is still to be done, at no set time. fact: the rest.",
+                        "constraint: a rule of the project. reference: where something lives. matter: only when they ask "
+                        "you to note something still to be done, at no set time. fact: the rest.",
                     },
                     "subject": {
                         "type": "string", "enum": list(FACT_SUBJECTS),

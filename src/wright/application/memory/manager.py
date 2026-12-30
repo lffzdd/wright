@@ -56,6 +56,7 @@ from .recall import (
 )
 from .service import MemoryService, MemoryServiceError
 from .turn_snapshot import (
+    MEMORY_LOOKUPS,
     apply_task_update,
     live_agent_tasks,
     real_user_texts,
@@ -71,6 +72,11 @@ if TYPE_CHECKING:
     from ...domain.gateway.llm_gateway import ILLMProvider
 
 logger = get_logger(__name__)
+
+
+def _work_done(episode: EpisodeRecord) -> int:
+    """Tools the turn used. Looking something up in memory is not work of its own."""
+    return sum(tool.get("name") not in MEMORY_LOOKUPS for tool in episode.tools)
 
 
 class MemoryManager:
@@ -920,7 +926,7 @@ class MemoryManager:
             return None, False, False
         episode = EpisodeRecord.from_dict(snapshot["episode"])
         decision = self.episode_policy.admission(
-            tool_count=len(episode.tools),
+            tool_count=_work_done(episode),
             agent_count=len(episode.agents),
             user_texts=tuple(snapshot.get("user_texts") or ()),
             has_delivered_answer=is_delivered_answer(episode.outcome or final_answer or ""),
@@ -945,7 +951,7 @@ class MemoryManager:
             self._upsert_pending(session_state, snapshot)
             return None
         decision = self.episode_policy.admission(
-            tool_count=len(episode.tools),
+            tool_count=_work_done(episode),
             agent_count=len(episode.agents),
             user_texts=tuple(snapshot.get("user_texts") or ()),
             has_delivered_answer=is_delivered_answer(episode.outcome),

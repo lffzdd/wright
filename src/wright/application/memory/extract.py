@@ -261,6 +261,9 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
         payload = json.loads(result.content)
     except (TypeError, json.JSONDecodeError):
         return outcome("invalid", "invalid_json")
+    if isinstance(payload, dict):
+        for name in ("facts", "matters"):
+            _name_turns(payload.get(name), list(sources))
     memories = payload.get("facts", []) if isinstance(payload, dict) else None
     declined = _declined_turns(payload, len(turns))
     if declined is None:
@@ -298,6 +301,19 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
     if rejected:
         return outcome("invalid", *(reasons or ["rejected"]))
     return outcome("empty", *(reasons or ["model_returned_empty"]))
+
+
+def _name_turns(items: Any, refs: list[str]) -> None:
+    """Put back the turn a model leaves out of a source id, as long as only one turn has that id."""
+    turns: dict[str, list[str]] = {}
+    for ref in refs:
+        turns.setdefault(ref.split(":", 1)[-1], []).append(ref)
+    for item in items if isinstance(items, list) else ():
+        if isinstance(item, dict) and isinstance(item.get("source_refs"), list):
+            item["source_refs"] = [
+                turns[ref][0] if isinstance(ref, str) and ref not in refs and len(turns.get(ref, ())) == 1 else ref
+                for ref in item["source_refs"]
+            ]
 
 
 def _known_matters(service, space_id: str) -> list[Matter]:

@@ -49,11 +49,12 @@ def matter_space(scope: object, space_id: str) -> str | None:
 
     What the user has going on in their own life does not belong to the project
     it came up in, so it goes to the global space, which is where it is looked for.
+    What was said in a topic stays in it.
     """
     if scope == own_scope(space_id):
         return space_id
     if scope in ("personal", "user_global"):
-        return GLOBAL_SPACE_ID
+        return space_id if space_id.startswith("personal:") else GLOBAL_SPACE_ID
     return "" if scope == "other_party" else None
 
 

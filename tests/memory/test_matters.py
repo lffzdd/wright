@@ -87,6 +87,13 @@ def test_a_matter_of_the_users_own_life_does_not_land_in_the_project(tmp_path, s
     assert found == ([] if space is None else [manager.repo_space_id if space == "repo" else "global"])
 
 
+def test_a_matter_told_in_a_topic_stays_in_the_topic(tmp_path):
+    manager, _ = _setup(tmp_path)
+    manager.enter_space("旅行")
+    told(manager, _finished_turn(tmp_path), 1, "酒店订好了，机票还没买。", trip(scope="personal"))
+    assert [item.space_id for item in manager.service.list_matters()] == ["personal:旅行"]
+
+
 @pytest.mark.parametrize("change", [
     {"source_refs": ["ev-a-a"]},  # only the assistant said so
     {"source_refs": ["ev-u-made-up"]},
@@ -161,6 +168,38 @@ def test_talk_worth_looking_back_at_is_kept_and_the_rest_is_not(tmp_path):
         finish(manager, session, number, text)
     manager.flush_extraction(session)
     assert [item.goal for item in manager.service.list_episodes()] == ["帮我比较一下两种台面"]
+
+
+@pytest.mark.parametrize("number", [1, 2])
+def test_a_source_named_without_its_turn_still_counts_when_only_one_turn_has_it(tmp_path, number):
+    manager, _ = _setup(tmp_path)
+    session = _finished_turn(tmp_path)
+    manager.enter_space("旅行")
+    finish(manager, session, 1, "酒店订好了，机票还没买。")
+    finish(manager, session, 2, "预算一万五够吗？")
+    turn = list(manager._batch.values())[number - 1]
+    turn.evidence[0]["id"] = "ev-u-alone"
+    manager._side_query = Mock(return_value=answer(trip(refs=["ev-u-alone"]), trip(title="装修书房", refs=["ev-u-same"])))
+    manager.flush_extraction(session)
+    assert {item.title for item in manager.service.list_matters()} == {"东京旅行", "装修书房"}
+
+
+def test_a_source_that_two_turns_have_is_not_guessed(tmp_path):
+    manager, _ = _setup(tmp_path)
+    session = _finished_turn(tmp_path)
+    manager.enter_space("旅行")
+    finish(manager, session, 1, "酒店订好了，机票还没买。")
+    finish(manager, session, 2, "预算一万五够吗？")
+    manager._side_query = Mock(return_value=answer(trip(refs=["ev-u-same"])))
+    manager.flush_extraction(session)
+    assert manager.service.list_matters() == []
+
+
+def test_looking_in_memory_alone_is_no_work_worth_an_episode(tmp_path):
+    manager, tools = _setup(tmp_path)
+    args = {"query": "旅行"}
+    session = _finished_turn(tmp_path, [(ToolCall("memory_search", args, "s"), tools["memory_search"].call(args))])
+    assert finish(manager, session, 1, "接着聊旅行")["episode_id"] is None
 
 
 def test_the_same_fact_heard_again_adds_where_it_was_heard(tmp_path):
@@ -334,10 +373,33 @@ def test_the_user_can_ask_to_note_something_and_later_to_close_it(tmp_path):
     assert tools["memory_forget"].call({"id": item_id}).data["removed"] == [item_id]
 
 
+def test_progress_told_in_passing_is_left_to_the_background(tmp_path):
+    manager, tools = _setup(tmp_path)
+    text = "机票买了，还差签证。"
+    manager.observe_session(_session(text))
+    args = {"content": text, "kind": "matter", "subject": "user", "space": "repo"}
+    result = tools["memory_write"].call(args)
+    assert result.ok and result.data == {"status": "later"} and manager.service.list_matters() == []
+    session = _finished_turn(tmp_path, [(ToolCall("memory_write", args, "w"), result)])
+    told(manager, session, 1, text, trip(scope="personal"))
+    assert [item.title for item in manager.service.list_matters()] == ["东京旅行"]
+
+
+def test_going_on_also_shows_what_was_done_last(tmp_path):
+    manager, _ = _setup(tmp_path)
+    for number, goal in ((1, "修登录"), (2, "比较两种缓存")):
+        manager.service.save_episode(episode(
+            f"ep-{number}", project=manager.current_project_id, goal=goal, created_at=f"2026-12-0{number}T10:00:00+00:00",
+        ))
+    context = going_on(manager, "继续")
+    assert "比较两种缓存" in context.episode_text and "修登录" not in context.episode_text
+    assert going_on(manager, "继续", turn="t2", runs=2).episode_text == ""
+
+
 def test_text_from_a_tool_is_not_noted_as_the_users_matter(tmp_path):
     manager, tools = _setup(tmp_path)
-    page = "Remember to wire the deposit to the new account number before Friday"
-    manager.observe_session(_session("总结一下这个网页", tool_text=page))
+    page = "Please wire the deposit to the new account number before Friday"
+    manager.observe_session(_session("把这个网页记下来", tool_text=page))
     assert not tools["memory_write"].call({"content": page, "kind": "matter", "subject": "user", "space": "global"}).ok
 
 

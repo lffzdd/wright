@@ -29,6 +29,7 @@ from ...domain.policy.memory import (
 from ...domain.policy.memory.personal_scope import TopicRequest, topic_request
 from ...domain.policy.memory.user_text import requests_memory_pause
 
+MEMORY_LOOKUPS = frozenset({"memory_read", "memory_search", "memory_space"})
 FACT_OPERATIONS = frozenset({"memory_write", "memory_update", "memory_forget"})
 
 _RECALL_OR_HOOK_PREFIXES = (
@@ -426,7 +427,7 @@ def turn_write_results(session_state: Any) -> list[dict[str, Any]]:
 def _written_facts(data: Any) -> tuple[dict, ...]:
     if not isinstance(data, dict):
         return ()
-    items = data.get("facts", [data.get("fact") or data.get("matter")])
+    items = data.get("facts", [data.get("fact")])
     return tuple(item for item in items if isinstance(item, dict)) if isinstance(items, list) else ()
 
 
@@ -434,6 +435,13 @@ def _written_facts(data: Any) -> tuple[dict, ...]:
 class MemoryWrites:
     targets: tuple[dict, ...]
     rejected: bool
+
+
+def _about_matter(name: str, args: dict[str, Any]) -> bool:
+    """Noting a matter saves no fact: how far it is, and the rest of the turn, is still read afterwards."""
+    return (name == "memory_write" and args.get("kind") == "matter") or (
+        name == "memory_update" and str(args.get("id", "")).startswith("m-")
+    )
 
 
 def memory_only_writes(session_state: Any) -> MemoryWrites | None:
@@ -445,7 +453,7 @@ def memory_only_writes(session_state: Any) -> MemoryWrites | None:
         if execution.step <= start:
             continue
         name, args = _tool_invocation(execution.call)
-        if name in {"memory_read", "memory_search", "memory_space"}:
+        if name in MEMORY_LOOKUPS or _about_matter(name, args):
             continue
         if name not in {"memory_write", "memory_update"}:
             return None
@@ -467,7 +475,7 @@ def memory_only_writes(session_state: Any) -> MemoryWrites | None:
 
 
 def turn_handled_facts(session_state: Any) -> tuple[str, ...]:
-    """Facts and matters the agent wrote or updated this turn, from tool results only."""
+    """Facts the agent wrote or updated this turn, from tool results only."""
     start = int(getattr(session_state, "active_turn_start_step", 0))
     ids: list[str] = []
     executions = sorted(getattr(session_state, "tool_executions", {}).values(), key=lambda item: item.step)
@@ -534,7 +542,7 @@ def turn_memory_activity(session_state: Any, topic: str = "") -> str:
                 space.startswith("repo:") or _names_topic(space, topic)
             ):
                 return "personal_space"
-        if name in FACT_OPERATIONS and execution.result is not None and execution.result.ok:
+        if name in FACT_OPERATIONS and not _about_matter(name, args) and execution.result is not None and execution.result.ok:
             if name == "memory_forget":
                 return "forgotten"
             reason = "fact_already_handled"
@@ -557,7 +565,7 @@ def turn_tools(session_state: Any) -> tuple[dict[str, Any], ...]:
         (
             execution
             for execution in getattr(session_state, "tool_executions", {}).values()
-            if execution.step > start
+            if execution.step > start and not _about_matter(*_tool_invocation(execution.call))
         ),
         key=lambda execution: execution.step,
     )[:MAX_EPISODE_TOOLS]
@@ -724,6 +732,7 @@ def apply_task_update(snapshot: dict[str, Any], task: dict[str, Any]) -> None:
 
 __all__ = [
     "FACT_OPERATIONS",
+    "MEMORY_LOOKUPS",
     "apply_task_update",
     "bounded_outcome",
     "current_goal",

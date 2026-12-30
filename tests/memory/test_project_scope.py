@@ -7,7 +7,7 @@ import pytest
 from tests.memory.helpers import episode, write
 from tests.memory.test_extraction import _finished_turn
 from tests.memory.test_tools_and_manager import _session, _setup
-from wright.domain.model.tool import ToolCall
+from wright.domain.model.tool import ToolCall, ToolResult
 
 
 @pytest.fixture
@@ -140,7 +140,10 @@ def test_current_project_search_still_records_an_episode(projects, tmp_path):
     args = {"spaces": "all"}
     result = tools["memory_search"].call(args)
     assert result.ok and "other_projects" not in result.data
-    session = _finished_turn(tmp_path, [(ToolCall("memory_search", args, "a"), result)])
+    session = _finished_turn(tmp_path, [
+        (ToolCall("memory_search", args, "a"), result),
+        (ToolCall("read", {"file": "README.md"}, "r"), ToolResult.success()),
+    ])
     manager.finalize_turn(session, "当前项目没有发布记录。", extract_semantic=False)
     assert (
         len(manager.service.list_episodes(space_ids=[manager.repo_space_id]))

@@ -9,6 +9,9 @@ from tests.memory.test_extraction import _finished_turn
 from tests.memory.test_tools_and_manager import _session, _setup
 from wright.application.agent.model_turn import ModelTurnRunner
 from wright.domain.model.tool import ToolCall, ToolResult
+from wright.domain.policy.memory.personal_scope import topic_request
+
+READ = (ToolCall("read", {"file": "README.md"}, "r"), ToolResult.success())
 
 
 @pytest.fixture
@@ -85,7 +88,7 @@ def test_one_off_lookup_does_not_switch_or_authorize_writes(topics, text):
 
 
 @pytest.mark.parametrize(
-    "text", ["进入装修话题。", "继续聊装修，台面选了什么？", "Open the 装修 topic."]
+    "text", ["进入装修话题。", "继续聊装修，台面选了什么？", "Open the 装修 topic.", "开个装修话题。", "装修话题：台面换成什么了？"]
 )
 def test_direct_switch_and_exit_apply_before_recall(topics, tmp_path, text):
     manager, tools, fact = topics
@@ -155,7 +158,7 @@ def test_first_model_request_after_exit_has_no_cached_personal_block(topics, tmp
 
 def test_generic_history_query_does_not_redirect_to_an_unknown_topic(topics, tmp_path):
     manager, tools, _ = topics
-    session = _finished_turn(tmp_path, [(ToolCall("memory_search", {}, "s"), ToolResult.success())])
+    session = _finished_turn(tmp_path, [(ToolCall("memory_search", {}, "s"), ToolResult.success()), READ])
     session.message_records = _session("查一下测试记录。").message_records
     manager.observe_session(session)
     assert tools["memory_search"].call({}).data["spaces"] == list(
@@ -338,3 +341,11 @@ def test_restricted_chat_cannot_become_a_project_episode(topics, tmp_path):
     assert fact.content not in manager.resident_block()
     manager.finalize_turn(session, "可以考虑石英石。", extract_semantic=True)
     assert not manager.service.list_episodes()
+
+
+def test_only_an_existing_topic_is_opened_by_speaking_to_it():
+    assert topic_request("新建一个旅行话题，五月去东京。").action == "enter"
+    assert topic_request("start a travel topic. We leave in May").space_id == "personal:travel"
+    assert topic_request("旅行话题：签证下来了。").action == "resume"
+    assert topic_request("存到旅行话题：签证下来了。").action == "save"
+    assert topic_request("旅行话题挺好的") is None
