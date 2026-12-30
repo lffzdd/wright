@@ -274,6 +274,13 @@
 - 什么时候做：再给项目 `.env` 加变量时，或者 Web 控制台同时打开多个项目、出现一个项目的 `.env` 影响另一个项目时
 - 相关：`src/wright/application/composition/runtime.py`（`load_env`、`_PROJECT_ENV_KEYS`）、`src/wright/domain/policy/settings.py`
 
+### 上下文窗口的设置不好用，大窗口模型也没有较小的默认值
+
+- 现状：设置页要手填 token 数，还分“全局”和“单个模型”两项，用户说没人愿意用。按 `ModelRouter.context_limit` 的取值顺序，ChatGPT 登录用 OpenAI 列表给的窗口；用 API Key、Claude 或 Gemini 时按模型的完整窗口（约 100 万）算，到 75% 才收旧结果，太晚
+- 为什么没做：2026-12-30 和用户商量后，先做记忆减负
+- 什么时候做：记忆减负之后，两件一起做。候选：服务商没给推荐值、窗口又超过 400k 的，默认按 400k 算（Claude Code 的默认值，来自网页摘要，动手前再核对），75% 和 90% 不变；两项设置合成一个好选的控件
+- 相关：`src/wright/domain/model/llm/catalog.py`、`web/src/components/panels/settings/ModelsSection.tsx`
+
 ## 代码理解与自定义
 
 ### 语言服务器在 Windows 上不运行，在 macOS 上不支持 Swift
