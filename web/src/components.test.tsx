@@ -485,9 +485,9 @@ describe("SessionRail", () => {
     render(<SessionRail sessions={sessions} selected="s11" onSelect={vi.fn()} onCreate={vi.fn()} open />);
     const rows = () => screen.getAllByText(/^Task \d+\.$/).map((node) => node.textContent);
     expect(rows()).toEqual([0, 1, 2, 3, 4, 5, 11].map((index) => `Task ${index}.`));
-    fireEvent.click(screen.getByRole("button", { name: "5 more" }));
+    fireEvent.click(screen.getByRole("button", { name: "All 12" }));
     expect(rows()).toHaveLength(12);
-    fireEvent.click(screen.getByRole("button", { name: "Only the latest 6" }));
+    fireEvent.click(screen.getByRole("button", { name: "Latest 6" }));
     expect(rows()).toHaveLength(7);
   });
 

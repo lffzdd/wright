@@ -1,5 +1,5 @@
 import { CaretDown } from "@phosphor-icons/react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { SessionSummary } from "../../types";
 import type { DateGroup } from "./session";
@@ -66,14 +66,21 @@ export function SessionGroup({ group, sessions, selected, open, onToggle, row }:
   const listed = long && !all ? FIRST : sessions.length;
   const shown = sessions.filter((one, index) => (
     (open && index < listed) || one.session_id === selected || isWorking(one)));
-  const hidden = sessions.length - shown.length;
-  return <section className="sb-section" aria-label={label}>
-    <GroupHead label={label} open={open} count={sessions.length} onToggle={onToggle} />
+  const section = useRef<HTMLElement>(null);
+  /** Before the group gets shorter: back to its start when that has scrolled away, or the list would jump. */
+  const toStart = () => {
+    const top = section.current?.getBoundingClientRect().top ?? 0;
+    const list = section.current?.parentElement?.getBoundingClientRect().top ?? 0;
+    if (top < list) section.current?.scrollIntoView({ block: "start" });
+  };
+  return <section className="sb-section" aria-label={label} ref={section}>
+    <div className="sb-head">
+      <GroupHead label={label} open={open} count={sessions.length} onToggle={() => { toStart(); onToggle(); }} />
+      {open && long && <button type="button" className="sb-more" aria-pressed={all}
+        onClick={() => { if (all) toStart(); setAll(!all); }}>
+        {all ? tr("web.group.fewer", { count: FIRST }) : tr("web.group.all", { count: sessions.length })}
+      </button>}
+    </div>
     {shown.map(row)}
-    {open && long && (all || hidden > 0) && <button type="button" className="sb-more" aria-expanded={all}
-      onClick={() => setAll(!all)}>
-      <span>{all ? tr("web.group.fewer", { count: FIRST }) : tr("web.group.more", { count: hidden })}</span>
-      <CaretDown size={10} weight="bold" aria-hidden="true" />
-    </button>}
   </section>;
 }
