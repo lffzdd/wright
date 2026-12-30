@@ -114,3 +114,20 @@ it.each(["stream", "next"])("keeps what arrives while it reads the session again
   expect(result.current.state).toMatchObject({ stream_id: stream, last_seq: 3, resync: false });
   expect(result.current.state?.usage).toMatchObject({ request_total_tokens: 3 });
 });
+
+it("reads it again even when the number it stands at stays the same", async () => {
+  const { result } = await openStream();
+  const answers: ((response: Response) => void)[] = [];
+  vi.mocked(fetch).mockImplementation((input) => (
+    String(input).includes("transcript=false") ? new Promise(() => {}) : new Promise((resolve) => { answers.push(resolve); })
+  ));
+  const answer = (last_seq: number) => answers.shift()?.(
+    new Response(JSON.stringify({ ...snapshot, stream_id: "next", last_seq })));
+  await act(async () => latest().say(2, "usage.request", { total_tokens: 2 }, "next"));
+  await act(async () => answer(0));
+  await advance(20);
+  expect(answers).toHaveLength(1);
+  await act(async () => answer(2));
+  await advance(20);
+  expect(result.current.state).toMatchObject({ last_seq: 2, resync: false });
+});

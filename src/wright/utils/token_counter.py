@@ -6,7 +6,10 @@ import json
 
 from ..common.constants import BYTES_PER_TOKEN, MESSAGE_OVERHEAD_TOKENS
 
-__all__ = ["BYTES_PER_TOKEN", "estimate_message_tokens", "estimate_tokens", "estimate_tools_tokens", "tool_image_references"]
+__all__ = ["BYTES_PER_TOKEN", "IMAGE_TOKENS", "estimate_message_tokens", "estimate_tokens", "estimate_tools_tokens", "tool_image_references"]
+
+# What a picture is taken to cost, whatever its size.
+IMAGE_TOKENS = 1024
 
 
 def estimate_tokens(text: str) -> int:
@@ -55,11 +58,11 @@ def estimate_message_tokens(message: dict) -> int:
 
     parts = message.get("parts")
     if isinstance(parts, list):
-        count += 1024 * sum(
+        count += IMAGE_TOKENS * sum(
             isinstance(part, dict) and part.get("type") == "image"
             for part in parts
         )
-    count += 1024 * len(tool_image_references(message))
+    count += IMAGE_TOKENS * len(tool_image_references(message))
     if message.get("tools_added"):
         count += estimate_tools_tokens(message["tools_added"])
     return count

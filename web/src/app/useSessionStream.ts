@@ -72,6 +72,8 @@ export function useSessionStream({
   const epoch = useRef(0);
   const streamId = useRef("");
   const recent = useRef<unknown[]>([]);
+  // Counts the times it was read again and a gap was still left.
+  const [stillBehind, setStillBehind] = useState(0);
   const pendingResponses = useRef(new Map<string, Promise<boolean>>());
   const respondIds = useRef(new Map<string, string>());
   const activeSent = useRef(new Set<string>());
@@ -321,14 +323,15 @@ export function useSessionStream({
     api.snapshot(sessionId).then((snapshot) => {
       if (epoch.current !== generation) return;
       streamId.current = snapshot.stream_id;
-      setState(caughtUp(snapshot, recent.current));
+      const view = caughtUp(snapshot, recent.current);
+      setState(view);
+      if (view.resync) setStillBehind((times) => times + 1);
     }).catch((error) => {
       if (epoch.current !== generation) return;
       if (sessionGone(error)) { setBrowsing("preview"); return; }
       setFatal(String(error));
     });
-    // Still a gap after that: ``lastSeq`` moved on, so it is read once more.
-  }, [resync, lastSeq, selected, setBrowsing, setFatal]);
+  }, [resync, stillBehind, selected, setBrowsing, setFatal]);
 
   const sendCommand = useCallback((payload: Record<string, unknown>) => {
     const id = String(payload.command_id ?? "");

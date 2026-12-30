@@ -24,7 +24,7 @@ from wright.domain.model.tool_runtime import LastRequest, ToolRuntime
 from wright.infrastructure.persistence.request_log import FileRequestLog
 from wright.infrastructure.persistence.session import FileSessionRepository
 from wright.infrastructure.storage.artifacts import ArtifactStore
-from wright.utils.token_counter import estimate_tokens
+from wright.utils.token_counter import estimate_message_tokens, estimate_tokens
 
 BIG = "row of a large file\n" * 1_500
 
@@ -248,6 +248,26 @@ def test_a_picture_comes_back_with_its_result(tmp_path):
     message = {"role": "tool", "tool_call_id": "again", "content": json.dumps(read_result(record, runtime=runtime).to_dict())}
     sent = list(_with_tool_images([message], lambda found: store.image_data_url(ArtifactRef(**found))))
     assert [part["type"] for part in sent[-1]["parts"]] == ["text", "image"]
+
+
+def test_many_pictures_come_in_parts_and_never_those_of_another_call(tmp_path):
+    def picture(number, call_id="shots"):
+        return ArtifactRef(f"artifact_{number}", "image/png", "page.png", 10, "r", call_id, f"artifact_{number}")
+
+    session = Session.create("pictures", tmp_path)
+    record = _call(session, "shots", {"pages": 8}, artifacts=(*map(picture, range(8)), picture(99, "somebody")))
+    runtime = ToolRuntime(
+        tool_call_id="again", last_request=LastRequest(result_tokens=2_000),
+        capabilities=ToolCapabilities(RunScope("pictures"), recorded_result=session.recorded_result),
+    )
+    seen, offset = [], 0
+    while offset is not None:
+        result = read_result(record, offset, runtime=runtime)
+        assert estimate_message_tokens({"role": "tool", "content": json.dumps(result.to_dict())}) <= 2_000
+        assert all(shown.call_id == "again" for shown in result.artifacts)
+        seen += [shown.id for shown in result.artifacts]
+        offset = result.data.get("next_offset")
+    assert seen == [f"artifact_{number}" for number in range(8)]
 
 
 def test_a_closed_session_shows_the_note_only_when_the_model_had_the_tool(tmp_path):
