@@ -244,9 +244,21 @@ body.sidebar-resizing * { cursor: col-resize; }
   content: ""; position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: 50%;
   background: var(--accent); box-shadow: 0 0 0 2px var(--bg-elev);
 }
-.sidebar .sb-list { display: block; padding: 2px 8px 12px; }
+.sidebar .sb-list { display: block; padding: 8px 8px 12px; }
 .sidebar .sb-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
-.sidebar .sb-group { font-size: 11.5px; font-weight: 500; line-height: 1.6; color: var(--text-3); padding: 14px 8px 4px; }
+.sidebar .sb-section + .sb-section { margin-top: 10px; }
+.sidebar .sb-group { font-size: 11.5px; font-weight: 500; line-height: 1.6; color: var(--text-3); padding: 5px 10px; }
+/* The whole line folds the group; its arrow shows on the pointer, and always while folded. */
+.sidebar .sb-fold {
+  display: flex; align-items: center; gap: 5px; width: 100%; border: 0; border-radius: 8px;
+  background: transparent; text-align: left; cursor: pointer; transition: color .12s, background .12s;
+}
+.sidebar .sb-fold:hover { color: var(--text-2); background: var(--bg-hover); }
+.sidebar .sb-fold svg { flex: none; opacity: 0; transition: transform .15s, opacity .12s; }
+.sidebar .sb-fold:is(:hover, :focus-visible, [aria-expanded="false"]) svg { opacity: 1; }
+.sidebar .sb-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.sidebar .sb-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+@media (hover: none) { .sidebar .sb-fold svg { opacity: 1; } }
 .sidebar .sb-empty { padding: 24px 12px; color: var(--text-3); font-size: 12.5px; text-align: center; }
 .sidebar .s-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
@@ -295,12 +307,6 @@ body.sidebar-resizing * { cursor: col-resize; }
 .sidebar .sidebar-foot .icon-button { flex: none; width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--text-2); display: grid; place-items: center; }
 .sidebar .sidebar-foot .icon-button:hover { background: var(--bg-hover); color: var(--text); }
 /* Archived sessions: a folded group under the list; two actions instead of ⋯. */
-.sidebar .sb-archived-toggle {
-  display: flex; align-items: center; gap: 6px; width: 100%;
-  font-size: 11.5px; font-weight: 500; color: var(--text-3); padding: 14px 8px 4px;
-}
-.sidebar .sb-archived-toggle svg { transition: transform .12s; }
-.sidebar .sb-archived-toggle svg.is-open { transform: rotate(90deg); }
 .sidebar .session-entry .session-actions.archived-actions { width: auto; display: flex; gap: 2px; }
 
 .update-pill { border-radius: 999px; }

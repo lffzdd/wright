@@ -10,6 +10,7 @@ import { InlineRename } from "../ui/InlineRename";
 import { MenuButton, MenuPopover, rectOf, useContextMenu, type Anchor, type MenuEntry } from "../ui/Menu";
 import { WorkIcon } from "../works/WorkIcon";
 import { DATE_GROUPS, dateGroup, rowTime, sessionTitle, shortPath, type DateGroup } from "./session";
+import { SessionGroup, useFoldedGroups } from "./SessionGroup";
 import { isWorking, rowState, sessStatus, talkedAt } from "./sessionState";
 
 /** Newest first. */
@@ -241,6 +242,7 @@ export function SessionRail({
 }) {
   const tr = useT();
   const actions: RowActions = { onRenameStart, onCopyId, onArchive, onDelete, onClose };
+  const { isFolded, toggle } = useFoldedGroups();
   const current = workspaces.find((item) => item.selected);
   const ownerOf = (session: SessionSummary) => session.project_id ?? current?.project_id;
   const registered = (id?: string) => workspaces.some((item) => item.project_id === id);
@@ -292,10 +294,9 @@ export function SessionRail({
     {search}
     <nav className="sidebar-scroll sb-list" aria-label={tr("web.recent_tasks")}>
       {news}
-      {DATE_GROUPS.filter((group) => groups.has(group)).map((group) => <section className="sb-section" key={group} aria-label={tr(`web.group.${group}`)}>
-        <div className="sb-group">{tr(`web.group.${group}`)}</div>
-        {groups.get(group)!.map(row)}
-      </section>)}
+      {DATE_GROUPS.filter((group) => groups.has(group)).map((group) => <SessionGroup
+        key={group} group={group} sessions={groups.get(group)!} selected={selected}
+        open={!isFolded(group)} onToggle={() => toggle(group)} row={row} />)}
       {!visible.length && <p className="sb-empty">{tr("web.no_project_sessions")}</p>}
       {archived}
       {children}

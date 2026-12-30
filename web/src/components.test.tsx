@@ -479,6 +479,25 @@ describe("SessionRail", () => {
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 
+  it("folds a group and remembers it, but keeps the open session and the working ones in sight", () => {
+    const session = (id: string, more = {}) => (
+      { session_id: id, user_goal: `Task ${id}`, status: "closed", active: false, talked_at: ago(1), ...more });
+    const sessions = [session("a"), session("b"), session("c", { active: true, execution: "running" })];
+    const list = () => <SessionRail sessions={sessions} selected="b" onSelect={vi.fn()} onCreate={vi.fn()} open />;
+    const { unmount } = render(list());
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    unmount();
+    render(list());
+    const head = screen.getByRole("button", { name: /^Today/ });
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(head.textContent).toBe("Today3");
+    expect(screen.queryByRole("button", { name: /Task a/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Task b/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Task c/ })).toBeTruthy();
+    fireEvent.click(head);
+    expect(screen.getByRole("button", { name: /Task a/ })).toBeTruthy();
+  });
+
   it("shows the session's branch before its time; a worktree branch wins over the checkout's", () => {
     render(<SessionRail selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open sessions={[
       { session_id: "l", user_goal: "Local task", status: "closed", active: false, talked_at: ago(5), git_branch: "fix/token" },

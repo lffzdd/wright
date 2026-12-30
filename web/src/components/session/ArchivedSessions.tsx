@@ -1,9 +1,10 @@
-import { ArrowCounterClockwise, CaretRight, Trash } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, Trash } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useT } from "../../i18n";
 import { useArchivedSessions } from "../../app/useArchivedSessions";
 import type { SessionSummary } from "../../types";
 import { rowTime, sessionTitle } from "./session";
+import { GroupHead } from "./SessionGroup";
 
 /** Folded list of archived sessions under the sidebar, each with Restore and Delete. */
 export function ArchivedSessions({ projectId, changed, actions, onError }: {
@@ -25,10 +26,7 @@ export function ArchivedSessions({ projectId, changed, actions, onError }: {
   const { items, error } = useArchivedSessions(open, changed);
   const shown = projectId ? items.filter((item) => !item.project_id || item.project_id === projectId) : items;
   return <section className="sb-section sb-archived" aria-label={tr("web.archived_sessions")}>
-    <button type="button" className="text-button sb-archived-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <CaretRight size={11} className={open ? "is-open" : undefined} />
-      <span>{tr("web.archived_sessions")}</span>
-    </button>
+    <GroupHead label={tr("web.archived_sessions")} open={open} onToggle={() => setOpen(!open)} />
     {open && error && <p className="sb-empty">{error}</p>}
     {open && !error && !shown.length && <p className="sb-empty">{tr("web.no_archived_sessions")}</p>}
     {open && shown.map((session) => {
