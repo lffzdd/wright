@@ -53,6 +53,8 @@ class WriteOutcome:
     merged_markers: bool = False
     pending: PendingCorrection | None = None
     additional_facts: tuple[Fact, ...] = ()
+    # Refused for its wording: the sentence of the user that it reworded, to be copied.
+    stated: str = ""
 
     @property
     def ok(self) -> bool:
@@ -60,6 +62,8 @@ class WriteOutcome:
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"status": self.status, "message": self.message}
+        if self.stated:
+            payload["user_said"] = self.stated
         if self.fact is not None:
             payload["fact"] = self.fact.to_dict()
         if self.related:

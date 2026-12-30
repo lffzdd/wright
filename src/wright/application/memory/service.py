@@ -87,6 +87,7 @@ from ...domain.policy.memory.write import (
     replacement_origin,
     resembles_statement,
     review_sensitive_write,
+    stated_sentence,
     states_value,
 )
 from .dto import SearchHit, WriteOutcome, WriteRequest
@@ -285,6 +286,14 @@ class MemoryService:
             self._bump()
         return result
 
+    @staticmethod
+    def _not_verbatim(stated: str) -> WriteOutcome:
+        return WriteOutcome(
+            "rejected", stated=stated,
+            message="Not saved: these are not the user's exact words. Retry once with exactly this sentence as content, "
+            f"unless it says something that is not to be saved: {stated}",
+        )
+
     def _write_fact(
         self, request: WriteRequest, *, review_override: Callable[[Fact, Fact], bool] | None = None,
         siblings: Sequence[Fact] = (),
@@ -415,6 +424,8 @@ class MemoryService:
             request.actor == "agent" and request.kind == "preference" and request.user_texts
             and (origin == "agent_inferred" or (local_default and not uses_user_wording(content, texts)))
         ):
+            if stated := stated_sentence(content, texts):
+                return self._not_verbatim(stated)
             return WriteOutcome(
                 "rejected",
                 message=(
@@ -586,6 +597,8 @@ class MemoryService:
                 return WriteOutcome("rejected", message="Unverified change to a cited user statement.")
             if (request.actor == "agent" and replaced is None and origin == "agent_inferred"
                     and (resembles_statement(content, texts) or conflicts_with_statement(content, texts))):
+                if stated := stated_sentence(content, texts):
+                    return self._not_verbatim(stated)
                 return WriteOutcome(
                     "rejected", message="Unverified change to the user's statement. Retry only with the exact "
                     "statement in the original language including its conditions, values and units.",

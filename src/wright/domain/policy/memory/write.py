@@ -281,7 +281,7 @@ def _whole_clauses(statement: list[str], proposal: list[str]) -> bool:
 def _without_request(source: str) -> str:
     request = REMEMBER_INTENT.search(source)
     if request and source[:request.start()].strip().casefold() in ("", "请", "请长期", "please"):
-        return source[request.end():].lstrip(" ：:，,")
+        return re.sub(r"^that\s+", "", source[request.end():].lstrip(" ：:，,"), flags=re.IGNORECASE)
     return source.strip()
 
 
@@ -300,6 +300,21 @@ def directly_stated(content: str, texts: Sequence[str]) -> bool:
             if proposal[:2] == ["用", "户"] and _whole_clauses(words, ["我", *proposal[2:]]):
                 return True
     return False
+
+
+def stated_sentence(content: str, texts: Sequence[str]) -> str:
+    """The user's own sentence that ``content`` rewords, to be copied instead; empty when none is clearly meant.
+
+    Only a hint: what is copied from it is checked like any other proposal. A sentence with private
+    details is not repeated, since the proposal may have left them out on purpose.
+    """
+    best, score = "", 0.0
+    for sentence in dict.fromkeys(
+        _without_request(part.strip()).strip() for text in texts for part in user_statements(text)
+    ):
+        if sentence and resembles_statement(content, (sentence,)) and (found := coverage(content, (sentence,))) > score:
+            best, score = sentence, found
+    return "" if looks_sensitive(best) else best
 
 
 def resembles_statement(content: str, texts: Sequence[str]) -> bool:
@@ -568,5 +583,6 @@ __all__ = [
     "review_sensitive_write",
     "shingles",
     "similarity",
+    "stated_sentence",
     "states_value",
 ]

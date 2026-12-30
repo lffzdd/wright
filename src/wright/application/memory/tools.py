@@ -8,6 +8,7 @@ text and tool output so the service can tell them apart.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -20,7 +21,7 @@ from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
 from .dto import WriteOutcome, WriteRequest
 from .manager import MemoryManager
-from .prompt import FORGET_MANUAL, WRITE_MANUAL
+from .prompt import FORGET_MANUAL, LANGUAGE_DEFAULT, WRITE_MANUAL
 from .service import MemoryServiceError
 
 _KIND_HELP = (
@@ -28,6 +29,12 @@ _KIND_HELP = (
     "preference: how the user likes things done. constraint: a binding project or process rule. "
     "fact: a personal attribute (including a health detail with explicit consent), object or project detail. "
     "reference: where an external resource lives and what it is for."
+)
+
+_LANGUAGE = re.compile(
+    r"[中英日法德韩俄]文|[中英日法德韩俄]语|汉语|西班牙语|普通话|什么语言|"
+    r"\b(?:language|english|chinese|mandarin|japanese|french|german|korean|russian|spanish)\b",
+    re.IGNORECASE,
 )
 
 _SEARCH_TYPES = ("fact", "episode")
@@ -102,6 +109,8 @@ def _write_result(outcome: WriteOutcome, requested_space: str, *, proposed_why: 
         if outcome.status == "created" and fact.sensitivity != "sensitive":
             record["content"] = fact.content
         data["fact"] = record
+        if outcome.status == "created" and fact.is_user_preference and _LANGUAGE.search(fact.content):
+            data["next"] = LANGUAGE_DEFAULT
     if outcome.additional_facts:
         data["facts"] = [data["fact"], *(
             {"id": item.id, "space_id": item.space_id, "content": item.content}
@@ -149,7 +158,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         del runtime
         nonlocal manual_given
         result = save(args)
-        if result.ok or manual_given == manager.current_turn:
+        if result.ok or "user_said" in (result.data or {}) or manual_given == manager.current_turn:
             return result
         manual_given = manager.current_turn
         return replace(result, data={**(result.data or {}), "manual": WRITE_MANUAL})
@@ -295,9 +304,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 "exist and you did not say how they relate, nothing is saved and they are shown to you. "
                 "Origin and sensitivity are decided by the system: text copied from tool output is quarantined until "
                 "the user confirms it, and sensitive personal details are refused unless the user asked you to "
-                "remember them. Credentials are refused. How to reply is kind=preference, subject=user. After saving a "
-                "default reply language, ask once whether it also holds when they write in another language, unless "
-                "they said so. Tell the user only what the result says was saved, without ids or other memories. "
+                "remember them. Credentials are refused. How to reply is kind=preference, subject=user. "
+                "Tell the user only what the result says was saved, without ids or other memories. "
                 "This sets no reminder: use create_schedule."
             ),
             parameters={

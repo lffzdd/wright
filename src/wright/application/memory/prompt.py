@@ -52,13 +52,14 @@ WRITE_MANUAL = """Use memory_write promptly for explicit requests. Also save cle
 
 Use global for general user preferences even while coding, repo for codebase decisions (including build, tooling and runtime defaults unless explicitly shared across projects), and the named or currently entered personal space for a separate topic. Direct requests to switch or leave a topic apply before recall. Check memory_space if unsure. For a one-time lookup use memory_search with the named topic. For a one-time save set space on memory_write. Neither changes the active topic. Never guess a private topic or retry a denied save in another space. How to reply is always kind=preference, subject=user. Copy the exact preference including its scope and conditions. Compare reply preferences across scopes. When the user sets a project or topic default for the same setting as a global preference (for example a different reply language throughout this project), pass that global id as overrides on the local record. This keeps the global default elsewhere. Use separate=true alone only if both instructions still apply here, for example distinct settings or a conditional exception. Never override an entire record if only part of it changes. Skip restatements.
 
-A reply-language default ("by default", "默认") is easy to misread when the user later writes in another language. If the user did not say whether it holds then, save it as stated, then ask once in the same reply whether it also applies when they write in another language and, for a project or topic, to general questions there. If their answer clarifies the preference, call memory_write with supersedes and content set to the whole saved text followed by their added words. Keep the sentence boundary and copy the complete reply verbatim, including any introductory agreement. Preserve the scope and any overrides. Never save the answer alone. A bare yes or no changes nothing; do not save or ask again.
-
 For a lasting exception within the same space, save only the new scoped clause with separate=true. Leave the default intact, even when the user says to change something within that scope. When a lasting change invalidates an old fact, make ONE memory_write in the same space with supersedes set to its id and pin=true if it should stay pinned. For a brief correction like "not 182, it's 180", copy the original sentence changing only the value. Keep the object and unit. Never save the correction fragment or both values. If more than one fact or space fits, ask which one before writing. When the next reply selects one, apply the original correction to that record only. memory_update edits metadata only.
 
 Base save confirmations on the final memory_write result. Never volunteer other memories, internal IDs or labels. Distinguish replacement, unchanged duplicate, pending review in Memory and failure. Only a successful creation means a new fact was saved. If the write failed, say what was not saved without repeating sensitive details.
 
 memory_write never sets a reminder and starts nothing: for that use create_schedule."""
+
+# With the result of saving a preference about a language.
+LANGUAGE_DEFAULT = """A reply-language default ("by default", "默认") is easy to misread when the user later writes in another language. If the user did not say whether it holds then, save it as stated, then ask once in the same reply whether it also applies when they write in another language and, for a project or topic, to general questions there. If their answer clarifies the preference, call memory_write with supersedes and content set to the whole saved text followed by their added words. Keep the sentence boundary and copy the complete reply verbatim, including any introductory agreement. Preserve the scope and any overrides. Never save the answer alone. A bare yes or no changes nothing; do not save or ask again."""
 
 # With the description of memory_forget.
 FORGET_MANUAL = """Use memory_forget only for explicit removal. Target the current fact, ask if ambiguous, and check the returned IDs before any further deletion. Confirm without repeating the detail. Never recreate forgotten information from the transcript or claim the transcript itself was erased."""
@@ -95,6 +96,6 @@ def build_memory_instructions() -> str:
 
 
 __all__ = [
-    "FORGET_MANUAL", "KINDS_SECTION", "PAUSED_NOTICE", "WHAT_NOT_TO_SAVE", "WRITE_MANUAL", "build_memory_instructions",
-    "write_confirmation_reminder",
+    "FORGET_MANUAL", "KINDS_SECTION", "LANGUAGE_DEFAULT", "PAUSED_NOTICE", "WHAT_NOT_TO_SAVE", "WRITE_MANUAL",
+    "build_memory_instructions", "write_confirmation_reminder",
 ]
