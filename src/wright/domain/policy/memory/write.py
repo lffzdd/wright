@@ -281,7 +281,7 @@ def _whole_clauses(statement: list[str], proposal: list[str]) -> bool:
 def _without_request(source: str) -> str:
     request = REMEMBER_INTENT.search(source)
     if request and source[:request.start()].strip().casefold() in ("", "请", "请长期", "please"):
-        return source[request.end():].lstrip(" ：:，,")
+        return re.sub(r"^that\s+", "", source[request.end():].lstrip(" ：:，,"), flags=re.IGNORECASE)
     return source.strip()
 
 
@@ -300,6 +300,21 @@ def directly_stated(content: str, texts: Sequence[str]) -> bool:
             if proposal[:2] == ["用", "户"] and _whole_clauses(words, ["我", *proposal[2:]]):
                 return True
     return False
+
+
+def stated_sentence(content: str, texts: Sequence[str]) -> str:
+    """The user's own sentence that ``content`` rewords, to be copied instead; empty when none is clearly meant.
+
+    Only a hint: what is copied from it is checked like any other proposal. A sentence with private
+    details is not repeated, since the proposal may have left them out on purpose.
+    """
+    best, score = "", 0.0
+    for sentence in dict.fromkeys(
+        _without_request(part.strip()).strip() for text in texts for part in user_statements(text)
+    ):
+        if sentence and resembles_statement(content, (sentence,)) and (found := coverage(content, (sentence,))) > score:
+            best, score = sentence, found
+    return "" if looks_sensitive(best) else best
 
 
 def resembles_statement(content: str, texts: Sequence[str]) -> bool:
@@ -368,6 +383,22 @@ def correction_values(texts: Sequence[str]) -> tuple[str, str] | None:
     if len(values) == 2 and values[0] != values[1]:
         return values[0], values[1]
     return None
+
+
+def bare_correction(content: str, old: str) -> tuple[str, str] | None:
+    """The two values, when ``content`` only corrects the value in ``old`` and no longer says what it belongs to."""
+    pair = correction_values((content,))
+    if pair is None or not states_value(old, [pair[0]]):
+        return None
+
+    def subjects(text: str) -> set[str]:
+        # Short English words such as "is" say nothing about what is meant.
+        return {
+            term for term in _terms([text])
+            if not any(ch.isdigit() for ch in term) and (len(term) >= 4 or not term.isascii())
+        }
+
+    return None if subjects(content) & subjects(old) else pair
 
 
 @dataclass(frozen=True)
@@ -546,6 +577,7 @@ __all__ = [
     "USER_COVERAGE",
     "PendingCorrection",
     "adds_scope",
+    "bare_correction",
     "can_agent_supersede",
     "classify_sensitivity",
     "conflicts_with_statement",
@@ -568,5 +600,6 @@ __all__ = [
     "review_sensitive_write",
     "shingles",
     "similarity",
+    "stated_sentence",
     "states_value",
 ]

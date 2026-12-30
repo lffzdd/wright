@@ -76,6 +76,7 @@ from ...domain.policy.memory.write import (
     MAX_DECISION_CANDIDATES,
     PendingCorrection,
     adds_scope,
+    bare_correction,
     can_agent_supersede,
     conflicts_with_statement,
     correction_values,
@@ -87,6 +88,7 @@ from ...domain.policy.memory.write import (
     replacement_origin,
     resembles_statement,
     review_sensitive_write,
+    stated_sentence,
     states_value,
 )
 from .dto import SearchHit, WriteOutcome, WriteRequest
@@ -285,6 +287,14 @@ class MemoryService:
             self._bump()
         return result
 
+    @staticmethod
+    def _not_verbatim(stated: str) -> WriteOutcome:
+        return WriteOutcome(
+            "rejected", stated=stated,
+            message="Not saved: these are not the user's exact words. Retry once with exactly this sentence as content, "
+            f"unless it says something that is not to be saved: {stated}",
+        )
+
     def _write_fact(
         self, request: WriteRequest, *, review_override: Callable[[Fact, Fact], bool] | None = None,
         siblings: Sequence[Fact] = (),
@@ -415,6 +425,8 @@ class MemoryService:
             request.actor == "agent" and request.kind == "preference" and request.user_texts
             and (origin == "agent_inferred" or (local_default and not uses_user_wording(content, texts)))
         ):
+            if stated := stated_sentence(content, texts):
+                return self._not_verbatim(stated)
             return WriteOutcome(
                 "rejected",
                 message=(
@@ -509,6 +521,12 @@ class MemoryService:
                         "rejected", message=f"{superseded.id} is in another space. Write the replacement to the same "
                         "space as the fact it replaces.",
                     )
+                if request.actor == "agent" and (pair := bare_correction(content, superseded.content)):
+                    return WriteOutcome(
+                        "rejected", message=f"Nothing saved: this no longer says what the value belongs to. Retry with the "
+                        f"whole old sentence and only {pair[0]} replaced by {pair[1]}. If more than one fact states "
+                        f"{pair[0]}, ask the user which one is meant.",
+                    )
                 if replaced is not None and superseded.revision != replaced.revision:
                     return WriteOutcome("rejected", message="The original record changed. Check the current version.")
                 if request.actor == "agent" and not can_agent_supersede(superseded, space_id, origin):
@@ -586,6 +604,8 @@ class MemoryService:
                 return WriteOutcome("rejected", message="Unverified change to a cited user statement.")
             if (request.actor == "agent" and replaced is None and origin == "agent_inferred"
                     and (resembles_statement(content, texts) or conflicts_with_statement(content, texts))):
+                if stated := stated_sentence(content, texts):
+                    return self._not_verbatim(stated)
                 return WriteOutcome(
                     "rejected", message="Unverified change to the user's statement. Retry only with the exact "
                     "statement in the original language including its conditions, values and units.",

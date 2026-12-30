@@ -13,6 +13,11 @@ from wright.application.composition.memory_assembly import (
 )
 from wright.application.memory.extract import extract_from_snapshot
 from wright.application.memory.llm_util import SideQueryResult
+from wright.application.memory.prompt import (
+    FORGET_MANUAL,
+    WRITE_MANUAL,
+    build_memory_instructions,
+)
 from wright.domain.model.memory import GLOBAL_SPACE_ID, EvidenceRef
 from wright.domain.model.session import USER_AUTHORED_SOURCES
 
@@ -182,3 +187,27 @@ def test_unknown_space_error_lists_usable_values_only(tmp_path):
     result = tools["memory_search"].call({"query": "x", "spaces": "alpha"}, None)
     assert not result.ok and '"repo"' in result.err and '"global"' in result.err
     assert "旅行" not in result.err
+
+
+def test_the_manual_for_saving_comes_with_the_first_save_that_fails_in_a_turn(tmp_path):
+    from wright.domain.protocol import encode_tools
+
+    manager = assemble_memory_manager(None, directory=tmp_path / "memory")
+    tools = {tool.name: tool for tool in memory_tools(manager)}
+    sent = build_memory_instructions() + str(encode_tools(list(tools.values()), lookup="client")[0])
+    # memory_write is on every request in short: the model then saves what the user only mentions.
+    assert "memory_write" in sent and not tools["memory_write"].defer_to_model
+    assert not [part for part in [*WRITE_MANUAL.split("\n\n"), *FORGET_MANUAL.split("\n\n")] if part in sent]
+    assert FORGET_MANUAL in tools["memory_forget"].description
+
+    def save(content, turn, **more):
+        manager.observe_session(SimpleNamespace(
+            agent_root_turn_id=turn, messages=[], active_turn_start_message_index=0, tool_executions={},
+        ))
+        return tools["memory_write"].call({"content": content, "kind": "constraint", "subject": "project", "space": "repo", **more}, None)
+
+    wrong = {"supersedes": "f-0000000000000000"}
+    first = save("用 pnpm", "t1", **wrong)
+    assert not first.ok and first.err and first.data["manual"] == WRITE_MANUAL
+    assert "manual" not in save("用 pnpm", "t1", **wrong).data
+    assert save("用 pnpm", "t2", **wrong).data["manual"] == WRITE_MANUAL

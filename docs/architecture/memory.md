@@ -302,12 +302,23 @@ episode 记录目标、状态、交付回答、工具与子 Agent 轨迹、验�
 
 | 工具 | 说明 |
 | --- | --- |
-| `memory_write` | 写入一条事实或一组独立用户偏好。用 supersedes 纠正旧事实。常驻 schema |
+| `memory_write` | 写入一条事实或一组独立用户偏好。用 supersedes 纠正旧事实。每次请求都带，说明和参数写短句 |
 | `memory_search` | 检索事实和 episode。常驻 schema |
 | `memory_read` | 读取一条记录全文，可带证据或变更历史。常驻 schema |
 | `memory_update` | 修改类型、理由、标记或置顶状态 |
 | `memory_forget` | 按 ID 永久删除，包含同一事实的旧版本、明确关联的单条操作经历和只依赖删除范围的推断事实 |
 | `memory_space` | 列出可见空间，确认用户要求的话题切换 |
+
+`memory_update`、`memory_forget`、`memory_space` 用到才加载，删除的规则在 `memory_forget` 的说明里。
+
+每次请求都带的只有四段说明和三个工具，约 1,550 token：记忆可能过时要核实，回答前看用户的偏好和它们的先后，什么时候存、存哪里、什么不存，私事不能写进哪些地方。其余的随 `memory_write` 的结果给，用到才占请求：
+
+- 不是用户的原话：拒绝，并给出用户那句话（`user_said`），照抄再存就能过。含私事的句子不给出，因为模型可能是有意略去的。
+- 其他没存成的：附上写入手册（`WRITE_MANUAL`：怎么选空间、替换、例外、确认），一个回合只附一次。
+- 存了关于回复语言的偏好：附上要不要追问一句的规则（`LANGUAGE_DEFAULT`）。
+- 只写了改动、没写改的是什么（“不是 182，是 180”）：拒绝，要求写完整的旧句子，只换那个值。
+
+`memory_write` 不延迟加载：试过，用户顺口说的偏好漏记更多，因为要先想起来去加载。`space` 必填：可以不填时，全局的偏好会落到当前项目。改这些说明后用 `tests/memory/passing_cases.json` 和 `governance_cases.json` 对比，看漏记也看被拒绝的次数。
 
 写入类工具声明 `persistent_write`，读取类声明 `internal_read`，沿用原有权限规则。定时任务和子 Agent 不提供记忆工具。
 

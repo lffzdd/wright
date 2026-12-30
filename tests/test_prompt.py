@@ -180,10 +180,10 @@ def test_saved_reply_language_outranks_the_language_of_the_question():
 
 
 def test_memory_guidance_links_overrides_and_clarifies_language_defaults_once():
-    from wright.application.memory.prompt import build_memory_instructions
+    from wright.application.memory.prompt import LANGUAGE_DEFAULT as text
+    from wright.application.memory.prompt import WRITE_MANUAL
 
-    text = build_memory_instructions()
-    assert "pass that global id as overrides" in text
+    assert "pass that global id as overrides" in WRITE_MANUAL
     # Ask once; only the user's own added words may change the saved text.
     assert "ask once" in text and "A bare yes or no changes nothing; do not save or ask again." in text
     assert "whole saved text followed by their added words" in text and "Never save the answer alone." in text

@@ -311,3 +311,25 @@ def test_unique_old_value_is_replaced_without_a_second_call(tmp_path):
     manager.observe_session(_session(CHANGE))
     result = tools["memory_write"].call({"kind": "fact", "content": NEW, "supersedes": old.id}, None)
     assert result.ok and result.data["superseded"] == old.id
+
+
+@pytest.mark.parametrize(("old", "said"), [
+    ("书柜宽度是182厘米。", "不是182，是180。"),
+    ("The bookcase is 182 cm wide.", "Not 182, it is 180."),
+])
+def test_the_bare_correction_never_takes_the_place_of_the_fact(tmp_path, old, said):
+    """It says no longer what the value belongs to, and got past the question which record is meant."""
+    manager, tools = _setup(tmp_path)
+    service = manager.service
+    fact = write(service, old, space="global", subject="other").fact
+    _turn(session := _finished_turn(tmp_path), said)
+    manager.observe_session(session)
+    result = tools["memory_write"].call(
+        {"kind": "fact", "subject": "other", "space": "global", "content": said, "supersedes": fact.id}, None,
+    )
+    assert not result.ok and "182" in result.err and "180" in result.err
+    assert service.get_fact(fact.id).is_active
+    whole = tools["memory_write"].call(
+        {"kind": "fact", "subject": "other", "space": "global", "content": old.replace("182", "180"), "supersedes": fact.id}, None,
+    )
+    assert whole.ok, whole.err

@@ -223,7 +223,7 @@ class MemoryManager:
             target = self.service.space_target(value, current=request.space_id)
             if target != request.space_id:
                 raise MemoryServiceError(
-                    "Nothing saved. Retry once and omit space to use the topic the user named without opening it."
+                    "Nothing saved. Retry once with space=\"current\" to use the topic the user named without opening it."
                 )
             return self.service.ensure_personal_space(request.name).id
         target = self.service.space_target(value, current=current, repo=self.repo_space_id)
@@ -253,6 +253,11 @@ class MemoryManager:
             raise self._unavailable()
         self.require_space_access(item.space_id, write=write)
         return item
+
+    @property
+    def current_turn(self) -> str | int | None:
+        """What tells the turn of the user that is being answered from the others."""
+        return self._observed_turn
 
     def turn_sources(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """(user texts, tool output texts) of the current turn, for origin checks."""
