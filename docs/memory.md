@@ -24,9 +24,10 @@ Reminders are [schedules](schedules.md#reminders), not memories. Say *“Remind 
 
 ## Types and scope
 
-Facts record lasting information. A fact can apply globally, to one project or to a personal topic you open. Episodes belong to the project where the work happened.
+Facts record lasting information. A fact can apply globally, to one project or to a personal topic you open. What is under way is something you have not finished; it is noted and closed by itself, and you can edit or close it under **Memory → Under way**. Episodes belong to the project or topic where the work happened.
 
 | | Global | Project | Personal topic |
 |---|:---:|:---:|:---:|
 | Fact | ✓ | ✓ | ✓ |
-| Episode | | ✓ | |
+| Under way | ✓ | ✓ | ✓ |
+| Episode | | ✓ | ✓ |
