@@ -735,6 +735,13 @@ class Session:
         message = next((item.message for item in self.message_records if item.id == message_id), {})
         return message if message.get("role") == "tool" and isinstance(message.get("content"), str) else None
 
+    def recorded_call(self, call_id: str) -> dict[str, Any] | None:
+        """The name and arguments the model called a tool with."""
+        return next((
+            call.get("function") for item in reversed(self.message_records)
+            for call in item.message.get("tool_calls") or () if call.get("id") == call_id
+        ), None)
+
     def truncate_history(self, end: int) -> None:
         """Forget every turn that starts at or after message ``end``.
 

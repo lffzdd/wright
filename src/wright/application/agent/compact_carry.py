@@ -1,8 +1,8 @@
 """What goes into the next requests ahead of a summary, word for word.
 
 A summary retells. What must not be retold is copied by Wright: the user's own
-messages and answers, the skills being followed, and pointers to files and work that exist
-outside the conversation. Project instructions, the plan and the tools need
+messages and answers, the skills being followed, and pointers to files, results and work
+that exist outside the request. Project instructions, the plan and the tools need
 nothing here; every request states them anew.
 
 It is all fixed when the summary is written, so later requests share a prefix.
@@ -15,11 +15,24 @@ from collections.abc import Iterable
 from typing import Any
 
 from ...common.constants import BYTES_PER_TOKEN, DEFAULT_CONTEXT_LIMIT
-from ...domain.model.session import USER_AUTHORED_SOURCES, Session
+from ...domain.model.mcp import mcp_server_of
+from ...domain.model.recorded_call import call_line
+from ...domain.model.session import (
+    COMPACT_SUMMARY_SOURCE,
+    USER_AUTHORED_SOURCES,
+    Session,
+)
 from ...domain.model.session.quotes import with_quotes
 from ...domain.model.session.side import MAIN_CONVERSATION_SOURCE
 from ...domain.model.session.user_text import user_words
-from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
+from ...domain.model.tool_names import (
+    FILE_CHANGE_TOOLS,
+    READ_RESULT,
+    SHELL,
+    SPAWN_AGENT,
+    WEB_FETCH,
+    called_tool,
+)
 from ...utils.token_counter import estimate_tokens
 from .context import user_questions
 
@@ -30,15 +43,27 @@ _ALL_SKILLS_TOKENS = 25_000
 _FILES = 5
 _RUNNING = 10
 _SKILL_KEY = "skill:"
+_RESULTS = 40
+_RESULT_TOKENS = 2_000
+# A shorter one is as good as told.
+_LEAST_RESULT_TOKENS = 60
+# A file can be read again. These may say something else by now, take minutes or change something.
+_ONCE = frozenset({SHELL, "shell_output", WEB_FETCH, SPAWN_AGENT, "wait_agent"})
+_EARLIER_RESULTS = "<earlier-results>\nResults from before, oldest first"
+_EARLIER_RESULTS_END = "\n</earlier-results>\n\n"
 
 
-def carried_over(session: Session, context_limit: int | None) -> str:
-    """The text that comes before the summary; empty when there is nothing to carry."""
+def carried_over(session: Session, context_limit: int | None, *, reads_results: bool = False) -> str:
+    """The text that comes before the summary; empty when there is nothing to carry.
+
+    ``reads_results``: the agent has the tool that reads earlier results.
+    """
     share = (context_limit or DEFAULT_CONTEXT_LIMIT) // 10
     parts = [
         _skills(session, min(_ALL_SKILLS_TOKENS, share)),
         _user_messages(session, min(_USER_TOKENS, share)),
         _changed_files(session),
+        _earlier_results(session, min(_RESULT_TOKENS, share // 2)) if reads_results else "",
         _running_work(session),
     ]
     return "\n\n".join(part for part in parts if part)
@@ -144,6 +169,47 @@ def _changed_files(session: Session) -> str:
     )
 
 
+def _earlier_results(session: Session, budget: int) -> str:
+    """The newest results that cannot be had again, by the id that ``read_result`` takes."""
+    calls = {
+        str(call.get("id") or ""): call_line(call.get("function") or {})
+        for record in session.message_records for call in record.message.get("tool_calls") or ()
+    }
+    lines: list[str] = []
+    for record in reversed(session.message_records):
+        content = record.message.get("content")
+        name, about = calls.get(str(record.message.get("tool_call_id") or ""), ("", ""))
+        if record.message.get("role") != "tool" or not isinstance(content, str) or not (name in _ONCE or mcp_server_of(name)):
+            continue
+        if estimate_tokens(content) < _LEAST_RESULT_TOKENS:
+            continue
+        line = f"{name}: {about} -> {record.id}"
+        budget -= estimate_tokens(line)
+        if budget < 0 or len(lines) == _RESULTS:
+            break
+        lines.append(line)
+    if not lines:
+        return ""
+    return (
+        f"{_EARLIER_RESULTS}, each with its id after it; they are no longer sent. {READ_RESULT} with the id gives one "
+        "as it was. Run something again only for how things are now.\n" + "\n".join(reversed(lines)) + _EARLIER_RESULTS_END.rstrip()
+    )
+
+
+def names_earlier_results(session: Session) -> bool:
+    """Whether the latest summary names results to read."""
+    latest = next((record for record in reversed(session.message_records) if record.source == COMPACT_SUMMARY_SOURCE), None)
+    return latest is not None and _EARLIER_RESULTS in str(latest.message.get("content"))
+
+
+def without_earlier_results(content: str) -> str:
+    """A summary for another session, where the ids of the results mean something else."""
+    # Wright's list comes after what the user wrote, and no line of it holds a line break.
+    start = content.rfind(_EARLIER_RESULTS)
+    end = content.find(_EARLIER_RESULTS_END, start)
+    return content if start < 0 or end < 0 else content[:start] + content[end + len(_EARLIER_RESULTS_END):]
+
+
 def _running_work(session: Session) -> str:
     lines = [
         f"command {record.command_id}: {_line(record.command)}"
@@ -197,4 +263,4 @@ def _shorten(text: str, tokens: int) -> str:
     return f"{data[:half].decode('utf-8', 'ignore')}\n[… cut …]\n{data[-half:].decode('utf-8', 'ignore')}"
 
 
-__all__ = ["carried_over"]
+__all__ = ["carried_over", "names_earlier_results", "without_earlier_results"]

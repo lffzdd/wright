@@ -137,6 +137,8 @@ class ToolCapabilities:
     artifacts: ArtifactOperations | None = None
     # A tool result of this conversation as the model got it, by message id.
     recorded_result: Callable[[str], dict[str, Any] | None] | None = None
+    # The call that a result answers.
+    recorded_call: Callable[[str], dict[str, Any] | None] | None = None
 
     def restricted(self, required: frozenset[str]) -> ToolCapabilities:
         """Return a call-local view containing only declared operations."""
@@ -150,6 +152,7 @@ class ToolCapabilities:
             delegation=self.delegation if "delegation" in required else None,
             artifacts=self.artifacts if "artifacts" in required else None,
             recorded_result=self.recorded_result if "recorded_result" in required else None,
+            recorded_call=self.recorded_call if "recorded_result" in required else None,
         )
 
 

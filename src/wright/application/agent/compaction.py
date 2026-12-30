@@ -211,9 +211,12 @@ def _ask_for_summary(
     return content.strip()
 
 
-def append_summary(session: Session, summary: str, context_limit: int | None = None) -> str:
+def append_summary(
+    session: Session, summary: str, context_limit: int | None = None, *, reads_results: bool = False,
+) -> str:
     """Store the summary as the point later requests start from; returns its record id."""
-    message = {"role": "user", "content": compact_summary_message(summary, carried_over(session, context_limit))}
+    before = carried_over(session, context_limit, reads_results=reads_results)
+    message = {"role": "user", "content": compact_summary_message(summary, before)}
     return session.append_message(message, source=COMPACT_SUMMARY_SOURCE)
 
 

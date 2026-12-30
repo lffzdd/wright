@@ -13,6 +13,11 @@ from wright.domain.model.tool import ToolCall, ToolResult
 from wright.domain.policy.memory.preferences import preference_evidence
 
 
+def _stated(fact) -> str:
+    """What was saved, without the ids: they are random and may hold any digits."""
+    return str({key: value for key, value in fact.to_dict().items() if key not in {"id", "space_id"}})
+
+
 @pytest.mark.parametrize("said,body", [
     ("部署端口用 18080。", "部署端口用 80。"),
     ("默认用日语回答。", "默认用英语回答。"),
@@ -40,7 +45,7 @@ def test_mixed_request_only_keeps_the_independent_statement(tmp_path):
     })
     assert result.ok
     saved, = manager.service.list_facts()
-    assert saved.origin == "user_stated" and "9090" not in str(saved.to_dict())
+    assert saved.origin == "user_stated" and "9090" not in _stated(saved)
 
 
 def test_temporary_prefix_does_not_hide_a_project_decision():
@@ -60,7 +65,7 @@ def test_extractor_cannot_cite_a_refused_clause_or_smuggle_it_in_metadata(tmp_pa
     finish(manager, session, 1, "这个仓库用 pnpm。调试端口是 9090，端口不要保存。")
     assert manager.flush_extraction(session) == 1
     saved, = manager.service.list_facts()
-    assert "pnpm" in saved.content and "9090" not in str(saved.to_dict())
+    assert "pnpm" in saved.content and "9090" not in _stated(saved)
 
 
 def test_exception_cannot_overwrite_a_default_even_if_quoted_exactly(tmp_path):

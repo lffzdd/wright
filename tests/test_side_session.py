@@ -12,6 +12,7 @@ from tests.responses import response
 from tests.shared_sessions.test_joined import until
 from tests.test_session_switching import directory as directory_fixture
 from tests.test_session_switching import model as model_fixture
+from wright.application.agent.compaction import append_summary
 from wright.application.session.directory import SessionDirectory, SessionDirectoryError
 from wright.application.workspace.journal import SessionChangeJournal
 from wright.domain.model.session.side import (
@@ -128,6 +129,22 @@ def test_it_sees_the_main_conversation_and_shows_only_its_own(directory, main, m
     assert list(of_side.messages[: len(shared)]) == shared
     assert of_side.tools == of_main.tools
     assert of_side.metadata["cache_key"] == of_main.metadata["cache_key"] == main.session_id
+
+
+def test_a_summary_comes_along_without_ids_of_the_main_session(directory, main, model):
+    session = main.runtime.session_state
+    session.append_message({"role": "assistant", "content": "", "tool_calls": [
+        {"id": "c", "type": "function", "function": {"name": "shell", "arguments": '{"command": "./bench.sh"}'}}]})
+    session.append_message({"role": "tool", "tool_call_id": "c", "content": "p95 272 ms\n" * 200})
+    append_summary(session, "CARTS-SUMMARY", 100_000, reads_results=True)
+    session.append_message({"role": "assistant", "content": "ok"})
+    main.service.persist()
+    assert "./bench.sh -> " in str(session.messages)
+
+    side = side_of(directory, main)
+    say(side, "why carts?")
+    assert "CARTS-SUMMARY" in sent(model) and "tell me about carts" in sent(model)
+    assert "earlier-results" not in sent(model) and "./bench.sh" not in sent(model)
 
 
 def test_it_answers_while_the_main_task_works(directory, main, model):

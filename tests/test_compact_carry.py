@@ -72,6 +72,45 @@ def test_what_the_user_answered_stays_word_for_word_too(session):
     assert "nobody answered" not in text and "not a word" not in text
 
 
+def test_results_that_cannot_be_had_again_are_named_for_an_agent_that_can_read_them(session):
+    def ran(call_id, name, arguments, data):
+        session.append_message({"role": "assistant", "content": "", "tool_calls": [
+            {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}]})
+        return session.append_message(
+            {"role": "tool", "tool_call_id": call_id, "content": json.dumps(ToolResult.success(data).to_dict())})
+
+    session.append_user_message("Measure it.")
+    first = ran("a", "shell", {"command": "./bench.sh\n--workers 7", "description": "Measure"}, "p95 272 ms\n" * 60)
+    server = ran("b", "call_tool", {"name": "mcp__db__query", "arguments": {"sql": "select 1"}}, "row\n" * 200)
+    short = ran("c", "shell", {"command": "mkdir out"}, "")
+    file = ran("d", "read", {"file": "a.py"}, "code\n" * 200)
+
+    text = carried_over(session, 100_000, reads_results=True)
+    assert f"shell: ./bench.sh --workers 7 -> {first}\nmcp__db__query: select 1 -> {server}\n" in text
+    assert f"{short}\n" not in text and f"{file}\n" not in text
+    assert "earlier-results" not in carried_over(session, 100_000)
+    for number in range(100):
+        ran(f"n{number}", "shell", {"command": f"./step.sh {number}"}, "out\n" * 200)
+    text = carried_over(session, 100_000, reads_results=True)
+    assert "./step.sh 99" in text and "./step.sh 1 " not in text
+
+
+def test_the_list_of_results_knows_old_names_and_keeps_no_credentials(session):
+    secret = "sk-" + "a1B2" * 8
+
+    def ran(call_id, name, arguments):
+        session.append_message({"role": "assistant", "content": "", "tool_calls": [
+            {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}]})
+        session.append_message(
+            {"role": "tool", "tool_call_id": call_id, "content": json.dumps(ToolResult.success("out\n" * 200).to_dict())})
+
+    ran("a", "execute_command", {"command": f"curl -H 'X: {secret}' example.test"})
+    ran("b", "mcp__db__query", {"password": "hunter-two", "sql": "select 1"})
+    text = carried_over(session, 100_000, reads_results=True)
+    assert "shell: curl -H 'X: [redacted]' example.test -> " in text and "mcp__db__query: select 1 -> " in text
+    assert secret not in text and "hunter-two" not in text
+
+
 def test_an_answer_keeps_to_its_room_and_to_its_own_conversation(session):
     def ask(call_id, question, answer, **source):
         session.append_message({"role": "assistant", "content": "", "tool_calls": [

@@ -14,13 +14,14 @@ from collections.abc import Callable
 from typing import Any
 
 from ...domain.model.llm.model_adapters import has_responses_state
-from ...domain.model.session import MessageRecord, Session
+from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord, Session
 from ...domain.model.session.conversation import USER_AUTHORED_SOURCES
 from ...domain.model.session.quotes import for_model
 from ...domain.model.session.session import CUT_OFF_REPLY, INTERACTIVE_SESSION_LABEL
 from ...domain.model.session.side import (
     MAIN_CONVERSATION_SOURCE,
 )
+from ..agent.compact_carry import without_earlier_results
 from ..agent.context import since_last_summary
 
 CopyFiles = Callable[[Session, Session], None]
@@ -98,8 +99,12 @@ def _tell(side: Session, text: str) -> None:
 
 def _copy_messages(main: Session, side: Session) -> None:
     for record in since_last_summary(main.message_records):
-        if record.message.get("role") != "system":
-            side.append_message(record.message, source=MAIN_CONVERSATION_SOURCE)
+        if record.message.get("role") == "system":
+            continue
+        message = record.message
+        if record.source == COMPACT_SUMMARY_SOURCE:
+            message = {**message, "content": without_earlier_results(message["content"])}
+        side.append_message(message, source=MAIN_CONVERSATION_SOURCE)
     if side.llm_transport != "responses":
         drop_responses_state(side)
 
