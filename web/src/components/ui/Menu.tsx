@@ -8,7 +8,8 @@ import { placeMenu, type MenuPlacement } from "./menuPosition";
 
 export type MenuAction = {
   label: string;
-  onSelect: () => void;
+  /** Missing for a line that only tells something. */
+  onSelect?: () => void;
   icon?: ReactNode;
   hint?: string;
   danger?: boolean;
@@ -134,8 +135,9 @@ export function MenuPopover({
       return <div className="menu-separator menu-sep" role="separator" key={`separator-${index}`} />;
     }
     if ("section" in item) return <div className="menu-h" key={`section-${index}-${item.section}`}>{item.section}</div>;
+    const { onSelect } = item;
     return <MenuItem key={`${index}-${item.label}`} item={item} end={item.end} role={roleOf(item)}
-      onClick={() => { if (item.on === undefined) onClose(true); item.onSelect(); }} />;
+      onClick={onSelect && (() => { if (item.on === undefined) onClose(true); onSelect(); })} />;
   };
   const rows = [...found, ...whenNew && isNew ? [whenNew(typed)] : []].map(row);
   const scrolls = Boolean(footer || search || pinned);
@@ -201,9 +203,10 @@ export function rectOf(element: Element): Anchor {
 /** A trigger button that opens a {@link MenuPopover}. */
 export function MenuButton({
   label, items, children, className = "icon-button", align = "end", wide = false, matchWidth = false, title, tip,
-  tipPos, header, disabled, search, whenNew, pinned, onOpen,
+  tipPos, header, disabled, search, whenNew, pinned, onOpen, menuClass,
 }: {
   label: string;
+  menuClass?: string;
   items: MenuEntry[] | (() => MenuEntry[]);
   children: ReactNode;
   className?: string;
@@ -247,7 +250,7 @@ export function MenuButton({
     >{children}</button>
     {anchor && <MenuPopover anchor={anchor} anchorRef={trigger} items={typeof items === "function" ? items() : items}
       onClose={close} label={label} align={align} wide={wide} matchWidth={matchWidth}
-      header={header} search={search} whenNew={whenNew} pinned={pinned} />}
+      header={header} search={search} whenNew={whenNew} pinned={pinned} className={menuClass} />}
   </>;
 }
 

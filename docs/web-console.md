@@ -8,6 +8,10 @@ Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free
 
 Type into the box in the middle of the page. The folder it works in is right below; it starts with the one you used last, and what you typed stays when you change it. Choose **No folder** for questions and anything that needs none of your files.
 
+## See what it took along
+
+Click the ring beside the send button. It lists what the last request carried, why each part is there and how much it takes, and names the memories Wright brought in by itself. The last line shows everything word for word.
+
 ## Follow a task
 
 1. Choose **New session**, confirm the project and [working directory](worktrees.md), then send a request.

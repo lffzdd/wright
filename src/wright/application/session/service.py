@@ -50,7 +50,12 @@ from ..execution.directory import wait_fields
 from ..session_runtime.errors import SessionClosedError, SessionServiceError
 from ..session_runtime.events import session_status
 from ..workspace.change_lock import ChangeBusyError, change_operation
-from ..workspace.context_usage import calibrate, context_used, empty_context
+from ..workspace.context_usage import (
+    calibrate,
+    context_used,
+    empty_context,
+    last_recalled,
+)
 from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
 from ..workspace.modes import ceiling_for
@@ -1199,9 +1204,11 @@ class SessionService:
         breakdown = getattr(state, "request_context_breakdown", None)
         idle = getattr(self.runtime, "agent_idle", None)
         if not isinstance(breakdown, dict) or not breakdown or (idle is not None and idle.is_set()):
-            breakdown = self._preview_context() or breakdown or empty_context(
+            last, breakdown = breakdown, self._preview_context() or breakdown or empty_context(
                 getattr(self.runtime.llm, "context_limit", None)
             )
+            # Nothing is recalled before there is a message, so say what came along with the last one.
+            breakdown = {**breakdown, "recalled": last_recalled(last)}
         return calibrate(breakdown, getattr(state, "context_history", ()))
 
     def _preview_context(self) -> dict[str, Any] | None:

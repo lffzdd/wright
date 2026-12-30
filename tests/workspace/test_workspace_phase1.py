@@ -26,6 +26,14 @@ from wright.application.composition.agent_factory import create_agent
 from wright.application.composition.settings import skill_switches
 from wright.application.composition.stores import open_autonomy_store, skill_store
 from wright.application.lifecycle import LifecycleManager
+from wright.application.memory.projection import (
+    EPISODE_RECALL_PREFIX,
+    EPISODE_RECALL_SUFFIX,
+    FACT_RECALL_PREFIX,
+    MATTER_RECALL_PREFIX,
+    matter_line,
+)
+from wright.application.memory.recall import INSTRUCTIONS_PREFIX, _fact_line
 from wright.application.memory.service import MemoryService
 from wright.application.permission.resources import resource_change
 from wright.application.permission.service import PermissionService
@@ -36,6 +44,7 @@ from wright.application.workspace.context_usage import (
     classify_context,
     context_detail,
     history_entry,
+    last_recalled,
 )
 from wright.application.workspace.files import (
     PathRejected,
@@ -79,6 +88,7 @@ from wright.application.workspace.timeline import (
 )
 from wright.core.paths import project_id, task_db_path
 from wright.domain.model.agent.control import RESULT_PREVIEW_CHARS
+from wright.domain.model.memory import Fact, Matter
 from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.model.session import Session, SessionAuthorization
 from wright.domain.model.session.conversation import MessageRecord
@@ -143,6 +153,35 @@ def test_context_categories_are_exclusive_estimates():
     assert by_id["system_prompt"]["tokens"] > 0
     assert by_id["system_prompt"]["group"] == "fixed"
     assert by_id["system_prompt"]["items"][0]["label"] == "You are helpful."
+
+
+def test_memories_in_a_request_are_named_one_by_one():
+    now = "2026-12-30T10:00:00+00:00"
+    fact = Fact(
+        id="f1", space_id="repo:shop", kind="reference", subject="project", content="Deploys go out\non Friday",
+        origin="user_stated", sensitivity="P0", tier="active", status="active", created_at=now, updated_at=now,
+        why="the team decided",
+    )
+    matter = Matter(id="m1", space_id="repo:shop", title="Move to Postgres", progress="schema done", updated_at=now)
+    line, _ = _fact_line(fact, "this project", include_why=True)
+    view = SimpleNamespace(entries=(
+        _Message("system", "You are helpful.\n\n<MEMORY_CONTEXT>\n- [f2] (global, rule) [user default] Reply briefly\n</MEMORY_CONTEXT>"),
+        _Message("user", FACT_RECALL_PREFIX + line + EPISODE_RECALL_SUFFIX, "transient"),
+        _Message("user", MATTER_RECALL_PREFIX + matter_line(matter) + EPISODE_RECALL_SUFFIX, "transient"),
+        _Message("user", INSTRUCTIONS_PREFIX + "Active scope: this project.\n- (global) [f3] Answer in Chinese", "transient"),
+        _Message("user", EPISODE_RECALL_PREFIX + "### e1\nstatus: completed\ngoal: Fix the login" + EPISODE_RECALL_SUFFIX, "transient"),
+    ))
+    by_id = {item["id"]: item for item in classify_context(view)["categories"]}
+    assert last_recalled({"categories": list(by_id.values())}) is by_id["recalled_memory"]
+    named = {item["key"]: item.get("names") for name in ("memory", "recalled_memory") for item in by_id[name]["items"]}
+    assert named == {
+        "resident_memory": ["Reply briefly"],
+        "recalled_facts": ["Deploys go out on Friday"],
+        "recalled_matters": ["Move to Postgres"],
+        "recalled_episodes": ["Fix the login"],
+        "reply_defaults": ["Answer in Chinese"],
+    }
+    assert by_id["reminders"]["tokens"] == 0
 
 
 @pytest.mark.parametrize("source", ["user_input", "compact_summary"])

@@ -418,6 +418,8 @@ export type ContextItem = {
   key?: string;
   detail?: string;
   count?: number;
+  /** The memories in it, the first few. */
+  names?: string[];
   folded?: boolean;
   loaded?: boolean;
   call_id?: string;
@@ -516,6 +518,8 @@ export type ContextBreakdown = {
   system_prompt_contains_memory?: boolean;
   categories?: ContextCategory[];
   note?: string;
+  /** While idle: what the last request remembered, which the estimate of the next one cannot know. */
+  recalled?: ContextCategory | null;
   /** Estimated before any request was assembled. */
   preview?: boolean;
   /** Request size (same scale as `used`) past which older tool results fold. */

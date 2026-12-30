@@ -46,8 +46,7 @@ function SideComposer({ chat, state, settings, placeholder }: {
       onManageModels={settings.onManageModels} onModel={chat.changeModel}
       effort={effortOf(session)} onEffort={chat.changeEffort}
       placeholder={placeholder}
-      context={typeof breakdown?.total === "number" && <ContextRing
-        total={breakdown.calibrated_used ?? breakdown.used ?? breakdown.total} limit={breakdown.limit} />} />
+      context={typeof breakdown?.total === "number" && <ContextRing breakdown={breakdown} />} />
   </div></div>;
 }
 

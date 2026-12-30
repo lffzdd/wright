@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -93,6 +94,22 @@ _SYSTEM_HEADINGS = {
 }
 _LABEL_CHARS = 80
 _ARG_KEYS = ("path", "file_path", "command", "cmd", "query", "pattern", "url", "name", "skill", "task")
+# What arrives by itself with a message: its mark, its fixed label and that label in English.
+_RECALLED = (
+    ("wright-fact-recall", "recalled_facts", "Recalled facts"),
+    ("wright-matter-recall", "recalled_matters", "Matters under way"),
+    ("wright-episode-recall", "recalled_episodes", "Recalled episodes"),
+    ("wright-user-instructions", "reply_defaults", "Reply defaults"),
+)
+# How a fact, a matter and an episode are written into a request (``memory/recall.py`` and ``projection.py``).
+_MEMORY_NAME = re.compile(
+    r"^- (?:\[[^\]]+\] \([^)]*\)|\([^)]*\) \[[^\]]+\]) (?:\[user default\] )?(?P<fact>.+?)(?: \(why: .*\))?$"
+    r"|^- \[[^\]]+\] \d{4}-\d\d-\d\d: (?P<matter>.+?)(?: \| .*)?$"
+    r"|^goal: (?P<episode>.+)$",
+    re.MULTILINE,
+)
+# Memories named per block; the rest are only counted.
+_MAX_NAMES = 6
 _MEMORY_OPEN = "<MEMORY_CONTEXT>"
 _MEMORY_CLOSE = "</MEMORY_CONTEXT>"
 
@@ -386,7 +403,7 @@ def _classify(message: dict[str, Any], source: str, walk: _Pass) -> None:
         if memory_tokens:
             walk.base = "memory"
             walk.add("memory", memory_tokens, "Resident memory", ":resident", key="resident_memory",
-                     content=lambda: memory)
+                     content=lambda: memory, **_memory_names(memory))
         return
     if role == "tool":
         _tool_result(message, tokens, walk)
@@ -398,12 +415,9 @@ def _classify(message: dict[str, Any], source: str, walk: _Pass) -> None:
     shown = {"content": lambda: walk.sent.text(message), "frame": walk.sent.frame(message)}
     # People and summaries write about these marks too.
     marks = "" if source in _THEIR_WORDS else content
-    if "wright-fact-recall" in marks:
-        walk.add("recalled_memory", tokens, "Recalled facts", key="recalled_facts", **shown)
-    elif "wright-episode-recall" in marks:
-        walk.add("recalled_memory", tokens, "Recalled episodes", key="recalled_episodes", **shown)
-    elif "wright-user-instructions" in marks:
-        walk.add("recalled_memory", tokens, "Reply defaults", key="reply_defaults", **shown)
+    recalled = next(((key, label) for mark, key, label in _RECALLED if mark in marks), None)
+    if recalled:
+        walk.add("recalled_memory", tokens, recalled[1], key=recalled[0], **_memory_names(content), **shown)
     elif "<skill-catalog>" in marks:
         walk.add("skills", tokens, "Skill catalog", key="skill_catalog", count=content.count("\n- "), **shown)
     elif "<plan-state>" in marks:
@@ -672,6 +686,18 @@ def _first_line(text: str) -> str:
     return ""
 
 
+def last_recalled(breakdown: Any) -> dict[str, Any] | None:
+    """The memories a request brought along by itself, if any."""
+    categories = breakdown.get("categories", ()) if isinstance(breakdown, Mapping) else ()
+    return next((item for item in categories if item.get("id") == "recalled_memory" and item.get("tokens")), None)
+
+
+def _memory_names(block: str) -> dict[str, Any]:
+    """What each memory in a block says, for a reader who wants to know which ones came along."""
+    names = [found["fact"] or found["matter"] or found["episode"] for found in _MEMORY_NAME.finditer(block)]
+    return {"count": len(names), "names": [_clip(name) for name in names[:_MAX_NAMES]]} if names else {}
+
+
 def _clip(text: str) -> str:
     return text if len(text) <= _LABEL_CHARS else text[: _LABEL_CHARS - 1] + "…"
 
@@ -686,4 +712,5 @@ __all__ = [
     "context_used",
     "empty_context",
     "history_entry",
+    "last_recalled",
 ]
