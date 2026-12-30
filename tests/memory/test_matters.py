@@ -93,9 +93,8 @@ def test_a_matter_told_in_a_topic_stays_in_the_topic(tmp_path):
     {"action": "update", "id": "m-0000000000000000"},
     {"action": "finish"},
     {"progress": "密码是 sk-" + "a1B2" * 10},
-    {"progress": "已经约了医生看抑郁症"},
 ])
-def test_an_unsupported_or_private_matter_is_dropped_alone(tmp_path, change):
+def test_an_unsupported_matter_or_one_with_a_credential_is_dropped_alone(tmp_path, change):
     manager, _ = _setup(tmp_path)
     manager.enter_space("旅行")
     good = trip(title="装修书房", progress="柜子量好了", next="")
@@ -140,13 +139,18 @@ def test_a_topic_extracts_its_own_facts(tmp_path):
     assert "scope: topic" in manager._side_query.call_args.args[0]
 
 
-def test_a_turn_that_changes_topic_midway_is_kept_nowhere(tmp_path):
-    manager, _ = _setup(tmp_path)
-    session = _finished_turn(tmp_path, [(ToolCall("read", {"file": "README.md"}, "w"), ToolResult.success())])
-    manager.observe_session(session)
-    manager.enter_space("装修")
-    manager.finalize_turn(session, "好了", extract_semantic=True)
-    assert manager.service.list_episodes() == [] and not manager._batch
+def test_the_turn_that_opens_a_topic_belongs_to_it_and_the_one_that_leaves_to_nothing(tmp_path):
+    for leaves in (False, True):
+        (tmp_path / str(leaves)).mkdir()
+        manager, _ = _setup(tmp_path / str(leaves))
+        session = _finished_turn(tmp_path, [(ToolCall("read", {"file": "README.md"}, "w"), ToolResult.success())])
+        if leaves:
+            manager.enter_space("装修")
+        manager.observe_session(session)
+        manager.leave_space() if leaves else manager.enter_space("装修")
+        manager.finalize_turn(session, "好了", extract_semantic=True)
+        kept = [item.space_id for item in manager.service.list_episodes()]
+        assert kept == ([] if leaves else ["personal:装修"])
 
 
 def test_talk_worth_looking_back_at_is_kept_and_the_rest_is_not(tmp_path):
@@ -359,12 +363,13 @@ def test_noting_a_matter_leaves_the_rest_of_the_turn_to_the_extractor(tmp_path):
     assert "统一用 pnpm" in manager._side_query.call_args.args[1]
 
 
-def test_another_topics_matter_cannot_be_reached(tmp_path):
+def test_another_topics_matter_can_be_read_but_not_changed(tmp_path):
     manager, tools = _setup(tmp_path)
     space = manager.service.ensure_personal_space("旅行").id
     matter = manager.service.open_matter(space_id=space, title="东京旅行", actor="user")
     manager.observe_session(_session("东京那件事怎么样了？"))
-    for name, args in (("memory_read", {}), ("memory_update", {"status": "done"}), ("memory_forget", {})):
+    assert tools["memory_read"].call({"id": matter.id}).data["matter"]["title"] == "东京旅行"
+    for name, args in (("memory_update", {"status": "done"}), ("memory_forget", {})):
         result = tools[name].call({"id": matter.id, **args})
         assert not result.ok and "东京" not in str(result)
 

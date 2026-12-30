@@ -91,28 +91,45 @@ def _snapshot(service):
 
 
 @pytest.mark.parametrize("target", ["other_repo", "closed_topic"])
-@pytest.mark.parametrize("operation", ["read", "update", "forget", "supersede", "search", "search_all"])
-def test_model_tools_cannot_reach_memory_outside_the_session(foreign, target, operation):
+@pytest.mark.parametrize("operation", ["update", "forget", "supersede"])
+def test_model_tools_cannot_change_memory_outside_the_session(foreign, target, operation):
     manager, tools, targets = foreign
     fact = targets[target]
     before, changes = _snapshot(manager.service), len(manager.service.changes(limit=1000))
     calls = {
-        "read": ("memory_read", {"id": fact.id, "include_changes": True}),
         "update": ("memory_update", {"id": fact.id, "pin": True}),
         "forget": ("memory_forget", {"id": fact.id}),
         "supersede": ("memory_write", {"content": "新的说法", "kind": "fact", "subject": "project",
                                        "supersedes": fact.id}),
-        "search": ("memory_search", {"query": fact.content, "spaces": [fact.space_id]}),
-        "search_all": ("memory_search", {"query": fact.content, "spaces": "all", "include_inactive": True}),
     }
     name, arguments = calls[operation]
     result = tools[name].call(arguments)
     assert fact.content not in str(result.data) and fact.id not in str(result.data)
-    if operation != "search_all":  # widening is refused by returning only readable spaces
-        assert not result.ok
+    assert not result.ok
     assert _snapshot(manager.service) == before
     assert len(manager.service.changes(limit=1000)) == changes
     assert fact.content not in manager.resident_block()
+
+
+@pytest.mark.parametrize("target", ["other_repo", "closed_topic"])
+def test_memory_outside_the_session_is_only_looked_into_for_the_user(foreign, target):
+    manager, tools, targets = foreign
+    fact = targets[target]
+
+    def found(spaces):
+        return fact.content in str(tools["memory_search"].call({"query": fact.content, "spaces": spaces}).data)
+
+    # The user is there: another space is found by its name. A topic is private, so "all" leaves it out.
+    assert found([fact.space_id]) and tools["memory_read"].call({"id": fact.id}).ok
+    assert found("all") == (target == "other_repo")
+    assert not found("current") and fact.content not in manager.resident_block()
+
+    # A schedule or a tool result is no user.
+    session = _session("继续")
+    session.message_records[0].source = "schedule"
+    manager.observe_session(session)
+    assert not found([fact.space_id]) and not found("all")
+    assert not tools["memory_read"].call({"id": fact.id}).ok
 
 
 def test_cleanup_never_merges_or_moves_across_spaces(tmp_path):

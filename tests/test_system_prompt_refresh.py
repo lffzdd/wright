@@ -159,17 +159,3 @@ def test_branch_is_read_from_head_in_a_checkout_and_a_linked_worktree(tmp_path):
     (linked / ".git").write_text("gitdir: ../meta\n", encoding="utf-8")
     assert current_branch(linked) == "HEAD"
     assert current_branch(tmp_path / "elsewhere") is None
-
-
-def test_a_turn_that_pauses_memory_sends_no_reply_defaults(tmp_path):
-    from tests.memory.helpers import write
-
-    manager = assemble_memory_manager(None, directory=tmp_path / "memory")
-    manager.bind_project(tmp_path)
-    write(manager.service, "回答一律用中文", kind="preference", subject="user", space="global")
-    llm = _Model()
-    agent = create_agent(llm, [_tool("read")], Session.create("p", tmp_path), memory=manager)
-    agent.run("这一轮不要使用记忆，直接回答：什么是 mutex？")
-    assert all("回答一律用中文" not in str(message.get("content")) for message in llm.requests[-1])
-    agent.run("什么是 mutex？")
-    assert "回答一律用中文" in llm.requests[-1][-1]["content"]

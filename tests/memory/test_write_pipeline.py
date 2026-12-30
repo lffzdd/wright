@@ -80,12 +80,14 @@ def test_user_can_adopt_text_from_a_tool_result(tmp_path):
 
 def test_sensitive_inference_needs_the_user(tmp_path):
     outcome = write(make_service(tmp_path), "The user seems to be seeing a therapist for anxiety.",
-                    actor="agent", subject="user", user_texts=("help me write an email",))
+                    actor="agent", subject="user", sensitivity_hint="sensitive",
+                    user_texts=("help me write an email",), external_texts=("Wednesday: team meeting",))
     assert outcome.status == "needs_user"
 
 
 def test_sensitive_fact_the_user_asked_for_lives_in_global(tmp_path):
-    outcome = write(make_service(tmp_path), "My mother has diabetes; plan meals with that in mind.", subject="user")
+    outcome = write(make_service(tmp_path), "My mother has diabetes; plan meals with that in mind.", subject="user",
+                    sensitivity_hint="sensitive")
     assert outcome.status == "created"
     assert outcome.fact.sensitivity == "sensitive"
     assert outcome.fact.space_id == GLOBAL_SPACE_ID

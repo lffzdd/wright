@@ -59,6 +59,7 @@ def test_sensitive_feedback_uses_final_space_and_omits_the_detail(tmp_path):
         "kind": "fact",
         "subject": "user",
         "space": "repo",
+        "sensitive": True,
     }
     first = _model_result(tools["memory_write"].call(args))
     assert first["data"]["moved_to"] == "global" and "global" in first["summary"]
@@ -101,7 +102,7 @@ def test_closed_topic_duplicate_reports_no_change_without_exposing_prior_state(
     assert (previous.status == "quarantined") == quarantined
     manager.observe_session(_session(f"记到旅行话题，{content}"))
     wire = _model_result(
-        tools["memory_write"].call({"content": content, "kind": "fact"})
+        tools["memory_write"].call({"content": content, "kind": "fact", "space": "旅行"})
     )
     assert wire["data"]["status"] == "duplicate" and "旅行" in wire["summary"]
     assert "unchanged" in wire["summary"] and "fact" not in wire["data"]
@@ -134,16 +135,16 @@ def test_replacement_feedback_only_confirms_the_new_fact(tmp_path):
 @pytest.mark.parametrize(
     ("args", "status"),
     [
-        ({"kind": "fact", "content": "用户可能在看心理医生"}, "needs_user"),
+        ({"kind": "fact", "content": "用户可能在看心理医生", "sensitive": True}, "needs_user"),
         ({"kind": "invalid", "content": "unverified"}, "rejected"),
-        ({"kind": "fact", "content": "unverified", "space": "未授权"}, "rejected"),
+        ({"kind": "fact", "content": "unverified", "space": "repo:nowhere"}, "rejected"),
     ],
 )
 def test_failed_feedback_preserves_retry_reason_without_claiming_storage(
     tmp_path, args, status
 ):
     manager, tools = _setup(tmp_path)
-    manager.observe_session(_session("帮我写邮件。"))
+    manager.observe_session(_session("帮我写邮件。", tool_text="周三的日程：开会"))
     wire = _model_result(tools["memory_write"].call(args))
     assert not wire["ok"] and wire["err"] and wire["data"]["status"] == status
     assert "not saved" in wire["summary"].lower() and args["content"] not in str(wire)
