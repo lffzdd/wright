@@ -66,6 +66,7 @@ export function SessionGroup({ group, sessions, selected, open, onToggle, row }:
   const listed = long && !all ? FIRST : sessions.length;
   const shown = sessions.filter((one, index) => (
     (open && index < listed) || one.session_id === selected || isWorking(one)));
+  const next = open && long && !all ? sessions.find((one) => !shown.includes(one)) : undefined;
   const section = useRef<HTMLElement>(null);
   /** Before the group gets shorter: back to its start when that has scrolled away, or the list would jump. */
   const toStart = () => {
@@ -82,5 +83,10 @@ export function SessionGroup({ group, sessions, selected, open, onToggle, row }:
       </button>}
     </div>
     {shown.map(row)}
+    {/* A glimpse of the next one says that there are more. The heading's button does the same for the keyboard. */}
+    {next && <div className="sb-peek" aria-hidden="true">
+      <div inert>{row(next)}</div>
+      <button type="button" tabIndex={-1} title={tr("web.group.all", { count: sessions.length })} onClick={() => setAll(true)} />
+    </div>}
   </section>;
 }

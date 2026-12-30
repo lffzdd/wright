@@ -482,13 +482,18 @@ describe("SessionRail", () => {
   it("lists the newest six of a long group, the open one, and the rest on request", () => {
     const sessions = Array.from({ length: 12 }, (_, index) => (
       { session_id: `s${index}`, user_goal: `Task ${index}.`, status: "closed", active: false, talked_at: ago(index + 1) }));
-    render(<SessionRail sessions={sessions} selected="s11" onSelect={vi.fn()} onCreate={vi.fn()} open />);
-    const rows = () => screen.getAllByText(/^Task \d+\.$/).map((node) => node.textContent);
-    expect(rows()).toEqual([0, 1, 2, 3, 4, 5, 11].map((index) => `Task ${index}.`));
+    const { container } = render(<SessionRail sessions={sessions} selected="s11" onSelect={vi.fn()} onCreate={vi.fn()} open />);
+    const rows = () => screen.getAllByRole("button", { name: /^Task \d+\./ }).map((node) => /\d+/.exec(node.textContent ?? "")?.[0]);
+    const peek = () => container.querySelector(".sb-peek");
+    expect(rows()).toEqual(["0", "1", "2", "3", "4", "5", "11"]);
+    expect(peek()?.textContent).toContain("Task 6.");
     fireEvent.click(screen.getByRole("button", { name: "All 12" }));
     expect(rows()).toHaveLength(12);
     fireEvent.click(screen.getByRole("button", { name: "Latest 6" }));
     expect(rows()).toHaveLength(7);
+    fireEvent.click(peek()!.querySelector(":scope > button")!);
+    expect(rows()).toHaveLength(12);
+    expect(peek()).toBeNull();
   });
 
   it("folds a group and remembers it, but keeps the open session and the working ones in sight", () => {

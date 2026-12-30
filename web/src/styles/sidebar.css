@@ -261,6 +261,13 @@ body.sidebar-resizing * { cursor: col-resize; }
 .sidebar .sb-count { font-variant-numeric: tabular-nums; }
 /* The heading stays at the top while its group scrolls by. */
 .sidebar .sb-head { position: sticky; top: 0; z-index: 2; background: var(--bg-sidebar); }
+/* The upper part of the next row, fading out; a click anywhere on it lists them all. */
+.sidebar .sb-peek {
+  position: relative; height: 38px; overflow: hidden; opacity: .7; transition: opacity .12s;
+  mask-image: linear-gradient(#000 15%, transparent 95%);
+}
+.sidebar .sb-peek:hover { opacity: 1; }
+.sidebar .sb-peek > button { position: absolute; inset: 0; width: 100%; border: 0; background: transparent; cursor: pointer; }
 /* All of a long group, or its latest: over the heading, clear of the arrow at its end. */
 .sidebar .sb-more {
   position: absolute; right: 34px; top: 50%; transform: translateY(-50%); padding: 0 8px; border: 0; border-radius: 6px;
