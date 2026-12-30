@@ -127,12 +127,13 @@ def run_case(case: dict, model: str) -> dict:
         manager.flush_extraction(session)
         facts = [{**fact.to_dict(), "space": _label(manager, fact.space_id)}
                  for fact in manager.service.list_facts(statuses=None)]
+        matters = [item.to_dict() for item in manager.service.list_matters()]
         extraction = [item.to_dict() for item in manager.meter.extractions]
         survives = _survives(manager.directory, case.get("expect", {}).get("absent", []))
     finally:
         shutdown_runtime(runtime)
     return {"id": case["id"], "seeds": seeds, "turns": turns, "facts": facts, "usage": usage, "by_agent": by_agent,
-            "extraction": extraction, "survives": survives}
+            "matters": matters, "extraction": extraction, "survives": survives}
 
 
 def isolated(case: dict, model: str, key: str, sign_in: SignIn | None) -> dict:

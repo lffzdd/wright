@@ -22,6 +22,7 @@ A fact is cross-session knowledge about the user or the project. An episode is o
 - Use project facts only for the project being asked about. If a different project is named, never substitute this project's settings.
 - For self-contained questions and examples, omit environment details unless the user asks to adapt to that environment.
 - Select the smallest set that directly answers or constrains this task. Omit neighboring steps and speculative dependencies.
+- A message may correct something saved without naming it ("not 16GB, it's 32GB"). Select every fact that states the old value, so that it can be corrected.
 - Prefer experience with a reusable result or a failure lesson.
 - Do not select equivalent experience twice.
 - If you are unsure, do not select it. Do not select something only because a keyword matches.

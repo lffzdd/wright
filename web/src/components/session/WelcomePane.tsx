@@ -66,7 +66,7 @@ export function WelcomePane({
   const composerKey = useComposerKey(draftKey);
   const chosen = composer.currentModel;
   const lately = useWorkRecent(work, composer.projectId ?? null, recent);
-  const remembers = view?.settings.find((item) => item.key === "memory.enabled")?.value !== false;
+  const remembers = view?.settings?.find((item) => item.key === "memory.enabled")?.value !== false;
   const underWay = usePickUp(composer.projectId ?? null, Boolean(picker) || !remembers);
   const used = !picker && lately.rows.length > 0;
   const busy = used || underWay.matters.length > 0;
