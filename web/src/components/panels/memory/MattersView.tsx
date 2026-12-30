@@ -29,7 +29,9 @@ export function MattersView({ matters, query, ...shared }: Shared & { matters: M
   </div>;
 }
 
-function Folded({ title, matters, initiallyOpen, ...shared }: Shared & { title: string; matters: Matter[]; initiallyOpen: boolean }) {
+type FoldedProps = Shared & { title: string; matters: Matter[]; initiallyOpen: boolean };
+
+function Folded({ title, matters, initiallyOpen, ...shared }: FoldedProps) {
   const [open, setOpen] = useState(initiallyOpen);
   if (!matters.length) return null;
   return <section className="mem-history">
