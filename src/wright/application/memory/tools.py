@@ -307,8 +307,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "why": {"type": "string"},
                     "space": {
                         "type": "string",
-                        "description": '"current" (default: the entered personal topic, else this project), "global", "repo", '
-                        "or a personal topic named for this save.",
+                        "description": '"global": holds for the user everywhere, such as how to reply. "repo": this project. '
+                        'A personal topic: its name. "current": the entered personal topic, else this project.',
                     },
                     "markers": {
                         "type": "array", "items": {"type": "string"},
@@ -318,7 +318,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "supersedes": {
                         "type": "string",
                         "description": "Id of the fact this makes untrue, in the same space. For a changed value, the old "
-                        "sentence with only that value replaced. Not for an exception.",
+                        "sentence with only that value replaced. Not for an exception or a special case: the old one "
+                        "still holds elsewhere, so use separate.",
                     },
                     "overrides": {
                         "type": "string",
@@ -331,7 +332,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     },
                     "sensitive": {"type": "boolean"},
                 },
-                "required": ["content", "kind", "subject"],
+                # Left out, a preference for everywhere ended up in the project.
+                "required": ["content", "kind", "subject", "space"],
                 "additionalProperties": False,
             },
             call=write,
