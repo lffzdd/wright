@@ -92,6 +92,16 @@ def test_turn_context_injects_only_what_the_selector_picked(tmp_path):
     assert service.get_fact(chosen.id).use_count == 1
 
 
+def test_a_correction_that_names_only_the_values_brings_the_fact_along(tmp_path):
+    service = make_service(tmp_path, selector=ScriptedSelector())
+    memory = write(service, "The staging host has 16GB of memory.").fact
+    write(service, "The build host has 8GB of memory.")
+    context = prepare_turn_context(service, "不是 16GB，是 32GB。", space_ids=[REPO], project_id="proj-a")
+    assert context.selected_fact_ids == (memory.id,)
+    context = prepare_turn_context(service, "How much memory is 16GB in bytes?", space_ids=[REPO], project_id="proj-a")
+    assert context.selected_fact_ids == ()
+
+
 def test_selector_failure_injects_nothing(tmp_path):
     service = make_service(tmp_path, selector=ScriptedSelector(failed=True))
     write(service, "Orders API pagination uses cursors.")

@@ -36,6 +36,7 @@ from ...domain.policy.memory.user_text import (
     defers_details_until_asked,
     should_skip_turn_recall,
 )
+from ...domain.policy.memory.write import correction_values, states_value
 from ...utils.token_counter import estimate_tokens
 from .dto import MemoryContextDTO, ResidentView
 from .projection import (
@@ -447,6 +448,9 @@ def prepare_turn_context(
             space_ids=tuple(space_ids), project_id=project_id, generation=service.generation,
         )
     chosen_facts: list[Fact] = []
+    # "Not 16GB, it's 32GB" does not say of what: what states the old value has to be there to be corrected.
+    values = correction_values((task,))
+    corrected = [item for item in facts if values and states_value(item.content, values[:1])][:MAX_SELECTED_FACTS]
     chosen_episodes = {item.id: item for item in last_time}
     # Only the first pass may suggest terms. Validate ids against each pass
     # separately, always using the original task to judge the candidates.
@@ -467,6 +471,7 @@ def prepare_turn_context(
         service.refresh_forgets()
         if before_selection != service.resident_generation:
             chosen_facts.clear()
+            corrected = []
             chosen_episodes.clear()
             under_way = []
             break
@@ -493,7 +498,7 @@ def prepare_turn_context(
             break
 
     matter_text, shown_matters = render_matters(under_way)
-    chosen_facts = chosen_facts[:MAX_SELECTED_FACTS]
+    chosen_facts = [*corrected, *(item for item in chosen_facts if item not in corrected)][:MAX_SELECTED_FACTS]
     fact_text, fact_tokens, rendered_facts = render_facts(chosen_facts)
     if rendered_facts:
         service.touch([item.id for item in rendered_facts])

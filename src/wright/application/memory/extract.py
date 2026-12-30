@@ -66,7 +66,7 @@ One sentence can mix scopes, as in "I use Make elsewhere; this repo builds only 
 
 _EVERYWHERE = """Use user_global only for a rule about how the user wants things done wherever they work, such as how to reply. For one they stated as lasting, even in passing, copy their complete sentence exactly. A habit you only work out from what they did or repeatedly asked for needs at least two turns that show it. Where they are now, what they ask for this once, and their opinions are none."""
 
-_TOPIC_SCOPES = """This conversation belongs to a topic of the user's own, such as a trip, a renovation or a course. Label every fact with scope: topic (about this topic, including the user's own wishes, choices and circumstances in it), user_global (a habit or preference that holds everywhere), personal (their private life outside this topic) or other_party (about someone else and not needed here). Topic and user_global facts are kept. subject is user or other, never project."""
+_TOPIC_SCOPES = """This conversation belongs to a topic of the user's own, such as a trip, a renovation or a course. Label every fact with scope: topic (about this topic, including the user's own wishes, choices and circumstances in it, also those that always hold: how they like to travel belongs to a trip), user_global (a habit or preference that has nothing to do with the topic, such as how to reply), personal (their private life outside this topic) or other_party (about someone else and not needed here). Topic and user_global facts are kept. subject is user or other, never project."""
 
 
 def extract_system_prompt(own: str) -> str:
