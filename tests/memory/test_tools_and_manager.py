@@ -20,6 +20,7 @@ from wright.application.memory.prompt import (
 )
 from wright.domain.model.memory import GLOBAL_SPACE_ID, EvidenceRef
 from wright.domain.model.session import USER_AUTHORED_SOURCES
+from wright.domain.policy.permission.resolver import PermissionPolicy
 
 USER_SOURCE = min(USER_AUTHORED_SOURCES)
 
@@ -197,3 +198,13 @@ def test_the_manual_for_saving_comes_with_the_first_save_that_fails_in_a_turn(tm
     assert not first.ok and first.err and first.data["manual"] == WRITE_MANUAL
     assert "manual" not in save("用 pnpm", "t1", **wrong).data
     assert save("用 pnpm", "t2", **wrong).data["manual"] == WRITE_MANUAL
+
+
+@pytest.mark.parametrize(("tool", "mode", "expected"), [
+    ("memory_write", "default", "ask"), ("memory_write", "acceptEdits", "allow"), ("memory_write", "auto", "allow"),
+    ("memory_update", "acceptEdits", "allow"), ("memory_forget", "acceptEdits", "ask"),
+])
+def test_saving_a_memory_needs_no_question_and_removing_one_does(tmp_path, tool, mode, expected):
+    access = _setup(tmp_path)[-1][tool].access_descriptor({"id": "f-1", "content": "Reply briefly"})
+    ask = PermissionPolicy().evaluate(access, tool_name=tool, subject="", in_scope=True, permission_mode=mode)
+    assert ask[0] == expected

@@ -19,7 +19,7 @@ from ...domain.model.memory import (
     Fact,
     Matter,
 )
-from ...domain.model.tool import ToolAccess, ToolResult
+from ...domain.model.tool import SAVES_MEMORY, ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
 from .dto import WriteOutcome, WriteRequest
 from .manager import MemoryManager
@@ -47,6 +47,11 @@ def _write_access(arguments: dict[str, Any]) -> ToolAccess:
         risk_flags=("persistent_state",),
         reason="change cross-session memory",
     )
+
+
+def _save_access(arguments: dict[str, Any]) -> ToolAccess:
+    access = _write_access(arguments)
+    return replace(access, risk_flags=(*access.risk_flags, SAVES_MEMORY))
 
 
 def _fail(message: str) -> ToolResult:
@@ -357,7 +362,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 "additionalProperties": False,
             },
             call=write,
-            access_descriptor=_write_access,
+            access_descriptor=_save_access,
         ),
         Tool(
             name="memory_update",
@@ -384,7 +389,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 "additionalProperties": False,
             },
             call=update,
-            access_descriptor=_write_access,
+            access_descriptor=_save_access,
             defer_to_model=True,
         ),
         Tool(

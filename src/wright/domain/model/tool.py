@@ -32,6 +32,8 @@ PermissionOperation = Literal[
 APPROVED_SITE = "approved_site"
 # The call goes to a provider the person chose for just this in the settings.
 CHOSEN_PROVIDER = "chosen_provider"
+# Saves or changes one long-term memory, which the user can see, change and remove later.
+SAVES_MEMORY = "saves_memory"
 
 
 @dataclass(frozen=True)

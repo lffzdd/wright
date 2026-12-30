@@ -29,7 +29,7 @@ In **Settings → Permissions**, choose the default for new sessions. The select
 | **Auto review** (`auto`) | File edits inside the project, and whatever a reviewer model lets through | Actions the reviewer is unsure about, and rules you set to always ask |
 | **Full auto** (`bypass`) | Edits and commands in the sandbox, tools of the [MCP servers](mcp.md) you connected, and pushes and pull requests to the project's own repository | Commands on your own system, `sudo`, [deleting everything](#deleting-files), and pushes to any other repository |
 
-In the project, a sandboxed command can change only what an edit could change too, so the default asks about neither. Choose **Ask first** to confirm every step.
+In the project, a sandboxed command can change only what an edit could change too, so the default asks about neither. Choose **Ask first** to confirm every step. Saving a [memory](memory.md) needs no question either, unless you chose **Ask first**; removing one for good always asks.
 
 Switching a sandbox session to `bypass` also allows network access for that session: commands, web requests and [websites in the browser](browser.md). Addresses on this computer or in your network are still asked about. You can revoke it on the session's permission page. Rules you add under **Settings → Permissions**, such as a rule that always asks before `terraform destroy`, apply in every mode.
 

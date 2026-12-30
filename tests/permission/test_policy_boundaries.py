@@ -78,7 +78,7 @@ def _recording(choice="deny"):
 
 
 @pytest.mark.parametrize("mode", ["default", "acceptEdits", "bypass"])
-def test_durable_automation_and_memory_writes_always_ask(mode):
+def test_durable_automation_always_asks(mode):
     access = ToolAccess(frozenset({"persistent_write"}), subject="nightly", risk_flags=("persistent_automation",))
     decision = PermissionPolicy().evaluate(access, tool_name="create_schedule", subject="nightly", in_scope=True, permission_mode=mode)[0]
     assert decision == "ask"

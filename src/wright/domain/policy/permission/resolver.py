@@ -10,7 +10,13 @@ from urllib.parse import urlsplit
 
 from ...gateway.execution import ExecutionPath, PathResolver
 from ...model.mcp import mcp_server_of
-from ...model.tool import APPROVED_SITE, CHOSEN_PROVIDER, ToolAccess, ToolCall
+from ...model.tool import (
+    APPROVED_SITE,
+    CHOSEN_PROVIDER,
+    SAVES_MEMORY,
+    ToolAccess,
+    ToolCall,
+)
 from ...model.tool_names import (
     BROWSER_OPEN,
     SHELL,
@@ -380,8 +386,8 @@ _MODE_FALLBACK = (
     # judged by itself. Auto mode has its reviewer look at a new subagent's task.
     (frozenset({"default", "acceptEdits"}), frozenset({"internal_read", "execution_control"}),
      "It only starts or stops work inside this session", "permission.session_control"),
-    # Durable writes (schedules, long-term memory) outlive this boundary, so
-    # persistent_write is absent.
+    # Durable writes (schedules, removing a memory) outlive this boundary, so
+    # persistent_write is absent. ``_saved_memory`` lets saving one through.
     (frozenset({"bypass"}), frozenset({"shell", "local_server", "internal_read", "execution_control", "plan_update", "user_interaction",
                                       "external_unknown"}),
      "Sandbox command approval is disabled", "permission.bypass_allow"),
@@ -436,6 +442,15 @@ def _chosen_image_model(call: _Call) -> _Outcome | None:
     return "allow", "You chose this image model in the settings", "mode", "permission.image_model_chosen", {}
 
 
+def _saved_memory(call: _Call) -> _Outcome | None:
+    """Being asked each time makes people switch memory off. What did not come from the user is held back by memory itself."""
+    if SAVES_MEMORY not in call.access.risk_flags or call.mode not in {"acceptEdits", "auto", "bypass"}:
+        return None
+    if not call.in_scope or not call.effective.operations <= {"persistent_write"}:
+        return None
+    return "allow", "Saving to memory; you can change or remove it there", "mode", "permission.saved_memory", {}
+
+
 _DEFAULT_ALLOW = frozenset({"file_read", "internal_read", "plan_update"})
 
 
@@ -482,7 +497,7 @@ def _default(call: _Call) -> _Outcome:
 # or an ask; the first stage with an answer decides.
 _STAGES = (_ceiling, _restrictions, _hook_asks, _beside_task, _publication, _user_browser, _git_control, _sandbox_network, _unknown_effects,
            _allow_rules, _hook_allows, _named_link, _documentation, _local_service, _package_registry, _web_search, _read_only_command,
-           _open_read, _session_temp, _mode_fallback, _chosen_image_model, _bypass_network)
+           _open_read, _session_temp, _mode_fallback, _chosen_image_model, _saved_memory, _bypass_network)
 
 
 class PermissionPolicy:
