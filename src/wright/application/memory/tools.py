@@ -24,13 +24,6 @@ from .manager import MemoryManager
 from .prompt import FORGET_MANUAL, LANGUAGE_DEFAULT, WRITE_MANUAL
 from .service import MemoryServiceError
 
-_KIND_HELP = (
-    "feedback: a correction to your behavior, even when phrased as a future rule. Preserve the reason. "
-    "preference: how the user likes things done. constraint: a binding project or process rule. "
-    "fact: a personal attribute (including a health detail with explicit consent), object or project detail. "
-    "reference: where an external resource lives and what it is for."
-)
-
 _LANGUAGE = re.compile(
     r"[中英日法德韩俄]文|[中英日法德韩俄]语|汉语|西班牙语|普通话|什么语言|"
     r"\b(?:language|english|chinese|mandarin|japanese|french|german|korean|russian|spanish)\b",
@@ -286,75 +279,70 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             "spaces": [item.to_dict() for item in spaces],
         }, [item.id for item in spaces])
 
-    space_help = (
-        'Where it applies: "current" (default: the entered personal space, else this project), '
-        '"global" (about the user, everywhere), "repo" (this project), or the personal topic explicitly named for this save.'
-    )
     tools = [
         Tool(
             name="memory_write",
-            # In full on every request: with less said here, or with the tool to be loaded first, the model
-            # forgets more often to save what the user only mentions (tests/memory/passing_cases.json).
+            # On every request, so in short, but not looked up like its neighbours: the model then forgets more
+            # often to save what the user only mentions (tests/memory/passing_cases.json). The rest of what there
+            # is to know comes with the result of a save, when it is needed.
             description=(
-                "Save a self-contained fact to long-term memory. For multiple independent user preferences "
-                "in one message put the first sentence in content and the others in additional_preferences. First check the memory already in your context: "
-                "if a fact there says the same, do not write; if the new fact makes one no longer true, pass its id "
-                "as supersedes. A project or topic preference replacing a global one here needs overrides. "
-                "Use separate for an exception within one space. When related facts "
-                "exist and you did not say how they relate, nothing is saved and they are shown to you. "
-                "Origin and sensitivity are decided by the system: text copied from tool output is quarantined until "
-                "the user confirms it, and sensitive personal details are refused unless the user asked you to "
-                "remember them. Credentials are refused. How to reply is kind=preference, subject=user. "
+                "Save one self-contained fact to long-term memory, in the user's own words. Skip what the memory in "
+                "your context already says. How to reply is kind=preference, subject=user. "
                 "Tell the user only what the result says was saved, without ids or other memories. "
                 "This sets no reminder: use create_schedule."
             ),
             parameters={
                 "type": "object",
                 "properties": {
-                    "content": {"type": "string", "description": "Keep related details of one decision together. Use original wording even if replying in another language. No extra rules."},
+                    "content": {
+                        "type": "string",
+                        "description": "The user's whole sentence copied exactly, from its first word: language, conditions, "
+                        "scope and values. Leave out unrelated sentences.",
+                    },
                     "additional_preferences": {
                         "type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3,
-                        "description": "Only for new independent user preferences in one space. Copy all sentences "
-                        "verbatim in order, including punctuation. No shared scope, condition or negation. "
-                        "No replacements, why or markers. All are saved together or none are.",
+                        "description": "Further independent preferences from the same message, one exact sentence each.",
                     },
-                    "kind": {"type": "string", "enum": list(FACT_KINDS), "description": _KIND_HELP},
+                    "kind": {
+                        "type": "string", "enum": list(FACT_KINDS),
+                        "description": "preference: how the user likes things done. feedback: a correction of your behavior. "
+                        "constraint: a rule of the project. reference: where something lives. fact: the rest.",
+                    },
                     "subject": {
                         "type": "string", "enum": list(FACT_SUBJECTS),
-                        "description": (
-                            "user for the user's attributes, preferences or feedback, even in one repo. "
-                            "project for properties of the bound repository or team, including its contacts and names. "
-                            "In personal spaces choose other for objects, places and plans, even if considered a project."
-                        ),
+                        "description": "user: their preferences, feedback and attributes. project: this repository or team. "
+                        "other: anything else, and things in personal topics.",
                     },
-                    "why": {"type": "string", "description": "Why it matters or when it applies."},
-                    "space": {"type": "string", "description": space_help},
+                    "why": {"type": "string"},
+                    "space": {
+                        "type": "string",
+                        "description": '"global": holds for the user everywhere, such as how to reply. "repo": this project. '
+                        'A personal topic: its name. "current": the entered personal topic, else this project.',
+                    },
                     "markers": {
                         "type": "array", "items": {"type": "string"},
-                        "description": "Distinctive names, hostnames or code names in the fact. They keep it from leaking.",
+                        "description": "Distinctive names, hosts or code names in the fact.",
                     },
-                    "pin": {"type": "boolean", "default": False, "description": "Only when asked to pin or preserving a pin. Check the returned tier."},
+                    "pin": {"type": "boolean", "description": "Only when asked, or to keep a pin."},
                     "supersedes": {
                         "type": "string",
-                        "description": "Id of an older fact in the same space being corrected or clarified. "
-                        "For a preference clarification, keep the original and append the exact new sentence. "
-                        "Not for an exception or special case: when the user says the rest stays as before, the old "
-                        "fact still holds everywhere else, so use separate and keep it.",
+                        "description": "Id of the fact this makes untrue, in the same space. For a changed value, the old "
+                        "sentence with only that value replaced. Not for an exception or a special case: the old one "
+                        "still holds elsewhere, so use separate.",
                     },
                     "overrides": {
                         "type": "string",
-                        "description": "Id of the user's global preference that this project or topic preference "
-                        "replaces there, such as a different reply language. Only when it replaces everything the "
-                        "global one says; the global one still applies elsewhere.",
+                        "description": "Id of the global preference that this project or topic preference fully replaces here.",
                     },
-                    "duplicate_of": {"type": "string", "description": "Id of an existing fact that already says this. Nothing is saved."},
+                    "duplicate_of": {"type": "string", "description": "Id of the fact that already says this."},
                     "separate": {
-                        "type": "boolean", "default": False,
-                        "description": "Both still apply here. For a local preference displacing a global one, use overrides instead.",
+                        "type": "boolean",
+                        "description": "It holds beside the related facts, such as an exception: only the new clause in content.",
                     },
-                    "sensitive": {"type": "boolean", "default": False, "description": "Mark as sensitive even if the rules would not."},
+                    "sensitive": {"type": "boolean"},
                 },
-                "required": ["content", "kind", "subject"],
+                # Left out, a preference for everywhere ended up in the project.
+                "required": ["content", "kind", "subject", "space"],
                 "additionalProperties": False,
             },
             call=write,
