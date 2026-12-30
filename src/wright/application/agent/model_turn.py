@@ -30,6 +30,8 @@ from ...domain.model.llm.tool_lookup import CLIENT, REFERENCE, is_held_back
 from ...domain.model.session import MessageRecord, Session
 from ...domain.model.session.quotes import for_model
 from ...domain.model.session.side import main_session_id
+from ...domain.model.tool_definition import Tool
+from ...domain.model.tool_names import READ_RESULT
 from ...domain.model.tool_runtime import LastRequest
 from ...domain.protocol import encode_tools
 from ...utils.token_counter import estimate_message_tokens
@@ -129,9 +131,11 @@ class ModelTurnRunner:
         return way if way in {CLIENT, REFERENCE} else ""
 
     def take_schemas(self) -> None:
-        self.tool_schemas, self._tool_names = encode_tools(
-            self._prompt_manager.visible_schema_tools(), lookup=self.tool_lookup)
+        self.tool_schemas, self._tool_names = encode_tools(self._visible_tools(), lookup=self.tool_lookup)
         self._schemas_for = self.tool_lookup
+
+    def _visible_tools(self) -> list[Tool]:
+        return self._prompt_manager.visible_schema_tools(folded=self.compactor.folds())
 
     def run(
         self,
@@ -509,7 +513,7 @@ class ModelTurnRunner:
         return (in_flight, False) if in_flight is not None else (self._preview_view(), True)
 
     def _preview_view(self):
-        schemas, _ = encode_tools(self._prompt_manager.visible_schema_tools(), lookup=self.tool_lookup)
+        schemas, _ = encode_tools(self._visible_tools(), lookup=self.tool_lookup)
         # A copy: the detail view may be asked for while a turn appends records.
         records = list(self.session_state.message_records)
         followed = self._follow_tools(records, schemas)
@@ -602,9 +606,18 @@ class ModelTurnRunner:
         if self._schemas_for != self.tool_lookup:
             # Another model, or the provider turned the last request down.
             self.take_schemas()
+        view = self._project(records, reminders, optional)
+        if self.compactor.folds() and self._prompt_manager.reads_results() and READ_RESULT not in self._tool_names:
+            # Folded for the first time, by this request: it has to have the tool that its placeholders name.
+            self.take_schemas()
+            view = self._project(records, reminders, optional)
+        self.session_state.unseen_results = self.compactor.unseen()
+        return view, recall, reminders
+
+    def _project(self, records: Sequence[MessageRecord], reminders: Sequence[dict], optional: Sequence[str]):
         self._tools = self._follow_tools(records, self.tool_schemas)
         self._placed = self._place_reminders(records, reminders, optional)
-        view = self.context_builder.build(
+        return self.context_builder.build(
             records,
             tools=[*self._tools.tools, *filter(is_held_back, self.tool_schemas)],
             tool_changes=self._tools.changes,
@@ -618,8 +631,6 @@ class ModelTurnRunner:
             unseen=self.session_state.unseen_results,
             readable=self._prompt_manager.reads_results(),
         )
-        self.session_state.unseen_results = self.compactor.unseen()
-        return view, recall, reminders
 
     def _place_reminders(
         self, records: Sequence[MessageRecord], reminders: Sequence[dict], optional: Sequence[str] = (),

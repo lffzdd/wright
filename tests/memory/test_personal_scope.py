@@ -136,7 +136,7 @@ def test_first_model_request_after_exit_has_no_cached_personal_block(topics, tmp
         Mock(),
         memory=manager,
         context_builder=builder,
-        prompt_manager=Mock(plan_reminder=Mock(return_value=("", False))),
+        prompt_manager=Mock(plan_reminder=Mock(return_value=("", False)), reads_results=Mock(return_value=False)),
         tool_schemas=[],
         tool_names={},
         emit_lifecycle=Mock(),

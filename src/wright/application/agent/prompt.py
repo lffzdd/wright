@@ -65,12 +65,12 @@ class AgentPromptManager:
         return tool is not None and tool.expose_to_model and not tool.defer_to_model
 
     def reads_results(self) -> bool:
-        """True when the agent has the tool that reads results left out after a long pause."""
+        """True when the agent has the tool that reads results it is no longer sent."""
         return any(tool.name == READ_RESULT for tool in self.schema_tools)
 
-    def visible_schema_tools(self) -> list[Tool]:
+    def visible_schema_tools(self, *, folded: bool = False) -> list[Tool]:
         """Schema snapshot for this request. Hides the loader when no skills exist,
-        and what reads left out results while there are none.
+        and what reads results that are no longer sent while there are none. ``folded``: some are folded.
 
         Neither the interaction mode nor the MCP server switches filter this
         list: either would change ``tools`` and invalidate the whole prompt
@@ -79,7 +79,7 @@ class AgentPromptManager:
         """
         hidden = {
             *(() if self.skill_loader_exposed() else (SKILL_LOADER_NAME,)),
-            *(() if self.session_state.left_out_results else (READ_RESULT,)),
+            *(() if folded or self.session_state.left_out_results else (READ_RESULT,)),
         }
         return [tool for tool in self.schema_tools if tool.name not in hidden]
 
