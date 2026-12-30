@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,8 @@ from ...application.composition.works import WorkSettings
 from ...domain.model.work import WorkError
 from ..i18n import get_locale
 from .errors import error_detail
+
+logger = logging.getLogger(__name__)
 
 
 class StarterBody(BaseModel):
@@ -35,6 +38,8 @@ class WorkRequest(BaseModel):
     blocks: list[str] | None = Field(default=None, max_length=100)
     works: list[str] | None = Field(default=None, max_length=12)
     knowledge: list[str] | None = Field(default=None, max_length=200)
+    servers: list[str] | None = Field(default=None, max_length=200)
+    skills: list[str] | None = Field(default=None, max_length=200)
     starters: list[StarterBody] | None = Field(default=None, max_length=6)
 
 
@@ -81,7 +86,12 @@ def add_work_routes(router: APIRouter, auth: Any, resolve_root: Callable[[str], 
 
     @router.get("/works")
     def works(_: None = auth) -> dict[str, Any]:
-        return WorkSettings(get_locale()).describe()
+        works = WorkSettings(get_locale())
+        try:
+            works.adopt_block_sets()
+        except (ValueError, OSError):
+            logger.warning("the named sets of blocks could not become works", exc_info=True)
+        return works.describe()
 
     @router.post("/works")
     def new_work(body: WorkRequest, _: None = auth) -> dict[str, Any]:

@@ -346,7 +346,7 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
                             "Reading, editing and commands come along unless the list has bare. "
                             "What is left out costs no context. A block with a switch of its own, such as memory.enabled, needs both."),
     SettingSpec("tools.block_sets", "list", (), env=("WRIGHT_BLOCK_SETS",),
-                description="Your own named sets of blocks, each as name: block block."),
+                description="Named sets of blocks from an earlier version, each as name: block block. The console turns them into presets."),
     SettingSpec("tools.shell_timeout", "int", 0, env=("WRIGHT_SHELL_TIMEOUT",), minimum=0,
                 description="Hard Shell timeout in seconds (zero keeps current behavior)."),
     SettingSpec("tools.shell_output", "choice", "default", env=("WRIGHT_SHELL_OUTPUT",),

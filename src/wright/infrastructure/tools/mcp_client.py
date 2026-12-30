@@ -535,6 +535,7 @@ class McpManager:
 
         return Tool(
             name=full_name,
+            server=cfg.name,
             roles=ALL_ROLES,
             description=item.description or "",
             parameters=usable_schema(item.inputSchema),

@@ -266,7 +266,7 @@ def run_leaves_files_alone(execution: RunExecution, run_id: str, tools: Sequence
         return False
     if work.blocks is None or work.works:
         return False
-    return leaves_files_alone(tools_of(tools, work.blocks, work.knowledge), work.blocks, manager)
+    return leaves_files_alone(tools_of(tools, work.blocks, work), work.blocks, manager)
 
 
 def launch_job_run(
@@ -319,7 +319,7 @@ def launch_job_run(
             release_directory()
             return None
         if work.blocks is not None:
-            base_tools = tools_of(base_tools if every_tool is None else every_tool, work.blocks, work.knowledge)
+            base_tools = tools_of(base_tools if every_tool is None else every_tool, work.blocks, work)
     root_turn_id = _durable_root_turn_id(run_id)
     execution.set_run_root_turn(run_id, root_turn_id)
 
@@ -396,7 +396,7 @@ def launch_job_run(
     work_agents.fit(
         fitted,
         lambda one: _durable_base_tools(
-            base_tools if one.blocks is None else tools_of(every_tool or base_tools, one.blocks, one.knowledge),
+            base_tools if one.blocks is None else tools_of(every_tool or base_tools, one.blocks, one),
         ),
     )
     child_tools = build_agent_tools(

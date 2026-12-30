@@ -24,10 +24,13 @@ class EnabledSkills:
         inner: ISkillCatalog,
         disabled: Callable[[], Collection[str]],
         write: Callable[[tuple[str, ...]], None] | None = None,
+        only: Callable[[], Collection[str]] = tuple,
     ) -> None:
+        """``only``: the skills this conversation is kept to; none of them is all."""
         self.inner = inner
         self._disabled = disabled
         self._write = write
+        self._only = only
 
     def disabled(self) -> frozenset[str]:
         return frozenset(self._disabled())
@@ -36,8 +39,8 @@ class EnabledSkills:
         return self.inner.has_skills()
 
     def list_metas(self, query: str = "") -> list[SkillMeta]:
-        off = self.disabled()
-        return [meta for meta in self.inner.list_metas(query) if meta.id not in off]
+        off, only = self.disabled(), self._only()
+        return [meta for meta in self.inner.list_metas(query) if meta.id not in off and (not only or meta.id in only)]
 
     def all_metas(self) -> list[SkillMeta]:
         """Every skill on disk, the disabled ones included, for the switches."""
@@ -68,17 +71,20 @@ class EnabledSkills:
                 f"Skill {definition.id} is turned off (skills.disabled); "
                 "ask the user to turn it on before using it."
             )
+        if (only := self._only()) and definition.id not in only:
+            raise SkillNotFoundError(f"Skill {definition.id} is not one of those this preset has.")
         return definition
 
     def scan_errors(self) -> tuple[str, ...]:
         return self.inner.scan_errors()
 
     def rows(self) -> list[dict]:
-        """Every skill on disk and whether the model is offered it."""
-        off = self.disabled()
+        """Every skill there is here and whether the model is offered it."""
+        off, only = self.disabled(), self._only()
         return [
             {"id": meta.id, "name": meta.name, "description": meta.description, "enabled": meta.id not in off}
             for meta in sorted(self.all_metas(), key=lambda meta: meta.id)
+            if not only or meta.id in only
         ]
 
 

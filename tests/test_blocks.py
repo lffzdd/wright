@@ -27,7 +27,6 @@ from wright.domain.model.blocks import (
     from_stored,
     preset_of,
     saved_sets,
-    store_sets,
     stored,
 )
 from wright.domain.model.tool_names import BUILTIN_TOOL_NAMES
@@ -60,8 +59,7 @@ def test_a_set_is_stored_by_its_preset_and_keeps_an_order_of_its_own():
     assert compact((*IMPLIED, "memory", "web")) == (*IMPLIED, "memory", "web")
     # What cannot be on now does not make a set another one.
     assert preset_of([name for name in BLOCK_IDS if name != "images"], unusable={"images"}) == "all"
-    sets = {"Look things up": ("web", "browser"), "Bare": ()}
-    assert saved_sets(store_sets(sets)) == sets
+    assert saved_sets(["Look things up: bare web browser", "Bare: bare"]) == {"Look things up": ("web", "browser"), "Bare": ()}
 
 
 def test_a_set_from_before_they_were_blocks_keeps_files_commands_and_instructions():
@@ -474,14 +472,6 @@ def test_every_tool_has_a_name_and_a_line_on_the_page():
         texts = copy[language]
         assert {key.removesuffix(".hint") for key in texts} == {f"web.tools.each.{name}" for name in names}
         assert all(texts[f"web.tools.each.{name}{part}"] for name in names for part in ("", ".hint"))
-
-
-def test_own_sets_have_names(project):
-    board = BlockSettings(project[0])
-    assert board.save_set("Look: up", ["web", "browser"])["saved"] == [{"name": "Look up", "blocks": ["web", "browser"]}]
-    with pytest.raises(ValueError):
-        board.save_set("all", ["web"])
-    assert board.save_set("Look up", None)["saved"] == []
 
 
 def test_the_environment_decides_first(project, monkeypatch):

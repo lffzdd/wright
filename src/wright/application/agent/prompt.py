@@ -34,6 +34,7 @@ class AgentPromptManager:
         self.schema_tools = schema_tools
         self.tool_source = tool_source
         self._catalog: list | None = None
+        self._chosen_skills: list[str] = []
 
     def plan_reminder(self) -> tuple[str, bool]:
         """The current plan, empty without one, and whether an earlier turn left it. ``place_reminders`` decides which requests need it."""
@@ -48,8 +49,11 @@ class AgentPromptManager:
         Keeping it fixed keeps the system prompt and the tool list the same on
         every request, so the provider's cache holds. load_skill still checks
         the live catalog, so a skill removed or turned off later is refused.
+        It is read again when the work of the conversation has other skills.
         """
-        if self._catalog is None:
+        chosen = (self.session_state.work or {}).get("skills") or []
+        if self._catalog is None or chosen != self._chosen_skills:
+            self._chosen_skills = chosen
             self._catalog = list(self.skills.list_metas()) if self.skills is not None else []
         return self._catalog
 

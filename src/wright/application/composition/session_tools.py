@@ -23,7 +23,7 @@ from ...domain.model.blocks import (
     expand,
     working,
 )
-from ...domain.model.mcp import MCP_TOOL_PREFIX
+from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_server_of
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import (
@@ -49,13 +49,13 @@ from .block_costs import RenderPrompt, describe_blocks, name_instructions, needs
 from .work_agents import WorkAgents, fitted_works, instructions_with
 
 
-def tools_of(tools: Sequence[Tool], blocks: Collection[str], knowledge: Sequence[str] = ()) -> list[Tool]:
+def tools_of(tools: Sequence[Tool], blocks: Collection[str], work: Work | None = None) -> list[Tool]:
     """The tools that are there with these blocks. Without background commands the shell does not speak of them.
 
-    ``knowledge``: the only documents that are searched, if any are named.
+    ``work``: it can be kept to some of the documents and of the MCP servers.
     """
     blocks = working(blocks)
-    kept = [tool for tool in tools if not (owner := block_of(tool.name)) or owner in blocks]
+    kept = [tool for tool in of_servers(tools, work) if not (owner := block_of(tool.name)) or owner in blocks]
     if EDITING not in blocks:
         kept = [tool for tool in kept if tool.name != NOTEBOOK_EDIT]
     if all(
@@ -65,10 +65,22 @@ def tools_of(tools: Sequence[Tool], blocks: Collection[str], knowledge: Sequence
         # Neither is worth the tools for looking it up: without a model the one only says how to choose one,
         # and the other is shorter than they are.
         kept = _at_hand([tool for tool in kept if tool.name != GENERATE_IMAGE])
-    kept = [knowledge_tool_for(tool, knowledge) if tool.name == KNOWLEDGE_SEARCH else tool for tool in kept]
+    if work is not None:
+        kept = [knowledge_tool_for(tool, work.knowledge) if tool.name == KNOWLEDGE_SEARCH else tool for tool in kept]
     if BACKGROUND in blocks:
         return kept
     return [foreground_shell_tool(tool) if tool.name == SHELL else tool for tool in kept]
+
+
+def of_servers(tools: Sequence[Tool], work: Work | None) -> list[Tool]:
+    """Without the tools of MCP servers that the work does not have."""
+    if work is None or not work.servers:
+        return list(tools)
+    return [tool for tool in tools if block_of(tool.name) != MCP or server_of(tool) in work.servers]
+
+
+def server_of(tool: Tool) -> str:
+    return tool.server or mcp_server_of(tool.name) or ""
 
 
 def _at_hand(tools: Sequence[Tool]) -> list[Tool]:
@@ -99,7 +111,7 @@ def prepare_blocks(
         work_name=work.name if work else "",
         work_instructions=instructions_with(work, fitted if AGENTS in blocks else ()),
     )
-    prepared = prepare_model_tools(session, tools_of(tools, blocks, work.knowledge if work else ()), profile)
+    prepared = prepare_model_tools(session, tools_of(tools, blocks, work), profile)
     return replace(prepared, memory=MEMORY in blocks, project=PROJECT in blocks)
 
 
@@ -229,7 +241,7 @@ class SessionTools:
             return False
         self._fitted = fitted
         self._agents.fit(fitted, lambda work: tools_of(
-            self._everything[0], self._default if work.blocks is None else work.blocks, work.knowledge,
+            self._everything[0], self._default if work.blocks is None else work.blocks, work,
         ))
         tools = self._everything[1]
         tools[:] = [with_agents(tool, self._agents, self._offered[0]) if tool.name == SPAWN_AGENT else tool for tool in tools]
@@ -242,11 +254,11 @@ class SessionTools:
     def _assemble(self, blocks: frozenset[str] | None = None) -> PreparedTools:
         self._active = self._wanted() if blocks is None else blocks
         self._session.project_instructions = PROJECT in self._active
-        if of_servers := tuple(tool for tool in self._everything[0] if block_of(tool.name) == MCP):
+        if connected := tuple(tool for tool in self._everything[0] if block_of(tool.name) == MCP):
             _seen.pop(self._session.project_root, None)
-            _seen[self._session.project_root] = of_servers
+            _seen[self._session.project_root] = connected
         for everything, offered in zip(self._everything, self._offered, strict=True):
-            offered[:] = tools_of(everything, self._active, self._work.knowledge if self._work else ())
+            offered[:] = tools_of(everything, self._active, self._work)
         tools = _at_hand(self._everything[1]) if self._plan_at_hand else self._everything[1]
         if self._suggests and (offer := suggest_blocks_tool(self._missing())):
             tools = [*tools, offer]
@@ -273,7 +285,7 @@ class SessionTools:
     def describe(self) -> dict[str, Any]:
         """The blocks with what each costs, and which are on."""
         view = describe_blocks(
-            self._everything[1], self._render, self.blocks, prepare=prepare_blocks, left_out=self._unasked(),
+            of_servers(self._everything[1], self._work), self._render, self.blocks, prepare=prepare_blocks, left_out=self._unasked(),
             lookup=self._lookup(),
         )
         name_instructions(view, self._session.workspace_dir)
@@ -282,11 +294,13 @@ class SessionTools:
     def unavailable(self) -> list[tuple[str, str]]:
         if MCP not in self._active:
             return []
+        wanted = self._work.servers if self._work is not None else ()
         return [
             (row["name"], row["status"]) for row in self.manager.servers()
             if (row["status"] in {"connecting", "failed", "auth_required"} or row["reason"] == "unasked")
             and row["name"] not in self._session.disabled_mcp_servers
+            and (not wanted or row["name"] in wanted)
         ]
 
 
-__all__ = ["SessionTools", "leaves_files_alone", "prepare_blocks", "seen_mcp_tools", "tools_of"]
+__all__ = ["SessionTools", "leaves_files_alone", "prepare_blocks", "seen_mcp_tools", "server_of", "tools_of"]

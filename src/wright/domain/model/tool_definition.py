@@ -59,6 +59,8 @@ class Tool:
     # Skills disclosure is request-scoped, so the loader is omitted from the
     # frozen system-prompt tool list.
     list_in_system_prompt: bool = True
+    # The MCP server it came from. The name alone does not always tell two servers apart.
+    server: str = ""
     source: str = "builtin"
     roles: frozenset[ExecutionRole] = ROOT_ONLY
     required_capabilities: frozenset[str] = frozenset()

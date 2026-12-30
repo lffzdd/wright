@@ -18,7 +18,7 @@ from ...common.errors import coded
 from ...core.paths import user_works_dir
 from ...domain.model.blocks import expand
 from ...domain.model.settings import SettingsError
-from ...domain.model.work import DEFAULT_WORK, WorkError
+from ...domain.model.work import DEFAULT_WORK, WORK_CHOICES, WorkError
 from ...infrastructure.storage.work_checks import FileWorkChecks
 from .settings import load_settings
 from .works import works_store
@@ -28,7 +28,7 @@ MAX_CHECK_CHARS = 4_000
 _MAX_ANSWER_CHARS = 20_000
 _MAX_START_FILES, _MAX_START_CHARS = 50, 400_000
 # What of a work has a say in its answers.
-_PARTS = ("instructions", "blocks", "works", "knowledge", "model", "effort")
+_PARTS = ("instructions", "blocks", "works", *WORK_CHOICES, "model", "effort")
 
 
 def checks_store() -> FileWorkChecks:
@@ -43,7 +43,8 @@ def made_of(work_id: str, project_root: Path | None = None, seen: Mapping[str, A
         except SettingsError as exc:
             raise WorkError(str(exc)) from exc
         return {
-            "instructions": "", "blocks": sorted(expand(settings.tools.blocks)), "works": [], "knowledge": [],
+            "instructions": "", "blocks": sorted(expand(settings.tools.blocks)), "works": [],
+            **{key: [] for key in WORK_CHOICES},
             "model": settings.llm.model, "effort": "",
         }
     now = {**works_store().get(work_id).__dict__, **(seen or {})}

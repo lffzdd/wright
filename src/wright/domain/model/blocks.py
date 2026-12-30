@@ -147,7 +147,7 @@ def compact(chosen: Sequence[str], *, unusable: Collection[str] = ()) -> tuple[s
 
 
 def saved_sets(values: Iterable[str]) -> dict[str, tuple[str, ...]]:
-    """The user's own named sets, stored as ``name: block block``."""
+    """Named sets from before they were works, stored as ``name: block block``."""
     found = {}
     for value in values:
         name, colon, ids = value.rpartition(":")
@@ -156,12 +156,8 @@ def saved_sets(values: Iterable[str]) -> dict[str, tuple[str, ...]]:
     return found
 
 
-def store_sets(sets: Mapping[str, Sequence[str]]) -> list[str]:
-    return [f"{name}: {' '.join(stored(ids))}" for name, ids in sets.items()]
-
-
 __all__ = [
     "AGENTS", "BACKGROUND", "BARE", "BASICS", "BLOCKS", "BLOCK_IDS", "COMMANDS", "EDITING", "IMAGES", "IMPLIED", "KNOWLEDGE",
     "MCP", "MEMORY", "PLAN", "PRESETS", "PROJECT", "READING", "SKILLS", "Block", "block", "block_of", "compact", "expand", "from_stored",
-    "preset_of", "saved_sets", "store_sets", "stored", "working",
+    "preset_of", "saved_sets", "stored", "working",
 ]

@@ -25,6 +25,7 @@ from ...domain.model.work import (
     MAX_WORK_NAME_CHARS,
     MAX_WORK_SOURCES,
     MAX_WORKS,
+    WORK_CHOICES,
     WORK_COLORS,
     WORK_ID_RE,
     Starter,
@@ -72,9 +73,10 @@ def parse_work(work_id: str, text: str) -> Work:
     fitted = values.get("works") or []
     if not (isinstance(fitted, list) and all(isinstance(item, str) for item in fitted)):
         raise WorkError("works must be a list of ids of other works")
-    knowledge = values.get("knowledge") or []
-    if not (isinstance(knowledge, list) and all(isinstance(item, str) for item in knowledge)):
-        raise WorkError("knowledge must be a list of sources")
+    choices = {key: values.get(key) or [] for key in WORK_CHOICES}
+    for key, chosen in choices.items():
+        if not (isinstance(chosen, list) and all(isinstance(item, str) for item in chosen)):
+            raise WorkError(f"{key} must be a list of names")
     instructions = body.strip()
     if len(instructions) > MAX_WORK_INSTRUCTIONS_CHARS:
         raise WorkError(f"instructions must not exceed {MAX_WORK_INSTRUCTIONS_CHARS} characters (got {len(instructions)})")
@@ -85,7 +87,7 @@ def parse_work(work_id: str, text: str) -> Work:
         color=color if color in WORK_COLORS else "gray", instructions=instructions, model=_text(values, "model", 200),
         effort=_text(values, "effort", 20), blocks=None if blocks is None else expand(blocks),
         works=tuple(dict.fromkeys(item for item in fitted if item != work_id))[:MAX_FITTED_WORKS],
-        knowledge=tuple(dict.fromkeys(knowledge))[:MAX_WORK_SOURCES],
+        **{key: tuple(dict.fromkeys(chosen))[:MAX_WORK_SOURCES] for key, chosen in choices.items()},
         starters=_starters(values.get("starters")),
     )
 
@@ -99,8 +101,9 @@ def write_work(work: Work) -> str:
         values["blocks"] = list(work.blocks)
     if work.works:
         values["works"] = list(work.works)
-    if work.knowledge:
-        values["knowledge"] = list(work.knowledge)
+    for key in WORK_CHOICES:
+        if chosen := getattr(work, key):
+            values[key] = list(chosen)
     if work.starters:
         values["starters"] = [{"title": item.title, "prompt": item.prompt} for item in work.starters]
     top = yaml.safe_dump(values, allow_unicode=True, sort_keys=False, width=1_000)
@@ -108,13 +111,13 @@ def write_work(work: Work) -> str:
 
 
 def _without_own(work: Work) -> Work:
-    return replace(work, model="", effort="", knowledge=())
+    return replace(work, model="", effort="", **dict.fromkeys(WORK_CHOICES, ()))
 
 
 def write_shared(work: Work, fitted: Sequence[Work] = ()) -> str:
     """One file to give to someone: the work, and in it the ones fitted into it that they do not have.
 
-    Models and the choice of documents stay behind: which there are depends on whose computer it is.
+    Models and the choice of documents, servers and skills stay behind: which there are depends on whose computer it is.
     """
     text = write_work(_without_own(work))
     if not fitted:

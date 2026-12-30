@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
@@ -11,13 +12,14 @@ from uuid import uuid4
 from ...common.errors import coded
 from ...core.paths import builtin_works_dir, user_works_dir
 from ...core.preferences import preference_value
-from ...domain.model.blocks import AGENTS, BLOCK_IDS, PRESETS, expand
+from ...domain.model.blocks import AGENTS, BLOCK_IDS, PRESETS, expand, saved_sets
 from ...domain.model.work import (
     DEFAULT_WORK,
     MAX_WORK_DESCRIPTION_CHARS,
     MAX_WORK_INSTRUCTIONS_CHARS,
     MAX_WORK_NAME_CHARS,
     MAX_WORK_SOURCES,
+    WORK_CHOICES,
     WORK_COLORS,
     Starter,
     Work,
@@ -28,9 +30,11 @@ from ...infrastructure.storage.work_checks import FileWorkChecks
 from ...infrastructure.storage.works import FileWorks, parse_shared, write_shared
 from ...infrastructure.tools.work_tools import suggest_instructions_tool
 from ...utils.token_counter import estimate_tokens, estimate_tools_tokens
+from .settings import settings_service
 from .work_agents import fitted_works, instruction_tokens, mention_tokens
 
 _ORDER = ("coding", "ask", "review", "writing")
+_ADOPTING = threading.Lock()
 
 
 def works_store(language: str = "") -> FileWorks:
@@ -52,7 +56,7 @@ def _view(work: Work) -> dict[str, Any]:
         "id": work.id, "name": work.name, "description": work.description, "icon": work.icon, "color": work.color,
         "instructions": work.instructions, "instruction_tokens": instruction_tokens(work) + _proposing_tokens(),
         "model": work.model, "effort": work.effort, "blocks": None if work.blocks is None else list(work.blocks),
-        "works": list(work.works), "knowledge": list(work.knowledge), "mention_tokens": mention_tokens(work),
+        "works": list(work.works), **{key: list(getattr(work, key)) for key in WORK_CHOICES}, "mention_tokens": mention_tokens(work),
         "starters": [{"title": item.title, "prompt": item.prompt} for item in work.starters],
         "builtin": work.builtin, "changed": work.changed,
     }
@@ -74,6 +78,21 @@ class WorkSettings:
 
     def describe(self) -> dict[str, Any]:
         return {"works": [_view(work) for work in self._works.all()]}
+
+    def adopt_block_sets(self) -> None:
+        """Named sets of blocks were a second kind of work. The user's become works; what a variable gives stays as it is."""
+        with _ADOPTING:
+            service = settings_service(None)
+            settings = service.load()
+            if settings.sources.get("tools.block_sets") != "user":
+                return
+            there = {(work.name, work.blocks) for work in self._works.all()}
+            for name, ids in saved_sets(settings.tools.block_sets).items():
+                short = name[:MAX_WORK_NAME_CHARS].strip()
+                if (short, ids) not in there:
+                    self.save(None, {"name": short, "blocks": list(ids)})
+            # Only once all of them are files.
+            service.update("user", "tools.block_sets", None)
 
     def save(self, work_id: str | None, values: Mapping[str, Any]) -> dict[str, Any]:
         """Write a new work, or change an old one by the fields given."""
@@ -164,7 +183,10 @@ def _changed(work: Work, values: Mapping[str, Any]) -> Work:
             blocks = [*blocks, AGENTS]
         else:
             works = ()
-    knowledge = tuple(dict.fromkeys(str(item) for item in values.get("knowledge", work.knowledge) or ()))[:MAX_WORK_SOURCES]
+    choices = {
+        key: tuple(dict.fromkeys(str(item) for item in values.get(key, getattr(work, key)) or ()))[:MAX_WORK_SOURCES]
+        for key in WORK_CHOICES
+    }
     color = text("color", 20)
     name = text("name", MAX_WORK_NAME_CHARS)
     if not name:
@@ -173,7 +195,7 @@ def _changed(work: Work, values: Mapping[str, Any]) -> Work:
         id=work.id, name=name, description=text("description", MAX_WORK_DESCRIPTION_CHARS), icon=text("icon", 40) or "cube",
         color=color if color in WORK_COLORS else "gray", instructions=instructions, model=text("model", 200),
         effort=text("effort", 20), blocks=None if blocks is None else expand(blocks), works=works,
-        knowledge=knowledge, starters=starters,
+        starters=starters, **choices,
     )
 
 

@@ -8,7 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from tests.test_blocks import BASIC, _names, _prompt, opened, project  # noqa: F401
+from wright.application.composition.blocks import BlockSettings
 from wright.application.composition.knowledge import KnowledgeLibrary
+from wright.application.composition.session_tools import SessionTools
+from wright.application.composition.settings import settings_service
+from wright.application.composition.work_checks import made_of
 from wright.application.composition.works import WorkSettings
 from wright.application.session.controls import (
     ControlAction,
@@ -17,14 +21,16 @@ from wright.application.session.controls import (
 )
 from wright.application.session.directory import SessionDirectory, SessionDirectoryError
 from wright.application.session.service import SessionService, SessionServiceError
-from wright.core.paths import builtin_works_dir
+from wright.core.paths import builtin_works_dir, user_works_dir
 from wright.domain.model.settings import KnowledgeSettings
-from wright.domain.model.work import Work, WorkError
+from wright.domain.model.tool_definition import Tool
+from wright.domain.model.work import Work, WorkError, from_snapshot
 from wright.domain.prompt import LASTING_RULES, RULES_ALONE, RULES_AND_MEMORY
 from wright.infrastructure.persistence.session.codec import (
     _deserialize_session,
     _serialize_session,
 )
+from wright.infrastructure.storage.skills import write_skill
 from wright.infrastructure.storage.works import FileWorks
 from wright.interfaces.commands import control_text
 from wright.interfaces.session_operations import session_operations
@@ -42,6 +48,40 @@ def test_the_ready_made_ones_are_the_same_in_both_languages():
         assert one["blocks"] == other["blocks"] and one["icon"] == other["icon"] and one["color"] == other["color"]
         assert one["instructions"] and other["instructions"] and len(one["starters"]) == len(other["starters"]) == 4
     assert builtin_works_dir("fr") == builtin_works_dir("en")
+
+
+def test_named_sets_of_blocks_become_works_once(monkeypatch):
+    service = settings_service(None)
+    service.update("user", "tools.block_sets", ["Look things up: bare web browser", "Bare: bare"])
+    works = WorkSettings("en")
+    works.adopt_block_sets()
+    own = {work["name"]: work["blocks"] for work in works.describe()["works"] if not work["builtin"]}
+    assert own == {"Look things up": ["web", "browser"], "Bare": []}
+    assert not service.load().tools.block_sets
+    works.adopt_block_sets()
+    # A variable cannot be cleared, so its sets would come back each time.
+    monkeypatch.setenv("WRIGHT_BLOCK_SETS", "Other: bare web")
+    works.adopt_block_sets()
+    assert len(works.describe()["works"]) == 4 + 2
+
+
+def test_sets_stay_where_they_are_until_all_are_works(monkeypatch):
+    service = settings_service(None)
+    service.update("user", "tools.block_sets", ["One: bare web", "Two: bare git"])
+    works, save = WorkSettings("en"), WorkSettings.save
+
+    def full_after_one(self, work_id, values):
+        if values["name"] != "One":
+            raise OSError("disk full")
+        return save(self, work_id, values)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkSettings, "save", full_after_one)
+        with pytest.raises(OSError):
+            works.adopt_block_sets()
+    assert len(service.load().tools.block_sets) == 2
+    works.adopt_block_sets()
+    assert sorted(work["name"] for work in works.describe()["works"] if not work["builtin"]) == ["One", "Two"]
 
 
 def test_a_work_is_made_changed_and_removed():
@@ -301,3 +341,66 @@ def test_saves_at_the_same_time_leave_a_whole_file(tmp_path):
             done.result()
     assert works.get("mine").instructions in {draft.instructions for draft in drafts}
     assert [path.name for path in (tmp_path / "works").iterdir()] == ["mine.md"]
+
+
+def _mcp_tool(name):
+    return Tool(name, f"about {name}", {"type": "object", "properties": {}}, lambda args, runtime: None,
+                server=name.split("__", 1)[1].rpartition("__")[0])
+
+
+def test_a_work_has_only_the_servers_and_skills_chosen_for_it(opened, project):  # noqa: F811
+    root, _ = project
+    for name in ("minutes", "summary"):
+        write_skill(root / ".wright" / "skills", name, name=name, description=f"about {name}", body="steps")
+    works = WorkSettings("en")
+    everything = works.save(None, {"name": "All", "blocks": ["mcp", "skills"]})
+    some = works.save(None, {"name": "Some", "blocks": ["mcp", "skills"], "servers": ["mail"], "skills": ["minutes"]})
+    gone = works.save(None, {"name": "Gone", "blocks": ["mcp", "skills"], "servers": ["old"], "skills": ["old"]})
+    lead = works.save(None, {"name": "Lead", "blocks": [], "works": [some["id"]]})
+    runtime = opened()
+    # Two names that begin alike are two servers.
+    offered = [_mcp_tool(f"mcp__{name}__find") for name in ("mail", "mail__old", "docs")]
+    runtime.mcp_manager.changed_tools = lambda **_: offered
+    runtime.mcp_manager.servers = lambda: [
+        {"name": name, "status": "connected", "reason": ""} for name in ("mail", "mail__old")
+    ] + [{"name": "docs", "status": "failed", "reason": ""}]
+    service = SessionService(runtime)
+
+    def servers(tools):
+        return {tool.name.split("__", 1)[1].rpartition("__")[0] for tool in tools if tool.name.startswith("mcp__")}
+
+    def listed():
+        return {name for name in ("minutes", "summary") if f"- {name}:" in _prompt(runtime)}
+
+    for work, wanted, skills in (
+        (everything, {"mail", "mail__old", "docs"}, {"minutes", "summary"}), (some, {"mail"}, {"minutes"}), (gone, set(), set()),
+        (everything, {"mail", "mail__old", "docs"}, {"minutes", "summary"}),
+    ):
+        service.set_work(work["id"])
+        tools = runtime.session_tools.prepared.tools
+        assert servers(tools) == servers(runtime.session_tools._offered[0]) == wanted
+        assert listed() == skills == {row["id"] for row in service.skills()} & {"minutes", "summary"}
+        load = next(tool for tool in tools if tool.name == "load_skill")
+        assert load.call({"skill_id": "summary"}, None).ok == ("summary" in skills)
+        assert [name for name, _ in runtime.session_tools.unavailable()] == (["docs"] if "docs" in wanted else [])
+    service.set_work(lead["id"])
+    assert servers(runtime.session_tools._agents.get("Some").offered) == {"mail"}
+
+    # A conversation goes on with them once the work is gone, and which there are is for each computer to say.
+    kept = from_snapshot(FileWorks(user_works_dir(), builtin_works_dir("en")).get(some["id"]).snapshot())
+    assert (kept.servers, kept.skills) == (("mail",), ("minutes",))
+    shared = works.share(some["id"])["text"]
+    assert "servers:" not in shared and "minutes" not in shared
+    assert made_of(some["id"])["servers"] == ["mail"] and made_of("wright")["skills"] == []
+
+
+def test_the_board_says_what_each_server_and_skill_costs(project, monkeypatch):  # noqa: F811
+    root, _ = project
+    for name in ("minutes", "summary"):
+        write_skill(root / ".wright" / "skills", name, name=name, description=f"about {name}", body="steps")
+    deferred = tuple(SessionTools.deferred([_mcp_tool("mcp__mail__find"), _mcp_tool("mcp__docs__find")]))
+    monkeypatch.setattr("wright.application.composition.blocks.seen_mcp_tools", lambda root: deferred)
+    rows = {row["id"]: row for row in BlockSettings(root).describe()["blocks"]}
+    skills = rows["skills"]["parts"]
+    assert skills["minutes"] > 0 and sum(skills.values()) < rows["skills"]["tokens"]
+    assert set(rows["mcp"]["parts"]) == {"mail", "docs"} and "parts" not in rows["web"]

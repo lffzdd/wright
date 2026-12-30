@@ -14,13 +14,12 @@ from ...domain.model.blocks import (
     KNOWLEDGE,
     MCP,
     PRESETS,
+    SKILLS,
     block,
     block_of,
     compact,
     expand,
     from_stored,
-    saved_sets,
-    store_sets,
 )
 from ...domain.model.llm.catalog import choose_protocol
 from ...domain.model.llm.lookup_support import tool_lookup_way
@@ -34,6 +33,7 @@ from ...domain.model.skills import SKILL_LOADER_NAME
 from ...domain.model.tool_definition import Tool
 from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ...infrastructure.tools.knowledge.search import build_knowledge_tools
+from ...utils.token_counter import estimate_tokens
 from ..agent import build_agent_tools
 from ..agent.components import PreparedTools
 from ..agent.system_prompt import describe_environment, render_system_prompt
@@ -41,7 +41,13 @@ from ..memory.prompt import build_memory_instructions
 from ..skills import catalog_section
 from .block_costs import describe_blocks, name_instructions
 from .images import image_tool
-from .session_tools import SessionTools, prepare_blocks, seen_mcp_tools, tools_of
+from .session_tools import (
+    SessionTools,
+    prepare_blocks,
+    seen_mcp_tools,
+    server_of,
+    tools_of,
+)
 from .settings import (
     mcp_config_service,
     model_directory,
@@ -113,6 +119,10 @@ class BlockSettings:
         name_instructions(view, self._root)
         servers = self._has_servers()
         for row in view["blocks"]:
+            if row["id"] == SKILLS:
+                row["parts"] = {meta.id: estimate_tokens(f"- {meta.id}: {meta.description}") for meta in metas}
+            if row["id"] == MCP:
+                row["parts"] = _by_server(row["tools"], seen_mcp_tools(self._root))
             row["locked"] = self._locked(row["switch"])
             if row["id"] == "browser" and not has_browser("coding"):
                 row["needs"] = "system"
@@ -126,7 +136,6 @@ class BlockSettings:
             "source": settings.sources.get("tools.blocks", "default"),
             "locked": self._locked("tools.blocks"),
             "tools_locked": self._locked("tools.disabled"),
-            "saved": [{"name": name, "blocks": list(ids)} for name, ids in saved_sets(settings.tools.block_sets).items()],
         }
 
     def choose(self, scope: SettingScope, wanted: Sequence[str] | None) -> dict[str, Any]:
@@ -159,18 +168,6 @@ class BlockSettings:
         if len(wanted) != 1 or wanted[0] not in PRESETS:
             ids += tuple(name for name in from_stored(settings.tools.blocks) if name in waiting and name not in ids)
         self._service.update(scope, "tools.blocks", list(compact(ids, unusable=waiting)))
-        return self.describe()
-
-    def save_set(self, name: str, ids: Sequence[str] | None) -> dict[str, Any]:
-        """Keep a set under a name; None forgets it."""
-        name = " ".join(name.replace(":", " ").replace(",", " ").split())[:40]
-        if not name or name in PRESETS:
-            raise coded(SettingsError("A set of blocks needs a name of its own"), "error.block_set_name")
-        sets = saved_sets(self._service.load().tools.block_sets)
-        sets.pop(name, None)
-        if ids is not None:
-            sets[name] = expand(ids)
-        self._service.update("user", "tools.block_sets", store_sets(sets) or None)
         return self.describe()
 
     def switch_tools(self, names: Collection[str], on: bool) -> dict[str, Any]:
@@ -218,6 +215,15 @@ class BlockSettings:
         spec = next(spec for spec in SETTING_SPECS if spec.key == key)
         environment = self._service.store.environment()
         return next((name for name in spec.env if (environment.get(name) or "").strip()), "")
+
+
+def _by_server(rows: Sequence[dict[str, Any]], tools: Sequence[Tool]) -> dict[str, int]:
+    """What the tools of each MCP server cost."""
+    cost = {row["name"]: row["tokens"] for row in rows if not row.get("off")}
+    found: dict[str, int] = {}
+    for tool in tools:
+        found[server_of(tool)] = found.get(server_of(tool), 0) + cost.get(tool.name, 0)
+    return found
 
 
 def _all_tools(settings: WrightSettings) -> WrightSettings:

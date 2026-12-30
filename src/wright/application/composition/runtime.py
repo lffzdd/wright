@@ -945,6 +945,7 @@ def assemble_runtime(
         SkillRegistry(skill_directories(workspace_dir), plugins, shared_folders),
         disabled_skills(project_root, settings.skills.disabled),
         write_disabled_skills(project_root),
+        only=lambda: (session_state.work or {}).get("skills") or (),
     )
     request_log = _open_request_log(config, settings, project_root, session_state.session_id)
     work_agents = WorkAgents(FileAgentDefinitions(agent_directories(workspace_dir), plugins, shared_folders))

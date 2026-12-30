@@ -20,12 +20,6 @@ class BlocksRequest(BaseModel):
     blocks: list[str] | None = Field(default=None, max_length=100)
 
 
-class SavedBlocksRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    # null forgets the set.
-    blocks: list[str] | None = Field(default=None, max_length=100)
-
-
 class ToolSwitchRequest(BaseModel):
     names: list[str] = Field(min_length=1, max_length=200)
     on: bool
@@ -47,10 +41,6 @@ def add_block_routes(router: APIRouter, settings: str, auth: Any, root_dependenc
     @router.put(base)
     def choose_blocks(body: BlocksRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
         return run(root, lambda blocks: blocks.choose(body.scope, body.blocks))
-
-    @router.put(f"{base}/saved")
-    def save_blocks(body: SavedBlocksRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
-        return run(root, lambda blocks: blocks.save_set(body.name, body.blocks))
 
     @router.put(f"{settings}/tools")
     def switch_tools(body: ToolSwitchRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
