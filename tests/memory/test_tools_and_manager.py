@@ -13,6 +13,12 @@ from wright.application.composition.memory_assembly import (
 )
 from wright.application.memory.extract import extract_from_snapshot
 from wright.application.memory.llm_util import SideQueryResult
+from wright.application.memory.prompt import (
+    FORGET_MANUAL,
+    WRITE_MANUAL,
+    build_memory_instructions,
+)
+from wright.application.memory.tools import build_memory_tools
 from wright.domain.model.memory import GLOBAL_SPACE_ID, EvidenceRef
 from wright.domain.model.session import USER_AUTHORED_SOURCES
 
@@ -182,3 +188,18 @@ def test_unknown_space_error_lists_usable_values_only(tmp_path):
     result = tools["memory_search"].call({"query": "x", "spaces": "alpha"}, None)
     assert not result.ok and '"repo"' in result.err and '"global"' in result.err
     assert "旅行" not in result.err
+
+
+def test_the_manual_for_saving_comes_with_the_tool_and_not_with_every_request(tmp_path):
+    from wright.domain.protocol import encode_tools
+
+    tools = build_memory_tools(assemble_memory_manager(None, directory=tmp_path / "memory"))
+    resident = build_memory_instructions()
+    # When to save, and where the manual is, are known before anything is loaded.
+    assert "load it with tool_search" in resident and "mention a lasting preference in passing" in resident
+    for lookup in ("", "client"):
+        sent = str(encode_tools(tools, lookup=lookup)[0])
+        for paragraph in [*WRITE_MANUAL.split("\n\n"), *FORGET_MANUAL.split("\n\n")]:
+            assert paragraph not in sent and paragraph not in resident
+    whole = {tool.name: tool.description for tool in tools}
+    assert WRITE_MANUAL in whole["memory_write"] and FORGET_MANUAL in whole["memory_forget"]

@@ -19,6 +19,7 @@ from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
 from .dto import WriteOutcome, WriteRequest
 from .manager import MemoryManager
+from .prompt import FORGET_MANUAL, WRITE_MANUAL
 from .service import MemoryServiceError
 
 _KIND_HELP = (
@@ -279,7 +280,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 "exist and you did not say how they relate, nothing is saved and they are shown to you. "
                 "Origin and sensitivity are decided by the system: text copied from tool output is quarantined until "
                 "the user confirms it, and sensitive personal details are refused unless the user asked you to "
-                "remember them. Credentials are refused."
+                "remember them. Credentials are refused.\n\n" + WRITE_MANUAL
             ),
             parameters={
                 "type": "object",
@@ -332,7 +333,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             },
             call=write,
             access_descriptor=_write_access,
-
+            # Most conversations save nothing. The instructions say when to load it.
+            defer_to_model=True,
         ),
         Tool(
             name="memory_update",
@@ -359,7 +361,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             description=(
                 "Permanently remove a fact (f-) or episode (ep-) and dependent inferences. "
                 "For a fact this includes its earlier versions and linked memory-only episodes. "
-                "Independent work episodes and chat history remain. Pass only the target ID."
+                "Independent work episodes and chat history remain. Pass only the target ID.\n\n" + FORGET_MANUAL
             ),
             parameters={
                 "type": "object",
