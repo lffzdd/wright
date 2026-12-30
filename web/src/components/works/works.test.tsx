@@ -4,18 +4,20 @@ import { api } from "../../api";
 import type { SectionContext } from "../panels/settings/entries";
 import type { DraftPolicy } from "../../app/useDrafts";
 import { useWorks } from "../../app/useWorks";
-import type { KnowledgeStatusView, Work } from "../../types";
+import type { BlocksView, KnowledgeStatusView, McpConfigView, PluginRow, SkillSwitchesView, Work } from "../../types";
 import { DialogHost } from "../ui/dialogs";
 import { SharedWorkView } from "./SharedWorkView";
 import { InstructionsBrick, StartersEditor } from "./WorkCard";
-import { fromBoard, WorkBricksContext } from "./workBricks";
+import { boardOf, fromBoard, WorkBricksContext, type Pick } from "./workBricks";
+import { WorkPicks } from "./WorkPicks";
 import { WorkSchedules } from "./WorkSchedules";
 import { WorkSources } from "./WorkSources";
-import { worksEntries, type WorksHost } from "./WorksSection";
+import { worksEntries, type WorksHost } from "./worksEntries";
+import { WorksPage } from "./WorksPage";
 
 const review: Work = {
   id: "review", name: "Review", description: "Reads changes", icon: "review", color: "orange", instructions: "Be strict.",
-  instruction_tokens: 3, model: "", effort: "", blocks: ["plan"], works: [], knowledge: [], mention_tokens: 5, starters: [{ title: "Diff", prompt: "Read the diff" }],
+  instruction_tokens: 3, model: "", effort: "", blocks: ["plan"], works: [], knowledge: [], servers: [], skills: [], mention_tokens: 5, starters: [{ title: "Diff", prompt: "Read the diff" }],
   builtin: true, changed: false,
 };
 
@@ -48,18 +50,31 @@ describe("works", () => {
     expect(result.current.saving).toBe(false);
   });
 
-  it("begins a conversation with one click and opens the workbench with another", () => {
+  it("lists the default first, begins with one click and opens the editor with another", async () => {
+    vi.spyOn(api, "works").mockResolvedValue({ works: [review] });
+    const { result } = renderHook(() => useWorks(true, vi.fn()));
+    await waitFor(() => expect(result.current.works).toHaveLength(2));
     const onStart = vi.fn();
     const onEdit = vi.fn();
-    const works: WorksHost = { works: [{ ...review, id: "wright", name: "Wright" }, review], onStart, onEdit };
-    const entries = worksEntries({ tr: (key: string) => key, works } as unknown as SectionContext);
-    // Wright itself is what there is without any.
-    expect(entries.map(({ id }) => id)).toEqual(["work-review"]);
-    render(<>{entries[0].node}</>);
-    fireEvent.click(screen.getByRole("button", { name: "web.work.use: Review" }));
-    fireEvent.click(screen.getByRole("button", { name: "web.work.edit_named" }));
+    render(<WorksPage works={result.current} onStart={onStart} onEdit={onEdit} onError={vi.fn()} />);
+    expect(screen.getAllByRole("listitem").map((row) => row.querySelector("button")?.textContent)).toEqual(["Default", "Review"]);
+    fireEvent.click(screen.getByRole("button", { name: "Start using it: Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit “Default”" }));
     expect(onStart).toHaveBeenCalledWith("review");
-    expect(onEdit).toHaveBeenCalledWith("review");
+    expect(onEdit).toHaveBeenCalledWith("wright");
+  });
+
+  it("leads from the search of the settings to the one place where it is changed", () => {
+    const onEdit = vi.fn();
+    const blocks = { view: { blocks: [{ id: "browser", group: "online" }] } };
+    const works = { works: [review], onEdit } as unknown as WorksHost;
+    const ctx = { tr: (key: string) => key, works, blocks, searching: true } as unknown as SectionContext;
+    const entries = worksEntries(ctx);
+    expect(entries.map(({ id }) => id)).toEqual(["work-review", "block-browser"]);
+    render(<>{entries.map(({ id, node }) => <div key={id}>{node}</div>)}</>);
+    screen.getAllByRole("button").forEach((button) => fireEvent.click(button));
+    expect(onEdit.mock.calls).toEqual([["review"], ["wright"]]);
+    expect(worksEntries({ ...ctx, searching: false })).toEqual([]);
   });
 
   it("saves the instructions after a pause, and what is still waiting when the page goes away", () => {
@@ -125,13 +140,52 @@ it("shows what a file brings before the work is added", () => {
   expect(screen.getAllByText("Task plan").length + screen.getAllByText(/nowhere/).length).toBe(3);
 });
 
+const pick = (knowledge: Pick) => {
+  const all = { chosen: [], choose: vi.fn() };
+  return { projectId: "p", servers: all, skills: all, knowledge };
+};
+
+it("keeps a work to some servers and skills, and counts only what those cost", async () => {
+  const skills = [{ id: "minutes", name: "Minutes", enabled: true }, { id: "old", name: "Old", enabled: false }];
+  vi.spyOn(api, "skillSwitches").mockResolvedValue({ skills, errors: [], locked: false } as unknown as SkillSwitchesView);
+  const servers = [{ name: "mail", enabled: true, url: "https://m.test" }];
+  vi.spyOn(api, "mcpConfig").mockResolvedValue({ servers } as unknown as McpConfigView);
+  const brought = [{ name: "suite", enabled: true, mcp_servers: ["docs"] }] as unknown as PluginRow[];
+  vi.spyOn(api, "plugins").mockResolvedValue({ plugins: brought });
+  const choose = vi.fn();
+  const shown = (kind: "servers" | "skills", chosen: string[]) => <WorkBricksContext
+    value={{ works: [], open: vi.fn(), choices: { ...pick({ chosen: [], choose }), [kind]: { chosen, choose } } }}>
+    <WorkPicks kind={kind} /></WorkBricksContext>;
+  const { rerender } = render(shown("servers", []));
+  expect((await screen.findByRole<HTMLInputElement>("checkbox", { name: /^All that are on/ })).checked).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: "docs" }));
+  expect(choose).toHaveBeenLastCalledWith(["docs"]);
+  rerender(shown("skills", ["minutes", "gone"]));
+  expect((await screen.findByRole<HTMLInputElement>("checkbox", { name: "Minutes" })).checked).toBe(true);
+  // One that is off in the settings is nobody's; one that is no longer there can be taken out.
+  expect(screen.queryByText("Old")).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: /^gone/ }));
+  expect(choose).toHaveBeenLastCalledWith(["minutes"]);
+
+  const block = { group: "online", switch: "", needs: "" } as const;
+  const tools = ["mail", "docs"].map((name) => ({ name: `mcp__${name}__find`, tokens: 10 }));
+  const view = { blocks: [
+    { ...block, id: "mcp", tokens: 20, prompt_tokens: 0, tools, parts: { mail: 10, docs: 10 } },
+    { ...block, id: "skills", tokens: 90, prompt_tokens: 60, tools: [], parts: { minutes: 20, old: 30 } },
+  ], on: [] } as unknown as BlocksView;
+  const [mcp, listed] = boardOf(view, { ...review, servers: ["mail"], skills: ["minutes"] }, []).blocks;
+  expect([mcp.tokens, mcp.tools.map(({ name }) => name)]).toEqual([10, ["mcp__mail__find"]]);
+  expect([listed.tokens, listed.prompt_tokens]).toEqual([60, 30]);
+});
+
 it("keeps a work to the documents picked for it", async () => {
   const source = { id: "setting:docs", name: "docs", path: "/p/docs" };
   const scope = { sources: [source], truncated: false, job: {} };
   vi.spyOn(api, "knowledgeIndex").mockResolvedValue(
     { project: scope, everywhere: { ...scope, sources: [] } } as unknown as KnowledgeStatusView);
   const choose = vi.fn();
-  const shown = (chosen: string[]) => <WorkBricksContext value={{ works: [], open: vi.fn(), sources: { chosen, choose, projectId: "p" } }}>
+  const shown = (chosen: string[]) => <WorkBricksContext
+    value={{ works: [], open: vi.fn(), choices: pick({ chosen, choose }) }}>
     <WorkSources /></WorkBricksContext>;
   const { rerender } = render(shown([]));
   const all = await screen.findByRole<HTMLInputElement>("checkbox", { name: /^All of them/ });
@@ -153,7 +207,7 @@ it("takes up documents that are added where some are picked", async () => {
   vi.spyOn(api, "knowledgeIndex").mockResolvedValue(status("docs", "notes"));
   vi.spyOn(api, "addKnowledge").mockResolvedValue(status("docs", "notes", "prices"));
   const choose = vi.fn();
-  render(<WorkBricksContext value={{ works: [], open: vi.fn(), sources: { chosen: ["project:docs"], choose, projectId: "p" } }}>
+  render(<WorkBricksContext value={{ works: [], open: vi.fn(), choices: pick({ chosen: ["project:docs"], choose }) }}>
     <WorkSources /><DialogHost /></WorkBricksContext>);
   fireEvent.click(await screen.findByRole("button", { name: "Add" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Add a web page…" }));

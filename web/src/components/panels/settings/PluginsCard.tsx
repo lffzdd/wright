@@ -11,7 +11,7 @@ import { Field } from "../shared";
 import type { Entry, SectionContext } from "./entries";
 import { aboutInstalled, versionAndSource } from "./knownMarkets";
 import { PluginDrawer } from "./PluginDrawer";
-import { PluginMarket } from "./PluginMarket";
+import { PluginMarket, type McpHost } from "./PluginMarket";
 import { ListingCard, PartTags } from "./ListingCard";
 import { limitsOf, partsOfRow } from "./pluginText";
 import type { PluginsState } from "./resources";
@@ -20,16 +20,19 @@ import { usePluginInstall, type PluginInstall } from "./usePluginInstall";
 export function pluginEntries(ctx: SectionContext): Entry[] {
   const { tr } = ctx;
   const terms = [
-    tr("web.settings.section.plugins"), "plugin",
+    tr("web.settings.page.plugins"), "plugin",
     ...(ctx.plugins.data?.plugins ?? []).map((plugin) => `${plugin.name} ${plugin.description}`),
   ].join(" ");
   const changed = () => { ctx.plugins.reload(); ctx.skills.reload(); };
-  return [{ id: "plugins", terms, node: <PluginsCard plugins={ctx.plugins} onChanged={changed} /> }];
+  return [{ id: "plugins", terms, node: <PluginsCard plugins={ctx.plugins} onChanged={changed}
+    servers={{ mcp: ctx.mcp, keysGoTo: ctx.secrets.data?.storage, onAdded: ctx.onMcpAdded }} /> }];
 }
 
 type View = "installed" | "market";
 
-export function PluginsCard({ plugins, onChanged }: { plugins: PluginsState; onChanged: () => void }) {
+export function PluginsCard({ plugins, onChanged, servers }: {
+  plugins: PluginsState; onChanged: () => void; servers: McpHost;
+}) {
   const tr = useT();
   const install = usePluginInstall(onChanged);
   const [adding, setAdding] = useState(false);
@@ -48,7 +51,7 @@ export function PluginsCard({ plugins, onChanged }: { plugins: PluginsState; onC
 
   return <div className="mcp-card">
     <div className="mcp-toolbar tabbed">
-      <Tabs<View> label={tr("web.settings.section.plugins")} value={view} onChange={setChosen} tabs={[
+      <Tabs<View> label={tr("web.settings.page.plugins")} value={view} onChange={setChosen} tabs={[
         { value: "installed", label: tr("web.plugins.tab_installed"), count: rows.length },
         { value: "market", label: tr("web.plugins.tab_market") },
       ]} />
@@ -59,7 +62,7 @@ export function PluginsCard({ plugins, onChanged }: { plugins: PluginsState; onC
     {adding && <AddForm install={install} close={() => { install.say(""); setAdding(false); }} done={() => setAdding(false)} />}
     <div className="mcp-copy-status" role="status">{install.notice}</div>
     {install.error && !install.shown && <p className="settings-problem" role="alert">{install.error}</p>}
-    {view === "market" && <PluginMarket install={install} installed={rows.map((plugin) => plugin.name).join(" ")} />}
+    {view === "market" && <PluginMarket install={install} plugins={rows} servers={servers} />}
     {view === "installed" && rows.length > 0 && <ul className="listing-grid">
       {rows.map((plugin) => <PluginItem key={plugin.name} plugin={plugin} busy={install.busy === plugin.name}
         onOpen={() => install.open(plugin)}

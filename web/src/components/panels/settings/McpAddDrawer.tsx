@@ -1,12 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { useT } from "../../../i18n";
 import type { McpInput, SecretPlace } from "../../../types";
-import { Drawer } from "../../ui/Drawer";
-import { Icon } from "../../ui/Icon";
 import { Select } from "../../ui/Select";
 import { Field } from "../shared";
-import { ListingHead, SourceLinks } from "./ListingCard";
+import { ListingDrawer, Programs } from "./ListingDrawer";
 import { formFor, isKept, isLocal, nameFor, type McpListing } from "./mcpListing";
+import { programName } from "./pluginText";
 import type { McpConfigState } from "./resources";
 
 const FORM = "mcp-add-form";
@@ -40,14 +39,12 @@ export function McpAddDrawer({ listing, mcp, keysGoTo, onClose, onAdded }: {
   const keeps = listing.inputs.some((_, index) => isKept(listing, index));
   const footer = <button type="submit" form={FORM} className="button primary"
     disabled={pending || missing || taken || !trimmed}>{tr("web.mcp.add_this")}</button>;
-  return <Drawer title={tr("web.mcp.add_title", { name: listing.title })} head={<ListingHead name={listing.title} by={by} />}
-    onClose={onClose} className="plugin-drawer" footer={footer}>
-    <p>{listing.description}</p>
-    <SourceLinks website={listing.website} />
-    <div className="plugin-programs">
-      <Icon name="alert" size={15} />
-      <div><b>{tr(isLocal(listing) ? "web.mcp.will_run" : "web.mcp.will_connect")}</b><code>{shown}</code></div>
-    </div>
+  const local = isLocal(listing);
+  const short = local ? tr("web.plugins.starts", { what: programName(shown) || tr("web.plugins.a_command") })
+    : tr("web.plugins.connects", { where: shown.split("/")[2] });
+  return <ListingDrawer name={listing.title} title={tr("web.mcp.add_title", { name: listing.title })} by={by}
+    about={listing.description} website={listing.website} onClose={onClose} footer={footer}>
+    <Programs programs={[{ short, whole: shown }]} hint={tr(local ? "web.plugins.trust_hint" : "web.mcp.sends_hint")} />
     <form id={FORM} className="mcp-add-form" aria-busy={pending} onSubmit={submit}>
       {listing.inputs.map((item, index) => <InputField key={index} item={item} value={answers[index]} disabled={pending}
         onChange={(value) => setAnswers((current) => current.map((old, at) => (at === index ? value : old)))} />)}
@@ -58,7 +55,7 @@ export function McpAddDrawer({ listing, mcp, keysGoTo, onClose, onAdded }: {
       </Field>
       {taken && <p className="settings-problem" role="alert">{tr("web.mcp.name_taken")}</p>}
     </form>
-  </Drawer>;
+  </ListingDrawer>;
 }
 
 function InputField({ item, value, disabled, onChange }: {

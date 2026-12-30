@@ -8,7 +8,7 @@ import { WelcomePane } from "./WelcomePane";
 
 const work: Work = {
   id: "wright", name: "Wright", description: "", icon: "cube", color: "gray", instructions: "", instruction_tokens: 0,
-  model: "", effort: "", blocks: null, works: [], knowledge: [], mention_tokens: 0, starters: [{ title: "Explain this codebase", prompt: "Explain it" }],
+  model: "", effort: "", blocks: null, works: [], knowledge: [], servers: [], skills: [], mention_tokens: 0, starters: [{ title: "Explain this codebase", prompt: "Explain it" }],
   builtin: true, changed: false,
 };
 

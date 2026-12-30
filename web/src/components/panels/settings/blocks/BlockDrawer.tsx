@@ -1,22 +1,21 @@
 import { useT } from "../../../../i18n";
-import { isIdle, toolsOff } from "../../../../blocks";
+import { toolsOff } from "../../../../blocks";
 import { Switch } from "../../capability";
 import { Drawer } from "../../../ui/Drawer";
 import { Icon } from "../../../ui/Icon";
 import type { SectionId } from "../entries";
 import { useBrickWords, useBrickWork } from "../../../works/workBricks";
+import { WorkPicks } from "../../../works/WorkPicks";
 import { WorkSources } from "../../../works/WorkSources";
 import { BlockIcon } from "./BlockIcon";
 import { InstructionFiles } from "./InstructionFiles";
-import { SETUP_SECTION } from "./setup";
+import { SETUP_SECTION, toolsSection } from "./setup";
 import { ToolRow } from "./ToolRow";
 import type { BlocksState } from "./useBlocks";
 
 /** One block up close: its tools, and what each part of it costs. */
-export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openSection, note }: {
+export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openSection }: {
   id: string; blocks: BlocksState; on: boolean; disabled: boolean; onToggle: (id: string, on: boolean) => void;
-  /** Above the tools. */
-  note?: string;
   onClose: () => void; openSection: (section: SectionId) => void;
 }) {
   const tr = useT();
@@ -29,12 +28,13 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
   const { name, hint, about } = words(id);
   const off = toolsOff(tools);
   const section = SETUP_SECTION[id];
+  const leave = (to: SectionId) => { onClose(); openSection(to); };
   const head = <div className="listing-head block-head" data-group={block?.group ?? "basic"}>
     <span className="block-tile"><BlockIcon id={id} size={18} /></span>
     <div className="listing-who"><h2>{name}</h2>
       <span className="hint">{tr("web.blocks.tokens", { count: tokens.toLocaleString() })}{off > 0 && ` · ${tr("web.blocks.tools_off", { count: off })}`}</span></div>
   </div>;
-  const settings = section && <button type="button" className="button" onClick={() => { onClose(); openSection(section); }}>
+  const settings = section && <button type="button" className="button" onClick={() => leave(section)}>
     {tr("web.blocks.open_settings", { name: tr(`web.settings.section.${section}`) })}<Icon name="chevron" size={13} />
   </button>;
   const bench = fitted && <button type="button" className="button" onClick={() => { onClose(); fitted.open(); }}>
@@ -48,10 +48,13 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
     {fitted && hint && <p>{hint}</p>}
     <p>{about}</p>
     {id === "knowledge" && <WorkSources />}
-    {!fitted && <><h3>{tr("web.blocks.inside")}</h3>
-    {note && !block?.files && <p className="hint">{note}</p>}
+    {id === "mcp" && <WorkPicks kind="servers" />}
+    {id === "skills" && <WorkPicks kind="skills" />}
+    {!fitted && <><header className="block-inside"><h3>{tr("web.blocks.inside")}</h3>
+      {tools.length > 0 && block && <button type="button" className="text-button" data-tip={tr("web.blocks.change_tools_hint")}
+        onClick={() => leave(toolsSection(id))}>{tr("web.blocks.change_tools")}</button>}</header>
     <ul className="tool-rows">
-      {tools.map((tool) => <ToolRow key={tool.name} tool={tool} blocks={blocks} idle={isIdle(view, id)} />)}
+      {tools.map((tool) => <ToolRow key={tool.name} tool={tool} blocks={blocks} fixed />)}
       {block?.files ? <InstructionFiles files={block.files} />
         : prompt_tokens > 0 && <li className="tool-prompt"><span>{tr("web.blocks.in_prompt")}</span><span>{prompt_tokens.toLocaleString()}</span></li>}
     </ul></>}

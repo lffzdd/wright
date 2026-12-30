@@ -6,7 +6,7 @@ A plugin is a folder that brings skills, subagents, MCP servers, language server
 
 ## Find one
 
-In the web console, open **Settings › Plugins › Discover**. It starts with featured and popular plugins. Search them, or show only those that bring skills, MCP servers, hooks and so on, and install one with a click. Click a card to see what the plugin brings, what it runs and which parts do not work in Wright, or to open its source code.
+In the web console, open **Settings › Plugins › Discover**. It starts with featured and popular plugins. [MCP servers](mcp.md) stand there too, and one search finds both. Show only one kind, such as what brings skills or hooks, and install with a click. Click a card to see what the plugin brings, what it runs and which parts do not work in Wright, or to open its source code.
 
 The button at the top right chooses the marketplaces. Only Claude official is on at first; Claude community, Anthropic office work, Codex official, Trail of Bits and Superpowers are listed too. Anyone can submit to the community one, so look closely before you install.
 

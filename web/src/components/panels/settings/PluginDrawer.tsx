@@ -1,9 +1,9 @@
 import { useT } from "../../../i18n";
 import type { PluginParts, PluginRow } from "../../../types";
-import { Drawer } from "../../ui/Drawer";
 import { Icon } from "../../ui/Icon";
 import { aboutInstalled, versionAndSource } from "./knownMarkets";
-import { ListingHead, PartIcon, SourceLinks } from "./ListingCard";
+import { PartIcon } from "./ListingCard";
+import { ListingDrawer, Programs } from "./ListingDrawer";
 import { useListingFacts } from "./MarketCard";
 import { limitsOf, PART_KINDS, partsOf, programSummary, programText } from "./pluginText";
 import type { PluginInstall, PluginWindow } from "./usePluginInstall";
@@ -29,18 +29,17 @@ export function PluginDrawer({ shown, install }: { shown: PluginWindow; install:
   const footer = offered && <button type="button" className="button primary" disabled={!plugin || Boolean(busy)}
     onClick={() => { void install.confirm(shown); }}>{action()}</button>;
   const by = listing ? facts(listing, market) : plugin && versionAndSource(plugin, tr);
-  return <Drawer title={title} head={<ListingHead name={title} by={by ?? ""} />} onClose={close} className="plugin-drawer" footer={footer}>
-    <p>{listing?.description || (plugin && aboutInstalled(plugin, tr))}</p>
-    <SourceLinks code={listing?.code} website={listing?.homepage} />
-    {problem && <p className="settings-problem" role="alert">{problem}</p>}
+  return <ListingDrawer name={title} by={by ?? ""} about={listing?.description || (plugin && aboutInstalled(plugin, tr))}
+    code={listing?.code} website={listing?.homepage} problem={problem} onClose={close} footer={footer}>
     {!plugin && !problem && <PluginOutline parts={parts} />}
-    {runs.length > 0 && <Programs lines={runs} />}
+    {runs.length > 0 && <Programs hint={tr("web.plugins.trust_hint")}
+      programs={runs.map((line) => ({ short: programSummary(line, tr), whole: programText(line, tr) }))} />}
     {plugin && <PluginContents plugin={plugin} />}
     {limits.length > 0 && <div className="plugin-limits">
       <b><Icon name="info" size={14} />{tr("web.plugins.limits")}</b>
       <ul>{limits.map((line) => <li key={line}>{line}</li>)}</ul>
     </div>}
-  </Drawer>;
+  </ListingDrawer>;
 }
 
 const Unknown = () => <div className="plugin-outline"><span className="listing-tag waiting" aria-hidden="true" /></div>;
@@ -72,19 +71,4 @@ function PluginContents({ plugin }: { plugin: PluginRow }) {
         <b>{part.name}</b>{part.about && <span title={part.about}>{part.about}</span>}</li>)}</ul>
     </details>)}</div>
   </section>;
-}
-
-/** What it starts by itself, in a few words, with the commands as they are one click away. */
-function Programs({ lines }: { lines: string[] }) {
-  const tr = useT();
-  const short = [...new Set(lines.map((line) => programSummary(line, tr)))];
-  return <div className="plugin-programs">
-    <Icon name="alert" size={15} />
-    <div>
-      {short.map((line) => <b key={line}>{line}</b>)}
-      <span>{tr("web.plugins.trust_hint")}</span>
-      <details><summary>{tr("web.plugins.whole_command")}</summary>
-        <ul>{lines.map((line) => <li key={line}><code>{programText(line, tr)}</code></li>)}</ul></details>
-    </div>
-  </div>;
 }

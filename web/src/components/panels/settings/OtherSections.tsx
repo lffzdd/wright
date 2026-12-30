@@ -10,9 +10,10 @@ import { SettingsEnvRow, SettingsFileRow, type SettingsFile } from "./AdvancedDe
 import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { BackgroundCard } from "./BackgroundCard";
+import { HooksCard } from "./HooksCard";
 import { ImportCard } from "./ImportCard";
 import { PhonesCard } from "./PhonesCard";
-import { choiceLabel, SettingRow, TextSetting } from "./fields";
+import { choiceLabel, RowTip, SettingRow, TextSetting } from "./fields";
 import { HelpTip } from "../../ui/Drawer";
 import { MemoryHelp } from "../memory/MemoryHelp";
 import { KnowledgeSection } from "./KnowledgeSection";
@@ -27,7 +28,7 @@ import { Select, type SelectOption } from "../../ui/Select";
 /** A preference row: label, optional hint, control. */
 function plainRow(label: string, control: ReactNode, hint?: string) {
   return <div className="settings-row srow">
-    <div className="runtime-meta row-txt"><span className="settings-label row-t">{label}</span>{hint && <p className="hint">{hint}</p>}</div>
+    <div className="runtime-meta row-txt"><span className="settings-label row-t">{label}{hint && <RowTip text={hint} />}</span></div>
     <div className="row-ctl">{control}</div>
   </div>;
 }
@@ -84,7 +85,6 @@ export function appearanceEntries(ctx: SectionContext): Entry[] {
       node: <div className="settings-row srow stack">
         <div className="runtime-meta row-txt">
           <span className="settings-label row-t">{tr("web.settings.color_scheme")}</span>
-          <p className="hint">{tr(`web.settings.color_scheme.hint.${appearance.theme}`)}</p>
         </div>
         <div className="themes" role="radiogroup" aria-label={tr("web.theme")}>
           {(["system", "light", "dark"] as const).map((theme) =>
@@ -194,8 +194,9 @@ export function sectionSwitch(ctx: SectionContext, section: "memory" | "knowledg
 /** The "?" beside the title of a section. */
 export function sectionHelp(section: string, tr: SectionContext["tr"]): ReactNode {
   if (section === "memory") return <MemoryHelp />;
-  if (section === "works") return <HelpTip text={tr("web.works.intro")} />;
   if (section === "plugins") return <HelpTip text={tr("web.plugins.intro")} />;
+  if (section === "tools") return <HelpTip text={tr("web.tools.intro")} />;
+  if (section === "skills") return <HelpTip text={tr("web.skills.intro")} />;
   if (section === "mcp") return <HelpTip text={tr("web.mcp.intro")} />;
   return section === "knowledge" && <HelpTip text={tr("web.knowledge.intro")} />;
 }
@@ -287,7 +288,6 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
       },
     }),
     ctx.row("mcp.trust_project", { confirm: confirmTrust("mcp.trust_project") }),
-    ctx.row("hooks.trust_project", { confirm: confirmTrust("hooks.trust_project") }),
     refreshItem && ctx.row("llm.model_list_refresh_hours", {
       control: (props) => <TextSetting item={refreshItem} {...props} suffix={tr("web.unit.hours")} />,
     }),
@@ -300,6 +300,9 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
       node: plainRow(tr("web.settings.show_keys"), <Switch label={tr("web.settings.show_keys")} checked={ctx.showKeys}
         onChange={ctx.setShowKeys} />, tr("web.settings.show_keys_hint")),
     },
+    ctx.row("hooks.config", {}, "hooks"),
+    ctx.row("hooks.trust_project", { confirm: confirmTrust("hooks.trust_project") }, "hooks"),
+    { id: "hooks-list", group: "hooks", terms: `${tr("web.hooks.title")} hooks`, node: <HooksCard hooks={ctx.hooks} /> },
     ...files.map((file) => ({
       id: `file-${file.scope}-${file.path}`,
       group: file.scope === "user" ? "files" : "project_files",

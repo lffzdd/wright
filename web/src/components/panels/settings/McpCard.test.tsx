@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../api";
 import type { McpConfigView, McpListing, McpServerRow, PluginRow } from "../../../types";
 import { McpCard } from "./McpCard";
+import { PluginMarket } from "./PluginMarket";
 import { formFor, nameFor, whereItIs } from "./mcpListing";
 import type { McpConfigState } from "./resources";
+import type { PluginInstall } from "./usePluginInstall";
 
 const row = (patch: Partial<McpServerRow>): McpServerRow => ({
   name: "docs", scope: "user", transport: "http", command: "", args: [], url: "", env: [], headers: [], enabled: true,
@@ -18,12 +20,20 @@ const listing = (patch: Partial<McpListing>): McpListing => ({
 const question = (patch: Partial<McpListing["inputs"][0]>) =>
   ({ name: "x", description: "", required: false, secret: false, default: "", choices: [], ...patch });
 
-function card(servers: McpServerRow[] = [], plugins: PluginRow[] = []) {
+function mcpState(servers: McpServerRow[]) {
   const save = vi.fn<McpConfigState["save"]>().mockResolvedValue(true);
   const data = { project_trusted: false, files: {}, servers } as unknown as McpConfigView;
-  const mcp = { data, error: "", save, check: vi.fn() } as unknown as McpConfigState;
-  render(<McpCard mcp={mcp} hasProject={false} plugins={plugins} keysGoTo="keychain" openPlugins={vi.fn()} />);
-  return save;
+  return { save, mcp: { data, error: "", save, check: vi.fn() } as unknown as McpConfigState };
+}
+
+/** Where servers are found: beside the plugins. */
+function market(servers: McpServerRow[] = [], plugins: PluginRow[] = []) {
+  const { save, mcp } = mcpState(servers);
+  vi.spyOn(api, "marketplaces").mockResolvedValue({ marketplaces: [] });
+  const added = vi.fn();
+  render(<PluginMarket install={{ shown: null, busy: "" } as unknown as PluginInstall} plugins={plugins}
+    servers={{ mcp, keysGoTo: "keychain", onAdded: added }} />);
+  return { save, added };
 }
 
 beforeEach(() => localStorage.setItem("wright.locale", "en"));
@@ -31,7 +41,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("the MCP page", () => {
   it("adds a well-known server with its key kept out of the file", async () => {
-    const save = card();
+    const { save, added } = market();
     fireEvent.click(screen.getByRole("button", { name: "Add GitHub" }));
     const add = screen.getByRole<HTMLButtonElement>("button", { name: "Add" });
     expect(add.disabled).toBe(true);
@@ -43,11 +53,11 @@ describe("the MCP page", () => {
       headers: { Authorization: "Bearer abc" }, secret: ["Authorization"],
     }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(added).toHaveBeenCalledWith({ scope: "user", name: "github" });
   });
 
   it("does not replace another server of the same name", () => {
-    const save = card([row({ name: "notion", url: "https://elsewhere.test/mcp" })]);
-    fireEvent.click(screen.getByRole("tab", { name: /Browse/ }));
+    const { save } = market([row({ name: "notion", url: "https://elsewhere.test/mcp" })]);
     fireEvent.click(screen.getByRole("button", { name: "Add Notion" }));
     screen.getByText("A server with this name exists already.");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add" }).disabled).toBe(true);
@@ -55,9 +65,10 @@ describe("the MCP page", () => {
   });
 
   it("shows what plugins bring, and does not offer it again", () => {
-    card([], [plugin({ name: "context7", mcp_servers: ["context7"], programs: ["MCP server context7: https://mcp.context7.com/mcp"] })]);
+    const plugins = [plugin({ name: "context7", mcp_servers: ["context7"], programs: ["MCP server context7: https://mcp.context7.com/mcp"] })];
+    render(<McpCard mcp={mcpState([]).mcp} hasProject={false} plugins={plugins} openPlugins={vi.fn()} />);
     screen.getByText("From the plugin context7");
-    fireEvent.click(screen.getByRole("tab", { name: /Browse/ }));
+    market([], plugins);
     expect(screen.getByText("From a plugin")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add Context7" })).toBeNull();
   });
@@ -66,18 +77,18 @@ describe("the MCP page", () => {
     const search = vi.spyOn(api, "searchMcpRegistry").mockResolvedValue({ servers: [
       listing({ title: "Notion Helper" }), listing({ id: "a/n", title: "Copy", url: "https://mcp.notion.com/mcp/" }),
     ] });
-    card();
+    market();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "notion" } });
     await screen.findByText("Notion Helper");
     expect(search).toHaveBeenCalledExactlyOnceWith("notion");
-    screen.getByText("Other results from the registry");
+    screen.getByText("Results from the registry");
     expect(screen.queryByText("Copy")).toBeNull();
     expect(screen.queryByText("GitHub")).toBeNull();
   });
 
   it("says why the registry could not be searched", async () => {
     vi.spyOn(api, "searchMcpRegistry").mockRejectedValue(new Error("offline"));
-    card();
+    market();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzz" } });
     expect((await screen.findByRole("alert")).textContent).toBe("offline");
   });

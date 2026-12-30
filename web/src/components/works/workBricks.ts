@@ -6,12 +6,18 @@ import type { BlocksView, BlockView, Work } from "../../types";
 const PREFIX = "work:";
 export const isWork = (id: string) => id.startsWith(PREFIX);
 
+/** What a work is kept to, and the way to change it. */
+export type Pick = { chosen: string[]; choose: (ids: string[]) => void };
+
 type WorkBricks = {
   works: Work[];
   open: (id: string) => void;
-  /** What the knowledge block of the work on the bench looks in. */
-  sources?: { chosen: string[]; choose: (ids: string[]) => void; projectId: string | null };
+  /** What the work on the bench has of the documents, the MCP servers and the skills. */
+  choices?: { projectId: string | null; knowledge: Pick; servers: Pick; skills: Pick };
 };
+
+/** The blocks of which a work can have a part. */
+const CHOICE_OF: Record<string, "knowledge" | "servers" | "skills"> = { knowledge: "knowledge", mcp: "servers", skills: "skills" };
 
 /** The other works, which stand among the blocks on the workbench. Elsewhere there are none. */
 export const WorkBricksContext = createContext<WorkBricks | null>(null);
@@ -30,10 +36,23 @@ export function useBrickWords(): (id: string) => { name: string; hint: string; a
   return (id) => {
     const work = id.startsWith(PREFIX) ? bricks?.works.find((item) => PREFIX + item.id === id) : undefined;
     if (work) return { name: work.name, hint: work.description, about: tr("web.work.fitted_about") };
-    const count = id === "knowledge" ? bricks?.sources?.chosen.length : 0;
-    const hint = count ? tr("web.work.sources_count", { count }) : tr(`web.block.${id}.hint`);
+    const chosen = id in CHOICE_OF ? bricks?.choices?.[CHOICE_OF[id]].chosen : undefined;
+    const hint = chosen?.length ? tr(`web.work.count.${id}`, { count: chosen.length }) : tr(`web.block.${id}.hint`);
     return { name: tr(`web.block.${id}`), hint, about: tr(`web.block.${id}.about`) };
   };
+}
+
+/** A block without the servers or skills that the work does not have. */
+function partOf(block: BlockView, work: Work): BlockView {
+  const chosen = block.id in CHOICE_OF ? work[CHOICE_OF[block.id]] : [];
+  if (!block.parts || !chosen.length) return block;
+  const without = Object.entries(block.parts).filter(([id]) => !chosen.includes(id));
+  const saved = without.reduce((sum, [, tokens]) => sum + tokens, 0);
+  const tools = block.id === "mcp"
+    ? block.tools.filter(({ name }) => !without.some(([server]) => name.startsWith(`mcp__${server}__`))) : block.tools;
+  // The list of skills is a part of the prompt; what servers cost is in their tools.
+  const prompt = block.id === "skills" ? block.prompt_tokens - saved : block.prompt_tokens;
+  return { ...block, tokens: Math.max(0, block.tokens - saved), prompt_tokens: Math.max(0, prompt), tools };
 }
 
 /** The board of a work: its blocks, and the other works as bricks among them. */
@@ -42,7 +61,7 @@ export function boardOf(view: BlocksView, work: Work, others: Work[]): BlocksVie
     { id: PREFIX + id, group: "teamwork", tokens, prompt_tokens: tokens, tools: [], switch: "", needs: "" }));
   const fitted = work.works.map((id) => PREFIX + id).filter((id) => bricks.some((brick) => brick.id === id));
   return {
-    ...view, blocks: [...view.blocks, ...bricks], on: [...(work.blocks ?? view.on), ...fitted], preset: "",
+    ...view, blocks: [...view.blocks.map((block) => partOf(block, work)), ...bricks], on: [...(work.blocks ?? view.on), ...fitted], preset: "",
     locked: undefined, work_tokens: work.instruction_tokens,
   };
 }

@@ -1,3 +1,4 @@
+import { RowTip } from "./fields";
 import { useState } from "react";
 import { useT } from "../../../i18n";
 import type { PermissionRuleRow } from "../../../types";
@@ -114,8 +115,7 @@ function ReadOnlyCommandsRow({ permissions }: { permissions: PermissionDefaultsS
   const enabled = view.read_only_commands !== false;
   return <div className="settings-row srow">
     <div className="runtime-meta row-txt">
-      <div className="row-t">{tr("web.permissions.read_only")}</div>
-      <p className="hint">{tr("web.permissions.read_only_hint")}</p>
+      <div className="row-t">{tr("web.permissions.read_only")}<RowTip text={tr("web.permissions.read_only_hint")} /></div>
     </div>
     <Switch label={tr("web.permissions.read_only")} checked={enabled}
       onChange={(next) => { permissions.setReadOnlyCommands(next).catch(() => undefined); }} />

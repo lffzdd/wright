@@ -35,7 +35,7 @@ Commands run in the [sandbox](permissions.md#where-commands-run), which cannot s
 
 In a [script](scripting.md), `/commit` needs `--permission-mode bypass` or `auto`. So does `/pr`, unless you have saved an approval for the repository. With `auto` the reviewer has to allow it.
 
-To change one, put your own skill of the same name in the project or in `~/.wright/skills`. To hide one, turn it off in **Settings › Tools** or on the Skills page.
+To change one, put your own skill of the same name in the project or in `~/.wright/skills`. To hide one, turn it off in **Settings › Tools › Skills** or on the Skills page.
 
 ## Manage skills in the browser
 

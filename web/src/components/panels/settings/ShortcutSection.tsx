@@ -1,3 +1,4 @@
+import { RowTip } from "./fields";
 import { Icon } from "../../ui/Icon";
 import { useState, type ReactNode } from "react";
 import {
@@ -27,8 +28,7 @@ function ShortcutGroup({ name, hint, children }: { name: string; hint?: string; 
   const tr = useT();
   return <section className="set-sec">
     <div className="settings-group-head">
-      <h3 className="set-sec-h">{tr(`web.shortcut.group.${name}`)}</h3>
-      {hint && <p className="hint">{hint}</p>}
+      <h3 className="set-sec-h">{tr(`web.shortcut.group.${name}`)}{hint && <RowTip text={hint} />}</h3>
     </div>
     {children}
   </section>;

@@ -35,7 +35,7 @@ description: 检查发布说明中是否缺少升级步骤。
 
 在[脚本](scripting.md)里，`/commit` 需要加 `--permission-mode bypass` 或 `auto`。`/pr` 也一样，除非你已为这个仓库保存过许可；用 `auto` 时还要审查模型放行。
 
-想改流程，就在项目或 `~/.wright/skills` 里放一个同名技能。想隐藏，就在 **设置 › 工具** 或 Skills 页面中关掉。
+想改流程，就在项目或 `~/.wright/skills` 里放一个同名技能。想隐藏，就在 **设置 › 工具 › Skills** 或 Skills 页面中关掉。
 
 ## 在浏览器里管理技能
 

@@ -59,7 +59,7 @@ it("offers the image models of the providers, and says when a sign-in does not c
   expect(save).toHaveBeenCalledWith("images.model", "sf/Kwai-Kolors/Kolors", "user");
   fireEvent.click(screen.getByRole("button", { name: "Image model" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Manage providers and models" }));
-  expect(openSection).toHaveBeenCalledWith("models", "providers");
+  expect(openSection).toHaveBeenCalledWith("providers");
 });
 
 it("names the model in use even when no provider lists it, and says what is wrong with its provider", () => {

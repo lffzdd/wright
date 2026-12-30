@@ -56,7 +56,7 @@ export function KindModelPicker({ ctx, setting, label, value, optional = false, 
   return <ModelRolePicker label={label} value={value} empty={optional ? tr("web.models.unused") : ""} off
     detail={overview && !listed.length ? tr("web.models.none_yet") : undefined} overview={overview}
     choices={value ? [value, ...listed] : listed} none={whyNone(ctx, kind)} disabled={disabled} apply={apply}
-    onManage={() => ctx.openSection("models", "providers")}
+    onManage={() => ctx.openSection("providers")}
     actions={[{ label: tr("web.models.by_hand"), onSelect: () => { void byHand(); } }, ...actions]} />;
 }
 

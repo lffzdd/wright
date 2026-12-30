@@ -1,20 +1,35 @@
 import { useEffect, useMemo, useState } from "react";
+import { Fire } from "@phosphor-icons/react";
 import { useT } from "../../../i18n";
+import type { PluginRow, SecretPlace } from "../../../types";
 import { SearchBox } from "../../ui/SearchBox";
-import { aboutPlugin, FEATURED } from "./knownMarkets";
+import { aboutPlugin, chartsOf } from "./knownMarkets";
+import { RowTip } from "./fields";
 import { MarketPicker } from "./MarketPicker";
 import { MarketCard } from "./MarketCard";
+import { McpAddDrawer } from "./McpAddDrawer";
+import type { SavedServer } from "./McpForm";
+import type { McpListing } from "./mcpListing";
+import { McpListings } from "./McpListings";
+import type { McpConfigState } from "./resources";
 import { counted, PART_KINDS, type PartKind } from "./pluginText";
 import { useMarketplaces, usePluginParts, type Listed } from "./useMarketplaces";
 import type { PluginInstall } from "./usePluginInstall";
 
 const PAGE = 40;
-const POPULAR = 12;
 /** The first page, every plugin, or those that bring one kind of thing. */
 type View = "home" | "all" | PartKind;
 
-export function PluginMarket({ install, installed }: { install: PluginInstall; installed: string }) {
+/** What adding a server takes, and what follows. */
+export type McpHost = { mcp: McpConfigState; keysGoTo?: SecretPlace; onAdded: (server: SavedServer) => void };
+
+/** Everything that can be added, plugins and MCP servers alike. */
+export function PluginMarket({ install, plugins, servers }: {
+  install: PluginInstall; plugins: PluginRow[]; servers: McpHost;
+}) {
   const tr = useT();
+  const installed = plugins.map((plugin) => plugin.name).join(" ");
+  const [adding, setAdding] = useState<McpListing | null>(null);
   const lists = useMarketplaces(installed);
   const { partsIn, waiting, look } = usePluginParts();
   const [query, setQuery] = useState("");
@@ -31,20 +46,21 @@ export function PluginMarket({ install, installed }: { install: PluginInstall; i
   const matching = useMemo(() => (
     kind ? found.filter((item) => partsIn(item)?.[kind]) : found), [found, kind, partsIn]);
   const unknown = kind ? found.filter((item) => !partsIn(item) && !item.plugin.unavailable).length : 0;
-  const featured = useMemo(() => FEATURED.names.flatMap((name) =>
-    all.filter((item) => item.market.name === FEATURED.market && item.plugin.name === name)), [all]);
-  const popular = useMemo(() =>
-    all.filter((item) => item.plugin.installs > 0 && !featured.includes(item)).slice(0, POPULAR), [all, featured]);
-  // Without the official list nothing is known about what is good or popular.
-  const home = view === "home" && !query.trim() && featured.length + popular.length > 0;
-  const shown = useMemo(() => (home ? [...featured, ...popular] : matching.slice(0, limit)),
-    [home, featured, popular, matching, limit]);
+  const charts = useMemo(() => chartsOf(all), [all]);
+  // Other lists say nothing about what is good or popular.
+  const home = view === "home" && !query.trim() && charts.length > 0;
+  const shown = useMemo(() => (home ? charts.flatMap(({ items }) => items) : matching.slice(0, limit)),
+    [home, charts, matching, limit]);
   useEffect(() => look(shown), [look, shown]);
 
   const cards = (items: Listed[]) => <ul className="listing-grid">
     {items.map((item) => <MarketCard key={`${item.market.name}/${item.plugin.name}`} item={item} parts={partsIn(item)} waiting={waiting(item)}
       several={(markets?.length ?? 0) > 1} install={install} />)}
   </ul>;
+  const listings = (onAll?: () => void) => <McpListings query={query}
+    servers={servers.mcp.data?.servers ?? []} plugins={plugins} onAdd={setAdding} onAll={onAll} />;
+  // A search looks among both; a kind of thing that plugins bring is only in those.
+  const withServers = !home && (kind === "mcp_servers" || !kind);
   const show = (next: View) => { setView(next); setLimit(PAGE); };
   const problems = [...lists.errors, ...(markets ?? []).map((market) => market.problem).filter(Boolean)];
   return <div className="plugin-market">
@@ -60,18 +76,20 @@ export function PluginMarket({ install, installed }: { install: PluginInstall; i
     {problems.map((error) => <p key={error} className="settings-problem" role="alert">{error}</p>)}
     {busy && <p className="hint" role="status">{tr("web.plugins.market.refreshing")}</p>}
     {home && <>
-      {featured.length > 0 && <section>
-        <div className="plugin-market-title"><h3>{tr("web.plugins.featured")}</h3></div>
-        {cards(featured)}
-      </section>}
-      <section>
-        <div className="plugin-market-title"><h3>{tr("web.plugins.popular")}</h3>
-          <button type="button" className="text-button" onClick={() => show("all")}>
-            {tr("web.plugins.show_all", { count: all.length })}</button></div>
-        {cards(popular)}
-      </section>
+      {charts.map(({ id, items }, index) => <section key={id}>
+        <div className="plugin-market-title"><h3>
+          {id === "popular" && <Fire className="popular-mark" size={16} weight="fill" aria-hidden="true" />}
+          {tr(`web.plugins.chart.${id}`)}<RowTip text={tr(`web.plugins.chart.${id}.hint`)} /></h3>
+          {index === 0 && <button type="button" className="text-button" onClick={() => show("all")}>
+            {tr("web.plugins.show_all", { count: all.length })}</button>}</div>
+        {cards(items)}
+      </section>)}
+      {listings(() => show("mcp_servers"))}
     </>}
+    {kind === "mcp_servers" && listings()}
     {!home && markets && <section>
+      {withServers && <div className="plugin-market-title"><h3>
+        {tr(kind ? "web.plugins.with_servers" : "web.settings.page.plugins")}</h3></div>}
       {matching.length > 0 && <p className="hint plugin-market-state" role="status">
         {counted(tr, "web.plugins.market.count", matching.length)}</p>}
       {cards(shown)}
@@ -81,5 +99,8 @@ export function PluginMarket({ install, installed }: { install: PluginInstall; i
         {tr(markets.length ? "web.plugins.market.none" : "web.plugins.market.no_lists")}</p>}
       {unknown > 0 && <p className="hint plugin-market-unknown">{counted(tr, "web.plugins.market.unknown", unknown)}</p>}
     </section>}
+    {withServers && !kind && listings()}
+    {adding && <McpAddDrawer listing={adding} mcp={servers.mcp} keysGoTo={servers.keysGoTo}
+      onClose={() => setAdding(null)} onAdded={(name) => { setAdding(null); servers.onAdded({ scope: "user", name }); }} />}
   </div>;
 }

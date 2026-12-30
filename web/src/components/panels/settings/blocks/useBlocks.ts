@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../../api";
-import { presetOf, together, withTools } from "../../../../blocks";
+import { together, withTools } from "../../../../blocks";
 import type { BlocksView, SettingScope } from "../../../../types";
 import { messageOf } from "../resources";
 import type { Run } from "../useRuntimeSettings";
 
-/** The board of the settings. A change shows at once and is taken back when it cannot be saved. */
+/** The blocks of the default, which the settings hold.
+ * A change shows at once and is taken back when it cannot be saved. */
 export function useBlocks(projectId: string | null, run: Run, onSaved: () => void) {
   const [view, setView] = useState<BlocksView | null>(null);
   const [error, setError] = useState("");
@@ -35,17 +36,17 @@ export function useBlocks(projectId: string | null, run: Run, onSaved: () => voi
     /** The whole set, in the order of the board. */
     choose: (wanted: string[], where: SettingScope = scope) => {
       const on = together(view?.on ?? [], wanted);
-      setView((current) => current && { ...current, on, preset: presetOf(current, on) });
+      setView((current) => current && { ...current, on, preset: "" });
       return apply(() => api.chooseBlocks(projectId, where, on));
     },
     switchTools: (names: string[], on: boolean) => {
       setView((current) => current && withTools(current, names, on));
       return apply(() => api.switchTools(projectId, names, on));
     },
-    usePreset: (name: string) => apply(() => api.chooseBlocks(projectId, scope, [name])),
+    /** Everything on, as it was to begin with. */
+    reset: () => apply(() => api.chooseBlocks(projectId, scope, ["all"])),
     /** What the other projects use applies here again. */
     leaveProject: () => apply(() => api.chooseBlocks(projectId, "project", null)),
-    keep: (name: string, blocks: string[] | null) => apply(() => api.saveBlocks(projectId, name, blocks)),
   };
 }
 export type BlocksState = ReturnType<typeof useBlocks>;

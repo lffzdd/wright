@@ -150,6 +150,12 @@ a.mem-link:hover { color: var(--accent); border-color: color-mix(in srgb, var(--
 .mem-note { margin: 0 0 12px; color: var(--text-secondary); font-size: var(--text-sm); }
 .mem-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border-subtle); }
 .mem-top .cap-tabs { flex: 1; min-width: 0; margin: 0; border-bottom: 0; white-space: nowrap; }
+/* In the settings the page's own tabs stand right above, so these are of another kind. */
+.set-ov .mem-top { border-bottom: 0; }
+.set-ov .mem-top .cap-tabs { gap: 6px; }
+.set-ov .mem-top .cap-tabs button { margin: 0; padding: 4px 11px; border: 1px solid var(--border-subtle); border-radius: 999px; }
+.set-ov .mem-top .cap-tabs button[aria-selected="true"] { border-color: var(--border-strong); background: var(--bg-hover); }
+.set-ov .mem-top .button { margin-bottom: 0; }
 .mem-top .button { height: 28px; margin-bottom: 6px; padding: 0 10px; font-size: var(--text-sm); }
 .mem-filters { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 10px; }
 .mem-more { align-self: flex-start; margin: 4px 0 4px 17px; }

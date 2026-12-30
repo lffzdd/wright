@@ -1,3 +1,4 @@
+import { RowTip } from "./fields";
 import { useEffect, useState } from "react";
 import { copyText } from "../../../app/browser";
 import { useT } from "../../../i18n";
@@ -71,8 +72,8 @@ function TextRow({ label, hint, value, placeholder, secret, save }: {
     if (!await save(text) || secret) setText(value);
   };
   return <div className="settings-row srow">
-    <div className="runtime-meta row-txt"><span className="settings-label row-t">{label}</span>
-      {hint && <p className="hint">{hint}</p>}</div>
+    <div className="runtime-meta row-txt"><span className="settings-label row-t">{label}
+      {hint && <RowTip text={hint} />}</span></div>
     <div className="row-ctl"><input type={secret ? "password" : "text"} aria-label={label}
       value={text} placeholder={placeholder} autoComplete="off" spellCheck={false}
       onChange={(event) => setText(event.target.value)} onBlur={() => { void commit(); }}

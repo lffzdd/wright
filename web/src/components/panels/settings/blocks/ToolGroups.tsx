@@ -1,70 +1,63 @@
-import { useState } from "react";
-import { isIdle, toolsOff } from "../../../../blocks";
+import { useState, type ReactNode } from "react";
+import { toolsOff } from "../../../../blocks";
 import { useT } from "../../../../i18n";
-import type { BlockTool, BlockView } from "../../../../types";
+import type { BlockView } from "../../../../types";
 import { Icon } from "../../../ui/Icon";
-import { present, type Entry, type SectionContext, type SectionId } from "../entries";
+import { present, type Entry, type SectionContext } from "../entries";
 import { BlockIcon } from "./BlockIcon";
-import { BlockSwitch } from "./BlockSwitch";
 import { ToolRow } from "./ToolRow";
 import { toolText } from "./toolText";
 import type { BlocksState } from "./useBlocks";
 
-/** Every tool there is, under the block it belongs to. A search finds single tools. */
-export function toolGroupEntries(ctx: SectionContext): Entry[] {
+/**
+ * The tools of these blocks, each under its own. A search finds single tools. ``more`` are the settings of a block,
+ * which stand below its tools.
+ */
+export function toolGroupEntries(
+  ctx: SectionContext, wanted: (id: string) => boolean, more: Record<string, Entry[]> = {},
+): Entry[] {
   const { tr, blocks } = ctx;
   const { view } = blocks;
   if (!view) {
-    return present([!ctx.searching && { id: "tools-loading", group: "builtins", terms: "",
-      node: <p className="hint settings-gated" role={blocks.error ? "alert" : "status"}>{blocks.error || tr("web.panel.loading")}</p> }]);
+    return present([!ctx.searching && { id: "tools-loading", terms: "",
+      node: <p className="hint settings-gated" role={blocks.error ? "alert" : "status"}>{blocks.error || tr("web.panel.loading")}</p> },
+    ...Object.values(more).flat()]);
   }
   // The project's instructions are a block without tools.
-  const groups = view.blocks.filter(({ files }) => !files)
-    .map((block) => ({ id: block.id, tools: block.tools, block }));
+  const groups = view.blocks.filter(({ id, files, tools }) => (
+    !files && wanted(id) && (tools.length || more[id]?.length)));
   if (ctx.searching) {
-    return groups.flatMap(({ id, tools }) => tools.map((tool): Entry => {
+    return [...groups.flatMap(({ id, tools }) => tools.map((tool): Entry => {
       const { name, hint } = toolText(tool.name, tr);
-      return { id: tool.name, group: "builtins", terms: [name, hint, tool.name, tr(`web.block.${id}`)].join(" "),
-        node: <ul className="tool-rows"><ToolRow tool={tool} blocks={blocks} idle={isIdle(view, id)} /></ul> };
-    }));
+      return { id: tool.name, terms: [name, hint, tool.name, tr(`web.block.${id}`)].join(" "),
+        node: <ul className="tool-rows"><ToolRow tool={tool} blocks={blocks} /></ul> };
+    })), ...Object.values(more).flat()];
   }
-  return [{ id: "tool-groups", group: "builtins", terms: "", node: <ul className="tool-groups">
-    {groups.map((group) => <ToolGroup key={group.id} {...group} blocks={blocks} openSection={ctx.openSection}
-      on={view.on.includes(group.id)} />)}
+  return groups.length === 0 ? [] : [{ id: "tool-groups", terms: "", node: <ul className="tool-groups">
+    {groups.map((block) => <ToolGroup key={block.id} block={block} blocks={blocks}>
+      {more[block.id]?.map(({ id, node }) => <div key={id} className="settings-entry">{node}</div>)}</ToolGroup>)}
   </ul> }];
 }
 
-type GroupProps = {
-  id: string; tools: BlockTool[]; block: BlockView; on: boolean; blocks: BlocksState;
-  openSection: (section: SectionId) => void;
-};
-
-function ToolGroup({ id, tools, block, on, blocks, openSection }: GroupProps) {
+function ToolGroup({ block, blocks, children }: { block: BlockView; blocks: BlocksState; children?: ReactNode }) {
   const tr = useT();
-  const [open, setOpen] = useState(false);
+  const { id, tools, group, needs } = block;
+  // Whoever still has to set it up came for that.
+  const [open, setOpen] = useState(Boolean(children) && needs === "setup");
   const name = tr(`web.block.${id}`);
   const off = toolsOff(tools);
-  let state = tr(off ? "web.tools.count_off" : "web.tools.count", { count: tools.length, off });
-  if (!on) state = tr(block.needs ? `web.blocks.needs.${block.needs}` : "web.tools.not_on");
-  const toggle = (_: string, add: boolean) => {
-    const now = blocks.view?.on ?? [];
-    void blocks.choose(add ? [...now, id] : now.filter((item) => item !== id));
-  };
-  return <li className={`tool-group${on ? "" : " off"}`} data-group={block.group} data-block={id}>
+  return <li className="tool-group" data-group={group} data-block={id}>
     <div className="tool-group-head">
-      <button type="button" className="tool-group-name" aria-expanded={open} disabled={!tools.length}
+      <button type="button" className="tool-group-name" aria-expanded={open}
         aria-label={tr("web.tools.show_group", { name })} onClick={() => setOpen(!open)}>
         <span className="block-tile"><BlockIcon id={id} size={15} /></span>
         <span className="tool-group-text"><strong>{name}</strong>
           <span>{tools.map((tool) => toolText(tool.name, tr).name).join(tr("web.tools.between")) || tr(`web.block.${id}.hint`)}</span></span>
       </button>
-      <span className="tool-count">{state}</span>
-      {tools.length > 0 && <Icon name="chevron" size={13} className={open ? "turned" : ""} />}
-      <span className="tool-group-side">
-        <BlockSwitch block={block} on={on} blocks={blocks} onToggle={toggle} openSection={openSection} />
-      </span>
+      <span className="tool-count">{tr(off ? "web.tools.count_off" : "web.tools.count", { count: tools.length, off })}</span>
+      <Icon name="chevron" size={13} className={open ? "turned" : ""} />
     </div>
-    {open && <ul className="tool-rows">{tools.map((tool) => <ToolRow key={tool.name} tool={tool} blocks={blocks}
-      idle={blocks.view ? isIdle(blocks.view, id) : false} />)}</ul>}
+    {open && <ul className="tool-rows">{tools.map((tool) => <ToolRow key={tool.name} tool={tool} blocks={blocks} />)}</ul>}
+    {open && children && <div className="tool-settings">{children}</div>}
   </li>;
 }

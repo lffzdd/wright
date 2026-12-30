@@ -120,8 +120,10 @@ function stubApi({
   return calls;
 }
 
-const openSection = (name: string) =>
+const openSection = (name: string, tab = "") => {
   fireEvent.click(within(screen.getByRole("navigation")).getByRole("tab", { name }));
+  if (tab) fireEvent.click(within(screen.getByRole("tablist", { name })).getByRole("tab", { name: tab }));
+};
 
 beforeEach(() => setLocale("en"));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); setLocale("en"); });
@@ -129,7 +131,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); setLoc
 it("shows the documents once the knowledge base is on", async () => {
   stubApi({ settings: baseView({ "knowledge.enabled": { value: true, user_value: true, source: "user" } }) });
   const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
-  openSection("Knowledge");
+  openSection("Memory & knowledge", "Knowledge");
 
   expect(await screen.findByText("3 documents")).toBeTruthy();
   expect(screen.getByRole("switch", { name: "Knowledge base" }).getAttribute("aria-checked")).toBe("true");
@@ -139,7 +141,7 @@ it("shows the documents once the knowledge base is on", async () => {
 it("shows what is remembered in the memory section, and keeps it there while memory is off", async () => {
   stubApi({ settings: baseView({ "memory.enabled": { value: false, user_value: false, source: "user" } }) });
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
-  openSection("Memory");
+  openSection("Memory & knowledge", "Memory");
 
   expect(await screen.findByRole("tab", { name: /^Facts/ })).toBeTruthy();
   expect(screen.getByRole("switch", { name: "Memory" }).getAttribute("aria-checked")).toBe("false");
@@ -157,7 +159,7 @@ it("offers recall by meaning off, and says who gets the memories before it is tu
   } as unknown as RuntimeSettingsView["models"];
   const calls = stubApi({ settings: { ...view, models } });
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
-  openSection("Memory");
+  openSection("Memory & knowledge", "Memory");
   fireEvent.click(await screen.findByRole("tab", { name: "Options" }));
 
   const recall = await screen.findByRole("switch", { name: "Recall by meaning too" });
@@ -173,7 +175,7 @@ it("jumps from the Skills switches to the skill files page", async () => {
   stubApi();
   const openSkills = vi.fn();
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" onOpenSkills={openSkills} />);
-  openSection("Tools");
+  openSection("Tools", "Skills");
 
   fireEvent.click(await screen.findByRole("button", { name: "View and edit skills" }));
   expect(openSkills).toHaveBeenCalledTimes(1);
@@ -183,9 +185,9 @@ it("groups compaction into Context & cost, aligns stacked row menus in row-top, 
   stubApi();
   const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
 
-  openSection("Context & cost");
+  openSection("Models", "Context & cost");
   expect(await screen.findByRole("switch", { name: "Automatically compact context" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Context to use" }).textContent).toContain("Automatic");
+  expect(screen.getByRole("button", { name: "Context length" }).textContent).toContain("Automatic");
   expect(screen.queryByLabelText("Model list refresh")).toBeNull();
 
   const stacked = container.querySelector('[data-setting="llm.context_limits"]');

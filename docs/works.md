@@ -2,17 +2,17 @@
 
 [User guide](README.md) · [简体中文](zh-CN/works.md)
 
-A preset is an agent put together from blocks, with a name, that you can use again and again. Wright comes with a few, for coding, asking, reviewing and writing, and you can make your own. They are in **Settings > Presets**. **Start using it** begins a conversation with one. You need none of them: in a new conversation Wright decides by itself what to carry.
+A preset is an agent put together from blocks, with a name, that you can use again and again. Wright comes with a few, for coding, asking, reviewing and writing, and you can make your own. They are under **Presets** in the sidebar, with the **Default** first: what new conversations use. **Start using it** begins a conversation with one. You need none of them: in a new conversation Wright decides by itself what to carry.
 
 ## Put one together
 
-In **Settings > Presets**, click **Put together a new one**. This opens the workbench: build on the left, try it on the right. Changes count from the next message. The conversation you try it in is not kept.
+Under **Presets**, click **Put together a new one**. This opens the workbench: build on the left, try it on the right. Changes count from the next message. The conversation you try it in is not kept.
 
 If you do not know where to begin, say in **Instructions** what it should do and click **Put it together**. The model of new conversations gives it a name, writes the instructions and chooses the few blocks it needs, each with the reason. A block that is not set up yet is not added, and you get a button to set it up. You can change everything afterwards, and your changes are not touched again. If your sentence names a time, **Add a time** opens a schedule that is already filled in. **Say it differently** goes back to your sentence. The button is there as long as the preset has no blocks.
 
 - **Instructions**: who it is and how it works, in your own words.
 - **Model**: without a choice, it uses the model of new conversations.
-- **Blocks**: drag one onto the board to add it, and off the board to remove it. The number above is what every request holds.
+- **Blocks**: drag one onto the board to add it, and off the board to remove it. The switches below do the same. Click **MCP servers**, **Skills** or **Knowledge base** to pick which ones it has. The number above is what every request holds.
 - **Other presets it can call on**: add other presets, and it hands them the parts that are their kind of work.
 - **Ways to begin**: texts on its front page that one click puts into the message box.
 - **Starts by itself**: it begins at a set time, while Wright is open. The menu of each one runs it at once and shows how each run went.
@@ -82,4 +82,4 @@ Use the name or the id. `--work` is for new conversations. `/work` also works in
 
 ## Give one to someone
 
-**Export to a file** is in the menu at the top right of the workbench. The other person chooses **Import from a file…** in **Settings > Presets** and sees its blocks and instructions before adding it. Presets of your own that are part of it come along. The model and the choice of documents do not, because everyone has different ones.
+**Export to a file** is in the menu at the top right of the workbench. The other person chooses **Import from a file…** under **Presets** and sees its blocks and instructions before adding it. Presets of your own that are part of it come along. The model and the choice of documents do not, because everyone has different ones.

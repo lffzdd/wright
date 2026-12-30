@@ -148,7 +148,8 @@ describe("what a work did by itself", () => {
     cleanup();
     const { seeRun } = show(told(news("done"), news("failed")), "front");
     await screen.findByText("job0");
-    expect(seeRun).toHaveBeenCalledExactlyOnceWith("p", "done-run");
+    // Marked as seen after it is drawn.
+    await waitFor(() => expect(seeRun).toHaveBeenCalledExactlyOnceWith("p", "done-run"));
   });
 
   it("names three and counts the rest", async () => {
@@ -182,7 +183,7 @@ describe("SessionWork", () => {
   it("leads from a conversation to the workbench of its work, and is not there for Wright itself", () => {
     const onEdit = vi.fn();
     const { container, rerender } = render(<SessionWork work={review} runs={noRuns()} onEdit={onEdit} />);
-    fireEvent.click(screen.getByRole("button", { name: "Open Review on the workbench" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit “Review”" }));
     expect(onEdit).toHaveBeenCalledWith("review");
     rerender(<SessionWork work={{ ...review, id: "wright" }} runs={noRuns()} onEdit={onEdit} />);
     expect(container.innerHTML).toBe("");

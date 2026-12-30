@@ -156,7 +156,7 @@ describe("KnowledgeSection", () => {
     const { openSection } = show();
     fireEvent.click(await screen.findByRole("button", { name: "Add a model for this" }));
     expect(screen.queryByRole("switch", { name: "Rerank" })).toBeNull();
-    expect(openSection).toHaveBeenCalledWith("models", "providers");
+    expect(openSection).toHaveBeenCalledWith("providers");
   });
 
   it("tries a search and shows how each passage was found", async () => {

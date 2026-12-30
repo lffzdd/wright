@@ -6,11 +6,11 @@ import type { ThoughtStyle } from "../../thoughtStyle";
 import type { TurnSteps } from "../../turnSteps";
 import { Tabs } from "./capability";
 import {
-  grouped, SECTION_GROUPS, SECTION_ICONS, SECTIONS, settingTerms,
-  MODELS_TABS, type Entry, type ModelsTab, type PreferencePatch, type SectionContext, type SectionId,
+  grouped, PAGE_GROUPS, pageOf, PAGES, SECTIONS, settingTerms,
+  type Entry, type PreferencePatch, type SectionContext, type SectionId, type SettingsPageOf,
 } from "./settings/entries";
-import { SettingRow, useSettingText } from "./settings/fields";
-import { contextEntries, modelsEntries } from "./settings/ModelsSection";
+import { RowTip, SettingRow, useSettingText } from "./settings/fields";
+import { assignmentEntries, contextEntries, providerEntries } from "./settings/ModelsSection";
 import {
   advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries, sectionHelp, sectionSwitch,
 } from "./settings/OtherSections";
@@ -18,37 +18,41 @@ import { permissionsEntries } from "./settings/PermissionsSection";
 import {
   useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useReloadOnChange, useSecrets, useSkillSwitches,
 } from "./settings/resources";
-import { BlockSets, blocksEntries } from "./settings/blocks/BlocksSection";
-import { WorksControl, worksEntries, type WorksHost } from "../works/WorksSection";
+import { worksEntries, type WorksHost } from "../works/worksEntries";
 import { useBlocks } from "./settings/blocks/useBlocks";
 import { pluginEntries } from "./settings/PluginsCard";
-import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
+import type { SavedServer } from "./settings/McpForm";
+import { mcpEntries, skillsEntries, toolsEntries } from "./settings/ToolsSection";
 import { useProvidersFirst, useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
 import { usageEntries, aboutEntries } from "./settings/ManagementSections";
 import { shortcutEntries } from "./settings/ShortcutSection";
 import { SettingsFrame } from "./settings/SettingsFrame";
 
-const BUILDERS: Record<SectionId, (ctx: SectionContext) => Entry[]> = {
+/** Found by a search only, and changed on a page of their own beside the conversations. */
+type Found = SectionId | "works";
+
+const BUILDERS: Record<Found, (ctx: SectionContext) => Entry[]> = {
   general: generalEntries,
+  shortcuts: shortcutEntries,
   appearance: appearanceEntries,
-  models: modelsEntries,
-  blocks: blocksEntries,
-  works: worksEntries,
+  models: assignmentEntries,
+  providers: providerEntries,
   context: contextEntries,
-  permissions: permissionsEntries,
   tools: toolsEntries,
   mcp: mcpEntries,
+  skills: skillsEntries,
   plugins: pluginEntries,
-  shortcuts: shortcutEntries,
-  usage: usageEntries,
-  about: aboutEntries,
+  permissions: permissionsEntries,
   memory: memoryEntries,
   knowledge: knowledgeEntries,
+  usage: usageEntries,
   advanced: advancedEntries,
+  about: aboutEntries,
+  works: worksEntries,
 };
 
 /** Sections whose rows need the typed settings to have loaded. */
-const NEEDS_SETTINGS = new Set<SectionId>(["models", "context", "memory", "knowledge"]);
+const NEEDS_SETTINGS = new Set<Found>(["models", "providers", "context", "memory", "knowledge"]);
 
 const SHOW_KEYS = "wright.settings.showKeys";
 function readShowKeys(): boolean {
@@ -96,26 +100,28 @@ export function SettingsPage({
   useReloadOnChange(runtime.item("mcp.trust_project")?.value, mcp.reload);
   useReloadOnChange(runtime.item("hooks.trust_project")?.value, hooks.project.reload);
   const [localSection, setSection] = useState<SectionId>("general");
-  const section = requestedSection ?? localSection;
+  /** The tab each page was left on. */
+  const [tabs, setTabs] = useState<Partial<Record<SectionId, SectionId>>>({});
+  const asked = requestedSection ?? localSection;
+  // Without a provider there is nothing to assign yet.
+  const section = asked === "models" && providersFirst && !tabs.models ? "providers" : asked;
+  const page = pageOf(section);
   const body = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (body.current) body.current.scrollTop = 0;
   }, [section]);
   const [query, setQuery] = useState("");
-  const [chosenTab, setModelsTab] = useState<ModelsTab>();
-  const modelsTab = chosenTab ?? (providersFirst ? "providers" : "roles");
+  const [addedMcp, setAddedMcp] = useState<SavedServer>();
   const [showKeys, setShowKeysState] = useState(readShowKeys);
 
   const needle = query.trim().toLowerCase();
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
-    tr, projectId, searching: Boolean(needle), modelsTab, runtime, run: status.run, field,
+    tr, projectId, searching: Boolean(needle), runtime, run: status.run, field,
     secrets, permissions, skills, mcp, plugins, blocks, works, hooks, showKeys, liveMcp, openSession, onOpenSkills,
-    openSection: (id, tab) => {
-      if (tab) setModelsTab(tab);
-      go(id);
-    },
+    openSection: (id) => go(id), addedMcp,
+    onMcpAdded: (server) => { go("mcp"); setAddedMcp(server); },
     configurationApplied: () => {
       runtime.reload();
       permissions.reload();
@@ -136,17 +142,20 @@ export function SettingsPage({
     },
   };
 
-  const sectionsShown: SectionId[] = needle ? SECTIONS : [section];
+  const sectionsShown: readonly Found[] = needle ? [...SECTIONS, "works"] : [section];
   const visible = sectionsShown
     .map((id) => ({ id, items: sectionItems(id, ctx, needle) }))
     .filter((group) => !needle || group.items.length);
 
   const go = (id: SectionId) => {
     setQuery("");
+    setAddedMcp(undefined);
     setSection(id);
     onSection?.(id);
     if (body.current) body.current.scrollTop = 0;
   };
+  const openTab = (id: SectionId) => { setTabs({ ...tabs, [page.parts[0]]: id }); go(id); };
+  const openPage = ({ parts: [first] }: SettingsPageOf) => go(tabs[first] ?? first);
   const search = <label className="settings-search set-search">
     <Icon name="search" size={14} />
     <input ref={searchInput} type="search" aria-label={tr("web.settings.search")} placeholder={tr("web.settings.search")}
@@ -160,7 +169,7 @@ export function SettingsPage({
     </button>}
   </label>;
   const total = visible.reduce((count, group) => count + group.items.length, 0);
-  const title = needle ? tr("web.settings.result_count", { count: total }) : tr(`web.settings.section.${section}`);
+  const title = needle ? tr("web.settings.result_count", { count: total }) : pageName(page, tr);
   const escape = () => {
     if (query) {
       setQuery("");
@@ -170,36 +179,46 @@ export function SettingsPage({
     onClose?.();
   };
   return <SettingsFrame
-    shown={shown} section={section} title={title} notice={status.notice} search={search} searching={Boolean(needle)}
-    control={needle ? undefined : sectionControl(ctx, section)}
-    help={needle ? undefined : sectionHelp(section, tr)}
+    shown={shown} section={page.parts[0]} title={title} notice={status.notice}
+    search={search} searching={Boolean(needle)}
+    help={needle || page.parts.length > 1 ? undefined : sectionHelp(section, tr)}
     onEscape={escape} onClose={onClose}
     navigation={<div className="set-tabs" role="tablist" aria-orientation="vertical" onKeyDown={(event) => {
       const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
       if (!direction) return;
-      const tabs = Array.from(event.currentTarget.querySelectorAll("button"));
-      const active = tabs.indexOf(event.target as HTMLButtonElement);
+      const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button"));
+      const active = buttons.indexOf(event.target as HTMLButtonElement);
       if (active < 0) return;
       event.preventDefault();
-      const next = (active + direction + tabs.length) % tabs.length;
-      go(SECTIONS[next]);
-      tabs[next].focus();
+      const next = (active + direction + buttons.length) % buttons.length;
+      openPage(PAGES[next]);
+      buttons[next].focus();
     }}>
-      {SECTION_GROUPS.map((group) => <div key={group.id} className="set-nav-group-block" role="presentation">
+      {PAGE_GROUPS.map((group) => <div key={group.id} className="set-nav-group-block" role="presentation">
         <div className="set-nav-group" role="presentation">{tr(`web.settings.nav.${group.id}`)}</div>
-        {group.sections.map((id) => {
-          const count = visible.find((entry) => entry.id === id)?.items.length;
-          return <button key={id} type="button" role="tab" id={`settings-tab-${id}`} aria-controls={`settings-section-${id}`}
-            aria-selected={section === id} tabIndex={section === id ? 0 : -1} onClick={() => go(id)}
-            className={`set-tab${section === id ? " on" : ""}${needle && !count ? " nomatch" : ""}`}>
-            <Icon name={SECTION_ICONS[id]} size={15} /><span>{tr(`web.settings.section.${id}`)}</span>
-            {needle && Boolean(count) && <span className="cnt">{count}</span>}
+        {group.pages.map((item) => {
+          const [id] = item.parts;
+          const count = visible.filter((entry) => (item.parts as readonly Found[]).includes(entry.id))
+            .reduce((sum, { items }) => sum + items.length, 0);
+          const on = item === page;
+          return <button key={id} type="button" role="tab" id={`settings-tab-${id}`} aria-selected={on}
+            aria-controls={on ? `settings-section-${section}` : undefined}
+            tabIndex={on ? 0 : -1} onClick={() => openPage(item)}
+            className={`set-tab${on ? " on" : ""}${needle && !count ? " nomatch" : ""}`}>
+            <Icon name={item.icon} size={15} /><span>{pageName(item, tr)}</span>
+            {needle && count > 0 && <span className="cnt">{count}</span>}
           </button>;
         })}
       </div>)}
     </div>}
   >
     <div ref={body} className="settings-content set-body">
+      {!needle && page.parts.length > 1 && <div className="set-part-tabs">
+        <Tabs label={pageName(page, tr)} value={section} onChange={openTab}
+          tabs={page.parts.map((value) => ({ value, label: tr(`web.settings.tab.${value}`) }))} />
+        {sectionHelp(section, tr)}
+        {(section === "memory" || section === "knowledge") && <div className="set-part-control">{sectionSwitch(ctx, section)}</div>}
+      </div>}
       <StatusBar loadError={runtime.error} warnings={runtime.view?.warnings ?? []}
         locked={lockedSettings(runtime.view?.settings, visible.flatMap((group) => group.items))} />
       {visible.length === 0 && <div className="settings-no-match set-empty">
@@ -207,11 +226,11 @@ export function SettingsPage({
         <b>{query ? tr("web.settings.no_match", { query }) : tr("web.settings.empty_title")}</b>
         <p>{tr("web.settings.empty_hint")}</p>
       </div>}
-      {visible.map((group) => <section key={group.id} className="settings-section pane" role="tabpanel"
-        id={`settings-section-${group.id}`} aria-labelledby={`settings-tab-${group.id}`}>
-        <h2 className="pane-title"><Icon name={SECTION_ICONS[group.id]} size={14} />{tr(`web.settings.section.${group.id}`)}</h2>
-        {group.id === "models" && !needle && <Tabs label={tr("web.settings.section.models")} value={modelsTab} onChange={setModelsTab}
-          tabs={MODELS_TABS.map((value) => ({ value, label: tr(`web.models.tab.${value}`) }))} />}
+      {visible.map((group) => <section key={group.id} className="settings-section pane"
+        id={`settings-section-${group.id}`} {...(needle ? { "aria-label": foundIn(group.id, tr) }
+          : { role: "tabpanel", "aria-labelledby": `settings-tab-${page.parts[0]}` })}>
+        <h2 className="pane-title"><Icon name={group.id === "works" ? "box" : pageOf(group.id).icon} size={14} />
+          {foundIn(group.id, tr)}</h2>
         {grouped(group.items).map((card) =>
           <SettingsCard key={`${card.group}-${card.items[0].id}`} group={card.group} items={card.items} />)}
       </section>)}
@@ -219,11 +238,13 @@ export function SettingsPage({
   </SettingsFrame>;
 }
 
-/** What stands beside the title of a section. */
-function sectionControl(ctx: SectionContext, section: SectionId) {
-  if (section === "blocks") return <BlockSets blocks={ctx.blocks} hasProject={Boolean(ctx.projectId)} />;
-  if (section === "works") return ctx.works && <WorksControl {...ctx.works} />;
-  return section === "memory" || section === "knowledge" ? sectionSwitch(ctx, section) : undefined;
+const pageName = ({ parts: [first] }: SettingsPageOf, tr: ReturnType<typeof useT>) => tr(`web.settings.page.${first}`);
+
+/** The page, and the tab of it, that a search found something in. */
+function foundIn(id: Found, tr: ReturnType<typeof useT>): string {
+  if (id === "works") return tr("web.works");
+  const page = pageOf(id);
+  return page.parts.length > 1 ? `${pageName(page, tr)} › ${tr(`web.settings.tab.${id}`)}` : pageName(page, tr);
 }
 
 /** The settings that change which blocks are on, or what they cost. */
@@ -233,7 +254,7 @@ function weighsOnBlocks(view: RuntimeSettingsView | null): string | undefined {
   return JSON.stringify(view.settings.filter(({ key }) => keys.includes(key)).map(({ value }) => value));
 }
 
-function sectionItems(id: SectionId, ctx: SectionContext, needle: string): Entry[] {
+function sectionItems(id: Found, ctx: SectionContext, needle: string): Entry[] {
   if (NEEDS_SETTINGS.has(id) && !ctx.runtime.view) {
     return needle ? [] : [{ id: "loading", terms: "", node: <p className="hint settings-gated">{ctx.runtime.error ? "" : ctx.tr("web.panel.loading")}</p> }];
   }
@@ -247,8 +268,8 @@ function SettingsCard({ group, items }: { group: string; items: Entry[] }) {
   const hint = tr(hintKey);
   return <div className="settings-card-group set-sec">
     {group && <div className="settings-group-head">
-      <h3 className="set-sec-h">{tr(`web.settings.group.${group}`)}</h3>
-      {hint && hint !== hintKey && <p className="hint">{hint}</p>}
+      <h3 className="set-sec-h">{tr(`web.settings.group.${group}`)}
+        {hint && hint !== hintKey && <RowTip text={hint} />}</h3>
     </div>}
     <div className="settings-panel">
       {items.map((entry) => <div key={entry.id} className="settings-entry">{entry.node}</div>)}

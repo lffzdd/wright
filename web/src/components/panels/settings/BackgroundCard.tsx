@@ -1,3 +1,4 @@
+import { RowTip } from "./fields";
 import { useT } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
 import { Switch } from "../capability";
@@ -21,8 +22,8 @@ export function BackgroundCard({ run }: { run: Run }) {
   return <>
     <div className="settings-row srow">
       <div className="runtime-meta row-txt">
-        <span className="settings-label row-t">{tr("web.background.running")}</span>
-        <p className="hint">{tr("web.background.running.hint")}</p>
+        <span className="settings-label row-t">{tr("web.background.running")}
+          <RowTip text={tr("web.background.running.hint")} /></span>
       </div>
       <div className="row-ctl"><Switch label={tr("web.background.running")} checked={view.running}
         onChange={(running) => { void setRunning(running); }} /></div>

@@ -111,6 +111,26 @@ it("shows each session's and project's own directory, and drops a late answer fo
   expect(result.current.uncommitted).toBe(7);
 });
 
+it("knows the project's directory once, so a session seen before never shows the branch from before a switch", async () => {
+  const local = (id: string) => ({
+    state: view({}, { session_id: id, project_id: "p", environment: "local", execution_root: "/p", project_root: "/p" }) });
+  const { result, rerender } = open(local("a"));
+  await pass(0);
+  rerender(local("b"));
+  await pass(0);
+  vi.mocked(api.sessionGit).mockResolvedValue(status(3, "feat/new"));
+  act(() => result.current.refreshNow());
+  await pass(0);
+  expect(result.current.branch).toBe("feat/new");
+  vi.mocked(api.sessionGit).mockReturnValue(new Promise(() => undefined));
+  rerender(local("a"));
+  expect(result.current).toMatchObject({ branch: "feat/new", uncommitted: 3 });
+  rerender({ state: null });
+  expect(result.current.branch).toBe("feat/new");
+  rerender({ state: view({}, { session_id: "w", project_id: "p", environment: "worktree", branch_name: "wright/w" }) });
+  expect(result.current).toMatchObject({ branch: "wright/w", uncommitted: null });
+});
+
 it("marks only events that may change files", () => {
   const event = (seq: number, type: string, payload = {}) => ({
     version: 2, stream_id: "s", session_id: "a", event_id: `e${seq}`, seq, type, payload, occurred_at: "",

@@ -206,7 +206,10 @@ function stubServer(responses: {
 const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET").map(({ url, method, body }) => ({ url, method, body }));
 const settingWrites = (calls: Call[]) => writes(calls).filter((call) => /\/settings$/.test(call.url)).map((call) => call.body);
 const page = (projectId: string | null = null) => render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId={projectId} />);
-const openSection = (name: string) => fireEvent.click(within(screen.getByRole("navigation")).getByRole("tab", { name }));
+const openSection = (name: string, tab = "") => {
+  fireEvent.click(within(screen.getByRole("navigation")).getByRole("tab", { name }));
+  if (tab) fireEvent.click(within(screen.getByRole("tablist", { name })).getByRole("tab", { name: tab }));
+};
 
 describe("SettingsPage rows", () => {
   it("saves how thinking is shown from the appearance card", async () => {
@@ -272,8 +275,8 @@ describe("SettingsPage rows", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Search provider" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Brave" }));
-    openSection("Context & cost");
-    fireEvent.click(await screen.findByRole("button", { name: "More for Context to use" }));
+    openSection("Models", "Context & cost");
+    fireEvent.click(await screen.findByRole("button", { name: "More for Context length" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Reset" }));
     openSection("General");
     fireEvent.click(screen.getByRole("switch", { name: "Name sessions automatically" }));
@@ -297,8 +300,8 @@ describe("SettingsPage rows", () => {
   it("shows a server refusal", async () => {
     stubServer();
     page();
-    openSection("Context & cost");
-    const limit = await screen.findByRole("button", { name: "Context to use" });
+    openSection("Models", "Context & cost");
+    const limit = await screen.findByRole("button", { name: "Context length" });
     const refusal = {
       message: "llm.context_limit must be at least 0",
       code: "error.setting_minimum", params: { key: "llm.context_limit", minimum: "0" },
@@ -306,7 +309,7 @@ describe("SettingsPage rows", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: refusal }), { status: 400 })));
     fireEvent.click(limit);
     fireEvent.click(screen.getByRole("menuitemradio", { name: "200K tokens" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Context to use must be at least 0.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Context length must be at least 0.");
   });
 
   it("matches trigger width and aligns settings dropdowns to the right edge", async () => {
@@ -351,9 +354,9 @@ describe("SettingsPage rows", () => {
       { scope: "user", key: "tools.web_search", value: null },
     ]));
 
-    openSection("Context & cost");
-    const more = await screen.findByRole("button", { name: "More for Context to use" });
-    const limit = screen.getByRole("button", { name: "Context to use" });
+    openSection("Models", "Context & cost");
+    const more = await screen.findByRole("button", { name: "More for Context length" });
+    const limit = screen.getByRole("button", { name: "Context length" });
     expect(Boolean(more.compareDocumentPosition(limit) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
@@ -412,14 +415,15 @@ describe("SettingsPage models", () => {
     expect(screen.getByText("Alibaba Qwen")).toBeTruthy();
   });
 
-  it.each([["needs_key", "Providers"], ["ready", "Assignment"]] as const)("opens with providers %s at %s", async (state, tab) => {
+  it.each([["needs_key", "Providers"], ["ready", "Models"]] as const)("opens with providers %s at %s", async (state, tab) => {
     const models = { ...overview, providers: overview.providers.map((item) => ({ ...item, status: state })) };
     stubServer({ settings: [view({}, models)] });
     page();
     openSection("Models");
-    expect((await screen.findByRole("tab", { name: tab })).getAttribute("aria-selected")).toBe("true");
+    const parts = within(await screen.findByRole("tablist", { name: "Models" }));
+    expect(parts.getByRole("tab", { name: tab }).getAttribute("aria-selected")).toBe("true");
     expect(Boolean(screen.queryByRole("button", { name: /Add provider/ }))).toBe(tab === "Providers");
-    expect(Boolean(screen.queryByText("Main model"))).toBe(tab === "Assignment");
+    expect(Boolean(screen.queryByText("Main model"))).toBe(tab === "Models");
   });
 
   it("puts every use of a model on one tab, and leads from each to the providers", async () => {
@@ -602,13 +606,13 @@ describe("SettingsPage models", () => {
     page();
     openSection("Models");
     expect(await screen.findByText("Automatic · 1 model")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Model switcher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Models to switch to" }));
     expect(screen.getByRole("button", { name: `Remove ${first}` })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: second }));
     expect(settingWrites(calls)).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Custom · 2 models")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Model switcher" }));
+    fireEvent.click(screen.getByRole("button", { name: "Models to switch to" }));
     fireEvent.click(screen.getByRole("button", { name: "Auto" }));
     expect(settingWrites(calls)).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -641,7 +645,7 @@ describe("SettingsPage prices", () => {
   it("saves valid rows and holds back an invalid one", async () => {
     const calls = stubServer({ settings: [view({ "llm.prices": { user_value: ["kimi-k3=3/15"], value: ["kimi-k3=3/15"], source: "user" } })] });
     page();
-    openSection("Context & cost");
+    openSection("Models", "Context & cost");
     await screen.findByLabelText("Input $/M 1");
     expect((screen.getByLabelText("Model 1") as HTMLInputElement).value).toBe("kimi-k3");
 
@@ -746,7 +750,7 @@ describe("SettingsPage permissions", () => {
     expect(container.querySelector('[data-setting="sandbox.egress"]')?.className).toContain("dim");
     expect(screen.getByRole("switch", { name: "Start every project's MCP servers" })).toBeTruthy();
 
-    openSection("MCP servers");
+    openSection("Tools", "MCP");
     expect(screen.queryByRole("switch", { name: "Start every project's MCP servers" })).toBeNull();
   });
 });
@@ -759,9 +763,9 @@ describe("SettingsPage tools", () => {
     }]);
     const calls = stubServer({ skills: [skills(), skills(false)], mcp: [mcp(), saved] });
     page();
-    openSection("Tools");
+    openSection("Tools", "Skills");
     fireEvent.click(await screen.findByRole("switch", { name: "Turn lint on or off" }));
-    openSection("MCP servers");
+    openSection("Tools", "MCP");
     fireEvent.click(await screen.findByRole("button", { name: "Add manually" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "docs" } });
     fireEvent.change(screen.getByLabelText("Command and arguments, one per line"), { target: { value: "npx\ndocs" } });
@@ -799,7 +803,7 @@ describe("SettingsPage tools", () => {
       ],
     });
     page();
-    openSection("MCP servers");
+    openSection("Tools", "MCP");
     expect(await screen.findAllByText("Enabled · connects in new sessions")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Check connection" })).toBeNull();
 
@@ -827,7 +831,7 @@ describe("SettingsPage tools", () => {
     ] });
     render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId={null}
       liveMcp={{ id: "live", servers: [{ name: "docs", status: "failed", tool_count: 0, error: "exited with code 1" }] }} />);
-    openSection("MCP servers");
+    openSection("Tools", "MCP");
     const reconnects = () => writes(calls).filter((item) => item.url.includes("/sessions/")).map((item) => item.url);
     const retry = await screen.findByRole("button", { name: "Retry" });
     fireEvent.click(retry);
@@ -845,7 +849,7 @@ describe("SettingsPage tools", () => {
     }]);
     const calls = stubServer({ mcp: [waiting] });
     page("ws");
-    openSection("MCP servers");
+    openSection("Tools", "MCP");
     fireEvent.click(await screen.findByRole("button", { name: "Start" }));
     await vi.waitFor(() => expect(calls.filter((call) => call.url.endsWith("/mcp/repo/trust")).map((call) => call.body))
       .toEqual([{ approved: true }]));
@@ -856,7 +860,7 @@ describe("SettingsPage navigation", () => {
   it("searches across sections and hides gated options until turned on", async () => {
     stubServer();
     page();
-    openSection("Knowledge");
+    openSection("Memory & knowledge", "Knowledge");
     expect(await screen.findByText(/Turn on the knowledge base/)).toBeTruthy();
     expect(document.querySelector('[data-setting="knowledge.paths"]')).toBeNull();
 
@@ -892,7 +896,7 @@ describe("SettingsPage memory", () => {
   it("turns memory parts off and folds them away when memory is off", async () => {
     const calls = stubServer({ settings: [view(), view({ "memory.enabled": { value: false, user_value: false, source: "user" } })] });
     page();
-    openSection("Memory");
+    openSection("Memory & knowledge", "Memory");
     fireEvent.click(await screen.findByRole("tab", { name: "Options" }));
     fireEvent.click(await screen.findByRole("switch", { name: "Recall related things on its own" }));
     await vi.waitFor(() => expect(settingWrites(calls)).toEqual([{ scope: "user", key: "memory.recall", value: false }]));
@@ -903,7 +907,7 @@ describe("SettingsPage memory", () => {
   it("switches memory as a whole beside the title of the section", async () => {
     const calls = stubServer();
     page();
-    openSection("Memory");
+    openSection("Memory & knowledge", "Memory");
     fireEvent.click(await screen.findByRole("switch", { name: "Memory" }));
     await vi.waitFor(() => expect(settingWrites(calls)).toEqual([{ scope: "user", key: "memory.enabled", value: false }]));
     openSection("General");
@@ -991,7 +995,7 @@ it("toggles an MCP server persistently without a live session and renders model 
   expect(screen.getByLabelText("Tool use")).toBeTruthy();
   expect(screen.getByLabelText("Reasoning")).toBeTruthy();
 
-  openSection("MCP servers");
+  openSection("Tools", "MCP");
   const toggle = await screen.findByRole("switch", { name: "Enable docs" });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(toggle);
@@ -1047,7 +1051,7 @@ it("reports inline shortcut conflicts naming the conflicting action and catches 
   };
   stubServer({ settings: [withShortcuts] });
   page();
-  openSection("Shortcuts");
+  openSection("General", "Shortcuts");
   const palette = await screen.findByRole("button", { name: /Open command palette/ });
   fireEvent.click(palette);
   fireEvent.keyDown(palette, { key: "n", code: "KeyN", ctrlKey: true, metaKey: true });

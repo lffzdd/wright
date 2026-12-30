@@ -4,7 +4,7 @@
 
 Put documents in the knowledge base, and the agent looks things up in them and names the source.
 
-Turn it on in **Settings › Knowledge**, or for one run with `wright --with-rag`. Then ask, for example, *“What does the manual say about refunds?”*
+Turn it on in **Settings › Memory & knowledge › Knowledge**, or for one run with `wright --with-rag`. Then ask, for example, *“What does the manual say about refunds?”*
 
 ## Add documents
 

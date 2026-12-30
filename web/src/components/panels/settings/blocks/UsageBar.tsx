@@ -5,12 +5,12 @@ import type { BlocksView } from "../../../../types";
 import { useBrickWords } from "../../../works/workBricks";
 
 /** What every request holds, as one bar: a part for each block, and below it the sum of each kind. */
-export function UsageBar({ view, next, lit, onPick, onPoint }: {
+export function UsageBar({ view, next, lit, onOpen, onPoint }: {
   view: BlocksView;
   /** The set as it would be if the brick were let go now. */
   next: string[];
   lit: string;
-  onPick: (id: string) => void;
+  onOpen: (id: string) => void;
   onPoint: (id: string) => void;
 }) {
   const tr = useT();
@@ -27,10 +27,10 @@ export function UsageBar({ view, next, lit, onPick, onPoint }: {
           "data-group": group, "data-share": id, "data-tip": text, style: { "--tokens": tokens } as CSSProperties,
           className: `usage-part${now.has(id) ? "" : " coming"}${id === lit ? " lit" : ""}`,
         };
-        // It belongs to no brick or card, so there is nothing to show for it.
+        // It belongs to no brick or card, so it has no details.
         if ([LOOKUP, "offer", "instructions"].includes(id)) return <span key={id} {...shared} role="img" aria-label={text} />;
-        return <button key={id} type="button" {...shared} aria-label={text} aria-pressed={id === lit}
-          onClick={() => onPick(id)} onPointerEnter={() => onPoint(id)} onPointerLeave={() => onPoint("")} />;
+        return <button key={id} type="button" {...shared} aria-label={text} aria-haspopup="dialog"
+          onClick={() => onOpen(id)} onPointerEnter={() => onPoint(id)} onPointerLeave={() => onPoint("")} />;
       })}
     </div>
     <ul className="usage-kinds">

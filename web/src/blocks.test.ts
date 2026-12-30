@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { dropped } from "./components/panels/settings/blocks/useBrickDrag";
-import { fixedTokens, presetBlocks, presetOf, savedName, shares, together, withTools } from "./blocks";
+import { fixedTokens, shares, together, withTools } from "./blocks";
 import type { BlocksView, BlockView } from "./types";
 
 const block = (id: string, tokens: number, more: Partial<BlockView> = {}): BlockView => ({
@@ -12,7 +12,6 @@ const view: BlocksView = {
   on: ["memory", "plan", "agents"], preset: "all",
   presets: { bare: [], minimal: ["shell"], coding: ["plan", "agents"], all: ["plan", "memory", "agents", "images", "knowledge"] },
   basic: { tokens: 2000, prompt_tokens: 500, tools: [] }, lookup: { tokens: 400, blocks: ["agents"] },
-  saved: [{ name: "Notes", blocks: ["memory", "plan"] }],
 };
 
 it("adds up what every request holds, with the shared part once", () => {
@@ -29,21 +28,10 @@ it("takes a tool off its block at once, and puts it back", () => {
   expect(withTools(off, ["shell_kill"], true).blocks[0]).toEqual(whole.blocks[0]);
 });
 
-it("knows a set by its blocks, whatever their order", () => {
-  expect(presetOf(view, [])).toBe("bare");
-  expect(presetOf(view, ["agents", "plan"])).toBe("coding");
-  expect(presetOf(view, ["memory"])).toBe("");
-  expect(savedName(view, ["plan", "memory"])).toBe("Notes");
-});
-
 it("puts background commands on and takes them off together with commands", () => {
   expect(together([], ["background"])).toEqual(["background", "shell"]);
   expect(together(["shell", "background"], ["background", "plan"])).toEqual(["plan"]);
   expect(together(["shell"], ["read"])).toEqual(["read"]);
-});
-
-it("leaves out of a preset what is not set up or was never asked for", () => {
-  expect(presetBlocks(view, "all")).toEqual(["plan", "memory", "agents"]);
 });
 
 it("puts a brick where it was let go, and takes it off beside the board", () => {

@@ -6,21 +6,21 @@ Everything Wright can do takes room in every request: the descriptions of its to
 
 ## The board
 
-Open **Settings → Blocks**. The board at the top holds what is on. The longer the coloured edge of a brick, the more it costs. Above the board are the total and a bar of what it is made of, kind by kind.
+Open **Presets** in the sidebar, then **Default**: new conversations use it. Every other preset is changed in the same way. The board holds what is on. The longer the coloured edge of a brick, the more it costs. Above the board are the total and a bar of what it is made of, kind by kind.
 
 - Drag a card onto the board to add a block, and drag a brick off to remove it. The switch on the card does the same.
-- Click a part of the bar or a brick to light up its card, and again to stop.
-- Click a card to see its tools and what each one costs. You can switch the block on and off there, or a single tool.
-- **Settings > Tools** lists every tool under its block, with the same switches. Click a tool to read what the model is told about it.
-- With the keyboard, Enter on a brick finds its card and Delete takes it off.
+- Click a part of the bar, a brick or a card for its details: its tools and what each one costs. You can switch the block on and off there. Pointing at a part of the bar or a brick lights up its card.
+- In the details of **MCP servers** and **Skills** you can pick which ones a preset has; **Default** always has all of them. With nothing picked it has all that are on in Settings, also those you add later.
+- Single tools are switched under **Settings > Tools**, for every preset at once. Click a tool there to read what the model is told about it. A tool that is off is marked in the details of its block.
+- With the keyboard, Enter on a brick opens its details and Delete takes it off.
 - On a touch screen, use the switches.
 - The order of the bricks is yours. It changes nothing else.
 
 The brick with a lock is always there: the ground rules, such as how it answers and when it asks you first. Permissions, the sandbox and the check that keeps secrets from leaving are not blocks and cannot be taken off.
 
-**Empty** has only the bricks with a lock, and no tools at all. **Minimal** adds reading files, changing files, running commands and the project instructions. **Coding** leaves out memory, the browser, schedules, the knowledge base and images. **Everything** is the default. In the **…** menu you can save the set you have under a name, or use it only for this project.
+By default everything is on. For another set, copy a preset or put together a new one. In the **…** menu of **Default** you can put everything on again, or use its blocks only for this project. Named sets from an earlier version are among the presets.
 
-A block that needs something first, such as an image model or an MCP server, shows **Set up**. All MCP servers are one block; single servers are switched on their own page.
+A block that needs something first, such as an image model or an MCP server, shows **Set up**. A server or skill that is off in Settings is in no preset.
 
 New conversations use what you choose here. Those that are open keep theirs.
 

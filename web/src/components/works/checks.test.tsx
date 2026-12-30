@@ -9,7 +9,7 @@ import { useWorkChecks, type WorkChecksState } from "./useWorkChecks";
 
 const work = { id: "letters", name: "Letters" } as Work;
 const made: CheckAnswer["made"] = {
-  instructions: "Be kind.", blocks: ["knowledge", "memory"], works: [], knowledge: [], model: "", effort: "",
+  instructions: "Be kind.", blocks: ["knowledge", "memory"], works: [], knowledge: [], servers: [], skills: [], model: "", effort: "",
 };
 const answer = (values: Partial<CheckAnswer> = {}): CheckAnswer => ({
   text: "We send a new one.", made, model: "luna", tokens: 2400, seconds: 3, refused: [], project: "tea", ...values,

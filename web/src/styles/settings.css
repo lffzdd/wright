@@ -54,6 +54,8 @@
 .set-search { position: relative; display: block; margin-bottom: 10px; }
 .set-search > .ic { position: absolute; left: 10px; top: 9px; color: var(--text-3); pointer-events: none; }
 .settings .set-search input { width: 100%; padding: 0 28px 0 30px; }
+/* It has the focus from the start, so it is marked more quietly than a field someone went to. */
+.settings .set-search input:focus { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); box-shadow: none; }
 .set-search-clear {
   position: absolute; right: 5px; top: 50%; transform: translateY(-50%); display: grid; place-items: center;
   width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3);
@@ -61,13 +63,10 @@
 .set-search-clear:hover { background: var(--bg-hover); color: var(--text); }
 .set-search input::-webkit-search-cancel-button { appearance: none; }
 .set-search-mobile-count { display: none; font-size: 12px; color: var(--text-3); margin: -2px 2px 8px; }
-.set-tabs { display: flex; flex-direction: column; gap: 1px; overflow: auto; flex: 1; min-height: 0; }
-.set-nav-group-block { display: flex; flex-direction: column; gap: 1px; }
-.set-nav-group-block + .set-nav-group-block { margin-top: 6px; }
-.set-nav-group {
-  padding: 2px 10px 2px; font-size: 11px; font-weight: 600; color: var(--text-3);
-  letter-spacing: .04em; text-transform: uppercase; user-select: none;
-}
+.set-tabs { display: flex; flex-direction: column; gap: 2px; overflow: auto; flex: 1; min-height: 0; }
+.set-nav-group-block { display: flex; flex-direction: column; gap: 2px; }
+.set-nav-group-block + .set-nav-group-block { margin-top: 12px; }
+.set-nav-group { padding: 0 10px 4px; color: var(--text-3); font-size: 11px; font-weight: 600; }
 .set-tab {
   display: flex; align-items: center; gap: 10px; height: 29px; padding: 0 10px; flex: none; text-align: left;
   border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--text-2); transition: background .12s, color .12s;
@@ -93,10 +92,8 @@
 .set-head > .settings-close { margin-left: auto; }
 .set-head > .help-button { margin-left: -8px; }
 .help-button { width: 28px; height: 28px; color: var(--text-3); }
-.set-head-control { margin-left: auto; }
-.set-head-control .runtime-meta:empty { display: none; }
-.set-head-control .srow { min-height: 0; padding: 0; }
-.set-head > .set-head-control + .settings-close { margin-left: 0; }
+.set-part-control .runtime-meta:empty { display: none; }
+.set-part-control .srow { min-height: 0; padding: 0; }
 .set-saved {
   display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3);
   opacity: 0; transform: translateY(2px); transition: opacity .2s, transform .2s;
@@ -129,17 +126,14 @@
   .set-nav-top { margin: 0 0 10px 4px; }
   .set-nav-top .set-x-m { display: grid; }
   .set-nav-top .set-saved { display: inline-flex; }
-  .set-head, .set-nav-foot, .set-tab .cnt, .set-nav-group { display: none; }
+  .set-head, .set-nav-foot, .set-nav-group, .set-tab .cnt { display: none; }
+  .set-nav-group-block { display: contents; }
   .set-search-mobile-count { display: block; }
-  .set-head:has(.set-head-control) { display: flex; height: 48px; padding: 0 16px; }
-  .set-head:has(.set-head-control) > :is(.settings-close, .set-saved) { display: none; }
   .set-tabs {
     flex-direction: row; gap: 4px; margin: 0 -12px; padding: 0 16px 10px; scrollbar-width: none;
     mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 16px), transparent 100%);
     -webkit-mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 16px), transparent 100%);
   }
-  .set-nav-group-block { display: contents; }
-  .set-nav-group-block + .set-nav-group-block { margin-top: 0; }
   .set-tab { height: 32px; padding: 0 11px; gap: 7px; font-size: 13px; white-space: nowrap; }
   .set-body { padding: 0 16px max(32px, env(safe-area-inset-bottom)); }
   .set-main > .runtime-notice { margin-inline: 16px; }
@@ -173,8 +167,20 @@
 .srow { display: flex; align-items: center; gap: 24px; padding: 10px 0; min-height: 48px; }
 .srow .row-txt { flex: 1; min-width: 0; }
 .srow .row-t { font-size: 13.5px; font-weight: 500; line-height: 1.45; }
+/* It only shows up for who is at the row, so a page of settings is a list of names. */
+.row-tip {
+  display: inline-grid; place-items: center; width: 22px; height: 18px; margin-left: 2px; padding: 0; border: 0; background: none;
+  color: var(--text-3); vertical-align: -4px; opacity: 0; transition: opacity .12s;
+}
+:is(.srow, .settings-group-head, .plugin-market-title):is(:hover, :focus-within) .row-tip, .row-tip:focus-visible { opacity: 1; }
+.row-tip:hover { color: var(--text); }
+@media (hover: none) { .row-tip { opacity: 1; } }
 .srow .row-txt .hint { color: var(--text-3); font-size: 12.5px; line-height: 1.5; margin: 2px 0 0; }
+/* Whatever is picked or filled in has one width, so the column has straight edges on both sides. */
+.settings { --control: 240px; }
 .srow .row-ctl { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.srow > .row-ctl > :is(.inp-g, .segmented-control:not(.reasoning-segments)) { width: var(--control); max-width: 100%; }
+.srow > .row-ctl > .segmented-control:not(.reasoning-segments) > button { flex: 1; justify-content: center; }
 .srow .row-ctl:has(.reasoning-segments) { max-width: 100%; }
 .reasoning-segments { flex-wrap: wrap; }
 .settings .select-trigger.field-select {
@@ -182,14 +188,14 @@
   border-radius: 8px; background: var(--bg-elev); font-size: 13px; color: var(--text);
   transition: border-color .15s, box-shadow .15s;
 }
-.settings .srow .select-trigger.field-select { width: 220px; max-width: 100%; }
+.settings .srow .select-trigger.field-select { width: var(--control); max-width: 100%; }
 .settings .select-trigger.field-select:not(:disabled):hover { border-color: var(--border-strong); }
 .settings .select-trigger.field-select:focus-visible,
 .settings .select-trigger.field-select[aria-expanded="true"] {
   outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .settings .srow > .row-ctl > input:not([type="range"], [type="checkbox"], [type="file"]) {
-  width: 220px; max-width: 100%;
+  width: var(--control); max-width: 100%;
 }
 .settings .srow > .row-ctl > input[inputmode="numeric"] { font-variant-numeric: tabular-nums; }
 .inp-g {
@@ -200,7 +206,7 @@
 .inp-g:hover { border-color: var(--border-strong); }
 .inp-g:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .settings .inp-g > input {
-  border: 0; border-radius: 0; box-shadow: none; height: 100%; width: 114px; padding: 0 10px;
+  border: 0; border-radius: 0; box-shadow: none; height: 100%; width: 0; flex: 1; padding: 0 10px;
   background: none; outline: none; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 0;
 }
 .settings .inp-g > input:focus { border: 0; box-shadow: none; }
@@ -342,7 +348,9 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 
 .skill-files-open { margin-top: 8px; }
 /* ── Model providers: Loom's provider list. A summary row opens to labelled rows and a model list ── */
-.settings-section > .cap-tabs { margin: 0 0 6px; }
+.set-part-tabs { display: flex; align-items: center; margin: 0 0 6px; border-bottom: 1px solid var(--border-subtle); }
+.set-part-tabs > .cap-tabs { margin: 0; border-bottom: 0; }
+.set-part-control { margin-left: auto; }
 .prov-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px 0; font-size: 12.5px; color: var(--text-3); }
 .provider-list { list-style: none; margin: 0; padding: 0 0 6px; display: flex; flex-direction: column; gap: 8px; }
 .prov-row { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elev); transition: border-color .15s, box-shadow .2s; }
@@ -546,7 +554,6 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .mcp-server-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .settings .mcp-server-actions .sbtn { height: 26px; padding: 0 9px; border-radius: 7px; font-size: 12px; }
 .mcp-form > .hint { margin: 0; }
-.mcp-card > .cap-tabs { margin: 0 0 14px; }
 .mcp-toolbar.tabbed { align-items: center; }
 .mcp-toolbar.tabbed > .cap-tabs { flex: 1; margin: 0; }
 .letter-tile {
@@ -629,6 +636,7 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .plugin-contents > h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
 .plugin-contents > div { border: 1px solid var(--border); border-radius: 11px; overflow: hidden; }
 .plugin-contents details + details { border-top: 1px solid var(--border); }
+.popular-mark { margin-right: 5px; color: #ea580c; vertical-align: -2px; }
 .plugin-contents > .hint { margin: 8px 0 0; }
 .plugin-outline + .plugin-outline { border-top: 1px solid var(--border); }
 .plugin-contents :is(summary, .plugin-outline) { display: flex; align-items: center; gap: 8px; padding: 10px 14px; list-style: none; }
@@ -676,7 +684,7 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 
 /* ── Model picker ── */
 /* Loom .mpick uses the shared portaled menu. */
-.model-role-picker { min-width: 0; width: 290px; max-width: 100%; }
+.model-role-picker { min-width: 0; width: var(--control); max-width: 100%; }
 .mpick { display: flex; align-items: center; gap: 10px; width: 100%; height: 46px; padding: 0 10px 0 9px; text-align: left; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev); transition: border-color .15s, box-shadow .15s; }
 .mpick:hover:not(:disabled) { border-color: var(--border-strong); }
 .mpick[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -942,11 +950,10 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .swatch.graphite { --c: #3f3f46; --cd: #d4d4d8; }
 html.dark .swatch { --c: var(--cd); }
 .settings .srow .rng {
-  appearance: none; width: 170px; flex: none; height: 4px; border: 0; border-radius: 99px; padding: 0; margin: 0;
+  appearance: none; width: calc(var(--control) - 56px); flex: none; height: 4px; border: 0; border-radius: 99px; padding: 0; margin: 0;
   background: linear-gradient(var(--accent), var(--accent)) 0 / var(--p, 50%) 100% no-repeat, var(--border-strong);
   outline: none; cursor: pointer;
 }
-@media (max-width: 720px) { .settings .srow .rng { width: 140px; } }
 .rng::-webkit-slider-thumb {
   appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff;
   box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 1px 3px rgba(0,0,0,.25); transition: transform .12s, box-shadow .12s;
@@ -957,7 +964,7 @@ html.dark .swatch { --c: var(--cd); }
 }
 .rng:active::-webkit-slider-thumb { transform: scale(1.12); }
 .rng:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 0 1.5px var(--accent); }
-.rng-v { font: 12px var(--font-mono); color: var(--text-2); min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+.rng-v { font: 12px var(--font-mono); color: var(--text-2); width: 48px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
 
 
 /* Loom switches provider details to a single column and prioritizes the model name. */

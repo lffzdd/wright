@@ -9,7 +9,7 @@ import { InstructionsBrick } from "./WorkCard";
 
 const empty: Work = {
   id: "work-1", name: "Untitled", description: "", icon: "cube", color: "gray", instructions: "Answer letters", instruction_tokens: 3,
-  model: "", effort: "", blocks: [], works: [], knowledge: [], mention_tokens: 5, starters: [], builtin: false, changed: false,
+  model: "", effort: "", blocks: [], works: [], knowledge: [], servers: [], skills: [], mention_tokens: 5, starters: [], builtin: false, changed: false,
 };
 const draft: WorkDraft = {
   work: { name: "Letters", description: "Answers letters", icon: "mail", color: "green", instructions: "You answer letters.",

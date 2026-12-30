@@ -8,12 +8,12 @@ import type { DraftPolicy } from "./useDrafts";
 import { DEFAULT_WORK, type Works } from "./useWorks";
 
 /** What the works in the settings and on the front page do. */
-export function useWorkActions({ works, clearChoices, start, showWorkbench, onError }: {
+export function useWorkActions({ works, clearChoices, start, show, onError }: {
   works: Works;
   /** What was picked in the composer was for the work before. */
   clearChoices: (body: Partial<DraftPolicy>) => void;
   start: () => void;
-  showWorkbench: () => void;
+  show: (page: "works" | "workbench") => void;
   onError: (error: unknown) => void;
 }) {
   const tr = useT();
@@ -25,9 +25,10 @@ export function useWorkActions({ works, clearChoices, start, showWorkbench, onEr
   const onStart = (id: string) => { take(id); start(); };
   /** The next conversation is with Wright itself again. */
   const reset = () => take(DEFAULT_WORK);
+  const onManage = () => show("works");
   // Putting one together needs room, and changes what runs on the computer.
-  if (onPhone()) return { onStart, reset };
-  const onEdit = (id: string) => { works.edit(id); showWorkbench(); };
+  if (onPhone()) return { onStart, reset, onManage };
+  const onEdit = (id: string) => { works.edit(id); show("workbench"); };
   const onNew = () => {
     const name = tr("web.work.untitled");
     // One that was begun and left empty is taken up again.
@@ -44,5 +45,5 @@ export function useWorkActions({ works, clearChoices, start, showWorkbench, onEr
       if (await confirmDialog({ title, body, confirmLabel: tr("web.work.import_add") })) onEdit(await works.take(text));
     } catch (error) { onError(error); }
   };
-  return { onStart, reset, onEdit, onNew, onImport };
+  return { onStart, reset, onManage, onEdit, onNew, onImport };
 }

@@ -1,3 +1,4 @@
+import { Question } from "@phosphor-icons/react";
 import { Icon } from "../../ui/Icon";
 import { useState, type ReactNode } from "react";
 import { useT } from "../../../i18n";
@@ -33,6 +34,18 @@ export function useSettingText(item: RuntimeSetting): { label: string; hint: str
     label: tr(`web.setting.${item.key}`),
     hint: tr(hintKey) === hintKey ? item.description : tr(hintKey),
   };
+}
+
+/**
+ * What a row says besides its name, for the few where not knowing it could cost something: text that goes to
+ * somebody else, a protection that is loosened, words to write oneself. The others keep it behind a "?".
+ */
+const SAID = /^(auto_mode\.(environment|allow|block|never)|(mcp|hooks)\.trust_project|sandbox\.(egress|shared_tmp|package_registries|local_servers)|(voice|images)\.model|(knowledge|memory)\.\w+_model|keys\.storage|tools\..+)$/;
+
+/** The "?" behind the name of a row. */
+export function RowTip({ text }: { text: string }) {
+  return <button type="button" className="row-tip" aria-label={text} data-tip={text} data-tip-click="">
+    <Question size={14} aria-hidden="true" /></button>;
 }
 
 /** The file a row starts editing: the project's when it already sets the key. */
@@ -101,12 +114,14 @@ export function SettingRow({
   </div> : null;
   // Editing one file while the other decides: say what is in effect.
   const elsewhere = !locked && item.source !== scope && item.source !== "default";
+  const said = SAID.test(item.key);
   const meta = <div className="runtime-meta row-txt">
     {showHeading && <span className="settings-label row-t">
       {label}
+      {showHint && hint && !said && <RowTip text={hint} />}
       {scope === "project" && <Tag tone="accent">{tr("web.settings.row.this_project")}</Tag>}
     </span>}
-    {showHeading && showHint && hint && <p className="hint">{hint}</p>}
+    {showHeading && showHint && hint && said && <p className="hint">{hint}</p>}
     {advice && <p className="role-warn"><Icon name="alert" size={12} />{advice}</p>}
     {(ctx.showKeys || elsewhere) && <div className="settings-status">
       {ctx.showKeys && <code className="runtime-key">{item.key}</code>}

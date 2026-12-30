@@ -2,9 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../../i18n";
 import type { MarketPlugin, Marketplace, PluginRow } from "../../../types";
+import { KNOWN_MCP } from "./knownMcp";
 import { PluginsCard } from "./PluginsCard";
 import { programName } from "./pluginText";
-import { usePlugins } from "./resources";
+import { usePlugins, type McpConfigState } from "./resources";
 import { useSaveStatus } from "./useRuntimeSettings";
 
 afterEach(() => { cleanup(); setLocale("en"); vi.unstubAllGlobals(); });
@@ -15,7 +16,9 @@ const row = (patch: Partial<PluginRow> = {}): PluginRow => ({
 });
 
 function Page({ changed }: { changed: () => void }) {
-  return <PluginsCard plugins={usePlugins(useSaveStatus().run)} onChanged={changed} />;
+  const mcp = { data: null, error: "" } as unknown as McpConfigState;
+  return <PluginsCard plugins={usePlugins(useSaveStatus().run)} onChanged={changed}
+    servers={{ mcp, onAdded: vi.fn() }} />;
 }
 
 /** Answers reads with `rows` and each write with the next of `answers`. */
@@ -106,7 +109,9 @@ const listed = (name: string, patch: Partial<MarketPlugin> = {}): MarketPlugin =
 const market = (plugins: MarketPlugin[], patch: Partial<Marketplace> = {}): Marketplace => ({
   name: "official", source: "a/official", official: true, folder: false, updated: Date.now() / 1000, stale: false, problem: "", plugins, ...patch,
 });
-const names = () => [...document.querySelectorAll(".listing-name")].map((item) => item.textContent);
+/** The plugins on the screen, without the servers that stand among them. */
+const names = () => [...document.querySelectorAll(".listing-name")].map((item) => item.textContent)
+  .filter((name) => !KNOWN_MCP.some(({ title }) => title === name));
 
 it("starts with what is popular, finds by words, and narrows to what plugins bring", async () => {
   const { sent } = show([], [{ parts: { figma: { mcp_servers: 1, skills: 7 } } }], [market([
@@ -125,7 +130,7 @@ it("starts with what is popular, finds by words, and narrows to what plugins bri
   expect(names()).toEqual(["odd"]);
   fireEvent.click(screen.getByRole("radio", { name: "Skills" }));
   expect(names()).toEqual(["figma", "lint"]);
-  fireEvent.change(screen.getByLabelText("Search plugins"), { target: { value: "ABOUT li" } });
+  fireEvent.change(screen.getByLabelText("Search plugins and MCP servers"), { target: { value: "ABOUT li" } });
   expect(names()).toEqual(["lint"]);
 });
 

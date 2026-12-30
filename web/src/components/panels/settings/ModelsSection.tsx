@@ -3,7 +3,7 @@ import type { ModelOverview, RuntimeSetting } from "../../../types";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { RangeControl } from "./AppearanceControls";
 import { contextFormat, EntryTable, priceFormat } from "./EntryTable";
-import { MODELS_TABS, present, settingTerms, type Entry, type SectionContext } from "./entries";
+import { present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, TextSetting, type ControlProps } from "./fields";
 import { keyStorageEntries } from "./KeyStorage";
 import { imageEntries, kindModelEntry } from "./kindModels";
@@ -14,14 +14,8 @@ import { ProvidersCard } from "./ProvidersCard";
 import { ContextAmount, OutputLimit } from "./TokenAmount";
 import { display } from "./useRuntimeSettings";
 
-export function modelsEntries(ctx: SectionContext): Entry[] {
-  const parts = { roles: assignmentEntries, providers: providerEntries, options: optionEntries };
-  if (ctx.searching) return MODELS_TABS.flatMap((tab) => parts[tab](ctx));
-  return parts[ctx.modelsTab](ctx);
-}
-
 /** Every use of a model, with the same picker. */
-function assignmentEntries(ctx: SectionContext): Entry[] {
+export function assignmentEntries(ctx: SectionContext): Entry[] {
   const { tr, runtime } = ctx;
   const overview = runtime.view?.models;
   const main = resolveCatalogModel(overview, display(runtime.item("llm.model")?.value));
@@ -47,7 +41,7 @@ function assignmentEntries(ctx: SectionContext): Entry[] {
   ]);
 }
 
-function providerEntries(ctx: SectionContext): Entry[] {
+export function providerEntries(ctx: SectionContext): Entry[] {
   const { tr } = ctx;
   const overview = ctx.runtime.view?.models;
   const terms = [
@@ -59,7 +53,7 @@ function providerEntries(ctx: SectionContext): Entry[] {
   return [{ id: "connection", group: "connection", terms, node: <ProvidersCard ctx={ctx} /> }, ...keyStorageEntries(ctx)];
 }
 
-function optionEntries(ctx: SectionContext): Entry[] {
+export function optionEntries(ctx: SectionContext): Entry[] {
   const { tr, runtime } = ctx;
   const main = resolveCatalogModel(runtime.view?.models, display(runtime.item("llm.model")?.value));
   const effort = runtime.item("llm.reasoning_effort");
@@ -141,7 +135,7 @@ function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | u
       label={label} value={display(stored ?? item.value)}
       empty={empty} off={key === "llm.fallback_model"} detail={followsMain ? fastDefault || main?.name : undefined}
       overview={overview} disabled={disabled} apply={apply} actions={actions}
-      onManage={() => ctx.openSection("models", "providers")} />,
+      onManage={() => ctx.openSection("providers")} />,
   }, group);
 }
 

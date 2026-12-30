@@ -5,7 +5,7 @@ import type { ReasoningEffort, Work, WorkPatch } from "../types";
 import type { DraftPolicy } from "./useDrafts";
 import { useWorkDrafts } from "./useWorkDrafts";
 
-/** Wright as the settings make it: the work that is there without any other. */
+/** What new conversations use unless another is picked. Its blocks and model are those of the settings. */
 export const DEFAULT_WORK = "wright";
 
 /** The works, and the one a new conversation starts with: Wright itself unless another was just picked. */
@@ -25,7 +25,7 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
 
   const works = useMemo((): Work[] => [{
     id: DEFAULT_WORK, name: tr("web.work.default"), description: tr("web.work.default_help"), icon: "cube", color: "gray",
-    instructions: "", instruction_tokens: 0, model: "", effort: "", blocks: null, works: [], knowledge: [],
+    instructions: "", instruction_tokens: 0, model: "", effort: "", blocks: null, works: [], knowledge: [], servers: [], skills: [],
     mention_tokens: 0, builtin: true, changed: false,
     starters: [],
   }, ...saved], [saved, tr]);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { GitStatus, ViewState } from "../types";
+import type { GitStatus, SessionSummary, ViewState } from "../types";
 
 /** Requests this close together share one read; a slow repository is asked less often. */
 export const SETTLE_MS = 800;
@@ -66,6 +66,13 @@ export function gitStatusReader(read: () => Promise<GitStatus>, show: Show) {
 const same = (a: GitStatus | null, b: GitStatus | null) =>
   a?.git === b?.git && a?.branch === b?.branch && a?.uncommitted_count === b?.uncommitted_count;
 
+/** Sessions in the project's own directory share it, so a branch switched in one is right in all of them. */
+function directoryOf(session: SessionSummary | undefined, projectId: string | null): string {
+  if (!session) return `project:${projectId ?? ""}`;
+  const shared = session.environment === "local" && session.execution_root === session.project_root;
+  return shared ? `project:${session.project_id ?? projectId ?? ""}` : `session:${session.session_id}`;
+}
+
 const BUSY = new Set(["running", "queued", "waiting_for_input", "cancelling"]);
 
 /**
@@ -83,11 +90,11 @@ export function useGitStatus({ state, projectId, shellsBusy, launch }: {
   /** The launch project, when it is the one in view: what is known until Git has answered. */
   launch?: { branch?: unknown; git?: boolean } | null;
 }) {
-  // Kept per directory, so going back to a session shows its last number until the new one arrives.
+  // Kept per directory, so going back to one shows its last number until the new one arrives.
   const [known, setKnown] = useState<Record<string, GitStatus | null>>({});
   const sessionId = state?.session.session_id;
   const owner = state && !state.session.active ? state.session.project_id : undefined;
-  const key = sessionId ? `session:${sessionId}` : `project:${projectId ?? ""}`;
+  const key = directoryOf(state?.session, projectId);
   const reader = useRef<ReturnType<typeof gitStatusReader> | null>(null);
 
   useEffect(() => {

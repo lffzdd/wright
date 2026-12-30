@@ -14,6 +14,8 @@ export function changesBetween(before: Made, after: Made, tr: typeof t): string[
     ...before.blocks.filter((name) => !after.blocks.includes(name)).map((name) => `－ ${block(name)}`),
     !same(before.works, after.works) && tr("web.check.works"),
     !same(before.knowledge, after.knowledge) && tr("web.check.knowledge"),
+    !same(before.servers ?? [], after.servers ?? []) && tr("web.check.servers"),
+    !same(before.skills ?? [], after.skills ?? []) && tr("web.check.skills"),
     before.effort !== after.effort && tr("web.check.effort"),
   ].filter((text): text is string => Boolean(text));
 }
@@ -35,5 +37,7 @@ export function sharedChanges(checks: WorkCheck[], tr: typeof t): string[] {
 export const isStale = (answer: CheckAnswer, now: Made | null) => now !== null && !same(parts(answer.made), parts(now));
 
 function parts(made: Made) {
-  return [made.instructions, made.blocks, made.works, made.knowledge, made.model, made.effort];
+  // Answers from before a work could be kept to some servers and skills say nothing of them.
+  const { instructions, blocks, works, knowledge, servers = [], skills = [], model, effort } = made;
+  return [instructions, blocks, works, knowledge, servers, skills, model, effort];
 }

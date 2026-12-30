@@ -34,14 +34,19 @@ def test_settings_reopening_and_failed_save(page):
     expect(open_settings(page).get_by_role("switch", name="Name sessions automatically")).not_to_be_checked()
 
     dialog.get_by_role("tab", name="Tools", exact=True).click()
+    dialog.get_by_role("button", name="Tools of Run commands").click()
     timeout = dialog.get_by_role("textbox", name="Command time limit")
     timeout.fill("-1")
     timeout.press("Enter")
     expect(dialog.get_by_role("alert")).to_contain_text("at least 0")
     expect(dialog.locator(".set-head .set-saved.show")).to_have_count(0)
-    for section in ("Models", "MCP servers", "Context & cost", "Memory", "Knowledge", "Advanced"):
-        dialog.get_by_role("tab", name=section, exact=True).click()
-        expect(dialog.get_by_role("tabpanel", name=section, exact=True)).to_be_visible()
+    for page_name, tabs in (("Models", ("Providers", "Context & cost")), ("Tools", ("MCP", "Skills")),
+                            ("Memory & knowledge", ("Knowledge", "Memory")), ("Advanced", ())):
+        dialog.get_by_role("tab", name=page_name, exact=True).click()
+        expect(dialog.get_by_role("tabpanel", name=page_name, exact=True)).to_be_visible()
+        for tab in tabs:
+            dialog.locator(".set-part-tabs").get_by_role("tab", name=tab, exact=True).click()
+            expect(dialog.locator(".set-part-tabs").get_by_role("tab", name=tab, exact=True)).to_have_attribute("aria-selected", "true")
     dialog.get_by_role("button", name="Close settings").click()
 
 

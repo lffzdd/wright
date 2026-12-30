@@ -5,34 +5,49 @@ import type { McpServerView, RuntimeSetting } from "../../../types";
 import type { ThoughtStyle } from "../../../thoughtStyle";
 import type { TurnSteps } from "../../../turnSteps";
 import { SettingRow, type FieldContext } from "./fields";
-import type { WorksHost } from "../../works/WorksSection";
+import type { WorksHost } from "../../works/worksEntries";
 import type { BlocksState } from "./blocks/useBlocks";
+import type { SavedServer } from "./McpForm";
 import type { HooksState, McpConfigState, PermissionDefaultsState, PluginsState, SecretsState, SkillSwitchesState } from "./resources";
 import type { Run, RuntimeSettingsState } from "./useRuntimeSettings";
 
-export const SECTION_ICONS = {
-  general: "sliders", appearance: "brush", models: "cpu", blocks: "brick", works: "box", permissions: "shield", tools: "terminal",
-  mcp: "plug", plugins: "puzzle", shortcuts: "keyboard", usage: "card",
-  context: "gauge", memory: "sparkle", knowledge: "book", advanced: "wrench", about: "info",
-} as const satisfies Record<string, IconName>;
-export type SectionId = keyof typeof SECTION_ICONS;
-export const SECTION_GROUPS: ReadonlyArray<{ id: string; sections: readonly SectionId[] }> = [
-  { id: "preferences", sections: ["general", "appearance", "shortcuts"] },
-  { id: "models_capabilities", sections: ["models", "blocks", "works", "context", "tools", "mcp", "plugins", "memory", "knowledge"] },
-  { id: "safety", sections: ["permissions"] },
-  { id: "system", sections: ["usage", "advanced", "about"] },
+/** The parts of the settings: each is a page, or a tab of one. */
+export const SECTIONS = [
+  "general", "shortcuts", "appearance", "models", "providers", "context", "tools", "mcp", "skills", "plugins",
+  "permissions", "memory", "knowledge", "usage", "advanced", "about",
+] as const;
+export type SectionId = typeof SECTIONS[number];
+
+type Page = { icon: IconName; parts: readonly [SectionId, ...SectionId[]] };
+
+/** In the order of the list. A page has tabs where it holds more than one kind of thing; its first part names it. */
+export const PAGE_GROUPS: ReadonlyArray<{ id: string; pages: readonly Page[] }> = [
+  { id: "preferences", pages: [
+    { icon: "sliders", parts: ["general", "shortcuts"] },
+    { icon: "brush", parts: ["appearance"] },
+  ] },
+  { id: "agent", pages: [
+    { icon: "cpu", parts: ["models", "providers", "context"] },
+    { icon: "terminal", parts: ["tools", "mcp", "skills"] },
+    { icon: "puzzle", parts: ["plugins"] },
+    { icon: "shield", parts: ["permissions"] },
+    { icon: "book", parts: ["memory", "knowledge"] },
+  ] },
+  { id: "system", pages: [
+    { icon: "card", parts: ["usage"] },
+    { icon: "wrench", parts: ["advanced"] },
+    { icon: "info", parts: ["about"] },
+  ] },
 ];
-export const SECTIONS: SectionId[] = SECTION_GROUPS.flatMap((group) => [...group.sections]);
+export const PAGES = PAGE_GROUPS.flatMap(({ pages }) => pages);
+export type SettingsPageOf = Page;
+export const pageOf = (section: SectionId) => PAGES.find(({ parts }) => parts.includes(section)) ?? PAGES[0];
 
 /**
  * One row of the page. ``group`` names the card it sits in; entries of one
  * group in a row share a card with that heading.
  */
 export type Entry = { id: string; terms: string; node: ReactNode; group?: string };
-
-/** The parts of the Models section. */
-export const MODELS_TABS = ["roles", "providers", "options"] as const;
-export type ModelsTab = typeof MODELS_TABS[number];
 
 export type PreferencePatch = {
   theme?: "dark" | "light" | "system"; inspector_open?: boolean; interface_language?: string; thought_style?: ThoughtStyle;
@@ -45,8 +60,7 @@ export type SectionContext = {
   configurationApplied: () => void;
   openSession?: (id: string) => void;
   onOpenSkills?: () => void;
-  openSection: (section: SectionId, tab?: ModelsTab) => void;
-  modelsTab: ModelsTab;
+  openSection: (section: SectionId) => void;
   searching: boolean;
   runtime: RuntimeSettingsState;
   /** Runs one write and reports it in the page header. */
@@ -56,6 +70,9 @@ export type SectionContext = {
   permissions: PermissionDefaultsState;
   skills: SkillSwitchesState;
   mcp: McpConfigState;
+  /** The server that was just added from the plugins page; it is tried out where it is listed. */
+  addedMcp?: SavedServer;
+  onMcpAdded: (server: SavedServer) => void;
   plugins: PluginsState;
   blocks: BlocksState;
   works?: WorksHost;

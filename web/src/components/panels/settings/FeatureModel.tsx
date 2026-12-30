@@ -41,7 +41,7 @@ export function FeatureModel({ ctx, setting, words, icon, problem }: {
     <div className="feature-card-head">{icon}<h4>{tr(words)}</h4>
       {value || first
         ? <Switch label={tr(words)} checked={Boolean(value)} disabled={item.env_override} onChange={toggle} />
-        : <button type="button" className="text-button" onClick={() => ctx.openSection("models", "providers")}>
+        : <button type="button" className="text-button" onClick={() => ctx.openSection("providers")}>
           {tr("web.models.add_first")}</button>}
     </div>
     <p>{hint}</p>

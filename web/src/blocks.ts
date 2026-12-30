@@ -1,6 +1,4 @@
-import type { BlocksView, BlockTool, BlockView } from "./types";
-
-export const PRESETS = ["bare", "minimal", "coding", "all"] as const;
+import type { BlocksView, BlockTool } from "./types";
 
 /** The kinds of blocks, in the order of the bar. */
 export const GROUPS = ["basic", "knowledge", "teamwork", "online", "code"] as const;
@@ -41,31 +39,6 @@ export function together(before: readonly string[], on: readonly string[]): stri
   return before.includes("shell") ? on.filter((id) => id !== "background") : [...on, "shell"];
 }
 
-/** What cannot be on now makes no difference to which preset this is. */
-export function presetOf(view: BlocksView, on: readonly string[]): string {
-  if (sameSet(on, view.on)) return view.preset;
-  const usable = new Set(view.blocks.filter((block) => !waits(view, block)).map(({ id }) => id));
-  return PRESETS.find((name) => sameSet(on, view.presets[name].filter((id) => usable.has(id)))) ?? "";
-}
-
-/** Not set up yet, or off until someone asks for it. */
-function waits(view: BlocksView, block: BlockView): boolean {
-  return Boolean(block.needs) || (block.switch === "knowledge.enabled" && !view.on.includes(block.id));
-}
-
-export function presetBlocks(view: BlocksView, name: string): string[] {
-  return (view.presets[name] ?? []).filter((id) => view.blocks.some((block) => block.id === id && !waits(view, block)));
-}
-
-export function sameSet(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((id) => right.includes(id));
-}
-
-/** The name of the user's own set that this is. */
-export function savedName(view: BlocksView, on: readonly string[]): string {
-  return view.saved?.find(({ blocks }) => sameSet(blocks, on))?.name ?? "";
-}
-
 /** The view with these tools on or off, until the server has answered with what that really costs. */
 export function withTools(view: BlocksView, names: readonly string[], on: boolean): BlocksView {
   const turn = <T extends { tokens: number; tools: BlockTool[] }>(row: T): T => {
@@ -78,12 +51,6 @@ export function withTools(view: BlocksView, names: readonly string[], on: boolea
     return { ...row, tokens, tools };
   };
   return { ...view, basic: turn(view.basic), blocks: view.blocks.map(turn) };
-}
-
-/** The tools of this block are not there, whatever their own switches say. */
-export function isIdle(view: BlocksView, id: string): boolean {
-  const block = view.blocks.find((item) => item.id === id);
-  return Boolean(block) && block?.needs !== "tools" && !view.on.includes(id);
 }
 
 export function toolsOff(tools: readonly BlockTool[]): number {

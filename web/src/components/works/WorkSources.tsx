@@ -3,22 +3,20 @@ import { useT } from "../../i18n";
 import type { KnowledgeScopeView, KnowledgeStatusView, KnowledgeWhere } from "../../types";
 import { useAddKnowledge } from "../panels/settings/useAddKnowledge";
 import { useKnowledge } from "../panels/settings/useKnowledge";
-import { WorkBricksContext } from "./workBricks";
+import { WorkBricksContext, type Pick } from "./workBricks";
 
 const SCOPES: KnowledgeWhere[] = ["project", "everywhere"];
 
 const idsIn = (status: KnowledgeStatusView | null) => status
   && SCOPES.flatMap((scope) => (status[scope]?.sources ?? []).map(({ id }) => `${scope}:${id}`));
 
-type Sources = NonNullable<NonNullable<React.ContextType<typeof WorkBricksContext>>["sources"]>;
-
 /** Which documents a work looks in. None picked is all of them, also those added later. */
 export function WorkSources() {
-  const sources = useContext(WorkBricksContext)?.sources;
-  return sources ? <SourcesOf {...sources} /> : null;
+  const choices = useContext(WorkBricksContext)?.choices;
+  return choices ? <SourcesOf {...choices.knowledge} projectId={choices.projectId} /> : null;
 }
 
-function SourcesOf({ chosen, choose, projectId }: Sources) {
+function SourcesOf({ chosen, choose, projectId }: Pick & { projectId: string | null }) {
   const tr = useT();
   const knowledge = useKnowledge(projectId, "");
   const { status, error, adding } = knowledge;

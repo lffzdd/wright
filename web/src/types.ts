@@ -31,6 +31,9 @@ export type Work = {
   works: string[];
   /** What its knowledge block looks in, as `project:` or `everywhere:` and the id of a source. None is all. */
   knowledge: string[];
+  /** The MCP servers and skills it has, by name and by id. None is all, also those added later. */
+  servers: string[];
+  skills: string[];
   /** What naming it costs the work it is fitted into. */
   mention_tokens: number;
   starters: Array<{ title: string; prompt: string }>;
@@ -42,7 +45,7 @@ export type Work = {
 /** One answer to a test question, with what the work was made of when it gave it. */
 export type CheckAnswer = {
   text: string;
-  made: Pick<Work, "instructions" | "works" | "knowledge" | "model" | "effort"> & { blocks: string[] };
+  made: Pick<Work, "instructions" | "works" | "knowledge" | "model" | "effort"> & Partial<Pick<Work, "servers" | "skills">> & { blocks: string[] };
   /** The model that answered. */
   model: string;
   tokens: number | null;
@@ -799,6 +802,8 @@ export type BlockView = {
   files?: InstructionFile[];
   /** Its cost shows only once a session has used it. */
   unmeasured?: boolean;
+  /** What each MCP server or skill in it costs, as far as that is known. */
+  parts?: Record<string, number>;
 };
 export type BlocksView = {
   blocks: BlockView[];
@@ -818,7 +823,6 @@ export type BlocksView = {
   locked?: string;
   /** The variable that decides which tools are off. */
   tools_locked?: string;
-  saved?: Array<{ name: string; blocks: string[] }>;
   /** In a session: it has a set of its own. */
   own?: boolean;
 };

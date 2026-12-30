@@ -143,7 +143,7 @@ export default function App() {
   const showDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
   const workActions = useWorkActions({ works, clearChoices: drafts.chooseDraftPolicy,
     start: () => { settings.close(); showDraft(); list.remember(null); setRailOpen(false); },
-    showWorkbench: () => { settings.close(); setPage("workbench"); setRailOpen(false); }, onError: fail });
+    show: (next) => { settings.close(); setPage(next); setRailOpen(false); }, onError: fail });
   const startDraft = () => { workActions.reset(); showDraft(); };
   const newDraft = () => { startDraft(); list.remember(null); };
 
@@ -299,7 +299,7 @@ export default function App() {
       {page ? <MainPage page={page} railToggle={railToggle} sessionTitle={state ? headerTitle : undefined}
         projectId={selectedProjectId || null} onBack={() => setPage(null)} onChanged={refreshCounts}
         openSession={openSession} bench={{ works, drafts, settings: sideSettings, defaultModel,
-          openSection: openSettings, onStart: workActions.onStart, onError: fail }} /> : <main className="conversation">
+          settingsShown: settings.shown, openSection: openSettings, onError: fail }} actions={workActions} /> : <main className="conversation">
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}

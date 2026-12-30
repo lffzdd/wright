@@ -128,10 +128,9 @@
 .draft-notes li > .button { flex: none; }
 .brick.model-brick { cursor: pointer; }
 /* The board can be taller than the window here, so only the weight stays in view. */
-.workbench .blocks-top { display: contents; }
-.workbench .blocks-weight { position: sticky; top: -20px; z-index: 2; margin: 0 -24px; padding: 8px 24px; background: var(--bg-main); }
-.workbench .blocks-loose { margin-top: 20px; }
-.workbench .block-cards { margin-top: 8px; }
+.blocks-top { display: contents; }
+.blocks-weight { position: sticky; top: -20px; z-index: 2; margin: 0 -24px; padding: 8px 24px; background: var(--bg-main); }
+.blocks-loose { margin-top: 20px; }
 :is(.work-starters, .work-schedules) > .hint { margin: 2px 0 8px; font-size: var(--text-xs); }
 .work-starter { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .work-starter > input { min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border-subtle); border-radius: 7px; background: var(--bg-card); color: var(--text); font: 400 13px var(--font-sans); }
@@ -192,10 +191,24 @@
 .check-diffs h3 { display: flex; gap: 8px; margin: 0 0 6px; font-size: var(--text-md); font-weight: 500; }
 @container checks (min-width: 440px) { .check-answers.two { grid-template-columns: 1fr 1fr; } }
 
-/* In the settings. */
-.work-entry { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+/* All of them, on their page. */
+.work-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.work-list > li { position: relative; display: flex; align-items: center; gap: 12px; margin: 0 -10px; padding: 10px; border-radius: 10px; }
+.work-list > li:hover { background: var(--bg-hover); }
+.work-entry-text > button { justify-self: start; padding: 0; border: 0; background: none; color: var(--text); font: 500 14px/1.5 var(--font-sans); text-align: left; }
+.work-entry-text > button::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+.work-entry-text > button:focus-visible { outline: none; }
+.work-entry-text > button:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -1px; }
+.work-list-side { position: relative; z-index: 1; display: flex; flex: none; align-items: center; gap: 6px; }
+.work-default h2 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 19px/1.5 var(--font-sans); }
+.work-default .hint { margin: 0; }
+/* What the search of the settings finds of them. */
+.work-found { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 0; border: 0; background: none; color: var(--text); font: 400 13px var(--font-sans); text-align: left; }
+.work-found > span:nth-child(2) { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.work-found b { font-weight: 500; }
+.work-found small { color: var(--text-2); font-size: 12.5px; }
+.work-found > svg:last-child { flex: none; color: var(--text-3); }
+.work-found:hover > svg:last-child { color: var(--text); }
 .work-entry-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
-.work-entry-text b { font-weight: 500; }
 .work-entry-text small { color: var(--text-2); font-size: 12.5px; }
-.works-control { display: inline-flex; gap: 8px; }
-.works-control .button { display: inline-flex; align-items: center; gap: 6px; }
+

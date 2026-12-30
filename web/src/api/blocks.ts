@@ -8,10 +8,6 @@ export const blocksApi = {
   chooseBlocks: (projectId: string | null, scope: SettingScope, blocks: string[] | null) => json<BlocksView>(
     `${settingsPath(projectId)}/blocks`, { method: "PUT", body: JSON.stringify({ scope, blocks }) },
   ),
-  /** null forgets the set of that name. */
-  saveBlocks: (projectId: string | null, name: string, blocks: string[] | null) => json<BlocksView>(
-    `${settingsPath(projectId)}/blocks/saved`, { method: "PUT", body: JSON.stringify({ name, blocks }) },
-  ),
   switchTools: (projectId: string | null, names: string[], on: boolean) => json<BlocksView>(
     `${settingsPath(projectId)}/tools`, { method: "PUT", body: JSON.stringify({ names, on }) },
   ),

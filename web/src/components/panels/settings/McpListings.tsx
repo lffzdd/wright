@@ -1,21 +1,23 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useT } from "../../../i18n";
 import type { McpServerRow, PluginRow } from "../../../types";
 import { HelpTip } from "../../ui/Drawer";
 import { Icon } from "../../ui/Icon";
-import { SearchBox } from "../../ui/SearchBox";
 import { Tag } from "../capability";
+import { RowTip } from "./fields";
 import { KNOWN_MCP } from "./knownMcp";
 import { isLocal, sameServer, whereItIs, type McpListing } from "./mcpListing";
 import { ListingCard } from "./ListingCard";
 import { useMcpRegistry } from "./useMcpRegistry";
 
-/** A short list of well-known servers, and a search of the public registry. */
-export function McpBrowse({ servers, plugins, onAdd }: {
-  servers: McpServerRow[]; plugins: PluginRow[]; onAdd: (listing: McpListing) => void;
+const FEW = 4;
+
+/** Well-known servers, and what the public registry finds. ``onAll``: only a few of them, and the way to the rest. */
+export function McpListings({ query, servers, plugins, onAdd, onAll }: {
+  query: string; servers: McpServerRow[]; plugins: PluginRow[];
+  onAdd: (listing: McpListing) => void; onAll?: () => void;
 }) {
   const tr = useT();
-  const [query, setQuery] = useState("");
   const registry = useMcpRegistry(query);
   const known = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -28,17 +30,15 @@ export function McpBrowse({ servers, plugins, onAdd }: {
     {listings.map((listing) => <ListingRow key={listing.id} listing={listing} onAdd={() => onAdd(listing)}
       here={whereItIs(listing, servers, plugins)} />)}
   </ul>;
-  return <div className="plugin-market">
-    <div className="plugin-market-bar">
-      <SearchBox label={tr("web.mcp.search")} value={query} onChange={setQuery} />
-    </div>
+  return <>
     {known.length > 0 && <section>
-      <div className="plugin-market-title"><h3>{tr("web.mcp.common")}</h3></div>
-      {rows(known)}
+      <div className="plugin-market-title"><h3>{tr("web.mcp.common")}<RowTip text={tr("web.mcp.common.hint")} /></h3>
+        {onAll && <button type="button" className="text-button" onClick={onAll}>{tr("web.mcp.show_more")}</button>}</div>
+      {rows(onAll ? known.slice(0, FEW) : known)}
     </section>}
     {registry.asked && <section>
       <div className="plugin-market-title mcp-registry-title">
-        <h3>{tr(known.length ? "web.mcp.registry_others" : "web.mcp.registry_results")}</h3>
+        <h3>{tr("web.mcp.registry_results")}</h3>
         <HelpTip text={tr("web.mcp.registry_hint")} />
       </div>
       {registry.busy && <p className="hint" role="status">{tr("web.mcp.searching")}</p>}
@@ -46,7 +46,7 @@ export function McpBrowse({ servers, plugins, onAdd }: {
       {others.length > 0 && rows(others)}
       {!registry.busy && !registry.error && !others.length && <p className="rule-empty">{tr("web.mcp.no_results")}</p>}
     </section>}
-  </div>;
+  </>;
 }
 
 const HERE = { added: "web.mcp.already_added", plugin: "web.mcp.already_in_plugin" } as const;
