@@ -1,4 +1,4 @@
-import type { Change, Episode, Fact, MemorySnapshot } from "./types";
+import type { Change, Episode, Fact, Matter, MemorySnapshot } from "./types";
 
 type Raw = Record<string, unknown>;
 const list = (value: unknown): Raw[] => (
@@ -47,10 +47,16 @@ export function snapshotOf(raw: Raw): MemorySnapshot {
       use_count: Number(item.use_count) || 0,
       revision: Number(item.revision) || 1, shareable: Boolean(item.shareable),
     })),
+    matters: list(raw.matters).map((item): Matter => ({
+      id: text(item.id), space_id: text(item.space_id), title: text(item.title), progress: text(item.progress),
+      next_step: text(item.next_step), status: (text(item.status) || "open") as Matter["status"],
+      created_at: text(item.created_at), updated_at: text(item.updated_at || item.created_at),
+      revision: Number(item.revision) || 1,
+    })),
     episodes: list(raw.episodes).map((item): Episode => {
       const links = (item.links && typeof item.links === "object" ? item.links : {}) as Raw;
       return {
-        id: text(item.id), session_id: text(item.session_id),
+        id: text(item.id), space_id: text(item.space_id), session_id: text(item.session_id),
         goal: text(item.goal), status: text(item.status), outcome: text(item.outcome),
         created_at: text(item.created_at),
         links: { commits: strings(links.commits), prs: strings(links.prs) }, compacted: Boolean(item.compacted),

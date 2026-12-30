@@ -34,8 +34,24 @@ export type Fact = {
   session_id: string;
 };
 
+export type MatterStatus = "open" | "done" | "put_away";
+
+/** Something the user has under way, and how far it is. */
+export type Matter = {
+  id: string;
+  space_id: string;
+  title: string;
+  progress: string;
+  next_step: string;
+  status: MatterStatus;
+  created_at: string;
+  updated_at: string;
+  revision: number;
+};
+
 export type Episode = {
   id: string;
+  space_id: string;
   session_id: string;
   goal: string;
   status: string;
@@ -54,7 +70,7 @@ export type Change = {
   actor: "agent" | "user" | "extractor" | "consolidation";
   action: string;
   target_id: string;
-  target_type: "fact" | "episode" | "other";
+  target_type: "fact" | "matter" | "episode" | "other";
   scope: string;
   summary: string;
   fields: ChangeField[];
@@ -71,6 +87,7 @@ export type MemorySnapshot = {
   current_space: string;
   spaces: Space[];
   facts: Fact[];
+  matters: Matter[];
   episodes: Episode[];
   changes: Change[];
 };
@@ -78,7 +95,7 @@ export type MemorySnapshot = {
 /** Runs one console action, shows progress or the error, then reloads. */
 export type RunAction = (action: () => Promise<unknown>) => Promise<boolean>;
 
-export type MemoryKind = "facts" | "episodes";
+export type MemoryKind = "facts" | "matters" | "episodes";
 export type MemoryTab = MemoryKind | "options";
 
 /** The memory that is open on its own page. */

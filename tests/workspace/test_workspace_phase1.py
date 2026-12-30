@@ -1107,7 +1107,7 @@ def test_episode_delete_is_scoped_to_the_bound_project():
 
     class Episodes:
         def get_episode(self, episode_id):
-            return SimpleNamespace(id=episode_id, project_id="other")
+            return SimpleNamespace(id=episode_id, space_id="repo:other")
 
         def forget(self, episode_id, **_kwargs):
             deleted.append(episode_id)

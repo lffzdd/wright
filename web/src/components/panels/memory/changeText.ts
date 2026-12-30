@@ -14,7 +14,7 @@ export function fieldValue(tr: Tr, name: string, value: unknown): string {
   return NAMED[name] ? label(tr, NAMED[name], String(value)) : String(value);
 }
 
-const LONG = new Set(["content", "why", "outcome", "goal"]);
+const LONG = new Set(["content", "why", "outcome", "goal", "title", "progress", "next_step"]);
 export const isLong = (field: ChangeField) => LONG.has(field.name);
 
 /** Who did what, as one sentence. */

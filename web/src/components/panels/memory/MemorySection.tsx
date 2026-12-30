@@ -13,6 +13,8 @@ import { FactDetail } from "./FactDetail";
 import { FactsView } from "./FactsView";
 import { spaceName } from "./labels";
 import { KindsDrawer } from "./MemoryHelp";
+import { MatterDetail } from "./MatterDetail";
+import { MattersView } from "./MattersView";
 import type { MemorySnapshot, MemoryTab, OpenMemory, RunAction, Space } from "./types";
 import { useMemory } from "./useMemory";
 
@@ -50,6 +52,7 @@ export function MemorySection({ projectId, options, note = "", openSession }: {
     if (!projectId) return <EmptyState icon={<Brain size={22} />} title={tr("web.panel.no_project")}>{tr("web.panel.needs_workspace")}</EmptyState>;
     if (!data) return null;
     const openItem = (id: string) => page.go({ kind: tab, id });
+    if (tab === "matters") return <MattersView projectId={projectId} matters={data.matters} spaces={data.spaces} query={query} run={run} onOpen={openItem} />;
     if (tab === "episodes") return <EpisodesView episodes={data.episodes} query={query} onOpen={openItem} />;
     return <FactsView {...listProps} facts={facts} changes={data.changes} spaces={data.spaces} space={shownSpace}
       onOpen={openItem} onExplain={() => setDrawer("kinds")} />;
@@ -62,6 +65,7 @@ export function MemorySection({ projectId, options, note = "", openSession }: {
         <Tabs label={tr("web.memory")} value={tab} onChange={(next) => { setTab(next); setComposing(false); }} tabs={[
           { value: "facts", label: waiting ? tr("web.memory.tab.facts_pending", { count: waiting }) : tr("web.memory.tab.facts"),
             count: data ? facts.filter((item) => item.status === "active").length : undefined },
+          { value: "matters", label: tr("web.memory.tab.matters"), count: data?.matters.filter((item) => item.status === "open").length },
           { value: "episodes", label: tr("web.memory.tab.episodes"), count: data?.episodes.length },
           ...(options.length ? [{ value: "options" as const, label: tr("web.memory.tab.options") }] : []),
         ]} />
@@ -93,6 +97,10 @@ function Detail({ open, projectId, data, run, onBack, onOpen, openSession }: {
   if (open.kind === "episodes") {
     const episode = data.episodes.find((item) => item.id === open.id);
     return episode ? <EpisodeDetail {...shared} episode={episode} openSession={openSession} /> : null;
+  }
+  if (open.kind === "matters") {
+    const matter = data.matters.find((item) => item.id === open.id);
+    return matter ? <MatterDetail {...shared} matter={matter} /> : null;
   }
   const fact = data.facts.find((item) => item.id === open.id);
   return fact ? <FactDetail {...shared} fact={fact} openSession={openSession} onOpenFact={(id) => onOpen({ kind: "facts", id })} /> : null;

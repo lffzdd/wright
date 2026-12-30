@@ -67,6 +67,10 @@
 
 /* editing in place */
 .mem-edit { display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+.mem-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-xs); color: var(--text-secondary); }
+.mem-matter-title { font-weight: 500; }
+.mem-matter-line { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.mem-matter-line b { margin-right: 6px; font-weight: 500; color: var(--text-muted); }
 .mem-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ── review: quarantined facts ── */

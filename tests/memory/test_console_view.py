@@ -17,6 +17,7 @@ from wright.application.workspace.memory_view import (
     item_changes,
     project_memory,
     revert_change,
+    update_matter,
 )
 from wright.domain.model.memory import GLOBAL_SPACE_ID, Lesson, repo_space_id
 from wright.infrastructure.persistence.memory import SqliteMemoryStore
@@ -167,3 +168,20 @@ def test_one_memory_shows_only_its_own_changes(tmp_path):
     assert changes[0]["fields"] == [{"name": "content", "before": "Use uv in proj-a.", "after": "Use uv only."}]
     with pytest.raises(MemoryViewError, match="another project"):
         item_changes(service, mine["id"], bound_project_id="proj-b")
+
+
+def test_the_page_shows_moves_and_closes_what_is_under_way(tmp_path):
+    service = make_service(tmp_path)
+    service.ensure_repo_space("proj-b")
+    mine = service.open_matter(space_id="repo:proj-a", title="换掉缓存", actor="user")
+    other = service.open_matter(space_id="repo:proj-b", title="升级数据库", actor="user")
+    fields = {"progress": "换好一半", "expected_revision": 1}
+    update_matter(service, mine.id, bound_project_id="proj-a", fields=fields)
+    with pytest.raises(MemoryViewError):
+        update_matter(service, mine.id, bound_project_id="proj-a", fields={**fields, "progress": "换完了"})
+    with pytest.raises(MemoryViewError):
+        update_matter(service, other.id, bound_project_id="proj-a", fields={"status": "done"})
+    update_matter(service, mine.id, bound_project_id="proj-a", fields={"status": "done"})
+    shown = project_memory(service, bound_project_id="proj-a")
+    assert [(item["title"], item["status"]) for item in shown["matters"]] == [("换掉缓存", "done")]
+    assert shown["changes"][0]["target_type"] == "matter" and shown["changes"][0]["summary"] == "换掉缓存"

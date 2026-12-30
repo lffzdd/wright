@@ -6,7 +6,7 @@ import { confirmDialog } from "../../ui/dialogs";
 import { statusLabel } from "../shared";
 import { DetailPage } from "./DetailPage";
 import { unfinished } from "./episodePeriods";
-import { linkLabel } from "./labels";
+import { linkLabel, spaceName } from "./labels";
 import type { Episode, MemorySnapshot, RunAction } from "./types";
 
 export function EpisodeDetail({ projectId, episode, data, run, onBack, openSession }: {
@@ -33,6 +33,7 @@ export function EpisodeDetail({ projectId, episode, data, run, onBack, openSessi
       <dd><span className={`mem-status ${unfinished(episode) ? "" : "ok"}`}>{statusLabel(tr, episode.status)}</span></dd>
       <dt>{tr("web.memory.fact.timeline")}</dt>
       <dd>{new Date(episode.created_at).toLocaleString(getLocale(), { dateStyle: "medium", timeStyle: "short" })}</dd>
+      {episode.space_id && <><dt>{tr("web.memory.field.space_id")}</dt><dd>{spaceName(tr, episode.space_id, data.spaces)}</dd></>}
       {episode.lessons.length > 0 && <><dt>{tr("web.memory.episode.lesson")}</dt>
         <dd><ul className="mem-lessons">{episode.lessons.map((lesson) => <li key={lesson.lesson}>
           <p>{lesson.lesson}</p>
