@@ -18,7 +18,6 @@ from wright.application.memory.prompt import (
     WRITE_MANUAL,
     build_memory_instructions,
 )
-from wright.application.memory.tools import build_memory_tools
 from wright.domain.model.memory import GLOBAL_SPACE_ID, EvidenceRef
 from wright.domain.model.session import USER_AUTHORED_SOURCES
 
@@ -190,16 +189,25 @@ def test_unknown_space_error_lists_usable_values_only(tmp_path):
     assert "旅行" not in result.err
 
 
-def test_the_manual_for_saving_comes_with_the_tool_and_not_with_every_request(tmp_path):
+def test_the_manual_for_saving_comes_with_the_first_save_that_fails_in_a_turn(tmp_path):
     from wright.domain.protocol import encode_tools
 
-    tools = build_memory_tools(assemble_memory_manager(None, directory=tmp_path / "memory"))
-    resident = build_memory_instructions()
-    # When to save, and where the manual is, are known before anything is loaded.
-    assert "load it with tool_search" in resident and "mention a lasting preference in passing" in resident
-    for lookup in ("", "client"):
-        sent = str(encode_tools(tools, lookup=lookup)[0])
-        for paragraph in [*WRITE_MANUAL.split("\n\n"), *FORGET_MANUAL.split("\n\n")]:
-            assert paragraph not in sent and paragraph not in resident
-    whole = {tool.name: tool.description for tool in tools}
-    assert WRITE_MANUAL in whole["memory_write"] and FORGET_MANUAL in whole["memory_forget"]
+    manager = assemble_memory_manager(None, directory=tmp_path / "memory")
+    tools = {tool.name: tool for tool in memory_tools(manager)}
+    sent = build_memory_instructions() + str(encode_tools(list(tools.values()), lookup="client")[0])
+    # memory_write is on every request in short: the model then saves what the user only mentions.
+    assert "memory_write" in sent and not tools["memory_write"].defer_to_model
+    assert not [part for part in [*WRITE_MANUAL.split("\n\n"), *FORGET_MANUAL.split("\n\n")] if part in sent]
+    assert FORGET_MANUAL in tools["memory_forget"].description
+
+    def save(content, turn, **more):
+        manager.observe_session(SimpleNamespace(
+            agent_root_turn_id=turn, messages=[], active_turn_start_message_index=0, tool_executions={},
+        ))
+        return tools["memory_write"].call({"content": content, "kind": "constraint", "subject": "project", "space": "repo", **more}, None)
+
+    wrong = {"supersedes": "f-0000000000000000"}
+    first = save("用 pnpm", "t1", **wrong)
+    assert not first.ok and first.err and first.data["manual"] == WRITE_MANUAL
+    assert "manual" not in save("用 pnpm", "t1", **wrong).data
+    assert save("用 pnpm", "t2", **wrong).data["manual"] == WRITE_MANUAL

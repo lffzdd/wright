@@ -94,8 +94,9 @@
 - 系统提示词的 `# More tools` 一节按组列出工具名，每组最多 30 个。内置工具的组是积木，MCP 工具的组是
   server；没装的不出现，没选图片模型时也不列图片工具。只写每组是做什么的更省，但选错的次数明显更多。
 - 内置工具里，每次请求都带的只有几乎每次都用到的：读、写、改文件，`shell`，`spawn_agent`，
-  `web_fetch`、`web_search`，`ask_user`，`load_skill`，记忆的写、搜、读，以及接了知识库时的 `knowledge_search`。
+  `web_fetch`、`web_search`，`ask_user`，`load_skill`，记忆的搜和读，以及接了知识库时的 `knowledge_search`。
   打开网页（`browser_open`）、看和停后台命令、子 Agent 的后续操作（等、追问、合并）都是用到才加载，要用时结果里会提到它们的名字。
+  `memory_write` 也是用到才加载，什么时候该加载写在常驻的记忆说明里。
 - `update_plan` 平时也是用到才加载：模型不列清单也能跟住长任务，Codex、OpenCode 和较新模型上的 Claude Code
   默认都不给。计划模式要靠它记录步骤，所以带着；进过计划模式的会话之后一直带着，免得来回变动损失缓存。
 - 命令能搜文件时不带 `glob` 和 `grep`（`shell_searches`），与 Claude Code、Codex 一致。没有 `shell` 的 Agent、不用沙箱的会话和 Windows 上仍然带。

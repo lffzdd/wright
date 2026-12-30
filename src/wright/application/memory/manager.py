@@ -254,6 +254,11 @@ class MemoryManager:
         self.require_space_access(item.space_id, write=write)
         return item
 
+    @property
+    def current_turn(self) -> str | int | None:
+        """What tells the turn of the user that is being answered from the others."""
+        return self._observed_turn
+
     def turn_sources(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """(user texts, tool output texts) of the current turn, for origin checks."""
         session = self._session_state

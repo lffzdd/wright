@@ -302,12 +302,14 @@ episode 记录目标、状态、交付回答、工具与子 Agent 轨迹、验�
 
 | 工具 | 说明 |
 | --- | --- |
-| `memory_write` | 写入一条事实或一组独立用户偏好。用 supersedes 纠正旧事实。常驻 schema |
+| `memory_write` | 写入一条事实或一组独立用户偏好。用 supersedes 纠正旧事实。写入手册（`WRITE_MANUAL`）在它的说明里 |
 | `memory_search` | 检索事实和 episode。常驻 schema |
 | `memory_read` | 读取一条记录全文，可带证据或变更历史。常驻 schema |
 | `memory_update` | 修改类型、理由、标记或置顶状态 |
 | `memory_forget` | 按 ID 永久删除，包含同一事实的旧版本、明确关联的单条操作经历和只依赖删除范围的推断事实 |
 | `memory_space` | 列出可见空间，确认用户要求的话题切换 |
+
+写入类和 `memory_space` 用到才加载。每次请求都带的说明只讲：记忆可能过时要核实，回答前看用户的偏好和它们的先后，什么时候该存、什么不存，私事不能写进哪些地方。怎么选空间、怎么替换、例外怎么记、怎么确认，写在 `memory_write` 的说明里，随它一起加载；删除的规则在 `memory_forget` 的说明里。大多数对话什么都不存，这些就不占请求。改常驻的那几句时，用 `tests/memory/passing_cases.json` 看用户顺口说的偏好有没有漏记。
 
 写入类工具声明 `persistent_write`，读取类声明 `internal_read`，沿用原有权限规则。定时任务和子 Agent 不提供记忆工具。
 

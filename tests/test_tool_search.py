@@ -300,6 +300,7 @@ def test_core_tools_are_baseline_and_follow_ups_are_deferred(tmp_path):
     baseline = {
         "web_search",
         "spawn_agent",
+        "memory_write",
         "memory_search",
         "memory_read",
     }
@@ -310,7 +311,6 @@ def test_core_tools_are_baseline_and_follow_ups_are_deferred(tmp_path):
         "shell_output",
         "shell_kill",
         "cancel_agent",
-        "memory_write",
         "memory_update",
         "memory_forget",
         "memory_space",
