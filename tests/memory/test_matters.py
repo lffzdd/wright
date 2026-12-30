@@ -1,6 +1,7 @@
 """What the user has under way: noted by itself, brought back when they go on, and closed again."""
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -22,7 +23,6 @@ from wright.domain.model.llm.events import ContentDone
 from wright.domain.model.memory import EpisodeRecord
 from wright.domain.model.tool import ToolCall, ToolResult
 from wright.domain.policy.memory import protected_matters
-from wright.domain.policy.memory.matter import asks_to_go_on
 from wright.infrastructure.llm.context_selector import LlmContextSelector
 
 REPO = "repo:proj-a"
@@ -216,16 +216,7 @@ def test_the_same_fact_heard_again_adds_where_it_was_heard(tmp_path):
 # --- brought back ------------------------------------------------------------
 
 
-@pytest.mark.parametrize("text,yes", [
-    ("继续", True), ("继续上次的", True), ("接着上次的聊吧", True), ("上次聊到哪了？", True), ("我们到哪一步了", True),
-    ("还有什么没做完的事？", True), ("Where were we?", True), ("continue", True), ("Let's pick up where we left off", False),
-    ("继续上次的部署", False), ("继续跑测试", False), ("到哪里买票？", False), ("", False), ("好的", False),
-])
-def test_only_a_bare_request_to_go_on_counts(text, yes):
-    assert asks_to_go_on(text) is yes
-
-
-def going_on(manager, text, turn="t1", runs=1):
+def recalled(manager, text, turn="t1", runs=1):
     session = _session(text)
     session.agent_root_turn_id, session.session_id = turn, "s9"
     session.project_root = manager._project_root
@@ -234,31 +225,19 @@ def going_on(manager, text, turn="t1", runs=1):
     return manager.recall_for_turn(session)
 
 
-def test_going_on_shows_what_is_open_here_without_asking_a_model(tmp_path):
-    manager, _ = _setup(tmp_path)
-    manager.service.selector = selector = ScriptedSelector()
-    for space, title in ((manager.repo_space_id, "换掉缓存"), ("global", "东京旅行")):
-        manager.service.open_matter(space_id=space, title=title, progress="一半", actor="user")
-    context = going_on(manager, "继续")
-    assert "换掉缓存" in context.matter_text and "东京旅行" not in context.matter_text
-    assert selector.calls == []
-    # In the middle of a conversation "go on" is about what was just said.
-    assert going_on(manager, "继续", turn="t2", runs=2).matter_text == ""
-
-
-def test_going_on_where_nothing_is_open_falls_back_to_the_users_own_matters(tmp_path):
-    manager, _ = _setup(tmp_path)
-    manager.service.open_matter(space_id="global", title="东京旅行", actor="user")
-    assert "东京旅行" in going_on(manager, "继续").matter_text
-
-
 def test_opening_a_topic_shows_how_far_it_is(tmp_path):
     manager, _ = _setup(tmp_path)
     space = manager.service.ensure_personal_space("旅行").id
     manager.service.open_matter(space_id=space, title="东京旅行", actor="user")
-    assert going_on(manager, "你好呀", runs=3).matter_text == ""
-    assert "东京旅行" in going_on(manager, "咱们接着聊旅行吧", turn="t2", runs=4).matter_text
-    assert going_on(manager, "预算大概多少合适？", turn="t3", runs=5).matter_text == ""
+    assert recalled(manager, "你好呀", runs=3).matter_text == ""
+    for number, goal in ((1, "订酒店"), (2, "比较航班")):
+        manager.service.save_episode(replace(episode(
+            f"ep-{number}", project=manager.current_project_id, goal=goal, created_at=f"2026-12-0{number}T10:00:00+00:00",
+        ), space_id=space))
+    context = recalled(manager, "咱们接着聊旅行吧", turn="t2", runs=4)
+    assert "东京旅行" in context.matter_text
+    assert "比较航班" in context.episode_text and "订酒店" not in context.episode_text
+    assert recalled(manager, "预算大概多少合适？", turn="t3", runs=5).matter_text == ""
 
 
 def test_the_selector_picks_a_matter_and_it_carries_its_date(tmp_path):
@@ -383,17 +362,6 @@ def test_progress_told_in_passing_is_left_to_the_background(tmp_path):
     session = _finished_turn(tmp_path, [(ToolCall("memory_write", args, "w"), result)])
     told(manager, session, 1, text, trip(scope="personal"))
     assert [item.title for item in manager.service.list_matters()] == ["东京旅行"]
-
-
-def test_going_on_also_shows_what_was_done_last(tmp_path):
-    manager, _ = _setup(tmp_path)
-    for number, goal in ((1, "修登录"), (2, "比较两种缓存")):
-        manager.service.save_episode(episode(
-            f"ep-{number}", project=manager.current_project_id, goal=goal, created_at=f"2026-12-0{number}T10:00:00+00:00",
-        ))
-    context = going_on(manager, "继续")
-    assert "比较两种缓存" in context.episode_text and "修登录" not in context.episode_text
-    assert going_on(manager, "继续", turn="t2", runs=2).episode_text == ""
 
 
 def test_text_from_a_tool_is_not_noted_as_the_users_matter(tmp_path):

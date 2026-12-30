@@ -32,7 +32,6 @@ from ...domain.policy.memory import (
     ExtractPolicy,
     is_delivered_answer,
 )
-from ...domain.policy.memory.matter import asks_to_go_on
 from ...domain.policy.memory.project_scope import requested_repo_spaces
 from ...domain.policy.memory.write import (
     PendingCorrection,
@@ -655,7 +654,7 @@ class MemoryManager:
         try:
             context = prepare_turn_context(
                 self.service, task, space_ids=self.readable_space_ids, project_id=project_id,
-                current_space=self.current_space_id, going_on=self._topic_opened or (include_recent and asks_to_go_on(task)),
+                current_space=self.current_space_id, topic_opened=self._topic_opened,
                 include_recent=include_recent, session_id=session_id, policy=self.episode_policy,
                 project_name=self._project_root.name if self._project_root else "",
             )

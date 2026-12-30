@@ -392,23 +392,23 @@ def prepare_turn_context(
     space_ids: Sequence[str],
     project_id: str,
     current_space: str = "",
-    going_on: bool = False,
+    topic_opened: bool = False,
     exclude_fact_ids: Sequence[str] = (),
     include_recent: bool = True,
     session_id: str = "",
     policy: EpisodePolicy | None = None,
     project_name: str = "",
 ) -> MemoryContextDTO:
-    """``going_on``: the user goes on without saying with what, so where things stand here is shown without asking."""
+    """``topic_opened``: the message opened a topic, so where things stand there is shown without asking."""
     selector = service.selector
     current_space = current_space or (repo_space_id(project_id) if project_id else GLOBAL_SPACE_ID)
     policy = policy or service.episode_policy
-    under_way = matters_here(service, current_space) if going_on else []
-    last_time = last_episode(service, current_space, session_id) if going_on else []
+    under_way = service.list_matters(space_ids=[current_space])[:MAX_SELECTED_MATTERS] if topic_opened else []
+    last_time = last_episode(service, current_space, session_id) if topic_opened else []
     skip = should_skip_turn_recall(task)
     if skip or selector is None:
         return replace(
-            _going_on(under_way, last_time, policy),
+            _where_it_stands(under_way, last_time, policy),
             space_ids=tuple(space_ids), project_id=project_id, generation=service.generation,
             selector_skip_reason="routine_turn" if skip else "no_selector_call",
         )
@@ -444,7 +444,7 @@ def prepare_turn_context(
     }
     if not (offered.facts or offered.episodes or offered_matters):
         return replace(
-            _going_on(under_way, last_time, policy),
+            _where_it_stands(under_way, last_time, policy),
             space_ids=tuple(space_ids), project_id=project_id, generation=service.generation,
         )
     chosen_facts: list[Fact] = []
@@ -559,7 +559,7 @@ def last_episode(service: MemoryService, current_space: str, session_id: str) ->
     return [max(found, key=lambda item: item.created_at)] if found else []
 
 
-def _going_on(matters: Sequence[Matter], episodes: Sequence[EpisodeRecord], policy: EpisodePolicy) -> MemoryContextDTO:
+def _where_it_stands(matters: Sequence[Matter], episodes: Sequence[EpisodeRecord], policy: EpisodePolicy) -> MemoryContextDTO:
     matter_text, shown = render_matters(matters)
     episode_text, rendered, skipped, tokens = render_episodes(episodes, policy)
     return MemoryContextDTO(
@@ -568,14 +568,6 @@ def _going_on(matters: Sequence[Matter], episodes: Sequence[EpisodeRecord], poli
         selected_episode_ids=tuple(item.id for item in episodes), rendered_episode_ids=tuple(rendered),
         budget_skipped_episode_ids=tuple(skipped), episode_estimated_tokens=tokens,
     )
-
-
-def matters_here(service: MemoryService, current_space: str) -> list[Matter]:
-    """The last ones that moved in this space; where it has none, those of the user's own life."""
-    for space_id in (current_space, GLOBAL_SPACE_ID):
-        if found := service.list_matters(space_ids=[space_id]):
-            return found[:MAX_SELECTED_MATTERS]
-    return []
 
 
 def matter_candidates(service: MemoryService, terms: list[str], current_space: str) -> list[Matter]:
