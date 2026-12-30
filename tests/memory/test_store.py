@@ -63,7 +63,7 @@ def test_episodes_insert_once_and_keep_the_newest(tmp_path):
     assert store.save_episode(episode("ep-a", goal="second")).goal == "first"
     for index in range(MAX_EPISODES_PER_PROJECT + 2):
         store.save_episode(episode(f"ep-{index:04d}", created_at=f"2026-10-{(index % 28) + 1:02d}T{index % 24:02d}:00:00+00:00"))
-    assert len(store.list_episodes(project_ids=["proj-a"])) == MAX_EPISODES_PER_PROJECT
+    assert len(store.list_episodes(space_ids=["repo:proj-a"])) == MAX_EPISODES_PER_PROJECT
 
 
 def test_many_can_create_the_store_at_the_same_moment(tmp_path):

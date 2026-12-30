@@ -30,6 +30,37 @@ const sent = (method: string) => calls.filter((call) => call.method === method);
 beforeEach(() => setLocale("en"));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+describe("matters", () => {
+  const matter = (id: string, title: string, more: Item = {}): Item => ({
+    id, title, space_id: "personal:trip", progress: "", next_step: "", status: "open", revision: 3,
+    created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-02T10:00:00Z", ...more,
+  });
+
+  it("shows what is open, keeps the rest folded, and can finish, edit and open one", async () => {
+    show({ matters: [
+      matter("m-1", "Tokyo trip", { progress: "Hotel booked", next_step: "Buy the tickets" }),
+      matter("m-2", "Old kitchen plan", { status: "put_away" }), matter("m-3", "Tax form", { status: "done" }),
+    ] });
+    fireEvent.click(await screen.findByRole("tab", { name: "Under way1" }));
+    expect(screen.getByText("Hotel booked")).toBeTruthy();
+    expect(screen.queryByText("Tax form")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "1 done" }));
+    expect(screen.getByText("Tax form")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark as done" }));
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
+    expect(sent("PATCH")[0]).toMatchObject({ url: "/api/v1/workspaces/ws/memory/matters/m-1", body: { status: "done" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    fireEvent.change(screen.getByLabelText("Left to do"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(2));
+    expect(sent("PATCH")[1].body).toEqual({ next_step: "", expected_revision: 3 });
+
+    fireEvent.click(await screen.findByText("Tokyo trip"));
+    expect(screen.getByRole("button", { name: "Back to Under way" })).toBeTruthy();
+  });
+});
+
 describe("facts", () => {
   it("groups them by when they are used, and filters by that and by kind", async () => {
     show({ facts: [

@@ -109,7 +109,7 @@ def test_token_threshold_and_receipt_recovery(tmp_path):
     resumed._side_query.assert_called_once()
 
 
-def test_forgotten_and_personal_sources_never_enter_a_later_batch(tmp_path):
+def test_forgotten_sources_are_gone_and_a_topic_is_read_apart_from_the_project(tmp_path):
     manager, _ = _setup(tmp_path)
     session = _finished_turn(tmp_path, [(ToolCall("read", {"file": "README.md"}, "w"), ToolResult.success())])  # a turn that did work is stored
     manager._side_query = Mock(return_value=reply())
@@ -120,8 +120,10 @@ def test_forgotten_and_personal_sources_never_enter_a_later_batch(tmp_path):
     manager.leave_space()
     finish(manager, session, 3, "项目统一用 uv。")
     manager.flush_extraction(session)
-    packet = manager._side_query.call_args.args[1]
-    assert "Pine" not in packet and "上海" not in packet and "项目统一用 uv" in packet
+    # The topic's words are read, and only for the topic: on their own, never beside the project's.
+    topic, project = (call.args[1] for call in manager._side_query.call_args_list)
+    assert "上海" in topic and "Pine" not in topic and "uv" not in topic
+    assert "Pine" not in project and "上海" not in project and "项目统一用 uv" in project
 
 
 def declining(declined, *facts):

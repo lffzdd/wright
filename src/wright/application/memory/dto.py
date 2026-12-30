@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ...domain.model.memory import EpisodeRecord, Fact
+from ...domain.model.memory import EpisodeRecord, Fact, Matter
 from ...domain.policy.memory.write import PendingCorrection
 
 
@@ -78,7 +78,7 @@ class WriteOutcome:
 @dataclass(frozen=True)
 class SearchHit:
     id: str
-    type: str  # fact | episode
+    type: str  # fact | matter | episode
     space_id: str
     summary: str
     score: float
@@ -114,7 +114,7 @@ class ResidentView:
 class MemoryContextDTO:
     """Recall prepared for one user turn.
 
-    ``fact_text`` is required context. ``episode_text`` is optional and may be
+    ``fact_text`` and ``matter_text`` are required context. ``episode_text`` is optional and may be
     dropped by the context builder when the window is tight.
     """
 
@@ -122,6 +122,8 @@ class MemoryContextDTO:
     episodes: tuple[EpisodeRecord, ...] = ()
     fact_text: str = ""
     episode_text: str = ""
+    matters: tuple[Matter, ...] = ()
+    matter_text: str = ""
     selected_fact_ids: tuple[str, ...] = ()
     selected_episode_ids: tuple[str, ...] = ()
     rendered_episode_ids: tuple[str, ...] = ()
@@ -144,6 +146,8 @@ class MemoryContextDTO:
                 {"id": item.id, "goal": item.goal, "status": item.status, "outcome": item.outcome}
                 for item in self.episodes
             ],
+            "matters": [{"id": item.id, "title": item.title, "space_id": item.space_id} for item in self.matters],
+            "matter_text": self.matter_text,
             "fact_text": self.fact_text,
             "episode_text": self.episode_text,
             "selected_fact_ids": list(self.selected_fact_ids),

@@ -5,7 +5,7 @@ Two pieces:
 - The resident block, prefixed to the system prompt of every request:
   pinned facts in full, an index line per indexed fact.
 - Turn recall, computed once per user turn: a selector picks facts
-  (full text) and past episodes that matter for this task.
+  (full text), past episodes and things under way that matter for this task.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from ...domain.model.memory import (
     EpisodeRecord,
     EpisodeSearchHit,
     Fact,
+    Matter,
     episode_fact_pieces,
     repo_space_id,
 )
@@ -43,8 +44,10 @@ from .projection import (
     EPISODE_RECALL_PREFIX,
     EPISODE_RECALL_SUFFIX,
     FACT_RECALL_PREFIX,
+    MATTER_RECALL_PREFIX,
     REPLY_STYLE_GUIDANCE,
     budget_episode_manifest,
+    matter_line,
     recall_overhead_tokens,
     render_episode_for_budget,
 )
@@ -82,6 +85,9 @@ NEAR_FACT_LIMIT = 20
 NEAR_EPISODE_LIMIT = 10
 EXPANSION_EPISODE_LIMIT = 6
 EXPANSION_MANIFEST_TOKENS = 1_024
+MATTER_MANIFEST_LIMIT = 15
+MAX_SELECTED_MATTERS = 3
+MATTER_RECALL_TOKENS = 600
 
 
 def project_resident(system_prompt: str, block: str) -> str:
@@ -389,22 +395,27 @@ def prepare_turn_context(
     space_ids: Sequence[str],
     project_id: str,
     current_space: str = "",
+    going_on: bool = False,
     exclude_fact_ids: Sequence[str] = (),
     include_recent: bool = True,
     session_id: str = "",
     policy: EpisodePolicy | None = None,
     project_name: str = "",
 ) -> MemoryContextDTO:
+    """``going_on``: the user goes on without saying with what, so where things stand here is shown without asking."""
     selector = service.selector
+    current_space = current_space or (repo_space_id(project_id) if project_id else GLOBAL_SPACE_ID)
+    policy = policy or service.episode_policy
+    under_way = matters_here(service, current_space) if going_on else []
+    last_time = last_episode(service, current_space, session_id) if going_on else []
     skip = should_skip_turn_recall(task)
     if skip or selector is None:
-        return MemoryContextDTO(
+        return replace(
+            _going_on(under_way, last_time, policy),
             space_ids=tuple(space_ids), project_id=project_id, generation=service.generation,
             selector_skip_reason="routine_turn" if skip else "no_selector_call",
         )
-    policy = policy or service.episode_policy
     before_selection = service.resident_generation
-    current_space = current_space or (repo_space_id(project_id) if project_id else GLOBAL_SPACE_ID)
     excluded = set(exclude_fact_ids)
     active = service.list_facts(space_ids=list(space_ids), statuses=["active"])
     # A dedicated write episode repeats the fact. Only recall it while its
@@ -418,7 +429,7 @@ def prepare_turn_context(
     ]
     # Episodes of this same conversation are already in its transcript.
     episodes = [
-        item for item in (service.list_episodes(project_ids=[project_id]) if project_id else [])
+        item for item in service.list_episodes(space_ids=[item for item in space_ids if item != GLOBAL_SPACE_ID])
         if (not item.memory_fact_id or item.memory_fact_id in visible)
         and not (session_id and item.session_id == session_id)
     ]
@@ -429,10 +440,16 @@ def prepare_turn_context(
     can_expand = len(facts) > len(offered.facts) or (
         policy.selector_input_token_budget > 0 and len(episodes) > len(offered.episodes)
     )
-    if not (offered.facts or offered.episodes):
-        return MemoryContextDTO(space_ids=tuple(space_ids), project_id=project_id, generation=service.generation)
+    offered_matters = {
+        item.id: item for item in matter_candidates(service, terms, current_space) if item not in under_way
+    }
+    if not (offered.facts or offered.episodes or offered_matters):
+        return replace(
+            _going_on(under_way, last_time, policy),
+            space_ids=tuple(space_ids), project_id=project_id, generation=service.generation,
+        )
     chosen_facts: list[Fact] = []
-    chosen_episodes: dict[str, EpisodeRecord] = {}
+    chosen_episodes = {item.id: item for item in last_time}
     # Only the first pass may suggest terms. Validate ids against each pass
     # separately, always using the original task to judge the candidates.
     for allow_expansion in (can_expand, False):
@@ -441,9 +458,11 @@ def prepare_turn_context(
             [f"- {item.summary}" for item in chosen_facts]
             + [f"- {item.goal}: {item.outcome}"[:300] for item in chosen_episodes.values()]
         )
+        lines = "\n".join(matter_line(item) for item in offered_matters.values())
         choice = selector.select(
             task=task, fact_manifest=offered.fact_manifest, episode_manifest=offered.episode_manifest,
             allow_expansion=allow_expansion, **({"chosen": chosen} if chosen else {}),
+            **({"matter_manifest": lines} if lines else {}),
         )
         # A long selector call may overlap a forget in the console. Discard
         # stale candidates before either expansion or the main model request.
@@ -451,12 +470,16 @@ def prepare_turn_context(
         if before_selection != service.resident_generation:
             chosen_facts.clear()
             chosen_episodes.clear()
+            under_way = []
             break
         if choice.failed:
             break
         selected, episodes_chosen = offered.validate(choice)
         chosen_facts.extend(selected)
         chosen_episodes.update(episodes_chosen)
+        under_way += [offered_matters.pop(item) for item in dict.fromkeys(choice.matter_ids) if item in offered_matters]
+        # The second look is for words that were not in the first; matters were all shown then.
+        offered_matters = {}
         # The selector asks for a second look when what it saw does not cover
         # the task, even after a hit (a codename can point to another fact).
         if not allow_expansion:
@@ -471,6 +494,7 @@ def prepare_turn_context(
         if not (offered.facts or offered.episodes):
             break
 
+    matter_text, shown_matters = render_matters(under_way)
     chosen_facts = chosen_facts[:MAX_SELECTED_FACTS]
     fact_text, fact_tokens, rendered_facts = render_facts(chosen_facts)
     if rendered_facts:
@@ -481,6 +505,8 @@ def prepare_turn_context(
         [chosen_episodes[item] for item in episode_ids], policy,
     )
     return MemoryContextDTO(
+        matters=tuple(shown_matters),
+        matter_text=matter_text,
         facts=tuple(rendered_facts),
         episodes=tuple(chosen_episodes[item] for item in rendered_ids),
         fact_text=fact_text,
@@ -519,6 +545,62 @@ def render_facts(facts: Sequence[Fact], *, budget: int = FACT_RECALL_TOKENS) -> 
         kept.append(fact)
         text, tokens = trial, cost
     return text, tokens, kept
+
+
+def last_episode(service: MemoryService, current_space: str, session_id: str) -> list[EpisodeRecord]:
+    """What was done here last, in another conversation."""
+    found = [
+        item for item in service.list_episodes(space_ids=[current_space])
+        if not item.memory_fact_id and not (session_id and item.session_id == session_id)
+    ]
+    return [max(found, key=lambda item: item.created_at)] if found else []
+
+
+def _going_on(matters: Sequence[Matter], episodes: Sequence[EpisodeRecord], policy: EpisodePolicy) -> MemoryContextDTO:
+    matter_text, shown = render_matters(matters)
+    episode_text, rendered, skipped, tokens = render_episodes(episodes, policy)
+    return MemoryContextDTO(
+        matters=tuple(shown), matter_text=matter_text,
+        episodes=tuple(item for item in episodes if item.id in rendered), episode_text=episode_text,
+        selected_episode_ids=tuple(item.id for item in episodes), rendered_episode_ids=tuple(rendered),
+        budget_skipped_episode_ids=tuple(skipped), episode_estimated_tokens=tokens,
+    )
+
+
+def matters_here(service: MemoryService, current_space: str) -> list[Matter]:
+    """The last ones that moved in this space; where it has none, those of the user's own life."""
+    for space_id in (current_space, GLOBAL_SPACE_ID):
+        if found := service.list_matters(space_ids=[space_id]):
+            return found[:MAX_SELECTED_MATTERS]
+    return []
+
+
+def matter_candidates(service: MemoryService, terms: list[str], current_space: str) -> list[Matter]:
+    """What is open here or in the user's own life, and what was put away if the message names it."""
+    spaces = list(dict.fromkeys([current_space, GLOBAL_SPACE_ID]))
+    found = service.list_matters(space_ids=spaces)
+    away = service.list_matters(space_ids=spaces, statuses=["put_away"])
+    if away and terms:
+        scores = bm25_scores([tokenize(item.text) for item in away], terms)
+        found += [item for score, item in sorted(zip(scores, away, strict=True), key=lambda pair: -pair[0]) if score > 0][:3]
+    if len(found) <= MATTER_MANIFEST_LIMIT:
+        return found
+    scores = bm25_scores([tokenize(item.text) for item in found], terms) if terms else [0.0] * len(found)
+    order = sorted(range(len(found)), key=lambda index: (-scores[index], index))[:MATTER_MANIFEST_LIMIT]
+    return [found[index] for index in sorted(order)]
+
+
+def render_matters(matters: Sequence[Matter]) -> tuple[str, list[Matter]]:
+    kept: list[Matter] = []
+    text = ""
+    for matter in matters[:MAX_SELECTED_MATTERS]:
+        lines = "\n".join(matter_line(item, with_space=True) for item in [*kept, matter])
+        trial = MATTER_RECALL_PREFIX + lines + EPISODE_RECALL_SUFFIX
+        if estimate_tokens(trial) > MATTER_RECALL_TOKENS:
+            break
+        kept.append(matter)
+        text = trial
+    return text, kept
 
 
 def render_episodes(
@@ -562,8 +644,12 @@ def reproject_facts(
                 continue
         episodes.append(episode)
     episode_text, rendered, skipped, episode_tokens = render_episodes(episodes, policy or service.episode_policy)
+    matters = [service.get_matter(item.id) for item in previous.matters]
+    matter_text, shown_matters = render_matters([item for item in matters if item is not None and item.status != "done"])
     return replace(
         previous,
+        matters=tuple(shown_matters),
+        matter_text=matter_text,
         facts=tuple(kept),
         episodes=tuple(item for item in episodes if item.id in rendered),
         fact_text=text,
@@ -586,6 +672,7 @@ __all__ = [
     "project_resident",
     "render_episodes",
     "render_facts",
+    "render_matters",
     "render_reply_instructions",
     "reply_defaults",
     "reproject_facts",

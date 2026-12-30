@@ -45,6 +45,7 @@ from ...application.workspace.memory_view import (
     project_memory,
     revert_change,
     update_fact,
+    update_matter,
 )
 from ...application.workspace.schedule_api import (
     ScheduleApiError,
@@ -173,6 +174,14 @@ class FactBody(BaseModel):
     space: str = ""
     why: str = ""
     pin: bool = False
+
+
+class MatterPatchBody(BaseModel):
+    title: str | None = None
+    progress: str | None = None
+    next_step: str | None = None
+    status: Literal["open", "done", "put_away"] | None = None
+    expected_revision: int | None = None
 
 
 class FactPatchBody(BaseModel):
@@ -720,6 +729,15 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         service, bound = memory_scope(registered_id)
         try:
             return update_fact(service, fact_id, bound_project_id=bound, fields=body.model_dump(exclude_none=True))
+        except MemoryViewError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.patch("/workspaces/{registered_id}/memory/matters/{matter_id}")
+    def patch_matter(registered_id: str, matter_id: str, body: MatterPatchBody, request: Request) -> dict[str, Any]:
+        require(request)
+        service, bound = memory_scope(registered_id)
+        try:
+            return update_matter(service, matter_id, bound_project_id=bound, fields=body.model_dump(exclude_none=True))
         except MemoryViewError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

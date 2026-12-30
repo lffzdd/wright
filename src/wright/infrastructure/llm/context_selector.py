@@ -48,6 +48,12 @@ Derive keywords from the task only. Omit this field for self-contained tasks or 
 selected records already answer the task."""
 
 
+_MATTERS_PROMPT = """
+
+There are also matters: things the user has under way, with how far they were on a date. Select one
+when the message is about it, goes on with it, reports news on it, or asks what is open or how far
+things are. Not merely because it is unfinished. Put its exact ids in "selected_matters" in the JSON."""
+
 _HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 _TRANSLATION_PROMPT = """
 
@@ -85,6 +91,7 @@ class LlmContextSelector(IContextSelector):
         episode_manifest: str,
         allow_expansion: bool = False,
         chosen: str = "",
+        matter_manifest: str = "",
     ) -> SelectorChoice:
         fact_manifest, ids = _compact_facts(fact_manifest)
         user_message = (
@@ -93,10 +100,14 @@ class LlmContextSelector(IContextSelector):
             + (f"Already selected (context only; not candidates):\n{chosen}\n\n" if chosen else "")
             + f"Fact candidates:\n{fact_manifest or '(none)'}\n\n"
             f"Historical episode candidates:\n{episode_manifest or '(none)'}\n"
-            "</recall-data>"
+            + (f"\nMatters under way:\n{matter_manifest}\n" if matter_manifest else "")
+            + "</recall-data>"
         )
         try:
-            system = SELECT_SYSTEM_PROMPT + (_EXPANSION_PROMPT if allow_expansion else "")
+            system = (
+                SELECT_SYSTEM_PROMPT + (_MATTERS_PROMPT if matter_manifest else "")
+                + (_EXPANSION_PROMPT if allow_expansion else "")
+            )
             translate = (
                 allow_expansion and re.search("[A-Za-z]", task) and not _HAN.search(task)
                 and (_HAN.search(fact_manifest) or _HAN.search(episode_manifest))
@@ -134,6 +145,7 @@ class LlmContextSelector(IContextSelector):
         return SelectorChoice(
             fact_ids=tuple(ids[label] for label in memories or () if label in ids),
             episode_ids=episodes or (),
+            matter_ids=(_string_ids(selected.get("selected_matters")) or ()) if matter_manifest else (),
             search_terms=keywords[:6] if expand else (),
             episodes_usable=episodes is not None,
             failure_type="" if episodes is not None else "invalid_episode_field",

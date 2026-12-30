@@ -12,6 +12,7 @@ from ...core.paths import project_id
 from ...domain.model.memory import (
     EPISODE_ID_RE,
     EPISODE_SCHEMA_VERSION,
+    FACT_ID_RE,
     MAX_EPISODE_OUTCOME_CHARS,
     EpisodeRecord,
     EpisodeStoreError,
@@ -54,8 +55,9 @@ def episode_from_session(
     *,
     termination_reason: str | None = None,
     prior_outcome: str = "",
+    topic: str = "",
 ) -> EpisodeRecord:
-    """Slice the active user turn. Project identity comes from ``project_root``."""
+    """Slice the active user turn. It belongs to ``topic``, else to the project of ``project_root``."""
     root_run_id, _active_run_id = root_run_identity(session_state)
     if not root_run_id:
         raise EpisodeStoreError("cannot record an episode without a root run")
@@ -91,8 +93,9 @@ def episode_from_session(
         usage=turn_usage(session_state),
         evidence=tuple(EvidenceRef.from_dict(item) for item in turn_evidence(session_state)),
         version=EPISODE_SCHEMA_VERSION,
-        project_id=project_id(project_root),
-        project_root=str(project_root),
+        project_id="" if topic else project_id(project_root),
+        project_root="" if topic else str(project_root),
+        topic=topic,
         root_run_id=root_run_id,
         termination_reason=reason,
         links={key: tuple(value) for key, value in turn_links(session_state).items()},
@@ -127,20 +130,21 @@ def snapshot_from_session(
     *,
     termination_reason: str | None = None,
     prior_outcome: str = "",
-    in_personal_space: bool = False,
+    topic: str = "",
 ) -> dict[str, Any] | None:
-    """Freeze project-only turns before deferral, including memory tool outcomes."""
+    """Freeze a turn of one project, or of the personal ``topic``, before deferral, including memory tool outcomes."""
     if turn_pauses_memory(session_state):
         return None
-    activity = turn_memory_activity(session_state)
-    if in_personal_space or activity in ("personal_space", "other_projects", "forgotten"):
-        # Both the goal and the answer would be visible to project recall.
+    activity = turn_memory_activity(session_state, topic)
+    if activity in ("personal_space", "other_projects", "forgotten"):
+        # Both the goal and the answer would be visible to recall in a space they do not belong to.
         return None
     episode = episode_from_session(
         session_state,
         final_answer,
         termination_reason=termination_reason,
         prior_outcome=prior_outcome,
+        topic=topic,
     )
     texts = real_user_texts(session_state)
     writes = None if episode.agents else memory_only_writes(session_state)
@@ -148,7 +152,7 @@ def snapshot_from_session(
         if writes.rejected or any(item["space_id"] != episode.space_id for item in writes.targets):
             return None
         ids = {item["id"] for item in writes.targets}
-        if len(ids) == 1:
+        if len(ids) == 1 and FACT_ID_RE.fullmatch(next(iter(ids))):
             episode = replace(episode, memory_fact_id=ids.pop())
         else:
             remaining = _remaining_evidence(episode, texts, writes.targets)

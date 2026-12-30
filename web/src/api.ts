@@ -307,6 +307,7 @@ export const api = {
   memoryItemChanges: (projectId: string, itemId: string) => json<unknown>(`/api/v1/workspaces/${projectId}/memory/items/${itemId}/changes`),
   createFact: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts`, { method: "POST", body: JSON.stringify(body) }),
   updateFact: (projectId: string, factId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts/${factId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  updateMatter: (projectId: string, matterId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/matters/${matterId}`, { method: "PATCH", body: JSON.stringify(body) }),
   confirmFact: (projectId: string, factId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/facts/${factId}/confirm`, { method: "POST" }),
   forgetMemory: (projectId: string, itemId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/items/${itemId}`, { method: "DELETE", body: JSON.stringify({ confirm: true }) }),
   revertMemoryChange: (projectId: string, changeId: number) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/changes/${changeId}/revert`, { method: "POST" }),

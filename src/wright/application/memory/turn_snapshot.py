@@ -18,6 +18,7 @@ from ...domain.model.memory import (
     MAX_EPISODE_TOOLS,
     MAX_EVIDENCE_TEXT,
 )
+from ...domain.model.memory.space import SpaceError, personal_space_id
 from ...domain.model.session import USER_AUTHORED_SOURCES
 from ...domain.policy.memory import (
     bounded_masked_text,
@@ -28,6 +29,7 @@ from ...domain.policy.memory import (
 from ...domain.policy.memory.personal_scope import TopicRequest, topic_request
 from ...domain.policy.memory.user_text import requests_memory_pause
 
+MEMORY_LOOKUPS = frozenset({"memory_read", "memory_search", "memory_space"})
 FACT_OPERATIONS = frozenset({"memory_write", "memory_update", "memory_forget"})
 
 _RECALL_OR_HOOK_PREFIXES = (
@@ -435,6 +437,13 @@ class MemoryWrites:
     rejected: bool
 
 
+def _about_matter(name: str, args: dict[str, Any]) -> bool:
+    """Noting a matter saves no fact: how far it is, and the rest of the turn, is still read afterwards."""
+    return (name == "memory_write" and args.get("kind") == "matter") or (
+        name == "memory_update" and str(args.get("id", "")).startswith("m-")
+    )
+
+
 def memory_only_writes(session_state: Any) -> MemoryWrites | None:
     """Distinguish a pure write turn from a turn with independent work."""
     start = int(getattr(session_state, "active_turn_start_step", 0))
@@ -444,7 +453,7 @@ def memory_only_writes(session_state: Any) -> MemoryWrites | None:
         if execution.step <= start:
             continue
         name, args = _tool_invocation(execution.call)
-        if name in {"memory_read", "memory_search", "memory_space"}:
+        if name in MEMORY_LOOKUPS or _about_matter(name, args):
             continue
         if name not in {"memory_write", "memory_update"}:
             return None
@@ -492,12 +501,29 @@ def turn_forgot_memory(session_state: Any) -> bool:
     )
 
 
-def turn_memory_activity(session_state: Any) -> str:
-    """Freeze memory operations independently of the bounded episode tool list."""
+def _names_topic(value: str, topic: str) -> bool:
+    try:
+        return bool(topic) and personal_space_id(value.removeprefix("personal:")) == topic
+    except SpaceError:
+        return False
+
+
+def turn_memory_activity(session_state: Any, topic: str = "") -> str:
+    """Freeze memory operations independently of the bounded episode tool list.
+
+    "personal_space" means the turn touched a personal topic other than ``topic``,
+    the one it belongs to, so it cannot be kept as part of where it took place.
+    """
     # A direct switch or lookup may need no tool call, including on exit.
     request = turn_topic_request(session_state)
-    if request and request.action in ("enter", "leave", "save", "restricted"):
+    if request and request.action in ("enter", "leave", "save", "restricted") and (
+        request.action in ("leave", "restricted") or request.space_id != topic
+    ):
         return "personal_space"
+
+    def foreign(space_id: Any) -> bool:
+        return str(space_id).startswith("personal:") and space_id != topic
+
     reason = ""
     start = int(getattr(session_state, "active_turn_start_step", 0))
     for execution in getattr(session_state, "tool_executions", {}).values():
@@ -506,25 +532,29 @@ def turn_memory_activity(session_state: Any) -> str:
         name, args = _tool_invocation(execution.call)
         if not name.startswith("memory_"):
             continue
-        if name == "memory_space" and args.get("action") in ("enter", "leave"):
+        if name == "memory_space" and args.get("action") in ("enter", "leave") and not (
+            args["action"] == "enter" and _names_topic(str(args.get("name") or ""), topic)
+        ):
             return "personal_space"
         if name == "memory_write":
             space = str(args.get("space") or "").strip()
-            if space not in ("", "current", "default", "repo", "project", "global") and not space.startswith("repo:"):
+            if space not in ("", "current", "default", "repo", "project", "global") and not (
+                space.startswith("repo:") or _names_topic(space, topic)
+            ):
                 return "personal_space"
-        if name in FACT_OPERATIONS and execution.result is not None and execution.result.ok:
+        if name in FACT_OPERATIONS and not _about_matter(name, args) and execution.result is not None and execution.result.ok:
             if name == "memory_forget":
                 return "forgotten"
             reason = "fact_already_handled"
         data = getattr(execution.result, "data", None)
         if not isinstance(data, dict):
             continue
-        if name == "memory_search" and any(str(s).startswith("personal:") for s in data.get("spaces", ())):
+        if name == "memory_search" and any(foreign(s) for s in data.get("spaces", ())):
             return "personal_space"
         if data.get("other_projects"):
             return "other_projects"
-        items = [data.get("fact"), *(data.get("results") or [])]
-        if any(isinstance(item, dict) and str(item.get("space_id")).startswith("personal:") for item in items):
+        items = [data.get("fact"), data.get("matter"), data.get("episode"), *(data.get("results") or [])]
+        if any(isinstance(item, dict) and foreign(item.get("space_id") or item.get("topic")) for item in items):
             return "personal_space"
     return reason
 
@@ -535,7 +565,7 @@ def turn_tools(session_state: Any) -> tuple[dict[str, Any], ...]:
         (
             execution
             for execution in getattr(session_state, "tool_executions", {}).values()
-            if execution.step > start
+            if execution.step > start and not _about_matter(*_tool_invocation(execution.call))
         ),
         key=lambda execution: execution.step,
     )[:MAX_EPISODE_TOOLS]
@@ -702,6 +732,7 @@ def apply_task_update(snapshot: dict[str, Any], task: dict[str, Any]) -> None:
 
 __all__ = [
     "FACT_OPERATIONS",
+    "MEMORY_LOOKUPS",
     "apply_task_update",
     "bounded_outcome",
     "current_goal",

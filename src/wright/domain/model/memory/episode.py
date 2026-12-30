@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from .fact import FACT_ID_RE
 from .lesson import MAX_EPISODE_LESSONS, Lesson, LessonError
-from .space import PROJECT_ID_RE
+from .space import PROJECT_ID_RE, is_space_id
 
 EpisodeStatus = Literal["completed", "failed", "cancelled"]
 EPISODE_STATUSES = frozenset({"completed", "failed", "cancelled"})
@@ -227,7 +227,9 @@ def _parse_evidence(value: Any) -> tuple[EvidenceRef, ...]:
 class EpisodeRecord:
     """One finished user turn: goal, terminal status, answer text, and execution trace.
 
-    Records always name a project; the repo space is ``repo:<project_id>``.
+    A record belongs to one space: ``topic`` for a turn in a personal topic, else
+    ``repo:<project_id>``. A topic's record names no project, so that nothing which
+    looks episodes up by project, an older version included, can show it there.
     ``evidence`` may be empty when the turn had no locators. ``links`` points
     at commits and PRs the turn produced, so the episode does not have to copy
     what git already records. ``compacted`` means consolidation dropped the
@@ -251,6 +253,8 @@ class EpisodeRecord:
     project_id: str = ""
     project_root: str = ""
     root_run_id: str = ""
+    # The id of the personal space it belongs to.
+    topic: str = ""
     termination_reason: str = ""
     evidence: tuple[EvidenceRef, ...] = ()
     links: dict[str, tuple[str, ...]] = field(default_factory=dict)
@@ -262,7 +266,7 @@ class EpisodeRecord:
 
     @property
     def space_id(self) -> str:
-        return f"repo:{self.project_id}" if self.project_id else ""
+        return self.topic or (f"repo:{self.project_id}" if self.project_id else "")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -287,6 +291,7 @@ class EpisodeRecord:
             "usage": dict(self.usage),
             "links": {key: list(value) for key, value in self.links.items()},
             "compacted": self.compacted,
+            **({"topic": self.topic} if self.topic else {}),
             **({"memory_fact_id": self.memory_fact_id} if self.memory_fact_id else {}),
             **({"lessons": [item.to_dict() for item in self.lessons]} if self.lessons else {}),
         }
@@ -332,7 +337,11 @@ class EpisodeRecord:
         if version != EPISODE_SCHEMA_VERSION:
             raise EpisodeStoreError("invalid episode version")
         project = value.get("project_id", "")
-        if not isinstance(project, str) or PROJECT_ID_RE.fullmatch(project) is None:
+        topic = value.get("topic", "")
+        if topic:
+            if not is_space_id(topic) or not topic.startswith("personal:") or project:
+                raise EpisodeStoreError("invalid episode topic")
+        elif not isinstance(project, str) or PROJECT_ID_RE.fullmatch(project) is None:
             raise EpisodeStoreError("invalid episode project_id")
         if "evidence" not in value:
             raise EpisodeStoreError("episode evidence is missing")
@@ -341,6 +350,7 @@ class EpisodeRecord:
             raise EpisodeStoreError("invalid episode memory_fact_id")
         return cls(
             memory_fact_id=memory_fact_id,
+            topic=topic,
             id=episode_id,
             session_id=_bounded_string(value.get("session_id"), "session_id", 128),
             version=version,

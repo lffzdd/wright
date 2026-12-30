@@ -30,13 +30,14 @@ from ...model.memory import (
     EgressVerdict,
     Fact,
     InfoLevel,
+    Matter,
     Push,
     SinkLevel,
     space_type_of,
 )
 from ..permission.settings import UNKNOWN_TEXT, Spelling, certain_programs
 from .secrets import find_secrets
-from .write import marker_is_distinctive, normalize_for_match
+from .write import extract_markers, marker_is_distinctive, normalize_for_match
 
 # --- sink classification -------------------------------------------------
 
@@ -334,6 +335,22 @@ def protected_items(facts: Iterable[Fact], *, current_space_id: str) -> list[Pro
     return items
 
 
+def protected_matters(matters: Iterable[Matter], *, current_space_id: str) -> list[ProtectedItem]:
+    """What the user has under way is theirs, or a project's, as much as any fact."""
+    return [
+        ProtectedItem(
+            fact_id=item.id,
+            level="foreign_project" if item.space_id.startswith("repo:") else "personal",
+            space_id=item.space_id,
+            content=item.text,
+            markers=tuple(extract_markers(item.text)),
+            summary=item.title,
+        )
+        for item in matters
+        if not item.space_id.startswith("repo:") or _is_foreign_repo(item.space_id, current_space_id)
+    ]
+
+
 def without_foreign_wording(items: Iterable[ProtectedItem]) -> list[ProtectedItem]:
     """Items for text that other people see but that is about this project.
 
@@ -525,6 +542,7 @@ __all__ = [
     "describe_verdict",
     "outbound_text",
     "protected_items",
+    "protected_matters",
     "pushes_of",
     "rules_file_requested",
     "scan",

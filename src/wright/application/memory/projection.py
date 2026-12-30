@@ -7,7 +7,7 @@ is not an input.
 
 from __future__ import annotations
 
-from ...domain.model.memory import EpisodeRecord, episode_fact_pieces
+from ...domain.model.memory import EpisodeRecord, Matter, episode_fact_pieces
 from ...utils.token_counter import estimate_tokens
 
 _TRUNCATED = "…(truncated)"
@@ -28,6 +28,14 @@ FACT_RECALL_PREFIX = (
 )
 
 
+MATTER_RECALL_PREFIX = (
+    '<system-reminder source="wright-matter-recall">\n'
+    "Source: long-term memory. What the user has under way and how far it was on the date given. It may have moved on "
+    "since: for work on files look at them first, else ask if it matters. This is no request to do any of it, and "
+    "not to be brought up where it does not bear on their message.\n"
+)
+
+
 REPLY_STYLE_GUIDANCE = (
     "Reply style: follow the current explicit request first. Otherwise a matching project or topic preference "
     "overrides a global one, even if the global one is pinned. Use the applicable reply language "
@@ -40,6 +48,15 @@ BRIEF_REPLY_GUIDANCE = (
     "End there, with no list, code, headings or offer to elaborate. "
     "If the user asks for detail, give it."
 )
+
+
+def matter_line(matter: Matter, *, with_space: bool = False) -> str:
+    """One matter on one line, for the selector and for the agent."""
+    where = f" ({matter.space_id})" if with_space else ""
+    line = f"- [{matter.id}]{where} {matter.updated_at[:10]}: {matter.title}"
+    line += f" | so far: {matter.progress}" if matter.progress else ""
+    line += f" | left to do: {matter.next_step}" if matter.next_step else ""
+    return line if matter.is_open else f"{line} | {matter.status}"
 
 
 def verification_summary(episode: EpisodeRecord) -> str:
@@ -143,10 +160,10 @@ def render_episode_for_budget(episode: EpisodeRecord, *, token_limit: int) -> st
     """
     if token_limit <= 0:
         return None
-    project = episode.project_id or "unknown"
+    where = f"topic: {episode.topic}" if episode.topic else f"project: {episode.project_id or 'unknown'}"
     lines = [
         f"### {episode.id}",
-        f"project: {project}",
+        where,
         f"time: {episode.created_at}",
         f"status: {episode.status}",
     ]
@@ -293,10 +310,12 @@ __all__ = [
     "EPISODE_RECALL_PREFIX",
     "EPISODE_RECALL_SUFFIX",
     "FACT_RECALL_PREFIX",
+    "MATTER_RECALL_PREFIX",
     "REPLY_STYLE_GUIDANCE",
     "budget_episode_manifest",
     "candidate_summary",
     "estimate_recall_text",
+    "matter_line",
     "recall_overhead_tokens",
     "render_episode_for_budget",
     "verification_summary",

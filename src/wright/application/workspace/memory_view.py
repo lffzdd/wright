@@ -41,7 +41,8 @@ def visible_spaces(service: MemoryService, bound_project_id: str) -> list[str]:
 
 # Fields worth showing when a change is listed; bookkeeping (revision, stamps,
 # use counts) changes on almost every write and says nothing to the user.
-_SHOWN_FIELDS = ("content", "why", "kind", "tier", "status", "sensitivity", "shareable", "space_id", "goal", "outcome")
+_SHOWN_FIELDS = ("content", "why", "kind", "tier", "status", "sensitivity", "shareable", "space_id", "goal", "outcome",
+                 "title", "progress", "next_step")
 CHANGE_LIMIT = 100
 
 
@@ -50,13 +51,15 @@ def _target_type(target_id: str) -> str:
         return "fact"
     if target_id.startswith("ep-"):
         return "episode"
+    if target_id.startswith("m-"):
+        return "matter"
     return "other"
 
 
 def change_view(change: ChangeRecord) -> dict[str, Any]:
     before, after = change.before or {}, change.after or {}
     latest = after or before
-    summary = str(latest.get("content") or latest.get("goal") or "")
+    summary = str(latest.get("content") or latest.get("goal") or latest.get("title") or "")
     fields = []
     if change.before is not None and change.after is not None:
         for name in _SHOWN_FIELDS:
@@ -93,16 +96,18 @@ def project_memory(service: MemoryService | None, *, bound_project_id: str) -> d
     service = _require(service)
     spaces = visible_spaces(service, bound_project_id)
     facts = service.list_facts(space_ids=spaces, statuses=["active", "quarantined", "superseded"])
-    episodes = service.list_episodes(project_ids=[bound_project_id]) if bound_project_id else []
+    episodes = service.list_episodes(space_ids=spaces)
     sessions = {item.id: item.session_id for item in episodes}
     return {
         "project_id": bound_project_id,
         "current_space": repo_space_id(bound_project_id) if bound_project_id else GLOBAL_SPACE_ID,
         "spaces": [item.to_dict() for item in service.list_spaces() if item.id in spaces],
         "facts": [{**item.to_dict(), "session_id": _session_of(item, sessions)} for item in facts],
+        "matters": [item.to_dict() for item in service.list_matters(space_ids=spaces, statuses=None)],
         "episodes": [
             {
                 "id": item.id,
+                "space_id": item.space_id,
                 "session_id": item.session_id,
                 "goal": item.goal,
                 "status": item.status,
@@ -173,6 +178,16 @@ def update_fact(service: MemoryService | None, fact_id: str, *, bound_project_id
     return fact.to_dict()
 
 
+def update_matter(service: MemoryService | None, matter_id: str, *, bound_project_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+    service = _require(service)
+    _require_visible(service, matter_id, bound_project_id)
+    names = ("title", "progress", "next_step", "status", "expected_revision")
+    try:
+        return service.change_matter(matter_id, actor="user", **{name: fields.get(name) for name in names}).to_dict()
+    except MemoryServiceError as exc:
+        raise MemoryViewError(str(exc)) from exc
+
+
 def confirm_fact(service: MemoryService | None, fact_id: str, *, bound_project_id: str) -> dict[str, Any]:
     service = _require(service)
     _require_visible(service, fact_id, bound_project_id)
@@ -197,14 +212,12 @@ def forget(service: MemoryService | None, item_id: str, *, bound_project_id: str
 def _require_visible(service: MemoryService, item_id: str, bound_project_id: str) -> None:
     """The console of one workspace cannot change another project's records."""
     if item_id.startswith("ep-"):
-        episode = service.get_episode(item_id)
-        if episode is not None and episode.project_id != bound_project_id:
-            raise MemoryViewError("episode belongs to another project")
-        return
-    space_id = ""
-    if item_id.startswith("f-"):
-        fact = service.get_fact(item_id)
-        space_id = fact.space_id if fact is not None else ""
+        item: Any = service.get_episode(item_id)
+    elif item_id.startswith("m-"):
+        item = service.get_matter(item_id)
+    else:
+        item = service.get_fact(item_id) if item_id.startswith("f-") else None
+    space_id = item.space_id if item is not None else ""
     if space_id.startswith("repo:") and space_id != (repo_space_id(bound_project_id) if bound_project_id else ""):
         raise MemoryViewError("this belongs to another project")
 
@@ -232,5 +245,6 @@ __all__ = [
     "project_memory",
     "revert_change",
     "update_fact",
+    "update_matter",
     "visible_spaces",
 ]

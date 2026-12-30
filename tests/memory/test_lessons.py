@@ -42,7 +42,7 @@ def said(text, root="r1"):
 
 
 def turn(*evidence, root="r1", status="completed"):
-    return ExtractionTurn(f"ep-{root}", root, "s", "alpha-0123456789abcdef", tuple(evidence), status=status)
+    return ExtractionTurn(f"ep-{root}", root, "s", "repo:alpha-0123456789abcdef", tuple(evidence), status=status)
 
 
 FAILED_THEN_FIXED = (said("跑一下浏览器测试"), tool(1, False, "pytest tests/e2e_web"),
@@ -98,7 +98,7 @@ def flush(manager, *proposals, content=None, turns=None):
 
     manager._side_query = Mock(side_effect=answer)
     turns = turns or [turn(*FAILED_THEN_FIXED)]
-    manager._batch = {item.root_run_id: replace(item, project_id=manager.current_project_id) for item in turns}
+    manager._batch = {item.root_run_id: replace(item, space_id=manager.repo_space_id) for item in turns}
     session = SimpleNamespace(session_id="s", semantic_extract_receipts={
         item.root_run_id: {"status": "queued"} for item in turns})
     manager.flush_extraction(session)

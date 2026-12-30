@@ -285,7 +285,7 @@ def memory_summary(project_root: Path | None) -> dict:
             if repo_id in known_ids:
                 space_ids.append(repo_id)
         facts = service.list_facts(space_ids=space_ids, statuses=("active", "quarantined"))
-        episodes = service.list_episodes(project_ids=[bound] if bound else None)
+        episodes = service.list_episodes(space_ids=space_ids if bound else None)
         return {
             "facts": len(facts),
             "episodes": len(episodes),

@@ -15,10 +15,14 @@ from typing import Any
 from ...domain.model.memory import (
     FACT_KINDS,
     FACT_SUBJECTS,
+    MATTER_STATUSES,
+    EpisodeRecord,
     Fact,
+    Matter,
 )
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
+from ...domain.policy.memory.matter import asks_to_note
 from .dto import WriteOutcome, WriteRequest
 from .manager import MemoryManager
 from .prompt import FORGET_MANUAL, LANGUAGE_DEFAULT, WRITE_MANUAL
@@ -30,7 +34,9 @@ _LANGUAGE = re.compile(
     re.IGNORECASE,
 )
 
-_SEARCH_TYPES = ("fact", "episode")
+_SEARCH_TYPES = ("fact", "matter", "episode")
+# Kept as its own record, but saved with the same tool: the model has one place to put what the user asks to note.
+MATTER_KIND = "matter"
 
 
 def _read_access(arguments: dict[str, Any]) -> ToolAccess:
@@ -56,6 +62,12 @@ def _write_access(arguments: dict[str, Any]) -> ToolAccess:
 
 def _fail(message: str) -> ToolResult:
     return ToolResult.fail(message)
+
+
+def _destination(space: str) -> str:
+    if space.startswith("personal:"):
+        return f"personal topic {space.removeprefix('personal:')}"
+    return "this project" if space.startswith("repo:") else "global memory"
 
 
 def _write_result(outcome: WriteOutcome, requested_space: str, *, proposed_why: str = "") -> ToolResult:
@@ -84,13 +96,7 @@ def _write_result(outcome: WriteOutcome, requested_space: str, *, proposed_why: 
             {"status": "duplicate"}, summary="Duplicate. The new reason was not saved.",
         )
     # A duplicate in a closed topic deliberately carries no prior record.
-    space = fact.space_id if fact else requested_space
-    if space.startswith("personal:"):
-        destination = f"personal topic {space.removeprefix('personal:')}"
-    elif space.startswith("repo:"):
-        destination = "this project"
-    else:
-        destination = "global memory"
+    destination = _destination(fact.space_id if fact else requested_space)
 
     data: dict[str, Any] = {"status": outcome.status, "message": outcome.message}
     if fact is not None:
@@ -162,6 +168,30 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         except (MemoryServiceError, ValueError) as exc:
             return _write_result(WriteOutcome("rejected", message=str(exc)), "")
         user_texts, tool_texts = manager.turn_sources()
+        if args.get("kind") == MATTER_KIND:
+            if not asks_to_note(user_texts):
+                # One writer: two would each keep their own version of how far it is.
+                return ToolResult.success(
+                    {"status": "later"}, summary="Nothing to do now: what is under way and how far it is gets noted "
+                    "by itself after the conversation.",
+                )
+            if args.get("supersedes"):
+                return _fail("To say how far a matter is or that it is done, use memory_update with its id.")
+            closed = space_id not in manager.readable_space_ids
+            try:
+                matter = manager.service.open_matter(
+                    space_id=space_id, title=str(args.get("content") or ""), user_texts=user_texts,
+                    external_texts=tool_texts,
+                    # What a topic that is not open holds is not for telling.
+                    separate=closed or bool(args.get("separate", False)),
+                )
+            except MemoryServiceError as exc:
+                return _fail(str(exc))
+            # As a fact's result does, for whoever reads what the turn saved.
+            record = {"id": matter.id, "space_id": matter.space_id, "content": matter.title}
+            return ToolResult.success(
+                {"status": "created", "matter": record}, summary=f"Noted in {_destination(matter.space_id)}. Nothing will remind the user.",
+            )
         markers = args.get("markers")
         request = WriteRequest(
             content=str(args.get("content") or ""),
@@ -199,7 +229,15 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         tier = None if pin is None else ("pinned" if pin else "indexed")
         markers = args.get("markers")
         try:
-            manager.tool_item(fact_id, write=True)
+            item = manager.tool_item(fact_id, write=True)
+            if isinstance(item, Matter):
+                texts = {name: args[name] for name in ("title", "progress", "next_step", "status") if args.get(name) is not None}
+                if not texts:
+                    return _fail("For a matter give title, progress, next_step or status.")
+                matter = manager.service.change_matter(fact_id, expected_revision=args.get("expected_revision"), **texts)
+                return ToolResult.success({"matter": {**matter.to_dict(), "content": matter.title}})
+            if isinstance(item, EpisodeRecord):
+                return _fail("An episode cannot be changed.")
             fact = manager.service.update_fact(
                 fact_id,
                 actor="agent",
@@ -256,6 +294,10 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             payload: dict[str, Any] = {"fact": item.to_dict()}
             if args.get("include_changes"):
                 payload["changes"] = [change.to_dict() for change in service.changes(target_id=item_id, limit=20)]
+        elif isinstance(item, Matter):
+            payload = {"matter": item.to_dict()}
+            if args.get("include_changes"):
+                payload["changes"] = [change.to_dict() for change in service.changes(target_id=item_id, limit=20)]
         else:
             payload = {"episode": item.to_dict()}
             if args.get("include_evidence"):
@@ -304,9 +346,10 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                         "description": "Further independent preferences from the same message, one exact sentence each.",
                     },
                     "kind": {
-                        "type": "string", "enum": list(FACT_KINDS),
+                        "type": "string", "enum": [*FACT_KINDS, MATTER_KIND],
                         "description": "preference: how the user likes things done. feedback: a correction of your behavior. "
-                        "constraint: a rule of the project. reference: where something lives. fact: the rest.",
+                        "constraint: a rule of the project. reference: where something lives. matter: only when they ask "
+                        "you to note something still to be done, at no set time. fact: the rest.",
                     },
                     "subject": {
                         "type": "string", "enum": list(FACT_SUBJECTS),
@@ -350,7 +393,11 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_update",
-            description="Change metadata or pin an existing fact. To change its content use memory_write with supersedes.",
+            description=(
+                "Change metadata or pin an existing fact; to change its content use memory_write with supersedes. "
+                "For a matter (m-), say how far it is or that it is done. How far matters are is noted by itself after "
+                "a conversation, so this is only for when the user asks."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
@@ -358,6 +405,10 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "why": {"type": "string"},
                     "kind": {"type": "string", "enum": list(FACT_KINDS)},
                     "markers": {"type": "array", "items": {"type": "string"}},
+                    "title": {"type": "string", "description": "Matters only."},
+                    "progress": {"type": "string", "description": "Matters only: how far it is now, as a whole."},
+                    "next_step": {"type": "string", "description": "Matters only: what is left to do."},
+                    "status": {"type": "string", "enum": list(MATTER_STATUSES), "description": "Matters only."},
                     "pin": {"type": "boolean", "description": "true pins it, false moves it back to the index."},
                     "expected_revision": {"type": "integer", "description": "Revision you read; stale writes are refused."},
                 },
@@ -371,7 +422,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         Tool(
             name="memory_forget",
             description=(
-                "Permanently remove a fact (f-) or episode (ep-) and dependent inferences. "
+                "Permanently remove a fact (f-), matter (m-) or episode (ep-) and dependent inferences. "
                 "For a fact this includes its earlier versions and linked memory-only episodes. "
                 "Independent work episodes and chat history remain. Pass only the target ID.\n\n" + FORGET_MANUAL
             ),
@@ -387,7 +438,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_search",
-            description="Search facts and past episodes. Defaults to the readable spaces of this session. A result marked match=meaning shares no words with the query and may be unrelated.",
+            description="Search facts, past episodes and matters (what the user has under way or finished). Defaults to the readable spaces of this session. A result marked match=meaning shares no words with the query and may be unrelated.",
             parameters={
                 "type": "object",
                 "properties": {
@@ -414,13 +465,13 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_read",
-            description="Read one fact or episode in full.",
+            description="Read one fact, matter or episode in full.",
             parameters={
                 "type": "object",
                 "properties": {
                     "id": {"type": "string"},
                     "include_evidence": {"type": "boolean", "default": False, "description": "Episodes: load the recorded sources."},
-                    "include_changes": {"type": "boolean", "default": False, "description": "Facts: show the change history."},
+                    "include_changes": {"type": "boolean", "default": False, "description": "Facts and matters: show the change history."},
                 },
                 "required": ["id"],
                 "additionalProperties": False,

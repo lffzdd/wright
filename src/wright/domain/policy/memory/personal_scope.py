@@ -44,8 +44,8 @@ _LEAVE = re.compile(
     re.IGNORECASE,
 )
 _ENTER = re.compile(
-    rf"{_PREFIX}(?:进入|打开|切到|切换到|切回)\s*{_NAME}{_TOPIC}{_END}"
-    rf"|{_EN}(?:open|enter|switch to) {_EN_TOPIC}{_END}",
+    rf"{_PREFIX}(?:进入|打开|切到|切换到|切回|(?:新开|新建|创建|开)(?:一?个)?(?:新的?)?(?:叫)?)\s*{_NAME}{_TOPIC}{_END}"
+    rf"|{_EN}(?:open|enter|switch to|(?:start|create|make)(?: a(?: new)?)?) {_EN_TOPIC}{_END}",
     re.IGNORECASE,
 )
 _NAMED_LEAVE = re.compile(
@@ -70,6 +70,8 @@ _SAVE = re.compile(
     rf"|{_EN}(?:save|remember) (?:this )?(?:in|to) {_EN_TOPIC}{_END}",
     re.IGNORECASE,
 )
+# Said to a topic, as in "travel topic: the visa came". Only one that exists is opened by it.
+_SPOKEN_TO = re.compile(rf"^{_NAME}(?:个人话题|话题)[:：]|^{_EN_NAME} topic:", re.IGNORECASE)
 _RESTRICTED = re.compile(
     r"不要|禁止|别(?:搜|查|打开|进入|读|用|调|切|翻|看)|不用.{0,8}(?:记忆|记录)"
     r"|\b(?:do not|don['’]t|never|without (?:using|reading|opening|accessing))\b",
@@ -87,6 +89,7 @@ def topic_request(text: str) -> TopicRequest | None:
         (_RESUME, "resume"),
         (_LOOKUP, "lookup"),
         (_SAVE, "save"),
+        (_SPOKEN_TO, "resume"),
     ):
         match = pattern.match(text)
         if match:
