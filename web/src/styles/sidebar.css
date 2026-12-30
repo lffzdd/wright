@@ -259,12 +259,15 @@ body.sidebar-resizing * { cursor: col-resize; }
 .sidebar .sb-fold:is(:hover, :focus-visible, [aria-expanded="false"]) svg { opacity: 1; }
 .sidebar .sb-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .sidebar .sb-count { font-variant-numeric: tabular-nums; }
-/* In line with the titles of the rows above it. */
+/* A small button, in line with the titles of the rows above it. */
 .sidebar .sb-more {
-  width: 100%; padding: 5px 10px 5px 42px; border: 0; border-radius: 8px; background: transparent;
-  font-size: 12px; line-height: 1.6; text-align: left; color: var(--text-3); cursor: pointer; transition: color .12s, background .12s;
+  display: inline-flex; align-items: center; gap: 5px; justify-self: start; margin: 5px 0 3px 42px; padding: 2px 9px;
+  border: 0; border-radius: 7px; background: var(--bg-hover); font-size: 11.5px; font-weight: 500; line-height: 1.7;
+  color: var(--text-2); cursor: pointer; transition: color .12s, background .12s;
 }
-.sidebar .sb-more:hover { color: var(--text); background: var(--bg-hover); }
+.sidebar .sb-more:hover { color: var(--text); background: var(--bg-active); }
+.sidebar .sb-more svg { flex: none; color: var(--text-3); transition: transform .15s; }
+.sidebar .sb-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 @media (hover: none) { .sidebar .sb-fold svg { opacity: 1; } }
 .sidebar .sb-empty { padding: 24px 12px; color: var(--text-3); font-size: 12.5px; text-align: center; }
 .sidebar .s-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }

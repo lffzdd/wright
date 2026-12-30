@@ -72,7 +72,8 @@ export function SessionGroup({ group, sessions, selected, open, onToggle, row }:
     {shown.map(row)}
     {open && long && (all || hidden > 0) && <button type="button" className="sb-more" aria-expanded={all}
       onClick={() => setAll(!all)}>
-      {all ? tr("web.group.fewer", { count: FIRST }) : tr("web.group.more", { count: hidden })}
+      <span>{all ? tr("web.group.fewer", { count: FIRST }) : tr("web.group.more", { count: hidden })}</span>
+      <CaretDown size={10} weight="bold" aria-hidden="true" />
     </button>}
   </section>;
 }
