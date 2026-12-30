@@ -308,7 +308,8 @@ class ModelTurnRunner:
             llm, messages, instructions=instructions, record_usage=self.record_auxiliary_usage,
             is_cancelled=self._is_cancelled,
         )
-        record_id = append_summary(self.session_state, summary, self.context_limit)
+        record_id = append_summary(
+            self.session_state, summary, self.context_limit, reads_results=self._prompt_manager.reads_results())
         self._emit_lifecycle("post_compact", {
             "kind": "summary", "trigger": trigger, "summarized_messages": len(messages), "summary_record_id": record_id,
             "summary_chars": len(summary),
@@ -607,7 +608,7 @@ class ModelTurnRunner:
         A request that folds for the first time names that tool in its placeholders, and one that has
         everything again does without it. So folding is tried on a copy, before the request is built.
         """
-        if self.session_state.left_out_results or not self._prompt_manager.reads_results():
+        if self._prompt_manager.names_results() or not self._prompt_manager.reads_results():
             return encoded
         schemas, names = encoded
         trial = self.compactor.detached()

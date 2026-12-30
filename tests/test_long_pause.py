@@ -256,6 +256,25 @@ def test_the_tool_comes_and_goes_with_what_is_folded_and_the_preview_knows(tmp_p
     assert not offered(llm.seen_tools[-1]) and "FILE-3" in _sent(llm)
 
 
+def test_a_result_from_before_a_summary_can_be_read_as_it_was(tmp_path):
+    session = Session.create("summed", tmp_path)
+    session.append_user_message("Measure it.")
+    record = _call(session, "c", "P95-272\n" * 200, name="shell", arguments='{"command": "./bench.sh"}')
+    session.append_message({"role": "assistant", "content": "Measured."})
+    llm = ScriptLLM([_final("A summary."), _reading("r1", id=record), _final("272"), _final("ok")])
+    agent = create_agent(llm, [read_result_tool], session)
+    agent._model_turn.compact()
+    agent.run("What was the p95?")
+
+    assert f"shell: ./bench.sh -> {record}" in _sent(llm, 1) and "P95-272" not in _sent(llm, 1)
+    assert "read_result" in [tool["name"] for tool in llm.seen_tools[1]]
+    assert "P95-272" in _sent(llm, 2)
+    # An id is easily mistaken for another.
+    assert "shell: ./bench.sh" in next(m["content"] for m in llm.seen_messages[2] if m.get("tool_call_id") == "r1")
+    agent.run("Go on.")
+    assert llm.seen_tools[-1] == llm.seen_tools[1]
+
+
 def test_without_the_tool_a_folded_result_names_no_way_to_read_it(tmp_path):
     llm = ScriptLLM([_final("ok")], context_limit=60_000)
     create_agent(llm, [], _worked(tmp_path), summary_at=0.9).run("Go on.")

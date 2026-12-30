@@ -163,6 +163,7 @@ def assemble_tool_capabilities(
                 else None
             ),
             recorded_result=session.recorded_result,
+            recorded_call=session.recorded_call,
         ),
         runtime_resources,
         backend,

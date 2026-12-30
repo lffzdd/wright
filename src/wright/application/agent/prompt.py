@@ -11,6 +11,7 @@ from ..memory.prompt import write_confirmation_reminder
 from ..planning.prompt import plan_prompt_block
 from ..skills import SKILL_LOADER_NAME, catalog_section
 from ..workspace.modes import mode_notice
+from .compact_carry import names_earlier_results
 
 if TYPE_CHECKING:
     from ...domain.gateway.skills import ISkillCatalog
@@ -68,6 +69,10 @@ class AgentPromptManager:
         """True when the agent has the tool that reads results it is no longer sent."""
         return any(tool.name == READ_RESULT for tool in self.schema_tools)
 
+    def names_results(self) -> bool:
+        """True when requests name results to read whatever is folded: after a long pause or a summary."""
+        return bool(self.session_state.left_out_results) or names_earlier_results(self.session_state)
+
     def visible_schema_tools(self, *, folded: bool = False) -> list[Tool]:
         """Schema snapshot for this request. Hides the loader when no skills exist,
         and what reads results that are no longer sent while there are none. ``folded``: some are folded.
@@ -79,7 +84,7 @@ class AgentPromptManager:
         """
         hidden = {
             *(() if self.skill_loader_exposed() else (SKILL_LOADER_NAME,)),
-            *(() if folded or self.session_state.left_out_results else (READ_RESULT,)),
+            *(() if folded or self.names_results() else (READ_RESULT,)),
         }
         return [tool for tool in self.schema_tools if tool.name not in hidden]
 

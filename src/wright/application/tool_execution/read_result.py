@@ -9,11 +9,12 @@ while there is something to read (``PromptManager.visible_schema_tools``).
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 from ...domain.model.llm.tool_text import result_text
 from ...domain.model.tool import ArtifactRef, ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import READ_RESULT
+from ...domain.model.tool_names import READ_RESULT, call_line
 from ...domain.model.tool_runtime import ToolRuntime
 from ...utils.token_counter import BYTES_PER_TOKEN, IMAGE_TOKENS, tool_image_references
 
@@ -50,9 +51,20 @@ def read_result(id: str, offset: int = 0, runtime: ToolRuntime | None = None) ->
         shown = pictures[first:first + (fitting if part else max(1, fitting))]
         end += len(shown)
     return ToolResult.success({
+        **_answered(message, runtime),
         "content": part,
         **({"next_offset": end, "characters": size} if end < size else {}),
     }, artifacts=tuple(shown))
+
+
+def _answered(message: dict[str, Any], runtime: ToolRuntime) -> dict[str, str]:
+    """What the result was of. The model picks an id from a list, and sees here when it took the wrong one."""
+    recorded = runtime.capabilities.recorded_call if runtime.capabilities is not None else None
+    call = recorded(str(message.get("tool_call_id") or "")) if recorded is not None else None
+    if not call:
+        return {}
+    name, about = call_line(call)
+    return {"result_of": f"{name}: {' '.join(about.split())[:200]}"}
 
 
 read_result_tool = Tool(

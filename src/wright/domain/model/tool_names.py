@@ -9,6 +9,7 @@ legacy rule keeps exactly the scope it had and never silently stops applying.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -126,6 +127,19 @@ def called_tool(name: str, arguments: Mapping[str, Any]) -> tuple[str, dict[str,
     return canonical_tool_name(inner.strip()), dict(given) if isinstance(given, Mapping) else {}
 
 
+def call_line(function: Mapping[str, Any]) -> tuple[str, str]:
+    """The tool of a recorded call and what it was about, such as the command."""
+    arguments = function.get("arguments")
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except ValueError:
+            arguments = {}
+    name, arguments = called_tool(str(function.get("name") or ""), arguments if isinstance(arguments, dict) else {})
+    said = arguments.get("command") or next((value for value in arguments.values() if isinstance(value, str)), "")
+    return name, str(said)
+
+
 def legacy_tool_names(name: str) -> tuple[str, ...]:
     """Legacy names that now resolve to canonical ``name``."""
     return tuple(old for old, new in LEGACY_TOOL_NAMES.items() if new == name)
@@ -163,6 +177,7 @@ __all__ = [
     "WIDER_TOOL_NAMES",
     "WRITE",
     "api_tool_name",
+    "call_line",
     "called_tool",
     "canonical_tool_name",
     "legacy_tool_names",
