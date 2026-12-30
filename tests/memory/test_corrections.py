@@ -321,15 +321,15 @@ def test_the_bare_correction_never_takes_the_place_of_the_fact(tmp_path, old, sa
     """It says no longer what the value belongs to, and got past the question which record is meant."""
     manager, tools = _setup(tmp_path)
     service = manager.service
-    fact = write(service, old, subject="project").fact
+    fact = write(service, old, space="global", subject="other").fact
     _turn(session := _finished_turn(tmp_path), said)
     manager.observe_session(session)
     result = tools["memory_write"].call(
-        {"kind": "fact", "subject": "project", "space": "repo", "content": said, "supersedes": fact.id}, None,
+        {"kind": "fact", "subject": "other", "space": "global", "content": said, "supersedes": fact.id}, None,
     )
     assert not result.ok and "182" in result.err and "180" in result.err
     assert service.get_fact(fact.id).is_active
     whole = tools["memory_write"].call(
-        {"kind": "fact", "subject": "project", "space": "repo", "content": old.replace("182", "180"), "supersedes": fact.id}, None,
+        {"kind": "fact", "subject": "other", "space": "global", "content": old.replace("182", "180"), "supersedes": fact.id}, None,
     )
     assert whole.ok, whole.err

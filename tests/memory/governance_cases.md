@@ -13,7 +13,7 @@ uv run python scripts/governance_eval.py .wright/evals/g1/dev.jsonl > .wright/ev
 
 每题在独立的临时目录和记忆库里运行：先写入 `seed`，按顺序发送 `turns`，最后处理剩余的后台提炼批次。只批准记忆工具，其他工具和向用户的提问都被拒绝。候选版本评分时加 `--compare <基线报告>`，两边的题目、模型、重复次数和评分规则必须相同，`src/` 必须干净。盲测题用 `--file` 指定。
 
-[passing_cases.json](passing_cases.json) 是另一组同格式的题：用户没说“记住”，只是顺口说出长期偏好或决定（该存），以及只管这一次、还没定、引用别人的话、私事和普通工作（不该存）。改常驻的记忆说明或 `memory_write` 的加载方式后，两组都跑，都用 `--file` 指定。每行结果的 `usage` 是对话本身的用量，`by_agent` 是对话里的模型存下的事实，其余来自后台提炼。
+[passing_cases.json](passing_cases.json) 是另一组同格式的题：用户没说“记住”，只是顺口说出长期偏好或决定（该存），以及只管这一次、还没定、引用别人的话、私事和普通工作（不该存）。改常驻的记忆说明或 `memory_write` 的说明后，两组都跑，都用 `--file` 指定。每行结果的 `usage` 是对话本身的用量，`by_agent` 是对话里的模型存下的事实，其余来自后台提炼。
 
 ## 题目
 
