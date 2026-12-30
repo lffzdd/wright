@@ -8,13 +8,16 @@ while there is something to read (``PromptManager.visible_schema_tools``).
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ...domain.model.llm.tool_text import result_text
-from ...domain.model.tool import ToolAccess, ToolResult
+from ...domain.model.tool import ArtifactRef, ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import READ_RESULT
 from ...domain.model.tool_runtime import ToolRuntime
+from ...utils.token_counter import tool_image_references
 
-_MOST_CHARS = 30_000
+_MOST_BYTES = 30_000
 
 
 def read_result(id: str, offset: int = 0, runtime: ToolRuntime | None = None) -> ToolResult:
@@ -29,11 +32,19 @@ def read_result(id: str, offset: int = 0, runtime: ToolRuntime | None = None) ->
     if offset >= len(text) > 0:
         return ToolResult.fail(f"The result has only {len(text)} characters")
     tokens = runtime.last_request.result_tokens if runtime.last_request is not None else None
-    end = offset + (_MOST_CHARS if tokens is None else min(_MOST_CHARS, tokens * 3))
+    # In bytes, as tokens are estimated: a Chinese character takes three.
+    room = _MOST_BYTES if tokens is None else min(_MOST_BYTES, tokens * 3)
+    part = text[offset:offset + room].encode("utf-8", "replace")[:room].decode("utf-8", "ignore")
+    end = offset + len(part)
+    # A picture is sent only with the call it belongs to, which is this one now.
+    pictures = tuple(
+        replace(ArtifactRef(**reference), call_id=runtime.tool_call_id)
+        for reference in tool_image_references({"role": "tool", "content": content})
+    ) if offset == 0 else ()
     return ToolResult.success({
-        "content": text[offset:end],
+        "content": part,
         **({"next_offset": end, "characters": len(text)} if end < len(text) else {}),
-    })
+    }, artifacts=pictures)
 
 
 read_result_tool = Tool(

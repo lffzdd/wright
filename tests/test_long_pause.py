@@ -3,21 +3,28 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
 
 import pytest
+from PIL import Image
 
 from tests.responses import response
 from tests.test_compaction import ScriptLLM, _final
 from wright.application.agent import ContextBuilder, ContextCompactor
+from wright.application.agent.kept_requests import saved_context
 from wright.application.agent.long_pause import LONG_PAUSE_SECONDS, results_to_leave_out
 from wright.application.agent.prompt import AgentPromptManager
 from wright.application.composition.agent_factory import create_agent
 from wright.application.tool_execution.read_result import read_result, read_result_tool
 from wright.domain.gateway.tool_capabilities import RunScope, ToolCapabilities
+from wright.domain.model.llm.model_adapters import _with_tool_images
 from wright.domain.model.session import Session
-from wright.domain.model.tool import ToolResult
-from wright.domain.model.tool_runtime import ToolRuntime
+from wright.domain.model.tool import ArtifactRef, ToolResult
+from wright.domain.model.tool_runtime import LastRequest, ToolRuntime
+from wright.infrastructure.persistence.request_log import FileRequestLog
 from wright.infrastructure.persistence.session import FileSessionRepository
+from wright.infrastructure.storage.artifacts import ArtifactStore
+from wright.utils.token_counter import estimate_tokens
 
 BIG = "row of a large file\n" * 1_500
 
@@ -210,6 +217,52 @@ def test_a_long_result_is_read_in_parts(tmp_path):
         part = read_result(record, offset, runtime=runtime).data
         whole, offset = whole + part["content"], part.get("next_offset")
     assert text in whole
+
+
+def test_a_part_keeps_to_its_room_in_any_language(tmp_path):
+    session = Session.create("parts", tmp_path)
+    text = "".join(f"第{number}行：测试通过\n" for number in range(3_000))
+    record = _call(session, "c", {"output": text})
+    runtime = ToolRuntime(
+        capabilities=ToolCapabilities(RunScope("parts"), recorded_result=session.recorded_result),
+        last_request=LastRequest(result_tokens=1_000),
+    )
+    whole, offset = "", 0
+    while offset is not None:
+        part = read_result(record, offset, runtime=runtime).data
+        assert 0 < estimate_tokens(part["content"]) <= 1_000
+        whole, offset = whole + part["content"], part.get("next_offset")
+    assert text in whole
+
+
+def test_a_picture_comes_back_with_its_result(tmp_path):
+    store = ArtifactStore(tmp_path / "artifacts")
+    picture = BytesIO()
+    Image.new("RGB", (8, 8), "red").save(picture, "PNG")
+    ref = store.register_bytes(picture.getvalue(), name="page.png", media_type="image/png", run_id="r", call_id="shot")
+    session = Session.create("picture", tmp_path)
+    record = _call(session, "shot", {"url": "http://localhost"}, artifacts=(ref,))
+    runtime = ToolRuntime(
+        tool_call_id="again", capabilities=ToolCapabilities(RunScope("picture"), recorded_result=session.recorded_result))
+
+    message = {"role": "tool", "tool_call_id": "again", "content": json.dumps(read_result(record, runtime=runtime).to_dict())}
+    sent = list(_with_tool_images([message], lambda found: store.image_data_url(ArtifactRef(**found))))
+    assert [part["type"] for part in sent[-1]["parts"]] == ["text", "image"]
+
+
+def test_a_closed_session_shows_the_note_only_when_the_model_had_the_tool(tmp_path):
+    def shown(tools):
+        session = _worked(tmp_path)
+        session.talked_at -= 5 * 3600
+        log = FileRequestLog(tmp_path / f"requests-{len(tools)}")
+        llm = ScriptLLM([_final("ok")], context_limit=400_000)
+        create_agent(llm, tools, session, summary_at=0.9, request_log=log).run("Go on.")
+        kept = saved_context(session, log)
+        assert kept["kept"] and session.left_out_results
+        return "read_result with id" in json.dumps(kept["messages"])
+
+    assert shown([read_result_tool])
+    assert not shown([])
 
 
 def test_the_tool_for_it_is_only_there_once_something_is_left_out(tmp_path):
