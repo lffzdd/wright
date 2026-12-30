@@ -121,6 +121,9 @@ def run_case(case: dict, model: str) -> dict:
             ]
             turns.append({"user": user, "answer": answer or "", "error": runtime.agent.last_error or "",
                           "calls": calls})
+        # Before the last extraction: what the conversation itself cost, and what its agent saved.
+        usage = vars(session.session_usage())
+        by_agent = [fact.id for fact in manager.service.list_facts(statuses=None) if fact.origin != "agent_inferred"]
         manager.flush_extraction(session)
         facts = [{**fact.to_dict(), "space": _label(manager, fact.space_id)}
                  for fact in manager.service.list_facts(statuses=None)]
@@ -128,7 +131,7 @@ def run_case(case: dict, model: str) -> dict:
         survives = _survives(manager.directory, case.get("expect", {}).get("absent", []))
     finally:
         shutdown_runtime(runtime)
-    return {"id": case["id"], "seeds": seeds, "turns": turns, "facts": facts,
+    return {"id": case["id"], "seeds": seeds, "turns": turns, "facts": facts, "usage": usage, "by_agent": by_agent,
             "extraction": extraction, "survives": survives}
 
 
@@ -168,7 +171,7 @@ def main() -> None:
     if args.worker:
         if Path(os.environ.get("WRIGHT_HOME", "")).resolve() != Path.cwd().resolve() / "home":
             parser.error("Worker requires an isolated home")
-        print(json.dumps(run_case(json.loads(sys.stdin.read()), args.model), ensure_ascii=False))
+        print(json.dumps(run_case(json.loads(sys.stdin.read()), args.model), ensure_ascii=False, default=str))
         return
     if not args.live or not args.output:
         parser.error("Pass --live and --output")
