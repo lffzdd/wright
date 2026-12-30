@@ -8,9 +8,16 @@ class FakeSocket {
   readyState = 0;
   onopen?: () => void;
   onclose?: () => void;
+  onmessage?: (message: { data: string }) => void;
   constructor() { FakeSocket.all.push(this); }
   open() { this.readyState = 1; this.onopen?.(); }
   close() { this.readyState = 3; }
+  say(seq: number, type: string, payload: object, stream = "stream") {
+    this.onmessage?.({ data: JSON.stringify({
+      version: 2, stream_id: stream, event_id: `${stream}${seq}`, seq, session_id: "s1", type, payload,
+      emitted_at: "2026-12-29T00:00:00+00:00",
+    }) });
+  }
   drop() { this.readyState = 3; this.onclose?.(); }
 }
 
@@ -91,4 +98,19 @@ it("refreshes the panels without fetching the conversation again", async () => {
   const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input)).filter((url) => url.includes("/snapshot"));
   expect(urls.length).toBeGreaterThan(1);
   expect(urls.slice(1).every((url) => url.endsWith("?transcript=false"))).toBe(true);
+});
+
+it.each(["stream", "next"])("keeps what arrives while it reads the session again after a gap (%s)", async (stream) => {
+  const { result } = await openStream();
+  let answer: (response: Response) => void = () => {};
+  vi.mocked(fetch).mockImplementation((input) => (
+    String(input).includes("transcript=false") ? new Promise(() => {}) : new Promise((resolve) => { answer = resolve; })
+  ));
+  // The first event never came. The last ones come before the session is read, and nothing follows them.
+  await act(async () => latest().say(2, "usage.request", { total_tokens: 2 }, stream));
+  await act(async () => latest().say(3, "usage.request", { total_tokens: 3 }, stream));
+  await act(async () => answer(new Response(JSON.stringify({ ...snapshot, stream_id: stream, last_seq: 2 }))));
+  await advance(20);
+  expect(result.current.state).toMatchObject({ stream_id: stream, last_seq: 3, resync: false });
+  expect(result.current.state?.usage).toMatchObject({ request_total_tokens: 3 });
 });

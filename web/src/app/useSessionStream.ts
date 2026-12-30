@@ -18,6 +18,9 @@ function sessionGone(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
+/** How many of the last events are kept to go on from a session read again. */
+const RECENT_EVENTS = 2_000;
+
 /** A stream that stayed up this long was working, so the next drop starts over with short waits. */
 const STEADY_MS = 5_000;
 
@@ -31,6 +34,17 @@ const initialView = (snapshot: Snapshot): ViewState => ({
   connection: "connecting",
   resync: false,
 });
+
+/** The session as read again, with what came meanwhile: nothing may follow to show that it is missing. */
+function caughtUp(snapshot: Snapshot, recent: unknown[]): ViewState {
+  const expected = { sessionId: snapshot.session.session_id, streamId: snapshot.stream_id };
+  let view: ViewState = { ...initialView(snapshot), connection: "connected" };
+  for (const body of recent) {
+    const parsed = parseEvent(body, expected);
+    if (parsed.ok) view = applyEvent(view, parsed.event);
+  }
+  return view;
+}
 
 /**
  * The open session's view: a live event stream for running sessions, a
@@ -57,6 +71,7 @@ export function useSessionStream({
   const commandWaiters = useRef(new Map<string, (outcome: CommandOutcome) => void>());
   const epoch = useRef(0);
   const streamId = useRef("");
+  const recent = useRef<unknown[]>([]);
   const pendingResponses = useRef(new Map<string, Promise<boolean>>());
   const respondIds = useRef(new Map<string, string>());
   const activeSent = useRef(new Set<string>());
@@ -118,6 +133,7 @@ export function useSessionStream({
     const connect = (snapshot: Snapshot, attempt = 0) => {
       if (!owned()) return;
       streamId.current = snapshot.stream_id;
+      recent.current = [];
       const sentHere = new Set<string>();
       let openedAt = 0;
       activeSent.current = sentHere;
@@ -204,6 +220,8 @@ export function useSessionStream({
           refreshSessions().catch(() => undefined);
           return;
         }
+        recent.current.push(body);
+        if (recent.current.length > 2 * RECENT_EVENTS) recent.current = recent.current.slice(-RECENT_EVENTS);
         const parsed = parseEvent(body, { sessionId, streamId: streamId.current });
         if (!parsed.ok) {
           if (parsed.reason === "malformed" || parsed.reason === "session") return;
@@ -303,13 +321,14 @@ export function useSessionStream({
     api.snapshot(sessionId).then((snapshot) => {
       if (epoch.current !== generation) return;
       streamId.current = snapshot.stream_id;
-      setState({ ...initialView(snapshot), connection: "connected" });
+      setState(caughtUp(snapshot, recent.current));
     }).catch((error) => {
       if (epoch.current !== generation) return;
       if (sessionGone(error)) { setBrowsing("preview"); return; }
       setFatal(String(error));
     });
-  }, [resync, selected, setBrowsing, setFatal]);
+    // Still a gap after that: ``lastSeq`` moved on, so it is read once more.
+  }, [resync, lastSeq, selected, setBrowsing, setFatal]);
 
   const sendCommand = useCallback((payload: Record<string, unknown>) => {
     const id = String(payload.command_id ?? "");

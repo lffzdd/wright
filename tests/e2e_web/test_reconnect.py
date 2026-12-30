@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import difflib
+import json
 import re
 import time
 
@@ -55,9 +56,21 @@ def _assert_same(kept, other, timeout: float = 8) -> None:
     assert mine == theirs, "\n".join(difflib.unified_diff(mine, theirs, "undisturbed page", "other page", lineterm=""))
 
 
+def _print_events(page) -> None:
+    """What the page is sent, and when: pytest shows it with a failure, so a missing update can be traced."""
+    began = time.monotonic()
+
+    def received(frame) -> None:
+        body = json.loads(frame)
+        print(f"{time.monotonic() - began:7.2f}s", body.get("seq"), body["type"], (body.get("snapshot") or {}).get("last_seq", ""))
+
+    page.on("websocket", lambda socket: "/stream?" in socket.url and socket.on("framereceived", received))
+
+
 @pytest.fixture
 def other(stack, console):
     """A second tab; open the running session in it with ``_open``."""
+    _print_events(console.page)
     tab = console.page.context.new_page()
     tab.add_init_script(TRACK_SOCKETS)
     yield tab
