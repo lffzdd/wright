@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../../api";
-import { DEFAULT_WORK } from "../../app/useWorks";
+import { DEFAULT_WORK } from "../../app/useWorkEditor";
 import { useT } from "../../i18n";
 import type { Work } from "../../types";
 import { isImeComposing } from "../ui/keyboard";

@@ -1,7 +1,8 @@
 import { ArrowLeft } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import type { useDrafts } from "../../app/useDrafts";
-import { DEFAULT_WORK, type Works } from "../../app/useWorks";
+import { DEFAULT_WORK } from "../../app/useWorkEditor";
+import type { Works } from "../../app/useWorks";
 import { useT } from "../../i18n";
 import type { Work, WorkPatch } from "../../types";
 import { buildComposerModelMenu, modelTriggerLeading } from "../composer/buildModelMenu";
@@ -12,6 +13,7 @@ import { useReloadOnChange } from "../panels/settings/resources";
 import type { SectionId } from "../panels/settings/entries";
 import type { Run } from "../panels/settings/useRuntimeSettings";
 import type { SideSettings } from "../side/sideContext";
+import { together } from "../../blocks";
 import { readClock } from "../panels/trigger";
 import { Icon } from "../ui/Icon";
 import type { MenuEntry } from "../ui/Menu";
@@ -37,6 +39,7 @@ export type WorkbenchHost = {
   onManage: () => void;
   openSection: (section: SectionId) => void;
   onStart: (id: string) => void;
+  onEdit?: (id: string) => void;
   openSession: (sessionId: string) => Promise<void>;
   onError: (error: unknown) => void;
 };
@@ -50,14 +53,15 @@ const firstTime = (work: Work, cron = ""): ScheduleStart => ({
 /** Where a work is put together: what it is made of on the left, a conversation with it on the right. */
 export function Workbench({
   works, drafts, settings, defaultModel, railToggle, settingsShown, onManage,
-  openSection, onStart, openSession, onError,
+  openSection, onStart, onEdit, openSession, onError,
 }: WorkbenchHost) {
   const tr = useT();
-  const work = works.find(works.editing) ?? works.works[0];
+  const { editor } = works;
+  const { work } = editor;
   /** The work whose form for a time was asked for, and how often. */
   const [timing, setTiming] = useState({ id: "", times: 0 });
   const own = work.id !== DEFAULT_WORK;
-  const save = (values: WorkPatch) => { void works.save(work.id, values); };
+  const save = (values: WorkPatch) => { editor.change(work.id, values); };
   const run: Run = async (task) => {
     try { return await task(); } catch (error) { onError(error); return undefined; }
   };
@@ -71,7 +75,22 @@ export function Workbench({
     ...inSettings,
     view: board,
     choose: async (on: string[]) => save(fromBoard(board?.on ?? [], on)),
-  } : inSettings;
+  } : {
+    ...inSettings,
+    view: view && { ...view, on: work.blocks ?? view.on },
+    choose: async (wanted: string[]) => {
+      const on = together(work.blocks ?? view?.on ?? [], wanted);
+      const back = view && [...on].sort().join() === [...view.on].sort().join();
+      editor.change(work.id, { blocks: back ? null : on }, { projectId: settings.projectId, scope: inSettings.scope });
+    },
+  };
+  const store = async () => {
+    const id = await editor.store();
+    if (id === null) return;
+    works.drafts.move(work.id, id);
+    if (id === DEFAULT_WORK) await inSettings.reload();
+  };
+  const ready = editor.isNew || editor.dirty;
   const choices = {
     projectId: settings.projectId,
     knowledge: { chosen: work.knowledge, choose: (knowledge: string[]) => save({ knowledge }) },
@@ -84,34 +103,41 @@ export function Workbench({
       onDraft={untouched ? (wish) => { void works.drafts.make(work, wish, settings.projectId); } : undefined} />
     <ModelBrick work={work} settings={settings} onModel={(model) => save({ model })} />
   </>;
-  return <main className="conversation workbench">
+  return <main className="conversation workbench" onKeyDown={(event) => {
+    if (event.key.toLowerCase() !== "s" || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (ready && !editor.saving) void store();
+  }}>
     <header className="conversation-head topbar">
       {railToggle}
       <button type="button" className="text-button cap-back-button" onClick={onManage}>
         <ArrowLeft size={14} aria-hidden="true" /><span>{tr("web.works")}</span></button>
       <span className="cap-topbar-sep" aria-hidden="true">/</span>
       <div className="task-heading crumbs"><h1>{work.name}</h1></div>
-      {own && <span className="hint" role="status" data-tip={tr("web.work.autosave")}>
-        {tr(works.saving ? "web.work.saving" : "web.work.saved")}</span>}
       <span className="spacer" />
-      <WorkMenu work={work} works={works} onEdit={works.edit} onError={onError} onGone={onManage}
-        extra={own ? [] : defaultEntries(tr, inSettings, Boolean(settings.projectId))} />
-      <button type="button" className="button primary" onClick={() => onStart(work.id)}>{tr("web.work.use")}</button>
+      {editor.dirty && <span className="hint" role="status">{tr("web.work.unsaved")}</span>}
+      {!editor.isNew && <WorkMenu work={work} works={works} onStart={onStart} onEdit={onEdit} onError={onError}
+        onGone={() => { editor.discard(); onManage(); }}
+        extra={own ? [] : defaultEntries(tr, inSettings, Boolean(settings.projectId), editor.discard)} />}
+      <button type="button" className="button primary" disabled={!ready || editor.saving} onClick={() => { void store(); }}>
+        {tr(editor.isNew ? "web.work.create" : "web.work.save")}</button>
     </header>
     <div className="workbench-body">
       <div className="work-build">
         {own ? <WorkCard work={work} save={save} /> : <DefaultCard work={work} here={view?.source === "project"} />}
         {own && <DraftNotes work={work} drafts={works.drafts} openSection={openSection}
-          onSchedule={settings.projectId ? () => setTiming({ id: work.id, times: timing.times + 1 }) : undefined} />}
-        <WorkBricksContext value={{ works: others, open: works.edit, choices: own ? choices : undefined }}>
+          onSchedule={settings.projectId && !editor.isNew
+            ? () => setTiming({ id: work.id, times: timing.times + 1 }) : undefined} />}
+        <WorkBricksContext value={{ works: others, open: onEdit, choices: own ? choices : undefined }}>
           <BlocksSection blocks={blocks} openSection={openSection} head={head} />
         </WorkBricksContext>
         {own && <StartersEditor key={`${work.id}-${Boolean(works.drafts.of(work.id))}`} work={work} save={save} />}
-        {own && <WorkSchedules key={`${work.id}-${timing.times}`} work={work}
+        {own && !editor.isNew && <WorkSchedules key={`${work.id}-${timing.times}`} work={work}
           adding={timing.id === work.id ? firstTime(work, works.drafts.of(work.id)?.draft.cron) : undefined}
           projectId={settings.projectId} openSession={openSession} onError={onError} />}
       </div>
-      <TryPane work={work} drafts={drafts} settings={settings} model={work.model || defaultModel} />
+      <TryPane work={work} unsaved={editor.unsaved} onChange={save} drafts={drafts} settings={settings}
+        model={work.model || defaultModel} />
     </div>
   </main>;
 }
@@ -127,15 +153,17 @@ function DefaultCard({ work, here }: { work: Work; here: boolean }) {
 }
 
 /** What only the default can do: be another one in this project, and have everything on again. */
-function defaultEntries(tr: ReturnType<typeof useT>, blocks: BlocksState, hasProject: boolean): MenuEntry[] {
+function defaultEntries(
+  tr: ReturnType<typeof useT>, blocks: BlocksState, hasProject: boolean, discard: () => void,
+): MenuEntry[] {
   const { view } = blocks;
   if (!view || view.locked) return [];
   const here = view.source === "project";
   return [
     ...(view.preset === "all" ? [] : [{ label: tr("web.blocks.reset"), icon: <Icon name="retry" size={14} />,
-      onSelect: () => { void blocks.reset(); } }]),
+      onSelect: () => { discard(); void blocks.reset(); } }]),
     ...(hasProject ? ["separator" as const, { label: tr("web.blocks.project_only"), on: here,
-      onSelect: () => { void (here ? blocks.leaveProject() : blocks.choose(view.on, "project")); } }] : []),
+      onSelect: () => { discard(); void (here ? blocks.leaveProject() : blocks.choose(view.on, "project")); } }] : []),
   ];
 }
 

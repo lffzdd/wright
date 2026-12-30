@@ -7,7 +7,7 @@ import { useWorks } from "../../app/useWorks";
 import type { BlocksView, KnowledgeStatusView, McpConfigView, PluginRow, SkillSwitchesView, Work } from "../../types";
 import { DialogHost } from "../ui/dialogs";
 import { SharedWorkView } from "./SharedWorkView";
-import { InstructionsBrick, StartersEditor } from "./WorkCard";
+import { StartersEditor, WorkCard } from "./WorkCard";
 import { boardOf, fromBoard, WorkBricksContext, type Pick } from "./workBricks";
 import { WorkPicks } from "./WorkPicks";
 import { WorkSchedules } from "./WorkSchedules";
@@ -47,10 +47,9 @@ describe("works", () => {
     await act(() => result.current.save("review", { blocks: [] }));
     expect(onError).toHaveBeenCalledOnce();
     expect(result.current.find("review")?.blocks).toEqual(["plan"]);
-    expect(result.current.saving).toBe(false);
   });
 
-  it("lists the default first, begins with one click and opens the editor with another", async () => {
+  it("lists the default first, opens the editor with a click, and begins from the menu", async () => {
     vi.spyOn(api, "works").mockResolvedValue({ works: [review] });
     const { result } = renderHook(() => useWorks(true, vi.fn()));
     await waitFor(() => expect(result.current.works).toHaveLength(2));
@@ -58,7 +57,8 @@ describe("works", () => {
     const onEdit = vi.fn();
     render(<WorksPage works={result.current} onStart={onStart} onEdit={onEdit} onError={vi.fn()} />);
     expect(screen.getAllByRole("listitem").map((row) => row.querySelector("button")?.textContent)).toEqual(["Default", "Review"]);
-    fireEvent.click(screen.getByRole("button", { name: "Start using it: Review" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /Review”?$/ }).at(-1) as HTMLElement);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Start using it" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit “Default”" }));
     expect(onStart).toHaveBeenCalledWith("review");
     expect(onEdit).toHaveBeenCalledWith("wright");
@@ -77,18 +77,16 @@ describe("works", () => {
     expect(worksEntries({ ...ctx, searching: false })).toEqual([]);
   });
 
-  it("saves the instructions after a pause, and what is still waiting when the page goes away", () => {
-    vi.useFakeTimers();
+  it("keeps the name it had while the field is empty, and counts what is typed at once", () => {
     const save = vi.fn();
-    const { unmount } = render(<InstructionsBrick work={review} save={save} drafting={false} />);
-    const box = screen.getByRole("textbox");
-    fireEvent.change(box, { target: { value: "Be kind." } });
+    render(<WorkCard work={review} save={save} />);
+    const name = screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "" } });
     expect(save).not.toHaveBeenCalled();
-    act(() => { vi.advanceTimersByTime(1_000); });
-    expect(save).toHaveBeenCalledExactlyOnceWith({ instructions: "Be kind." });
-    fireEvent.change(box, { target: { value: "Be brief." } });
-    unmount();
-    expect(save).toHaveBeenLastCalledWith({ instructions: "Be brief." });
+    fireEvent.blur(name);
+    expect(name.value).toBe("Review");
+    fireEvent.change(name, { target: { value: "Strict" } });
+    expect(save).toHaveBeenCalledExactlyOnceWith({ name: "Strict" });
   });
 
   it("keeps a half-written way to begin out of the file until it is whole", () => {

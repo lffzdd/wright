@@ -5,8 +5,8 @@ import type { useDrafts } from "../../app/useDrafts";
 import { useMessageRewrite } from "../../app/useMessageRewrite";
 import { useSessionStream } from "../../app/useSessionStream";
 import { useTurnCancel } from "../../app/useTurnCancel";
-import { DEFAULT_WORK } from "../../app/useWorks";
-import type { SessionSummary, ViewState, Work } from "../../types";
+import { DEFAULT_WORK } from "../../app/useWorkEditor";
+import type { SessionSummary, ViewState, Work, WorkPatch } from "../../types";
 import type { SmallChat } from "../side/SidePanel";
 
 const NO_SESSIONS: SessionSummary[] = [];
@@ -15,7 +15,10 @@ const nothing = async () => NO_SESSIONS;
 
 /** The conversation on the workbench. It begins with the first message and is thrown away with the page. */
 export function useTryChat(
-  work: Work, projectId: string | null, drafts: ReturnType<typeof useDrafts>,
+  work: Work,
+  /** What is changed about it and not saved. */
+  unsaved: WorkPatch | null,
+  projectId: string | null, drafts: ReturnType<typeof useDrafts>,
   /** Offers to keep the question of a reply. */
   keep?: (replyId: string, state: ViewState) => void,
 ) {
@@ -48,29 +51,34 @@ export function useTryChat(
     return () => { window.removeEventListener("pagehide", hidden); onLeave(); };
   }, []);
 
-  // The model is chosen when a conversation begins; the rest of the work is read before every message.
-  const model = `${work.model} ${work.effort}`;
-  const began = useRef(model);
-  useEffect(() => {
-    if (!sessionId || began.current === model) return;
-    began.current = model;
-    api.setSessionWork(sessionId, work.id).catch(fail);
-  }, [sessionId, model, work.id, fail]);
+  // A saved work is read before every message, except for its model. Of what is not saved the conversation is told.
+  const known = useRef("");
+  const plain = (id: string) => `${id} ${work.id} ${work.model} ${work.effort}`;
+  const tell = async (id: string, values = unsaved) => {
+    const said = values ? JSON.stringify([id, work.id, values]) : plain(id);
+    if (known.current === said) return;
+    await api.setSessionWork(id, work.id === DEFAULT_WORK && !values ? "" : work.id, values);
+    known.current = said;
+  };
 
   const begin = async (): Promise<string> => {
     if (sessionId) return sessionId;
     const body = {
-      ...(work.id === DEFAULT_WORK ? {} : { work: work.id }), client_request_id: crypto.randomUUID(),
+      ...(work.id === DEFAULT_WORK || unsaved ? {} : { work: work.id }), client_request_id: crypto.randomUUID(),
       interaction_mode: "agent", permission_mode: drafts.draftPolicy.permission_mode, trial: true,
     };
     const { session } = await (projectId ? api.createInWorkspace(projectId, body) : api.create(body));
-    began.current = model;
+    if (unsaved) await tell(session.session_id);
+    else known.current = plain(session.session_id);
     return session.session_id;
   };
   const submit: SmallChat["submit"] = async (commandId, prompt, attachmentIds, documentIds, references, quotes) => {
     setSent((count) => count + 1);
     setError("");
-    if (sessionId) return stream.submitTurn(commandId, prompt, attachmentIds, documentIds, references, quotes);
+    if (sessionId) {
+      await tell(sessionId);
+      return stream.submitTurn(commandId, prompt, attachmentIds, documentIds, references, quotes);
+    }
     const { localFiles } = drafts.draftFor(owner);
     const id = await begin();
     const given = { attachmentIds, documentIds: documentIds ?? [], quotes: quotes ?? [] };
@@ -81,7 +89,8 @@ export function useTryChat(
     return "accepted";
   };
   const rewrite = useMessageRewrite({
-    state, ensureLive: async (id) => id, onRewound: () => setSent((count) => count + 1), fail,
+    state, ensureLive: async (id) => { await tell(id); return id; },
+    onRewound: () => setSent((count) => count + 1), fail,
   });
   const messageActions = state ? { ...rewrite, keep: keep && ((id: string) => keep(id, state)) } : undefined;
   const chat: SmallChat = {
@@ -90,6 +99,8 @@ export function useTryChat(
     submit,
   };
   return {
+    /** Before a message that does not come from the box below the conversation. */
+    tell: async (values: WorkPatch) => { if (sessionId) await tell(sessionId, values); },
     chat, owner, started: sessionId !== null,
     restart: () => { leave(); setSessionId(null); setError(""); },
   };

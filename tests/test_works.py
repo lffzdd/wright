@@ -144,6 +144,28 @@ def test_a_conversation_runs_as_a_work_and_follows_its_changes(opened):  # noqa:
     assert "two words" not in _prompt(runtime) and "spawn_agent" in _names(runtime)
 
 
+def test_changes_can_be_tried_out_before_they_are_saved(opened):  # noqa: F811
+    works = WorkSettings("en")
+    made = works.save(None, {"name": "Bare", "instructions": "Answer in one word.", "blocks": []})
+    runtime = opened()
+    service = SessionService(runtime)
+    service.set_work(works.drafted(made["id"], {"instructions": "Answer in two words.", "blocks": ["plan"]}))
+    # The next turn looks for the saved one no more than this one.
+    for _ in range(2):
+        assert "two words" in _prompt(runtime) and "update_plan" in _names(runtime)
+        runtime.agent.refresh_tools()
+    assert works.preview(made["id"], {})["instructions"] == "Answer in one word."
+    # Made up and not there yet: nothing of it is left behind.
+    service.set_work(works.drafted("(new)", {"name": "New", "instructions": "Answer in French."}))
+    assert "in French" in _prompt(runtime) and _names(runtime) == set()
+    assert [work["name"] for work in works.describe()["works"] if not work["builtin"]] == ["Bare"]
+    # The default has no more than its blocks.
+    service.set_work(works.drafted("wright", {"blocks": ["plan"]}))
+    assert runtime.session_state.work is None and "update_plan" in _names(runtime) and "spawn_agent" not in _names(runtime)
+    service.set_work("")
+    assert "spawn_agent" in _names(runtime)
+
+
 def test_a_work_fitted_into_another_is_a_subagent_with_its_own_blocks(opened):  # noqa: F811
     works = WorkSettings("en")
     reader = works.save(None, {"name": "查资料", "description": "Looks things up", "instructions": "Cite.", "blocks": ["web"]})

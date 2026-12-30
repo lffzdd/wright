@@ -1,6 +1,7 @@
 import { api } from "../../api";
 import { downloadText } from "../../app/browser";
-import { DEFAULT_WORK, type Works } from "../../app/useWorks";
+import { DEFAULT_WORK } from "../../app/useWorkEditor";
+import type { Works } from "../../app/useWorks";
 import { useT } from "../../i18n";
 import type { Work } from "../../types";
 import { confirmDialog } from "../ui/dialogs";
@@ -8,8 +9,9 @@ import { Icon } from "../ui/Icon";
 import { MenuButton, type MenuEntry } from "../ui/Menu";
 
 /** What can be done with a work as a whole. */
-export function WorkMenu({ work, works, onEdit, onGone, onError, extra = [] }: {
-  work: Work; works: Works; onEdit?: (id: string) => void; onGone?: () => void; onError: (error: unknown) => void;
+export function WorkMenu({ work, works, onStart, onEdit, onGone, onError, extra = [] }: {
+  work: Work; works: Works; onStart: (id: string) => void; onEdit?: (id: string) => void; onGone?: () => void;
+  onError: (error: unknown) => void;
   extra?: MenuEntry[];
 }) {
   const tr = useT();
@@ -43,6 +45,7 @@ export function WorkMenu({ work, works, onEdit, onGone, onError, extra = [] }: {
     await works.remove(work.id);
   };
   const items: MenuEntry[] = [
+    { label: tr("web.work.use"), icon: <Icon name="chat" size={14} />, onSelect: () => onStart(work.id) },
     { label: tr("web.work.copy"), icon: <Icon name="copy" size={14} />, onSelect: () => { void copy(); } },
     ...(work.id === DEFAULT_WORK ? [] : [{ label: tr("web.work.export"), icon: <Icon name="download" size={14} />,
       onSelect: () => { void share(); } }]),

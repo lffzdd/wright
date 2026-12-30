@@ -1,4 +1,5 @@
 import { CaretDown, Desktop, GitFork, ShieldCheck, Warning } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { ExecutionMode } from "../../types";
 import { MenuButton } from "../ui/Menu";
@@ -9,7 +10,7 @@ import { WorktreeStart } from "./WorktreeStart";
 
 /** Where a new session works and how its commands run. */
 export function EnvironmentChoice({
-  sessionId, draft, updateDraft, git = false, folders, setup,
+  sessionId, draft, updateDraft, git = false, folders, setup, preset,
 }: {
   sessionId: string;
   draft: Draft;
@@ -18,6 +19,8 @@ export function EnvironmentChoice({
   folders?: Folders;
   /** How new worktrees of this project start, where it can be chosen. */
   setup?: WorktreeSetup;
+  /** The choice of what it is done with. */
+  preset?: ReactNode;
 }) {
   const tr = useT();
   const local = (draft.environment ?? "local") === "local";
@@ -29,6 +32,7 @@ export function EnvironmentChoice({
   return <div className="environment-choice">
     <div className="environment-pills">
       {folders && <FolderChoice {...folders} />}
+      {preset}
       {(git || !local) && <MenuButton className="env-pill" label={tr("web.environment_label")} title={tr("web.environment_label")} align="start" wide items={[
         { label: tr("web.work_here"), hint: tr("web.current_help"), checked: local, onSelect: () => setEnvironment("local") },
         { label: tr("web.isolated_option"), hint: git ? tr("web.isolated_help") : tr("web.isolated_requires_git"), checked: !local, disabled: !git, onSelect: () => setEnvironment("worktree") },

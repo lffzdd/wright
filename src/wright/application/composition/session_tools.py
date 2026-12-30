@@ -180,12 +180,12 @@ class SessionTools:
     def _current_work(self) -> Work | None:
         """The work as it is now, so what is changed at the workbench shows with the next message.
 
-        One that was deleted since goes on as the conversation last saw it.
+        One that is tried out before it is saved stays as it was given; one that was deleted since goes on as the conversation last saw it.
         """
         kept = self._session.work
         if kept is None:
             return None
-        if self.works is not None:
+        if self.works is not None and not kept.get("draft"):
             try:
                 work = self.works.get(str(kept.get("id") or ""))
                 self._session.work = work.snapshot()

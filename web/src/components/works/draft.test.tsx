@@ -8,7 +8,7 @@ import { WorkSchedules } from "./WorkSchedules";
 import { InstructionsBrick } from "./WorkCard";
 
 const empty: Work = {
-  id: "work-1", name: "Untitled", description: "", icon: "cube", color: "gray", instructions: "Answer letters", instruction_tokens: 3,
+  id: "work-1", name: "Untitled preset", description: "", icon: "cube", color: "gray", instructions: "Answer letters", instruction_tokens: 3,
   model: "", effort: "", blocks: [], works: [], knowledge: [], servers: [], skills: [], mention_tokens: 5, starters: [], builtin: false, changed: false,
 };
 const draft: WorkDraft = {
@@ -21,12 +21,11 @@ const draft: WorkDraft = {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
 
 async function open(work: Work) {
-  let kept = work;
   vi.spyOn(api, "works").mockResolvedValue({ works: [work] });
-  vi.spyOn(api, "saveWork").mockImplementation(async (_, values) => { kept = { ...kept, ...values }; return kept; });
   const onError = vi.fn();
   const { result } = renderHook(() => useWorks(true, onError));
   await waitFor(() => expect(result.current.works).toHaveLength(2));
+  act(() => result.current.editor.show(work.id));
   return { result, onError };
 }
 
@@ -34,7 +33,7 @@ it("puts a work together from a sentence, says why, and goes back to the sentenc
   const { result } = await open(empty);
   vi.spyOn(api, "draftWork").mockResolvedValue(draft);
   await act(() => result.current.drafts.make(empty, "Answer letters", null));
-  const made = result.current.find("work-1") as Work;
+  const made = result.current.editor.work;
   expect(made).toMatchObject({ name: "Letters", instructions: "You answer letters.", blocks: ["read"] });
 
   const openSection = vi.fn();
@@ -43,7 +42,7 @@ it("puts a work together from a sentence, says why, and goes back to the sentenc
   fireEvent.click(screen.getByRole("button", { name: "Set up" }));
   expect(openSection).toHaveBeenCalledWith("models");
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Say it differently" })); });
-  expect(result.current.find("work-1")).toMatchObject({ name: "Untitled", instructions: "Answer letters", blocks: [] });
+  expect(result.current.editor.work).toMatchObject({ name: "Untitled preset", instructions: "Answer letters", blocks: [] });
   expect(result.current.drafts.of("work-1")).toBeUndefined();
 });
 
@@ -52,11 +51,11 @@ it("keeps the name the user gave, and leaves the work alone when the model fails
   const { result, onError } = await open(named);
   vi.spyOn(api, "draftWork").mockResolvedValueOnce(draft).mockRejectedValueOnce(new Error("quota"));
   await act(() => result.current.drafts.make(named, "Answer letters", null));
-  expect(result.current.find("work-1")?.name).toBe("Post");
-  await act(() => result.current.drafts.undo("work-1"));
+  expect(result.current.editor.work.name).toBe("Post");
+  act(() => result.current.drafts.undo("work-1"));
   await act(() => result.current.drafts.make(named, "Answer letters", null));
   expect(onError).toHaveBeenCalledOnce();
-  expect(result.current.find("work-1")?.blocks).toEqual([]);
+  expect(result.current.editor.work.blocks).toEqual([]);
   expect(result.current.drafts.busy("work-1")).toBe(false);
 });
 

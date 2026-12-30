@@ -26,6 +26,10 @@ export const worksApi = {
     { method: "POST" },
   ),
   newWork: (values: WorkPatch) => json<Work>("/api/v1/works", { method: "POST", body: JSON.stringify(values) }),
+  /** What these changes come to. Nothing is saved. */
+  previewWork: (work: string, values: WorkPatch) => json<Work>(
+    "/api/v1/works/preview", { method: "POST", body: JSON.stringify({ work, values }) },
+  ),
   /** Only the fields given change. */
   saveWork: (id: string, values: WorkPatch) => json<Work>(
     `/api/v1/works/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(values) },
@@ -47,8 +51,8 @@ export const worksApi = {
     prompt: string; session_id: string; answer: string; call_id?: string; tokens?: number;
   }) => checks(work, projectId, "", { method: "POST", body: JSON.stringify(kept) }),
   /** Without ids all of them. */
-  runChecks: (work: string, projectId: string | null, ids: string[] = []) => checks(work, projectId, "/run", {
-    method: "POST", body: JSON.stringify({ project_id: projectId ?? "", ids }),
+  runChecks: (work: string, projectId: string | null, ids: string[] = [], draft?: WorkPatch | null) => checks(work, projectId, "/run", {
+    method: "POST", body: JSON.stringify({ project_id: projectId ?? "", ids, draft }),
   }),
   stopChecks: (work: string, projectId: string | null) => checks(work, projectId, "/stop", { method: "POST" }),
   acceptCheck: (work: string, projectId: string | null, id: string) => (
@@ -57,7 +61,7 @@ export const worksApi = {
   removeCheck: (work: string, projectId: string | null, id: string) => (
     checks(work, projectId, `/${id}`, { method: "DELETE" })
   ),
-  setSessionWork: (id: string, work: string) => json<Record<string, unknown>>(
-    `/api/v1/sessions/${id}/work`, { method: "PUT", body: JSON.stringify({ work }) },
+  setSessionWork: (id: string, work: string, draft?: WorkPatch | null) => json<Record<string, unknown>>(
+    `/api/v1/sessions/${id}/work`, { method: "PUT", body: JSON.stringify({ work, draft }) },
   ),
 };

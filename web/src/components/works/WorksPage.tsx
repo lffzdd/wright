@@ -16,7 +16,7 @@ export function WorksPage({ works, onStart, onEdit, onNew, onImport, onError }: 
   const actions = onNew && <>
     <button type="button" className="button" onClick={() => picker.current?.click()}>
       <FileArrowDown size={14} />{tr("web.work.import")}</button>
-    <button type="button" className="button" onClick={onNew}><Plus size={14} />{tr("web.work.new")}</button>
+    <button type="button" className="button primary" onClick={onNew}><Plus size={14} />{tr("web.work.new")}</button>
     <input ref={picker} type="file" accept=".md,text/markdown" hidden onChange={(event) => {
       const file = event.target.files?.[0];
       event.target.value = "";
@@ -34,9 +34,7 @@ export function WorksPage({ works, onStart, onEdit, onNew, onImport, onError }: 
             || work.blocks?.map((id) => tr(`web.block.${id}`)).join(tr("web.works.blocks_join"))}</small>
         </span>
         <span className="work-list-side">
-          <button type="button" className="button" aria-label={`${tr("web.work.use")}: ${work.name}`}
-            onClick={() => onStart(work.id)}>{tr("web.work.use")}</button>
-          <WorkMenu work={work} works={works} onEdit={onEdit} onError={onError} />
+          <WorkMenu work={work} works={works} onStart={onStart} onEdit={onEdit} onError={onError} />
         </span>
       </li>)}
     </ul>

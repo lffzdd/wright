@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import type { TimelineItem, ViewState, Work, WorkChecks } from "../../types";
+import { NEW_WORK } from "../../app/useWorkEditor";
+import type { TimelineItem, ViewState, Work, WorkChecks, WorkPatch } from "../../types";
 import { splitSentText } from "../session/sentText";
 import { startsTurn, summarizeTurns, turnKeys } from "../timeline/turnSummary";
 
 const POLL_MS = 1200;
 const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+
+/** The part of the changes that has a say in the answers, as the server puts it. */
+function madeOf({ instructions, blocks, works, knowledge, servers, skills, model, effort }: WorkPatch) {
+  const given = {
+    instructions, blocks: blocks && [...blocks].sort(), works, knowledge, servers, skills, model, effort,
+  };
+  return Object.fromEntries(Object.entries(given).filter(([, value]) => value != null));
+}
 
 const CALLS = new Set<TimelineItem["kind"]>(["tool", "shell", "edit"]);
 
@@ -25,7 +34,7 @@ function questionOf(state: ViewState, replyId: string) {
 }
 
 /** The test questions of the work on the workbench, followed while they are being answered. */
-export function useWorkChecks(work: Work, projectId: string | null) {
+export function useWorkChecks(work: Work, projectId: string | null, unsaved: WorkPatch | null = null) {
   const [view, setView] = useState<WorkChecks | null>(null);
   const [error, setError] = useState("");
   const { id } = work;
@@ -38,10 +47,12 @@ export function useWorkChecks(work: Work, projectId: string | null) {
       .catch((reason: unknown) => { if (current()) setError(messageOf(reason)); });
   }, []);
   // What the work is made of comes with them, so a change to it asks again.
+  const fresh = id === NEW_WORK;
   useEffect(() => {
+    if (fresh) return undefined;
     const later = setTimeout(() => take(api.workChecks(id, projectId)), 400);
     return () => clearTimeout(later);
-  }, [work, id, projectId, take]);
+  }, [work, fresh, id, projectId, take]);
   const running = view?.checks.some(({ state }) => state) ?? false;
   useEffect(() => {
     if (!running) return undefined;
@@ -49,13 +60,16 @@ export function useWorkChecks(work: Work, projectId: string | null) {
     return () => clearInterval(again);
   }, [running, id, projectId, take]);
 
+  // What it is made of counts with the changes that are not saved.
+  const made = view?.made && unsaved ? { ...view.made, ...madeOf(unsaved) } : view?.made ?? null;
   return {
-    view, error, running,
-    keep: (replyId: string, state: ViewState) => {
+    view: view && { ...view, made }, error, running,
+    /** Missing for a work that is not saved: there is nothing yet to keep a question with. */
+    keep: fresh ? undefined : (replyId: string, state: ViewState) => {
       const kept = questionOf(state, replyId);
       if (kept) take(api.keepCheck(id, projectId, kept));
     },
-    run: (ids?: string[]) => take(api.runChecks(id, projectId, ids)),
+    run: (ids?: string[]) => take(api.runChecks(id, projectId, ids, unsaved)),
     stop: () => take(api.stopChecks(id, projectId)),
     accept: (check: string) => take(api.acceptCheck(id, projectId, check)),
     remove: (check: string) => take(api.removeCheck(id, projectId, check)),

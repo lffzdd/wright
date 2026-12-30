@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DEFAULT_WORK } from "../../app/useWorks";
+import { DEFAULT_WORK } from "../../app/useWorkEditor";
 import type { Work } from "../../types";
 import { BlockIcon } from "../panels/settings/blocks/BlockIcon";
 import type { Entry, SectionContext } from "../panels/settings/entries";

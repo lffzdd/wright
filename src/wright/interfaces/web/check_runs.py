@@ -19,7 +19,7 @@ from ...core.logger import get_logger
 from ...core.paths import project_id
 from ...domain.model.blocks import COMMANDS, EDITING
 from ...domain.model.session.trial import new_check_session_id
-from ...domain.model.work import DEFAULT_WORK
+from ...domain.model.work import DEFAULT_WORK, Work, draft_snapshot
 from ...domain.model.workspace.copy import ProjectCopyError
 from ..refusing import RefusingHub
 from ..run_report import report_runs
@@ -63,7 +63,10 @@ class CheckRuns:
                 for (work, check), (_, started) in self._running.items() if work == work_id
             }
 
-    def start(self, work_id: str, check_ids: Sequence[str], directory: SessionDirectory) -> None:
+    def start(
+        self, work_id: str, check_ids: Sequence[str], directory: SessionDirectory, draft: Work | None = None,
+    ) -> None:
+        """``draft``: the work as it stands on the workbench, unsaved."""
         for check in WorkChecks().list(work_id):
             key = (work_id, check["id"])
             if check_ids and check["id"] not in check_ids:
@@ -74,7 +77,7 @@ class CheckRuns:
                 stop = threading.Event()
                 self._running[key] = (stop, False)
             threading.Thread(
-                target=self._run, args=(key, check, directory, stop), name=f"check-{check['id']}", daemon=True,
+                target=self._run, args=(key, check, directory, stop, draft), name=f"check-{check['id']}", daemon=True,
             ).start()
 
     def stop(self, work_id: str) -> None:
@@ -83,7 +86,10 @@ class CheckRuns:
                 if work == work_id:
                     stop.set()
 
-    def _run(self, key: tuple[str, str], check: Mapping[str, Any], directory: SessionDirectory, stop: threading.Event) -> None:
+    def _run(
+        self, key: tuple[str, str], check: Mapping[str, Any], directory: SessionDirectory, stop: threading.Event,
+        draft: Work | None,
+    ) -> None:
         work_id, check_id = key
         try:
             with self._places:
@@ -91,7 +97,7 @@ class CheckRuns:
                     return
                 with self._lock:
                     self._running[key] = (stop, True)
-                answer, error = _ask(work_id, check, directory, stop)
+                answer, error = _ask(work_id, check, directory, stop, draft)
             if stop.is_set():
                 return
             if answer is None:
@@ -108,17 +114,18 @@ class CheckRuns:
 
 def _ask(
     work_id: str, check: Mapping[str, Any], directory: SessionDirectory, stop: threading.Event,
+    draft: Work | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
     """The answer, or None and why there is none."""
     session_id, hub, began = new_check_session_id(), RefusingHub(), time.monotonic()
-    made = made_of(work_id, directory.project_root)
+    made = made_of(work_id, directory.project_root, draft and draft_snapshot(draft))
     try:
         opened, read_only = _open(
             directory, session_id, hub, apart=bool({EDITING, COMMANDS} & set(made["blocks"])), start=check.get("start"),
         )
         service, state = opened.service, opened.runtime.session_state
-        if work_id != DEFAULT_WORK:
-            service.set_work(work_id)
+        if draft or work_id != DEFAULT_WORK:
+            service.set_work(draft or work_id)
         in_copy = state.environment == "copy" and not read_only
         if in_copy:
             # The sandbox keeps commands to the copy, so there is no running them without it.

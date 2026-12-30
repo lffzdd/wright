@@ -7,7 +7,7 @@ import { describeTrigger, type Trigger } from "./trigger";
 import { RunList } from "./RunList";
 import { ScheduleForm, actionOf, workOfSchedule } from "./ScheduleForm";
 import { WorkIcon } from "../works/WorkIcon";
-import { DEFAULT_WORK } from "../../app/useWorks";
+import { DEFAULT_WORK } from "../../app/useWorkEditor";
 import type { Work } from "../../types";
 import { PageNotice, noteOf, preview, stamp, type Notice } from "./shared";
 import { api } from "../../api";

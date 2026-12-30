@@ -1,4 +1,4 @@
-import { DEFAULT_WORK } from "../../app/useWorks";
+import { DEFAULT_WORK } from "../../app/useWorkEditor";
 import { t } from "../../i18n";
 import type { SessionSummary, WorksRecent } from "../../types";
 import { rowState, sessStatus, talkedAt, type RowStatus } from "../session/sessionState";

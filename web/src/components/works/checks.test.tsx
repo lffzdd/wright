@@ -112,7 +112,7 @@ it("keeps the question of a reply, with a cost only for the first and a call to 
       said("msg_3", "user", "Shorter"), { id: "call_1", kind: "edit", name: "edit" }, { ...said("msg_4", "assistant", "New."), turn_usage: { input_tokens: 1900, output_tokens: 9 } },
     ],
   } as unknown as ViewState;
-  await act(async () => { result.current.keep("msg_2", state); result.current.keep("msg_4", state); });
+  await act(async () => { result.current.keep?.("msg_2", state); result.current.keep?.("msg_4", state); });
   const kept = { session_id: "trial-1" };
   expect(keep.mock.calls.map((call) => call[2])).toEqual([
     { ...kept, prompt: "Broken pot?", answer: "New one.", tokens: 920 },

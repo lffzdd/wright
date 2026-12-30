@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from ...application.composition.work_draft import MAX_WISH_CHARS, draft_work
 from ...application.composition.works import WorkSettings
-from ...domain.model.work import WorkError
+from ...domain.model.work import Work, WorkError
 from ..i18n import get_locale
 from .errors import error_detail
 
@@ -43,6 +43,15 @@ class WorkRequest(BaseModel):
     starters: list[StarterBody] | None = Field(default=None, max_length=6)
 
 
+class WorkPreview(BaseModel):
+    work: str = Field(max_length=64)
+    values: WorkRequest
+
+
+def drafted(work_id: str, values: WorkRequest) -> Work:
+    return WorkSettings(get_locale()).drafted(work_id, values.model_dump(exclude_unset=True))
+
+
 class WorkFile(BaseModel):
     text: str = Field(max_length=1_000_000)
 
@@ -70,6 +79,11 @@ def add_work_routes(router: APIRouter, auth: Any, resolve_root: Callable[[str], 
         """What a model would put together for this wish. Nothing is saved."""
         root = resolve_root(body.project_id) if body.project_id else None
         return answer(lambda wish: draft_work(wish, root), body.text)
+
+    @router.post("/works/preview")
+    def preview(body: WorkPreview, _: None = auth) -> dict[str, Any]:
+        """What these changes come to, such as the tokens of its instructions. Nothing is saved."""
+        return answer(lambda work: WorkSettings(get_locale()).preview(work, body.values.model_dump(exclude_unset=True)), body.work)
 
     @router.get("/works/{work_id}/file")
     def share_work(work_id: str, _: None = auth) -> dict[str, Any]:
@@ -110,4 +124,4 @@ def add_work_routes(router: APIRouter, auth: Any, resolve_root: Callable[[str], 
             raise HTTPException(status_code=400, detail=error_detail(exc)) from exc
 
 
-__all__ = ["add_work_routes"]
+__all__ = ["WorkRequest", "add_work_routes", "drafted"]

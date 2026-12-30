@@ -23,6 +23,7 @@ from ..core.logger import get_logger
 from ..core.paths import project_id
 from ..domain.model.attachment import AttachmentError, AttachmentRecord
 from ..domain.model.tool import ArtifactRef
+from ..domain.model.work import Work
 from .typed_input import send_typed
 
 
@@ -526,9 +527,9 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
 
-    def set_work(self, work_id: str) -> dict[str, Any]:
+    def set_work(self, work: str | Work) -> dict[str, Any]:
         try:
-            self.service.set_work(work_id)
+            self.service.set_work(work)
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
         return self.summary()

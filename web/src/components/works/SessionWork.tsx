@@ -1,7 +1,7 @@
 import type { ScheduledRuns } from "../../app/useScheduledRuns";
 import { useT } from "../../i18n";
 import type { Work } from "../../types";
-import { DEFAULT_WORK } from "../../app/useWorks";
+import { DEFAULT_WORK } from "../../app/useWorkEditor";
 import { RunSwitch } from "./RunSwitch";
 import { WorkIcon } from "./WorkIcon";
 

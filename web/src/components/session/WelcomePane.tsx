@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from
 import { LOCAL_DRAFT } from "../../app/useDrafts";
 import { focusComposer } from "../../app/useWorkspaceLayout";
 import { useT } from "../../i18n";
-import { DEFAULT_WORK } from "../../app/useWorks";
+import { DEFAULT_WORK } from "../../app/useWorkEditor";
 import { Composer } from "../composer/Composer";
 import { EnvironmentChoice } from "../composer/EnvironmentChoice";
 import type { Folders } from "../composer/FolderChoice";
@@ -14,6 +14,7 @@ import type { Draft } from "../composer/draft";
 import { draftEffort } from "../composer/effort";
 import type { ReasoningEffort, RuntimeSettingsView, Work } from "../../types";
 import { PickUp, usePickUp } from "./PickUp";
+import { WorkChoice, type WorkChoices } from "../works/WorkChoice";
 import { WorkFront, WorkStarters } from "../works/WorkFront";
 import { useWorkRecent, WorkRecent, type RecentSource } from "../works/WorkRecent";
 
@@ -40,10 +41,11 @@ function useComposerKey(owner: string): string {
 /** The new-session screen: the first prompt, its folder, and what is under way. Nothing is created until it is sent. */
 export function WelcomePane({
   draftKey, draft, updateDraft, railToggle, branchChip, git, folders, composer, view, effort, work,
-  onEditWork, recent, onError,
+  choices, onEditWork, recent, onError,
 }: {
   /** Who will answer. */
   work: Work;
+  choices?: WorkChoices;
   onEditWork?: (id: string) => void;
   recent: RecentSource;
   onError: (error: unknown) => void;
@@ -114,7 +116,8 @@ export function WelcomePane({
                 cancel={async () => undefined}
               />
               <EnvironmentChoice sessionId={draftKey} draft={draft} updateDraft={updateDraft}
-                git={git} folders={folders} setup={setup} />
+                git={git} folders={folders} setup={setup}
+                preset={choices && <WorkChoice work={work} {...choices} />} />
             </div>
           </div>
           <div className="timeline welcome-pane welcome-after">

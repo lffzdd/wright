@@ -74,6 +74,11 @@ class Work:
         }
 
 
+def draft_snapshot(work: Work) -> dict[str, Any]:
+    """A work as it stands on the workbench, unsaved. The conversation keeps to it and does not look for the saved one."""
+    return {**work.snapshot(), "draft": True, "model": work.model, "effort": work.effort}
+
+
 def from_snapshot(value: Mapping[str, Any]) -> Work:
     blocks = value.get("blocks")
     return Work(
@@ -88,5 +93,5 @@ def from_snapshot(value: Mapping[str, Any]) -> Work:
 __all__ = [
     "DEFAULT_WORK", "MAX_FITTED_WORKS", "MAX_STARTERS", "MAX_WORKS", "MAX_WORK_DESCRIPTION_CHARS", "MAX_WORK_ID_CHARS",
     "MAX_WORK_INSTRUCTIONS_CHARS", "MAX_WORK_NAME_CHARS", "MAX_WORK_SOURCES", "WORK_CHOICES", "WORK_COLORS", "WORK_ID_RE", "Starter", "Work", "WorkError",
-    "from_snapshot",
+    "draft_snapshot", "from_snapshot",
 ]

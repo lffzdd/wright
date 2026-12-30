@@ -12,12 +12,12 @@ export function MainPage({
 }: {
   page: Page; railToggle: ReactNode; sessionTitle?: string; projectId: string | null;
   onBack: () => void; onChanged: () => void; openSession: (id: string) => Promise<void>;
-  bench: Omit<WorkbenchHost, "railToggle" | "openSession" | "onStart" | "onManage">;
+  bench: Omit<WorkbenchHost, "railToggle" | "openSession" | "onStart" | "onEdit" | "onManage">;
   actions: Omit<WorksHost, "works">;
 }) {
   if (page === "workbench") {
-    return <Workbench key={bench.works.editing} railToggle={railToggle} openSession={openSession}
-      onStart={actions.onStart} onManage={actions.onManage} {...bench} />;
+    return <Workbench key={bench.works.editor.visit} railToggle={railToggle} openSession={openSession}
+      onStart={actions.onStart} onEdit={actions.onEdit} onManage={actions.onManage} {...bench} />;
   }
   return <main className="conversation capability-main">
     <CapabilityTopbar railToggle={railToggle} sessionTitle={sessionTitle} onBack={onBack} />

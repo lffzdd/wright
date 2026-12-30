@@ -23,6 +23,7 @@ from ...domain.model.workspace.copy import short_changes
 from .check_runs import CheckRuns
 from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
+from .work_routes import WorkRequest, drafted
 
 logger = get_logger(__name__)
 
@@ -41,6 +42,8 @@ class RunRequest(BaseModel):
     project_id: str = Field(default="", max_length=200)
     # None of them is all.
     ids: list[str] = Field(default=[], max_length=100)
+    # What is changed on the workbench and not saved.
+    draft: WorkRequest | None = None
 
 
 def _done_in(state: Any, call_id: str) -> tuple[list[dict[str, Any]], dict[str, bytes | None]]:
@@ -94,7 +97,7 @@ def add_check_routes(router: APIRouter, auth: Any, manager: RuntimeManager) -> N
                 changes, before = _done_in(state, body.call_id)
                 start = begun_with(project_id_of(directory.project_root), before)
                 given = answer_of(
-                    body.answer, made_of(work_id, directory.project_root, state.work), tokens=body.tokens, seconds=None,
+                    body.answer, made_of(work_id, directory.project_root, state.work or {"blocks": state.blocks}), tokens=body.tokens, seconds=None,
                     model=state.model_name, refused=[], project=directory.project_root.name,
                     changes=changes, read_only="",
                 )
@@ -105,7 +108,10 @@ def add_check_routes(router: APIRouter, auth: Any, manager: RuntimeManager) -> N
     @router.post("/works/{work_id}/checks/run")
     def run(work_id: str, body: RunRequest, _: None = auth) -> dict[str, Any]:
         return answer(
-            work_id, body.project_id, lambda: runs.start(work_id, body.ids, manager.sessions_of(body.project_id)),
+            work_id, body.project_id, lambda: runs.start(
+                work_id, body.ids, manager.sessions_of(body.project_id),
+                drafted(work_id, body.draft) if body.draft else None,
+            ),
         )
 
     @router.post("/works/{work_id}/checks/stop")

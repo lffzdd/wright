@@ -53,13 +53,14 @@ def _drag_on(page, card, board, *, drop: bool = True) -> None:
     _drag(page, card, area["x"] + area["width"] / 2, area["y"] + area["height"] - 20, drop=drop)
 
 
-def _saved(page) -> None:
-    expect(page.locator(".workbench").get_by_role("status").first).to_contain_text("Saved")
+def _save(page, button: str = "Save") -> None:
+    page.locator(".workbench").get_by_role("button", name=button, exact=True).click()
+    expect(page.locator(".workbench").get_by_role("button", name="Save", exact=True)).to_be_disabled()
 
 
 def test_bricks_are_dragged_on_and_off(page):
     page.get_by_role("navigation", name="Capabilities").get_by_role("button", name="Presets").click()
-    page.get_by_role("button", name="Put together a new one").click()
+    page.get_by_role("button", name="New preset").click()
     board = page.get_by_role("group", name="What the agent is put together from")
     bricks = board.locator("[data-brick]")
     expect(bricks).to_have_count(LOCKED)
@@ -90,10 +91,9 @@ def test_bricks_are_dragged_on_and_off(page):
     first = board.locator("[data-brick=plan]").bounding_box()
     _drag(page, board.locator("[data-brick=memory]"), first["x"] + 5, first["y"] + 20)
     expect(bricks.nth(LOCKED)).to_have_attribute("data-brick", "memory")
-    _saved(page)
-    page.wait_for_timeout(500)
+    _save(page, "Create")
     page.reload()
-    board = _board(page, "Untitled")
+    board = _board(page, "Untitled preset")
     bricks = board.locator("[data-brick]")
     expect(bricks.nth(LOCKED)).to_have_attribute("data-brick", "memory")
     expect(bricks.nth(LOCKED + 1)).to_have_attribute("data-brick", "plan")
@@ -114,7 +114,35 @@ def test_bricks_are_dragged_on_and_off(page):
     bricks.nth(LOCKED).focus()
     page.keyboard.press("Delete")
     expect(bricks).to_have_count(LOCKED)
-    _saved(page)
+    _save(page)
+
+
+def test_nothing_is_kept_of_a_preset_unless_it_is_saved(page):
+    presets = page.get_by_role("navigation", name="Capabilities").get_by_role("button", name="Presets")
+    rows = page.locator(".work-list > li")
+    presets.click()
+    expect(rows.first).to_be_visible()
+    before = rows.count()
+    # Left as it came: no question, and nothing in the list.
+    page.get_by_role("button", name="New preset").click()
+    expect(page.locator("#block-card-plan")).to_be_visible()
+    presets.click()
+    expect(rows).to_have_count(before)
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
+    # Changed: to stay goes back to it with the change, and to drop it leaves nothing.
+    page.get_by_role("button", name="New preset").click()
+    page.locator("#block-card-plan").get_by_role("switch").click()
+    presets.click()
+    page.get_by_role("button", name="Keep editing").click()
+    expect(page.locator("#block-card-plan").get_by_role("switch")).to_be_checked()
+    presets.click()
+    page.get_by_role("button", name="Don’t save").click()
+    expect(rows).to_have_count(before)
+    # A new conversation is where one is chosen.
+    page.get_by_role("button", name="New session").first.click()
+    page.get_by_role("button", name="Choose a preset").click()
+    page.get_by_role("menuitemradio", name="Review").click()
+    expect(page.locator(".welcome-title")).to_contain_text("Review")
 
 
 def test_the_bar_the_brick_and_the_card_open_the_details(page):

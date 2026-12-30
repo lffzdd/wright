@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from ...application.workspace.change_lock import ChangeBusyError
 from ...application.workspace.changes import ChangeConflict
 from ...core.preferences import load_preferences, save_preference
+from ...domain.model.work import WorkError
 from ...domain.model.workspace.worktree import WorktreeError
 from ..i18n import t
 from ..i18n.locale import LOCALE_LABELS, SUPPORTED_LOCALES, get_locale, set_locale
@@ -33,6 +34,7 @@ from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 from .settings_routes import add_settings_routes
 from .voice_routes import add_voice_routes
+from .work_routes import WorkRequest, drafted
 from .workspace_routes import add_workspace_routes, resolve_project_root
 
 
@@ -91,6 +93,8 @@ class SessionBlocksRequest(BaseModel):
 
 class SessionWorkRequest(BaseModel):
     work: str = Field(default="", max_length=64)
+    # What is changed on the workbench and not saved, to try it out.
+    draft: WorkRequest | None = None
 
 
 class RewindRequest(BaseModel):
@@ -582,7 +586,9 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         """Let this conversation go on as another work, from its next turn on."""
         _require_auth(request, auth)
         try:
-            return manager.set_work(session_id, body.work)
+            return manager.set_work(session_id, drafted(body.work, body.draft) if body.draft else body.work)
+        except WorkError as exc:
+            raise HTTPException(status_code=400, detail=error_detail(exc)) from exc
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 

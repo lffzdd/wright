@@ -21,6 +21,7 @@ from ...domain.model.work import (
     MAX_WORK_SOURCES,
     WORK_CHOICES,
     WORK_COLORS,
+    WORK_ID_RE,
     Starter,
     Work,
     WorkError,
@@ -105,6 +106,22 @@ class WorkSettings:
             return _view(self._works.save(_changed(before, values)))
         except WorkError as exc:
             raise coded(exc, "error.work", reason=str(exc)) from exc
+
+    def drafted(self, work_id: str, values: Mapping[str, Any]) -> Work:
+        """The work with changes that are not saved. An id that no work has is for one that is being made."""
+        try:
+            if work_id == DEFAULT_WORK:
+                before = Work(id=DEFAULT_WORK, name="Wright")
+            elif WORK_ID_RE.fullmatch(work_id):
+                before = self._works.get(work_id)
+            else:
+                before = Work(id=work_id, name="", blocks=())
+            return _changed(before, values)
+        except WorkError as exc:
+            raise coded(exc, "error.work", reason=str(exc)) from exc
+
+    def preview(self, work_id: str, values: Mapping[str, Any]) -> dict[str, Any]:
+        return _view(self.drafted(work_id, values))
 
     def share(self, work_id: str) -> dict[str, str]:
         """The work as one file to give to someone."""

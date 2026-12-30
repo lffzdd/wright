@@ -11,7 +11,7 @@ export type Pick = { chosen: string[]; choose: (ids: string[]) => void };
 
 type WorkBricks = {
   works: Work[];
-  open: (id: string) => void;
+  open?: (id: string) => void;
   /** What the work on the bench has of the documents, the MCP servers and the skills. */
   choices?: { projectId: string | null; knowledge: Pick; servers: Pick; skills: Pick };
 };
@@ -26,7 +26,7 @@ export const WorkBricksContext = createContext<WorkBricks | null>(null);
 export function useBrickWork(id: string): { work: Work; open: () => void } | undefined {
   const bricks = useContext(WorkBricksContext);
   const work = id.startsWith(PREFIX) ? bricks?.works.find((item) => PREFIX + item.id === id) : undefined;
-  return work && bricks ? { work, open: () => bricks.open(work.id) } : undefined;
+  return work && bricks ? { work, open: () => bricks.open?.(work.id) } : undefined;
 }
 
 /** What a block or a work is called and said to do. */

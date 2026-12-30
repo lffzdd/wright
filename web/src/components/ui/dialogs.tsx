@@ -6,6 +6,9 @@ import { isImeComposing, trapTabKey } from "./keyboard";
 export type CheckOption = { label: string; initial: boolean; onChange: (checked: boolean) => void };
 type ConfirmOptions = {
   title: string; message?: string; body?: ReactNode; confirmLabel?: string; danger?: boolean; check?: CheckOption;
+  cancelLabel?: string;
+  /** A third way out. The dialog then counts as dismissed. */
+  other?: { label: string; onSelect: () => void };
 };
 type PromptOptions = {
   title: string; message?: string; initial?: string; placeholder?: string; confirmLabel?: string;
@@ -90,6 +93,8 @@ function SmallDialog({ request }: { request: Request }) {
   const cancelBtn = useRef<HTMLButtonElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   const restore = useRef<Element | null>(document.activeElement);
+  const asked = request.kind === "confirm" ? request.options : null;
+  const other = asked?.other;
   const danger = request.kind === "confirm" && Boolean(request.options.danger);
   useEffect(() => {
     if (field.current) { field.current.focus(); field.current.select(); }
@@ -128,7 +133,8 @@ function SmallDialog({ request }: { request: Request }) {
         onChange={(event) => setValue(event.target.value)} />}
       {request.kind === "confirm" && request.options.check && <DialogCheck option={request.options.check} />}
       <div className="small-dialog-actions">
-        <button ref={cancelBtn} type="button" className="button" onClick={() => settle(request.kind === "prompt" ? null : false)}>{tr("web.cancel")}</button>
+        <button ref={cancelBtn} type="button" className="button" onClick={() => settle(request.kind === "prompt" ? null : false)}>{asked?.cancelLabel ?? tr("web.cancel")}</button>
+        {other && <button type="button" className="button" onClick={() => { other.onSelect(); settle(false); }}>{other.label}</button>}
         <button ref={confirm} type="submit" className={`button ${danger ? "danger-solid" : "primary"}`} disabled={Boolean(prompt) && !value.trim()}>{options.confirmLabel ?? tr("web.confirm")}</button>
       </div>
     </form>

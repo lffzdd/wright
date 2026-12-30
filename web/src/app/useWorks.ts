@@ -4,18 +4,13 @@ import { useT } from "../i18n";
 import type { ReasoningEffort, Work, WorkPatch } from "../types";
 import type { DraftPolicy } from "./useDrafts";
 import { useWorkDrafts } from "./useWorkDrafts";
-
-/** What new conversations use unless another is picked. Its blocks and model are those of the settings. */
-export const DEFAULT_WORK = "wright";
+import { DEFAULT_WORK, useWorkEditor } from "./useWorkEditor";
 
 /** The works, and the one a new conversation starts with: Wright itself unless another was just picked. */
 export function useWorks(booted: boolean, onError: (error: unknown) => void) {
   const tr = useT();
   const [saved, setSaved] = useState<Work[]>([]);
   const [chosen, choose] = useState(DEFAULT_WORK);
-  /** The one on the workbench. */
-  const [editing, setEditing] = useState(DEFAULT_WORK);
-  const [saving, setSaving] = useState(0);
   const reload = useCallback(async () => {
     const answer = await api.works();
     setSaved(Array.isArray(answer?.works) ? answer.works : []);
@@ -38,7 +33,6 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
   /** Shows at once; what cannot be saved is taken back. Says whether it was saved. */
   const save = async (id: string, values: WorkPatch): Promise<boolean> => {
     setSaved((now) => now.map((work) => work.id === id ? { ...work, ...values } : work));
-    setSaving((count) => count + 1);
     try {
       put(await api.saveWork(id, values));
       return true;
@@ -46,26 +40,25 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
       onError(error);
       await reload().catch(() => undefined);
       return false;
-    } finally {
-      setSaving((count) => count - 1);
     }
   };
-  const drafts = useWorkDrafts({ save, untitled: tr("web.work.untitled"), onError });
+  const create = async (values: WorkPatch): Promise<Work | null> => {
+    try {
+      const work = await api.newWork(values);
+      put(work);
+      return work;
+    } catch (error) { onError(error); return null; }
+  };
+  const editor = useWorkEditor({ find, save, create, onError });
+  const drafts = useWorkDrafts({ change: editor.change, untitled: tr("web.work.untitled"), onError });
   return {
-    works, current, find, choose, reload, editing, edit: setEditing, saving: saving > 0,
+    works, current, find, choose, reload, editor,
     effort: (current.effort || undefined) as ReasoningEffort | undefined,
     /** The drafts, with the work that a session made from them starts as. */
     asDraft: <T extends { draftPolicy: DraftPolicy }>(drafts: T): T => ({
       ...drafts, draftPolicy: { ...drafts.draftPolicy, work: current.id === DEFAULT_WORK ? undefined : current.id },
     }),
-    save, drafts,
-    create: async (values: WorkPatch): Promise<Work | null> => {
-      try {
-        const work = await api.newWork(values);
-        put(work);
-        return work;
-      } catch (error) { onError(error); return null; }
-    },
+    save, drafts, create,
     /** Adds the work of a file that was looked at. */
     take: async (text: string): Promise<string> => {
       const { works: all, id } = await api.importWork(text);
@@ -73,6 +66,7 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
       return id;
     },
     remove: async (id: string) => {
+      if (id === editor.id) editor.discard();
       try { setSaved((await api.deleteWork(id)).works); } catch (error) { onError(error); }
     },
   };

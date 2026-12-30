@@ -1,4 +1,4 @@
-import { DEFAULT_WORK } from "../../app/useWorks";
+import { DEFAULT_WORK } from "../../app/useWorkEditor";
 import type { SessionSummary, Work } from "../../types";
 
 // States that are still moving: they get a coloured dot and a word instead of a time.

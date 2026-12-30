@@ -141,7 +141,7 @@ export default function App() {
 
   const openInEditor = useOpenInEditor(selected, state?.session.project_id, settingsView?.editors, setToast);
   const showDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
-  const workActions = useWorkActions({ works, clearChoices: drafts.chooseDraftPolicy,
+  const workActions = useWorkActions({ works, page, clearChoices: drafts.chooseDraftPolicy,
     start: () => { settings.close(); showDraft(); list.remember(null); setRailOpen(false); },
     show: (next) => { settings.close(); setPage(next); setRailOpen(false); }, onError: fail });
   const startDraft = () => { workActions.reset(); showDraft(); };
@@ -241,7 +241,7 @@ export default function App() {
     draftKey={draftKey} draft={draft} updateDraft={updateDraft} view={settingsView}
     railToggle={railToggle} branchChip={branchChip} git={git.repo}
     effort={drafts.draftPolicy.effort ?? works.effort} work={works.current} onEditWork={workActions.onEdit}
-    recent={{ sessions, openSession, runs }} onError={fail}
+    choices={workActions.choices} recent={{ sessions, openSession, runs }} onError={fail}
     folders={folders}
     composer={{
       ...draftComposer(drafts, projectKey() || null, defaultModel, settingsView, openSettings, works.current),

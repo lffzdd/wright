@@ -23,6 +23,7 @@ from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import project_id
 from ...domain.model.session.trial import new_trial_session_id
+from ...domain.model.work import Work
 from ...domain.model.workspace.worktree import ArchiveResult
 from ..interaction import InteractionBroker
 from ..saved_handle import SavedHandle
@@ -93,8 +94,8 @@ class RuntimeManager:
     def blocks(self, session_id: str) -> dict[str, Any]:
         return self.get(session_id).blocks()
 
-    def set_work(self, session_id: str, work_id: str) -> dict[str, Any]:
-        return self.get(session_id).set_work(work_id)
+    def set_work(self, session_id: str, work: str | Work) -> dict[str, Any]:
+        return self.get(session_id).set_work(work)
 
     def set_blocks(self, session_id: str, chosen: list[str] | None) -> dict[str, Any]:
         return self.get(session_id).set_blocks(chosen)

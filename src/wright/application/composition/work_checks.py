@@ -42,8 +42,9 @@ def made_of(work_id: str, project_root: Path | None = None, seen: Mapping[str, A
             settings = load_settings(project_root)
         except SettingsError as exc:
             raise WorkError(str(exc)) from exc
+        blocks = (seen or {}).get("blocks")
         return {
-            "instructions": "", "blocks": sorted(expand(settings.tools.blocks)), "works": [],
+            "instructions": "", "blocks": sorted(expand(settings.tools.blocks if blocks is None else blocks)), "works": [],
             **{key: [] for key in WORK_CHOICES},
             "model": settings.llm.model, "effort": "",
         }

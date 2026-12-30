@@ -41,7 +41,7 @@ from ...domain.model.session.user_command import USER_COMMAND_PREFIX
 from ...domain.model.session.user_text import request_title
 from ...domain.model.settings import REASONING_EFFORTS, SettingsError
 from ...domain.model.skills import SkillNotFoundError
-from ...domain.model.work import DEFAULT_WORK, WorkError
+from ...domain.model.work import DEFAULT_WORK, Work, WorkError, draft_snapshot
 from ...domain.model.workspace.worktree import WorktreeError
 from ...domain.policy.permission.resolver import sandbox_network_granted
 from ..agent.child_merge import merge_child
@@ -1160,10 +1160,11 @@ class SessionService:
         rows = [{"id": work.id, "name": work.name, "description": work.description} for work in tools.works.all()]
         return {"works": rows, "current": str(current.get("id") or ""), "name": str(current.get("name") or "")}
 
-    def set_work(self, work_id: str) -> dict[str, Any]:
+    def set_work(self, chosen: str | Work) -> dict[str, Any]:
         """Go on as another work, from the next turn on; empty for Wright as the settings make it.
 
-        Its model comes along where it names one, unless a turn runs.
+        Its model comes along where it names one, unless a turn runs. A ``Work`` is one that is not saved: the
+        conversation keeps to it as it is given.
         """
         with self._lock:
             self._require_accepting_input()
@@ -1172,19 +1173,24 @@ class SessionService:
             if tools is None or tools.works is None:
                 raise SessionServiceError("this session has no works")
             idle = self.runtime.agent_idle.is_set()
+            draft = chosen if isinstance(chosen, Work) else None
+            work_id = draft.id if draft else str(chosen)
+            blocks = None
             if not work_id or work_id == DEFAULT_WORK:
                 state.work = None
+                if draft is not None and draft.blocks is not None:
+                    blocks = list(draft.blocks)
             else:
                 try:
-                    work = tools.works.get(work_id)
+                    work = draft or tools.works.get(work_id)
                 except WorkError as exc:
                     raise coded(SessionServiceError(str(exc)), "error.work", reason=str(exc)) from exc
                 if work.model and idle:
                     set_session_model(self.runtime, work.model)
                 if work.effort and idle:
                     set_session_effort(self.runtime, work.effort)
-                state.work = work.snapshot()
-            state.blocks = None
+                state.work = draft_snapshot(work) if draft else work.snapshot()
+            state.blocks = blocks
             # A turn that runs saves the session itself, and keeps the tools it began with.
             if idle:
                 store = getattr(self.runtime.agent, "checkpoint_store", None)
