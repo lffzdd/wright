@@ -163,6 +163,10 @@ def test_agent_and_shell_completion_share_runtime_event_shape(tmp_path):
     assert "shell_output" in long_event["follow_up"]
     # The end of a long output counts most, such as the summary of a test run.
     assert long_event["task"]["output"].split()[-2:] == ["4999", "5000"] and len(long_event["task"]["output"]) < 5_000
+    # What a command wrote to a file is not in its output, and the model must not be told that it is.
+    execute_command("sleep 0.6; echo done > build.log", run_in_background=True, runtime=runtime)
+    silent_event = runtime.capabilities.commands.notice(notifications.get(timeout=60))
+    assert silent_event["task"]["output"] == "" and "read that file" in silent_event["follow_up"]
     assert "id" not in agent_event["task"]
     assert "id" not in shell_event["task"]
 
