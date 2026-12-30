@@ -223,7 +223,7 @@ class MemoryManager:
             target = self.service.space_target(value, current=request.space_id)
             if target != request.space_id:
                 raise MemoryServiceError(
-                    "Nothing saved. Retry once with space=\"current\" to use the topic the user named without opening it."
+                    "Nothing saved. Retry once and omit space to use the topic the user named without opening it."
                 )
             return self.service.ensure_personal_space(request.name).id
         target = self.service.space_target(value, current=current, repo=self.repo_space_id)
