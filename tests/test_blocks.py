@@ -252,7 +252,7 @@ def test_one_conversation_changes_its_blocks_and_keeps_them(project, opened):
     assert view["on"] == [*BASICS, "web", "plan"] and view["own"] and view["preset"] == ""
     assert _names(runtime) == BASIC | {"web_fetch", "update_plan"} | ({"web_search"} & _names(runtime))
     assert runtime.agent.memory is None and "Long-term memory" not in _prompt(runtime)
-    assert _fixed(service) < before * 0.7
+    assert _fixed(service) < before * 0.6
     state = runtime.session_state
     assert _deserialize_session(_serialize_session(state)).blocks == [*BASICS, "web", "plan"]
 
