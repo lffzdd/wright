@@ -1,10 +1,9 @@
 /** Shapes returned by GET /workspaces/{id}/memory (application/workspace/memory_view.py). */
 
-export type FactKind = "preference" | "constraint" | "fact" | "feedback" | "reference";
+export type FactKind = "rule" | "reference";
 export type Tier = "pinned" | "indexed" | "archived";
-/** In the order the legend shows them. */
-export const KINDS: FactKind[] = ["constraint", "preference", "fact", "feedback", "reference"];
-export const TIERS: Tier[] = ["pinned", "indexed", "archived"];
+/** What to follow, then what to know: also the order of the groups in the list. */
+export const KINDS: FactKind[] = ["rule", "reference"];
 export type FactStatus = "active" | "superseded" | "quarantined" | "deleted";
 export type Origin = "user_stated" | "user_confirmed" | "agent_inferred" | "external";
 export type Sensitivity = "none" | "personal" | "sensitive";

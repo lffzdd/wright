@@ -16,10 +16,9 @@ export function FactComposer({ projectId, spaces, run, onClose }: {
 }) {
   const tr = useT();
   const [content, setContent] = useState("");
-  const [kind, setKind] = useState<FactKind>("fact");
+  const [kind, setKind] = useState<FactKind>("rule");
   const [space, setSpace] = useState("current");
   const [personal, setPersonal] = useState("");
-  const [pin, setPin] = useState(false);
   const personalSpaces = spaces.filter((item) => item.type === "personal");
   const target = space === NEW_SPACE ? personal.trim() : space;
   const ready = Boolean(content.trim()) && Boolean(target);
@@ -27,7 +26,7 @@ export function FactComposer({ projectId, spaces, run, onClose }: {
   const submit = async () => {
     if (!ready) return;
     const subject = SUBJECTS[target] ?? "other";
-    if (await run(() => api.createFact(projectId, { content, kind, space: target, subject, pin }))) onClose();
+    if (await run(() => api.createFact(projectId, { content, kind, space: target, subject }))) onClose();
   };
 
   return <form className="mem-composer" onSubmit={(event) => { event.preventDefault(); submit().catch(() => undefined); }}
@@ -60,10 +59,6 @@ export function FactComposer({ projectId, spaces, run, onClose }: {
         onChange={(event) => setPersonal(event.target.value)} className="mem-composer-personal" />}
     </div>
     <div className="mem-composer-foot">
-      <label className="mem-check">
-        <input type="checkbox" checked={pin} onChange={(event) => setPin(event.target.checked)} />
-        <span>{tr("web.memory.composer.pin")}</span>
-      </label>
       <span className="mem-dim mem-kbd">{tr("web.memory.composer.shortcut")}</span>
       <button type="button" className="button" onClick={onClose}>{tr("web.cancel")}</button>
       <button type="submit" className="button primary" disabled={!ready}>{tr("web.memory.composer.save")}</button>

@@ -2,29 +2,21 @@ import { useState } from "react";
 import { useT } from "../../../i18n";
 import { Drawer, HelpButton } from "../../ui/Drawer";
 import { label } from "./labels";
-import { KINDS, TIERS, type MemoryKind } from "./types";
+import { KINDS, type MemoryKind } from "./types";
 
 const MEMORY_KINDS: MemoryKind[] = ["facts", "matters", "episodes"];
 
-/** What the kinds of fact are, and the three ways one reaches the agent. */
+/** What the two kinds of fact are, and when each is used. */
 export function KindsDrawer({ onClose }: { onClose: () => void }) {
   const tr = useT();
   return <Drawer title={tr("web.memory.help.kinds")} onClose={onClose}>
     <section className="mem-help">
-      <h3>{tr("web.memory.help.five")}</h3>
-      <p>{tr("web.memory.help.five_hint")}</p>
       <dl>{KINDS.map((kind) => <div key={kind}>
         <dt><span className="mem-kind" data-kind={kind}>{label(tr, "web.memory.kind", kind)}</span></dt>
         <dd>{tr(`web.memory.kind.${kind}_hint`)}</dd>
       </div>)}</dl>
     </section>
-    <section className="mem-help">
-      <h3>{tr("web.memory.fact.reaches")}</h3>
-      <p>{tr("web.memory.help.tiers_hint")}</p>
-      <dl>{TIERS.map((tier) => <div key={tier}>
-        <dt>{tr(`web.memory.tier.${tier}`)}</dt><dd>{tr(`web.memory.tier.${tier}_hint`)}</dd>
-      </div>)}</dl>
-    </section>
+    <p className="hint">{tr("web.memory.help.use")}</p>
   </Drawer>;
 }
 

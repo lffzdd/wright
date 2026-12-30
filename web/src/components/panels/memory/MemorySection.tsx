@@ -69,8 +69,8 @@ export function MemorySection({ projectId, options, note = "", openSession }: {
           { value: "episodes", label: tr("web.memory.tab.episodes"), count: data?.episodes.length },
           ...(options.length ? [{ value: "options" as const, label: tr("web.memory.tab.options") }] : []),
         ]} />
-        {data && <button type="button" className="button" onClick={() => setDrawer("changes")}>
-          <ClockCounterClockwise size={13} />{tr("web.memory.changes")}</button>}
+        {data && <button type="button" className="icon-button" aria-label={tr("web.memory.changes")} data-tip={tr("web.memory.changes")}
+          onClick={() => setDrawer("changes")}><ClockCounterClockwise size={15} /></button>}
         {canAdd && <button type="button" className="button primary" onClick={() => setComposing(true)}>
           <Plus size={12} weight="bold" />{tr("web.memory.new_fact")}</button>}
       </div>

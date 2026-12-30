@@ -8,9 +8,9 @@ import { FactCard } from "./FactCard";
 import { FactComposer } from "./FactComposer";
 import { forgetFact } from "./factActions";
 import { label, matches, plainText, relativeTime, spaceName } from "./labels";
-import { KINDS, TIERS, type Change, type Fact, type FactKind, type RunAction, type Space, type Tier } from "./types";
+import { KINDS, type Change, type Fact, type FactKind, type RunAction, type Space } from "./types";
 
-type TierFilter = "all" | Tier;
+type KindFilter = "all" | FactKind;
 
 export function FactsView({
   projectId, facts, changes, spaces, space, query, composing, onCloseComposer, onOpen, onExplain, run,
@@ -25,49 +25,44 @@ export function FactsView({
   composing: boolean;
   onCloseComposer: () => void;
   onOpen: (id: string) => void;
-  /** Shows what the kinds and the three ways of use mean. */
+  /** Shows what the two kinds mean. */
   onExplain: () => void;
   run: RunAction;
 }) {
   const tr = useT();
-  const [tier, setTier] = useState<TierFilter>("all");
-  const [kind, setKind] = useState<FactKind | null>(null);
+  const [kind, setKind] = useState<KindFilter>("all");
   const found = facts.filter((fact) => (space === "all" || fact.space_id === space)
     && matches(query, fact.content, fact.why, ...fact.markers));
-  const visible = found.filter((fact) => !kind || fact.kind === kind);
-  const active = visible.filter((fact) => fact.status === "active");
+  const active = found.filter((fact) => fact.status === "active");
   const waiting = found.filter((fact) => fact.status === "quarantined");
-  const replaced = visible.filter((fact) => fact.status === "superseded");
-  const count = (value: TierFilter) => value === "all" ? active.length : active.filter((fact) => fact.tier === value).length;
+  const replaced = found.filter((fact) => fact.status === "superseded" && (kind === "all" || fact.kind === kind));
+  const count = (value: KindFilter) => value === "all" ? active.length : active.filter((fact) => fact.kind === value).length;
   const added = new Set(changes.filter((item) => item.actor === "extractor").map((item) => item.target_id));
-  const filtered = Boolean(query.trim()) || space !== "all" || kind !== null;
-  const groups = (tier === "all" ? TIERS : [tier])
-    .map((value) => ({ value, items: active.filter((fact) => fact.tier === value) }))
+  const filtered = Boolean(query.trim()) || space !== "all" || kind !== "all";
+  const groups = (kind === "all" ? KINDS : [kind])
+    .map((value) => ({ value, items: active.filter((fact) => fact.kind === value) }))
     .filter((group) => group.items.length);
 
   return <div className="mem-view" role="tabpanel">
     {composing && <FactComposer projectId={projectId} spaces={spaces} run={run} onClose={onCloseComposer} />}
     {waiting.length > 0 && <Review projectId={projectId} facts={waiting} spaces={spaces} run={run} />}
     {facts.some((fact) => fact.status === "active") && <div className="mem-filters">
-      <SegmentedControl ariaLabel={tr("web.memory.filter.tier")} value={tier} onChange={setTier}
-        options={(["all", ...TIERS] as TierFilter[]).map((value) => ({
-          value, ariaLabel: `${tr(`web.memory.tier.${value}`)} ${count(value)}`,
-          label: <span className="mem-tier" data-tip={value === "all" ? undefined : tr(`web.memory.tier.${value}_hint`)}>
-            {tr(`web.memory.tier.${value}`)}<span className="seg-n">{count(value)}</span>
-          </span>,
-        }))} />
-      <div className="mem-legend" role="group" aria-label={tr("web.memory.filter.kind")}>
-        {KINDS.map((value) => <button key={value} type="button" data-kind={value} aria-pressed={kind === value}
-          data-tip={tr(`web.memory.kind.${value}_hint`)} onClick={() => setKind(kind === value ? null : value)}>
-          <span className="mem-kind">{label(tr, "web.memory.kind", value)}</span>
-        </button>)}
-        <HelpButton label={tr("web.memory.help.kinds")} onClick={onExplain} />
-      </div>
+      <SegmentedControl ariaLabel={tr("web.memory.filter.kind")} value={kind} onChange={setKind}
+        options={(["all", ...KINDS] as KindFilter[]).map((value) => {
+          const name = value === "all" ? tr("web.memory.filter.all") : label(tr, "web.memory.kind", value);
+          return {
+            value, ariaLabel: `${name} ${count(value)}`,
+            label: <span className="mem-tier" data-tip={value === "all" ? undefined : tr(`web.memory.kind.${value}_hint`)}>
+              {name}<span className="seg-n">{count(value)}</span>
+            </span>,
+          };
+        })} />
+      <HelpButton label={tr("web.memory.help.kinds")} onClick={onExplain} />
     </div>}
 
-    {!groups.length && !composing && <Empty filtered={filtered || tier !== "all"} />}
-    {groups.map(({ value, items }) => <section key={value} className="mem-group" aria-label={tr(`web.memory.tier.${value}`)}>
-      <header className="mem-group-head"><h3 data-tip={tr(`web.memory.tier.${value}_hint`)}>{tr(`web.memory.tier.${value}`)}</h3></header>
+    {!groups.length && !composing && <Empty filtered={filtered} />}
+    {groups.map(({ value, items }) => <section key={value} className="mem-group" aria-label={tr(`web.memory.kind.${value}`)}>
+      <header className="mem-group-head"><h3 data-tip={tr(`web.memory.kind.${value}_hint`)}>{tr(`web.memory.kind.${value}`)}</h3></header>
       <ul className="mem-list">
         {items.map((fact) => <FactCard key={fact.id} projectId={projectId} fact={fact} added={added.has(fact.id)}
           spaces={spaces} run={run} onOpen={() => onOpen(fact.id)} />)}
