@@ -695,7 +695,7 @@ def test_context_projection_folds_old_results_without_mutating_history():
         result = folded
         assert result["ok"] is True
         assert result["err"] == ""
-        assert result["data"].startswith("[older tool result folded for this request:")
+        assert "it was left out to save room" in result["data"] and "read_result with id msg_" in result["data"]
 
     folded_messages = [
         msg

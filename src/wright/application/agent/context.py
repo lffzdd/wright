@@ -21,13 +21,15 @@ from ...utils import estimate_message_tokens, estimate_tools_tokens
 from .reminders import PlacedReminder
 from .tool_changes import ToolChange
 
+_CATALOG_END = "</skill-catalog>\n</system-reminder>"
+
 
 def _is_persisted_memory_recall(message: dict[str, Any]) -> bool:
     """Historical recall stays in the transcript but is not replayed every turn."""
     if message.get("role") != "user":
         return False
     content = message.get("content")
-    if not isinstance(content, str) or not content.lstrip().startswith("<system-reminder"):
+    if not isinstance(content, str) or not _is_reminder(content):
         return False
     return (
         "wright-fact-recall" in content
@@ -41,7 +43,12 @@ def _is_persisted_skill_catalog(message: dict[str, Any]) -> bool:
     if message.get("role") != "user":
         return False
     content = message.get("content")
-    return isinstance(content, str) and "<skill-catalog>" in content
+    return isinstance(content, str) and _is_reminder(content) and content.rstrip().endswith(_CATALOG_END)
+
+
+def _is_reminder(content: str) -> bool:
+    """Nothing but a reminder of Wright's own. People write about these marks too, and summaries tell of them."""
+    return content.lstrip().startswith("<system-reminder") and content.rstrip().endswith("</system-reminder>")
 
 
 def _tool_payload(message: dict[str, Any]) -> dict[str, Any] | None:
@@ -202,10 +209,16 @@ _SEEN_NOTE = (
 )
 
 
-def _left_out_note(record_id: str) -> str:
+def _left_out_note(record_id: str, *, unread: bool = False) -> str:
+    """For an agent that has the tool to read the result. The same whatever it was left out for."""
+    if unread:
+        return (
+            "you have not seen this result: the results of this reply were too large to show together. "
+            f"{READ_RESULT} with id {record_id} gives it; do not call the tool again for it"
+        )
     return (
-        f"you have seen this result; it was left out after a long pause. {READ_RESULT} with id {record_id} gives it as "
-        "it was. Call the tool again only for how things are now"
+        f"you have seen this result; it was left out to save room. {READ_RESULT} with id {record_id} gives it as "
+        "it was; write down what you still need before reading more. Call the tool again only for how things are now"
     )
 
 
@@ -244,7 +257,7 @@ def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = Fal
     return replacement if len(replacement) < len(content) else None
 
 
-def _user_answers(entries: Sequence[ContextEntry]) -> set[str]:
+def user_questions(entries: Sequence[ContextEntry | MessageRecord]) -> set[str]:
     """The calls that asked the user something."""
     return {
         str(call.get("id") or "") for entry in entries for call in entry.message.get("tool_calls") or ()
@@ -330,12 +343,14 @@ class ContextCompactor:
         conversation_key: str | None = None,
         fixed_tokens: int = 0,
         unseen: Collection[str] = (),
+        readable: bool = False,
     ) -> tuple[tuple[ContextEntry, ...], tuple[str, ...]]:
         """Return copies with this conversation's folded tool results replaced.
 
         Tool result messages remain in place with the same call id. This keeps
         native function-call/result ordering valid for both provider adapters.
         ``unseen`` is what :meth:`unseen` gave for this conversation before it was opened again.
+        ``readable``: the agent has the tool that reads what is folded.
         """
         copied = [
             ContextEntry(entry.record_id, deepcopy(entry.message), entry.source)
@@ -354,7 +369,7 @@ class ContextCompactor:
                 self._unread = set()
                 return tuple(copied), ()
             waiting = self.waiting(copied)
-            replacements = self._replacements(copied, waiting)
+            replacements = self._replacements(copied, waiting, readable=readable)
             savings = {
                 index: estimate_message_tokens(copied[index].message)
                 - estimate_message_tokens({**copied[index].message, "content": text})
@@ -403,6 +418,11 @@ class ContextCompactor:
             index for index in range(replies[-1] + 1, len(copied)) if self._is_tool_result_message(copied[index].message)
         } if replies else set()
 
+    def folds(self) -> bool:
+        """Whether results of this conversation are folded now."""
+        with self._compact_lock:
+            return bool(self._folded)
+
     def unseen(self) -> list[str]:
         """The ids of the results folded before the model saw them."""
         with self._compact_lock:
@@ -425,7 +445,9 @@ class ContextCompactor:
             and _instruction_key(entries[index].message) is None
         }, folded
 
-    def _replacements(self, copied: Sequence[ContextEntry], waiting: set[int]) -> dict[int, str]:
+    def _replacements(
+        self, copied: Sequence[ContextEntry], waiting: set[int], *, readable: bool = False,
+    ) -> dict[int, str]:
         """Placeholder content for every tool result that may be folded, by position.
 
         The newest ``keep_recent_tool_results`` stay whole once the model has
@@ -442,7 +464,7 @@ class ContextCompactor:
                 continue
             # An instruction without a key is its own protected copy.
             latest_instruction[key or f"\0{index}"] = index
-        answers = _user_answers(copied)
+        answers = user_questions(copied)
         protected = {*latest_instruction.values(), *(
             index for index in candidates if copied[index].message["tool_call_id"] in answers
         )}
@@ -454,7 +476,9 @@ class ContextCompactor:
                 continue
             content = copied[index].message.get("content")
             unread = index in waiting or copied[index].record_id in self._unread
-            replacement = _folded_content(copied[index].message, content, unread=unread)
+            record_id = copied[index].record_id
+            note = _left_out_note(record_id, unread=unread) if readable and record_id else ""
+            replacement = _folded_content(copied[index].message, content, unread=unread, note=note)
             if replacement is not None:
                 result[index] = replacement
         return result
@@ -493,7 +517,7 @@ class ContextBuilder:
     ) -> ContextView:
         """``left_out`` are the results a long pause left behind; see ``long_pause``. ``unseen``: see ``project``.
 
-        ``readable``: the agent has the tool that reads those left out.
+        ``readable``: the agent has the tool that reads those left out, and those folded.
         """
         view = self._assemble(
             records,
@@ -599,6 +623,7 @@ class ContextBuilder:
             context_limit=context_limit,
             conversation_key=conversation_key,
             unseen=unseen,
+            readable=readable,
             fixed_tokens=tool_tokens + reserve + sum(
                 estimate_message_tokens(entry.message) for entry in entries if entry.message.get("role") == "system"
             ),

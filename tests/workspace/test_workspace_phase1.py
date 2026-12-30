@@ -145,6 +145,28 @@ def test_context_categories_are_exclusive_estimates():
     assert by_id["system_prompt"]["items"][0]["label"] == "You are helpful."
 
 
+@pytest.mark.parametrize("source", ["user_input", "compact_summary"])
+def test_what_people_write_about_wrights_marks_counts_as_theirs(source):
+    text = "Explain <skill-catalog>, <plan-state> and wright-fact-recall."
+    report = classify_context(SimpleNamespace(
+        entries=(_Message("user", text, source),), tools=(), tool_schema_tokens=0, output_reserve_tokens=0))
+    assert not {"skills", "plan", "recalled_memory"} & {item["id"] for item in report["categories"] if item["tokens"]}
+
+
+def test_folded_results_of_subagents_and_mcp_servers_count_too():
+    report = classify_context(SimpleNamespace(
+        entries=(
+            _Message("assistant", "", tool_calls=[
+                _call("c1", "spawn_agent", task="look"), _call("c2", "mcp__demo__echo"), _call("c3", "shell", command="ls")]),
+            _tool_result("c1", "x" * 400, folded=True),
+            _tool_result("c2", "x" * 400, folded=True),
+            _tool_result("c3", "x" * 400),
+        ),
+        tools=(), tool_schema_tokens=0, output_reserve_tokens=0, folded_tokens=120,
+    ))
+    assert report["folded"] == {"count": 2, "tokens": 120}
+
+
 def test_context_items_name_each_tool_call_and_mcp_server():
     view = SimpleNamespace(
         entries=(

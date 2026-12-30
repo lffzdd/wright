@@ -9,7 +9,8 @@ import pytest
 from PIL import Image
 
 from tests.responses import response
-from tests.test_compaction import ScriptLLM, _final
+from tests.test_compaction import ScriptLLM as _ScriptLLM
+from tests.test_compaction import _final
 from wright.application.agent import ContextBuilder, ContextCompactor
 from wright.application.agent.kept_requests import saved_context
 from wright.application.agent.long_pause import LONG_PAUSE_SECONDS, results_to_leave_out
@@ -27,6 +28,18 @@ from wright.infrastructure.storage.artifacts import ArtifactStore
 from wright.utils.token_counter import estimate_message_tokens, estimate_tokens
 
 BIG = "row of a large file\n" * 1_500
+
+
+class ScriptLLM(_ScriptLLM):
+    """Also keeps the tools of every request."""
+
+    def __init__(self, script, **options):
+        super().__init__(script, **options)
+        self.seen_tools: list[list[dict]] = []
+
+    def __call__(self, messages, **kwargs):
+        self.seen_tools.append(list(kwargs.get("tools") or ()))
+        yield from super().__call__(messages, **kwargs)
 
 
 def _call(session: Session, call_id: str, data, *, name: str = "read", arguments: str | dict = "{}", **retention) -> str:
@@ -205,6 +218,48 @@ def test_what_was_left_out_can_be_read_as_it_was(tmp_path):
     assert "FILE-3" in results["r1"] and "row of a large file" in results["r1"]
     # What people said is no tool result.
     assert '"ok": false' in results["r2"] and "legacy" not in results["r2"]
+
+
+def test_what_was_folded_for_room_can_be_read_as_it_was_too(tmp_path):
+    session = _worked(tmp_path)
+    asked = next(record.id for record in session.message_records if "FILE-3\\n" in str(record.message.get("content")))
+    llm = ScriptLLM([_reading("r1", id=asked), _final("ok"), _final("again")], context_limit=60_000)
+    agent = create_agent(llm, [read_result_tool], session, summary_at=0.9)
+    agent.run("What did the fourth file say?")
+
+    # The request that folds it has the tool already.
+    assert f"read_result with id {asked}" in _sent(llm, 0) and "FILE-3" not in _sent(llm, 0)
+    assert "read_result" in [tool["name"] for tool in llm.seen_tools[0]]
+    results = {message["tool_call_id"]: message["content"] for message in llm.seen_messages[1] if message["role"] == "tool"}
+    assert "FILE-3" in results["r1"]
+    agent.run("Go on.")
+    assert llm.seen_tools[-1] == llm.seen_tools[0]
+
+
+def test_the_tool_comes_and_goes_with_what_is_folded_and_the_preview_knows(tmp_path):
+    session = _worked(tmp_path)
+    llm = ScriptLLM([_final("ok"), _final("ok")], context_limit=60_000)
+    agent = create_agent(llm, [read_result_tool], session, summary_at=0.9)
+    said = []
+    agent.compactor.on_compact = lambda *args: said.append(args)
+
+    def offered(tools):
+        return "read_result" in [tool["name"] for tool in tools]
+
+    assert offered(agent._model_turn.request_context()["tools"])
+    assert said == []
+    agent.run("Go on.")
+    assert offered(llm.seen_tools[-1]) and len(said) == 1
+    # With a larger window nothing is folded any more.
+    llm.context_limit = 400_000
+    agent.run("Go on.")
+    assert not offered(llm.seen_tools[-1]) and "FILE-3" in _sent(llm)
+
+
+def test_without_the_tool_a_folded_result_names_no_way_to_read_it(tmp_path):
+    llm = ScriptLLM([_final("ok")], context_limit=60_000)
+    create_agent(llm, [], _worked(tmp_path), summary_at=0.9).run("Go on.")
+    assert '"folded": true' in _sent(llm).replace('\\"', '"') and "read_result" not in _sent(llm)
 
 
 def test_a_long_result_is_read_in_parts(tmp_path):
