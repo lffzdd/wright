@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from typing import Any
 
 from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
@@ -30,7 +31,6 @@ from ...domain.model.llm.tool_lookup import CLIENT, REFERENCE, is_held_back
 from ...domain.model.session import MessageRecord, Session
 from ...domain.model.session.quotes import for_model
 from ...domain.model.session.side import main_session_id
-from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import READ_RESULT
 from ...domain.model.tool_runtime import LastRequest
 from ...domain.protocol import encode_tools
@@ -131,11 +131,11 @@ class ModelTurnRunner:
         return way if way in {CLIENT, REFERENCE} else ""
 
     def take_schemas(self) -> None:
-        self.tool_schemas, self._tool_names = encode_tools(self._visible_tools(), lookup=self.tool_lookup)
+        self.tool_schemas, self._tool_names = self._encoded_tools(folded=self.compactor.folds())
         self._schemas_for = self.tool_lookup
 
-    def _visible_tools(self) -> list[Tool]:
-        return self._prompt_manager.visible_schema_tools(folded=self.compactor.folds())
+    def _encoded_tools(self, *, folded: bool):
+        return encode_tools(self._prompt_manager.visible_schema_tools(folded=folded), lookup=self.tool_lookup)
 
     def run(
         self,
@@ -513,23 +513,11 @@ class ModelTurnRunner:
         return (in_flight, False) if in_flight is not None else (self._preview_view(), True)
 
     def _preview_view(self):
-        schemas, _ = encode_tools(self._visible_tools(), lookup=self.tool_lookup)
         # A copy: the detail view may be asked for while a turn appends records.
         records = list(self.session_state.message_records)
-        followed = self._follow_tools(records, schemas)
-        return ContextBuilder(self.compactor.detached()).build(
-            records,
-            tools=[*followed.tools, *filter(is_held_back, schemas)],
-            tool_changes=followed.changes,
-            reminders=self._place_reminders(records, self._prompt_manager.ephemeral_reminders()),
-            system_prompt=self._with_memory(followed.prompt),
-            context_limit=self.context_limit,
-            conversation_key=self.session_state.session_id,
-            output_reserve_tokens=self._output_reserve(),
-            left_out=self.session_state.left_out_results,
-            unseen=self.session_state.unseen_results,
-            readable=self._prompt_manager.reads_results(),
-        )
+        reminders = self._prompt_manager.ephemeral_reminders()
+        schemas, _ = self._settled_tools(self._encoded_tools(folded=self.compactor.folds()), records, reminders)
+        return self._project(ContextBuilder(self.compactor.detached()), schemas, records, reminders)[0]
 
     def _output_reserve(self) -> int:
         return default_output_reserve(self.context_limit, getattr(self.llm, "output_limit", None))
@@ -606,24 +594,40 @@ class ModelTurnRunner:
         if self._schemas_for != self.tool_lookup:
             # Another model, or the provider turned the last request down.
             self.take_schemas()
-        view = self._project(records, reminders, optional)
-        if self.compactor.folds() and self._prompt_manager.reads_results() and READ_RESULT not in self._tool_names:
-            # Folded for the first time, by this request: it has to have the tool that its placeholders name.
-            self.take_schemas()
-            view = self._project(records, reminders, optional)
+        self.tool_schemas, self._tool_names = self._settled_tools(
+            (self.tool_schemas, self._tool_names), records, reminders, optional)
+        view, self._tools, self._placed = self._project(
+            self.context_builder, self.tool_schemas, records, reminders, optional)
         self.session_state.unseen_results = self.compactor.unseen()
         return view, recall, reminders
 
-    def _project(self, records: Sequence[MessageRecord], reminders: Sequence[dict], optional: Sequence[str]):
-        self._tools = self._follow_tools(records, self.tool_schemas)
-        self._placed = self._place_reminders(records, reminders, optional)
-        return self.context_builder.build(
+    def _settled_tools(self, encoded, records, reminders, optional=()):
+        """The tools for the next request, with the one that reads old results when this request folds some.
+
+        A request that folds for the first time names that tool in its placeholders, and one that has
+        everything again does without it. So folding is tried on a copy, before the request is built.
+        """
+        if self.session_state.left_out_results or not self._prompt_manager.reads_results():
+            return encoded
+        schemas, names = encoded
+        trial = self.compactor.detached()
+        self._project(ContextBuilder(trial), schemas, records, reminders, optional)
+        return encoded if trial.folds() == (READ_RESULT in names) else self._encoded_tools(folded=trial.folds())
+
+    def _project(
+        self, builder: ContextBuilder, schemas: list[dict], records: Sequence[MessageRecord],
+        reminders: Sequence[dict], optional: Sequence[str] = (),
+    ) -> tuple[Any, ConversationTools, tuple[PlacedReminder, ...]]:
+        """The request view, with the tools and the reminders where it has them."""
+        followed = self._follow_tools(records, schemas)
+        placed = self._place_reminders(records, reminders, optional)
+        view = builder.build(
             records,
-            tools=[*self._tools.tools, *filter(is_held_back, self.tool_schemas)],
-            tool_changes=self._tools.changes,
-            reminders=self._placed,
+            tools=[*followed.tools, *filter(is_held_back, schemas)],
+            tool_changes=followed.changes,
+            reminders=placed,
             optional_reminders=optional,
-            system_prompt=self._with_memory(self._tools.prompt),
+            system_prompt=self._with_memory(followed.prompt),
             context_limit=self.context_limit,
             conversation_key=self.session_state.session_id,
             output_reserve_tokens=self._output_reserve(),
@@ -631,6 +635,7 @@ class ModelTurnRunner:
             unseen=self.session_state.unseen_results,
             readable=self._prompt_manager.reads_results(),
         )
+        return view, followed, placed
 
     def _place_reminders(
         self, records: Sequence[MessageRecord], reminders: Sequence[dict], optional: Sequence[str] = (),

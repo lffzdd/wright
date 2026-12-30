@@ -236,6 +236,26 @@ def test_what_was_folded_for_room_can_be_read_as_it_was_too(tmp_path):
     assert llm.seen_tools[-1] == llm.seen_tools[0]
 
 
+def test_the_tool_comes_and_goes_with_what_is_folded_and_the_preview_knows(tmp_path):
+    session = _worked(tmp_path)
+    llm = ScriptLLM([_final("ok"), _final("ok")], context_limit=60_000)
+    agent = create_agent(llm, [read_result_tool], session, summary_at=0.9)
+    said = []
+    agent.compactor.on_compact = lambda *args: said.append(args)
+
+    def offered(tools):
+        return "read_result" in [tool["name"] for tool in tools]
+
+    assert offered(agent._model_turn.request_context()["tools"])
+    assert said == []
+    agent.run("Go on.")
+    assert offered(llm.seen_tools[-1]) and len(said) == 1
+    # With a larger window nothing is folded any more.
+    llm.context_limit = 400_000
+    agent.run("Go on.")
+    assert not offered(llm.seen_tools[-1]) and "FILE-3" in _sent(llm)
+
+
 def test_without_the_tool_a_folded_result_names_no_way_to_read_it(tmp_path):
     llm = ScriptLLM([_final("ok")], context_limit=60_000)
     create_agent(llm, [], _worked(tmp_path), summary_at=0.9).run("Go on.")
