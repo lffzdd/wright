@@ -4,15 +4,15 @@
 
 ## What does Wright remember?
 
-![Two kinds of memory. A fact is what is true and an episode is what happened.](assets/memory/types.svg)
+![Four things: what to follow, what is good to know, what is under way, and what was done.](assets/memory/types.svg)
 
-- A **fact** stays true over time: a preference, a project convention or a correction. *“This project uses `uv` to manage dependencies.”*
+- A **fact** is one of two kinds. **To follow**: how you like things done, a project rule or a correction. *“This project uses `uv` to manage dependencies.”* **For reference**: something good to know. *“The staging host is behind the VPN.”*
 - Something **under way** is what you have not finished: how far it is and what is left. *“Tokyo trip: hotel booked, flights still to buy.”*
 - An **episode** records one task: its goal, steps, result and the evidence that it worked. *“`pytest` failed on a missing dependency. `uv run pytest` passed.”*
 
 ## Where does each memory belong?
 
-![Three spaces: global, project and personal topic.](assets/memory/spaces.svg)
+![Three spaces: global, project and personal topic. All hold what to follow, references and what is under way. Projects and topics also hold episodes.](assets/memory/spaces.svg)
 
 | Space | Example | Available |
 |---|---|---|
@@ -49,7 +49,7 @@ If you interrupt a turn to pause memory, the pause applies to subsequent request
 
 - **You tell it.** Say *“Remember: run tests with `uv run pytest` in this project.”* or choose **Memory → Remember something**.
 - **You express a lasting preference or make a decision.** Wright may save a clear preference, feedback on its work or a settled project rule even if you don’t say “remember.” Specify “only in this repository” or “just this time” when appropriate. Saving a sensitive fact, such as a health detail, requires an explicit request to remember that detail.
-- **You correct it.** When a default changes, tell Wright which rule no longer applies. It can replace the fact and keep the old version in its history. If you say “It’s 180, not 182,” Wright can keep the original object and unit. If two records match, specify which one to change. On the **Memory** page, you can edit a fact directly, keep it always on or forget it.
+- **You correct it.** When a default changes, tell Wright which rule no longer applies. It can replace the fact and keep the old version in its history. If you say “It’s 180, not 182,” Wright can keep the original object and unit. If two records match, specify which one to change. On the **Memory** page, you can edit a fact directly, choose when it is used or forget it.
 - **It records the work.** Wright usually saves project turns that read, edit or run something as episodes. Work in a personal topic is saved in that topic. Turns that switch topics midway, look up another project’s memory or successfully forget a memory are excluded from episodes and automatic extraction.
 - **It notes what you have not finished.** When something you have under way comes up, Wright notes how far it is after the conversation, moves it on when you report news and closes it when it is done. In a project it notes only what the code and git do not show. It never reminds you or starts on it by itself. For something at a set time, make a [schedule](schedules.md).
 - **It learns from a conversation.** Wright can connect a proposal, your “yes” and a later “only in this repository.” It reviews up to five eligible turns together, or runs sooner when the evidence reaches about 6,000 tokens, the session is idle for two minutes or you close it. If the agent already saved part of a turn, the review only adds what it left out. It skips turns where the agent forgot a fact. Inferred project facts must cite evidence, and preferences need your own words. This review cannot replace facts you stated, confirmed or pinned.
@@ -57,23 +57,24 @@ If you interrupt a turn to pause memory, the pause applies to subsequent request
 
 When you ask Wright to remember something, it briefly confirms what changed and where. For example, “I saved the 182 cm bookcase width in your renovation topic.” Within a space, Wright recognizes some common ways of restating a preference. If you’ve already saved “Reply in English by default,” saying “I prefer replies in English” keeps the original record. If you then say “Reply in Chinese only for this project,” Wright saves a separate exception. Changing that project to Japanese later leaves English as the default elsewhere. If a record is pending review, confirm it on the **Memory** page before Wright can recall it. Wright aims to keep sensitive details out of the confirmation.
 
-An inferred fact starts on demand and links back to its episode. Wright can then treat *“this command worked last time”* as a clue without confusing it with *“you asked me to always use this command.”*
+A habit Wright only worked out from the work is used when relevant, stays in the project or topic where it was seen, and links back to its episode. Wright can then treat *“this command worked last time”* as a clue without confusing it with *“you asked me to always use this command.”*
 
 ## How does a memory reach the model?
 
-![Always-on facts send full text in every request, indexed facts send a one-line summary and on-demand facts arrive only when a search or recall picks them.](assets/memory/tiers.svg)
+![What to follow goes with every request where it applies. References, what is under way and episodes come along when they are relevant.](assets/memory/tiers.svg)
 
-- **Always on** puts the full text in every request.
-- **Indexed** puts a one-line summary in every request. The agent reads the rest when it needs to.
-- **On demand** adds a fact only when a search or the current message's recall picks it.
+- **What to follow** goes with every request in its project or topic, and global rules go everywhere. If there are too many, the later ones are cut to one line each.
+- **What is for reference** comes along only when your message is about it, or when the agent searches for it.
 
-Always-on facts and indexed summaries are added when a session starts. Wright reuses this snapshot to keep the prompt cache effective. The next request that uses memory refreshes the snapshot after a topic switch, a replacement in this session or a deletion with **Forget** in any session or the console. Wright can search for other changes before the next refresh.
+You can change this for a single fact on its page: keep a reference at hand every time, or use a rule only when it is relevant.
 
-You can say “I prefer a short answer in English. Save the details for follow-up questions.” An explicit request for this reply takes priority over a project or topic preference, which takes priority over a global preference. Even if you pin that global preference, you can still say “Explain this one in detail in French.”
+The rules are added when a session starts. Wright reuses this snapshot to keep the prompt cache effective. The next request that uses memory refreshes the snapshot after a topic switch, a replacement in this session or a deletion with **Forget** in any session or the console. Wright can search for other changes before the next refresh.
+
+You can say “I prefer a short answer in English. Save the details for follow-up questions.” An explicit request for this reply takes priority over a project or topic preference, which takes priority over a global preference. You can still say “Explain this one in detail in French.”
 
 Suppose you normally use Chinese and ask for English in one repository. Entering a personal topic pauses the repository’s reply preferences. Wright uses the topic’s language preference if you set one, or Chinese otherwise. Leaving the topic restores English in that repository. A one-time language request leaves your saved preferences unchanged.
 
-Wright usually picks a few facts and earlier episodes that match what you asked. Start a conversation with just “go on” or “where were we?”, or open a topic, and Wright brings back what is under way there and what was done last. Later in a conversation, standalone replies like “OK, continue” and “Run the tests” skip this selection. Always-on facts and the index remain available. To draw on earlier work, try “Run the tests the way we did last time.” The agent can look up more with `memory_search` and `memory_read`. Try asking *“Which test command worked last time, and what's your evidence?”* Then open **View model requests** under the reply and search for `uv run pytest`.
+Wright usually picks a few facts and earlier episodes that match what you asked. Start a conversation with just “go on” or “where were we?”, or open a topic, and Wright brings back what is under way there and what was done last. Later in a conversation, standalone replies like “OK, continue” and “Run the tests” skip this selection. What is to be followed is still there. To draw on earlier work, try “Run the tests the way we did last time.” The agent can look up more with `memory_search` and `memory_read`. Try asking *“Which test command worked last time, and what's your evidence?”* Then open **View model requests** under the reply and search for `uv run pytest`.
 
 If you ask about a business trip, a saved note might only mention flights and hotels. When the first selection misses the topic, Wright can try related words in the same readable spaces. If that finds new candidates, one extra model call checks them against your original question.
 
@@ -83,10 +84,11 @@ Picking memories and learning lessons can add model calls. To use a smaller mode
 
 ## What changes over time?
 
-![Facts move between always on, indexed and on demand. Your facts start indexed and inferred facts start on demand. A newer fact can supersede one, and forgetting removes it for good.](assets/memory/lifecycle.svg)
+![What to follow goes along every time, or only when relevant. What you say starts with the first, inferred habits with the second. A newer fact can supersede one, and forgetting removes it for good.](assets/memory/lifecycle.svg)
 
-- Your facts start **indexed**. Inferred facts start **on demand** and move up once two episodes support them or they have been used three times.
-- An indexed fact that goes unused for a few months moves to on demand.
+- What you say to follow is there every time, and stays so until you change it.
+- A habit Wright only worked out is used when relevant. Once you confirm it, two episodes support it or it has been used three times, it goes along every time. If it then goes unused for two months, it goes back.
+- What Wright worked out and nobody used for half a year is removed.
 - When a convention changes, a new fact can **supersede** the old one. The old version stays as history.
 - Facts taken from tool output wait for your confirmation and aren't recalled until then. Unconfirmed ones are removed after seven days.
 - Something under way that has not moved for 60 days is put away. You can still find it, and it opens again when it moves.

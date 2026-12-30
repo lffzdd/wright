@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="262" viewBox="0 0 880 262" lang="zh" role="img" aria-labelledby="t">
-<title id="t">事实分三层进入模型请求：常驻、索引和按需</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="216" viewBox="0 0 880 216" lang="zh" role="img" aria-labelledby="t">
+<title id="t">记忆怎么进入请求</title>
 <style>
 text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; fill: #1f2328 }
 .m { fill: #59636e; font-size: 12.5px }
@@ -50,23 +50,20 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", 
   .fact-o { stroke: #ab7df8 } .ep-o { stroke: #39c5cf }
 }
 </style>
-<rect class="card" width="880" height="262" rx="14"/>
-<circle class="fact-bg" cx="146.66666666666666" cy="62" r="34"/>
-<g class="ic fact-i" transform="translate(125.66666666666666,41.0) scale(1.75)"><path d="M9 3.5h6M10 3.5v6L6.5 13v1.5h11V13L14 9.5v-6M12 14.5V21"/></g>
-<text x="146.66666666666666" y="134" class="big" text-anchor="middle">常驻</text>
-<text x="146.66666666666666" y="162" class="lead" text-anchor="middle">每次请求</text>
-<text x="146.66666666666666" y="182" class="lead" text-anchor="middle">都带全文</text>
-<circle class="fact-bg" cx="440.0" cy="62" r="34"/>
-<g class="ic fact-i" transform="translate(419.0,41.0) scale(1.75)"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.8" cy="6.5" r=".9"/><circle cx="4.8" cy="12" r=".9"/><circle cx="4.8" cy="17.5" r=".9"/></g>
-<text x="440.0" y="134" class="big" text-anchor="middle">索引</text>
-<text x="440.0" y="162" class="lead" text-anchor="middle">每次请求带</text>
-<text x="440.0" y="182" class="lead" text-anchor="middle">一行摘要</text>
-<circle class="fact-bg" cx="733.3333333333333" cy="62" r="34"/>
-<g class="ic fact-i" transform="translate(712.3333333333333,41.0) scale(1.75)"><rect x="3.5" y="4" width="17" height="4.5" rx="1.5"/><path d="M5 8.5v9.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5M10 12.5h4"/></g>
-<text x="733.3333333333333" y="134" class="big" text-anchor="middle">按需</text>
-<text x="733.3333333333333" y="162" class="lead" text-anchor="middle">被检索或召回</text>
-<text x="733.3333333333333" y="182" class="lead" text-anchor="middle">选中时才带上</text>
-<path class="sep" d="M293.3333333333333 46V196"/>
-<path class="sep" d="M586.6666666666666 46V196"/>
-<text x="440.0" y="238" class="m" text-anchor="middle">每个回合，还会由一个小模型挑出和你的消息相关的最多 5 条事实、3 段经历。</text>
+<style>
+.cm { fill: #bc4c00 } .rf { fill: #0969da } .rf-bg { fill: #ddf4ff } .rf-i { fill: none; stroke: #0969da }
+@media (prefers-color-scheme: dark) { .cm { fill: #f0883e } .rf { fill: #4493f8 } .rf-bg { fill: #121d2f } .rf-i { stroke: #4493f8 } }
+</style>
+<rect class="card" width="880" height="216" rx="14"/>
+<circle class="fact-bg" cx="220" cy="62" r="34"/>
+<g class="ic fact-i" transform="translate(199,41) scale(1.75)"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></g>
+<text x="220" y="134" class="big" text-anchor="middle">每次都带上</text>
+<text x="220" y="162" class="lead" text-anchor="middle">要遵守的，在它适用的地方</text>
+<text x="220" y="182" class="lead" text-anchor="middle">太多时，靠后的只带一行摘要</text>
+<circle class="rf-bg" cx="660" cy="62" r="34"/>
+<g class="ic rf-i" transform="translate(639,41) scale(1.75)"><rect x="3.5" y="4" width="17" height="4.5" rx="1.5"/><path d="M5 8.5v9.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5M10 12.5h4"/></g>
+<text x="660" y="134" class="big" text-anchor="middle">聊到相关的才取</text>
+<text x="660" y="162" class="lead" text-anchor="middle">供参考的、没做完的事、经历</text>
+<text x="660" y="182" class="lead" text-anchor="middle">只取和你的消息有关的几条</text>
+<path class="sep" d="M440 46V186"/>
 </svg>

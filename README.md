@@ -63,11 +63,11 @@ Open **View model requests** under the reply to check which files the model saw.
 
 Ask a new session *“How did we get the tests to pass last time?”* and Wright can look up what it tried. It remembers two kinds of things.
 
-![Two kinds of memory. A fact is what is true and an episode is what happened.](docs/assets/memory/types.svg)
+![Four things: what to follow, what is good to know, what is under way, and what was done.](docs/assets/memory/types.svg)
 
 Each memory belongs to a space. Episodes stay with the project where the work happened.
 
-![Three spaces. Global and personal topics hold facts. A project also holds episodes.](docs/assets/memory/spaces.svg)
+![Three spaces: global, project and personal topic. All hold what to follow, references and what is under way. Projects and topics also hold episodes.](docs/assets/memory/spaces.svg)
 
 Each fact shows whether you said it or Wright inferred it. Facts taken from tool output wait for your confirmation.
 

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="262" viewBox="0 0 880 262" lang="en" role="img" aria-labelledby="t">
-<title id="t">Memories live in three spaces. Episodes stay with their project.</title>
+<title id="t">What the three spaces hold</title>
 <style>
 text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; fill: #1f2328 }
 .m { fill: #59636e; font-size: 12.5px }
@@ -48,28 +48,43 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", 
   .fact-o { stroke: #ab7df8 } .ep-o { stroke: #39c5cf }
 }
 </style>
+<style>
+.cm { fill: #bc4c00 } .rf { fill: #0969da } .rf-bg { fill: #ddf4ff } .rf-i { fill: none; stroke: #0969da }
+@media (prefers-color-scheme: dark) { .cm { fill: #f0883e } .rf { fill: #4493f8 } .rf-bg { fill: #121d2f } .rf-i { stroke: #4493f8 } }
+</style>
 <rect class="card" width="880" height="262" rx="14"/>
-<circle class="ring" cx="146.66666666666666" cy="62" r="34"/>
-<g class="ic " transform="translate(125.66666666666666,41.0) scale(1.75)"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5M12 3.5C9.4 5.9 8.2 8.7 8.2 12s1.2 6.1 3.8 8.5"/></g>
-<text x="146.66666666666666" y="134" class="big" text-anchor="middle">Global</text>
-<text x="146.66666666666666" y="162" class="lead" text-anchor="middle">Every project</text>
-<circle class="fact" cx="133.67" cy="200" r="7"/>
-<circle class="dot-off" cx="159.67" cy="200" r="6.3"/>
-<text x="146.66666666666666" y="234" class="m" text-anchor="middle">Facts</text>
-<circle class="ring" cx="440.0" cy="62" r="34"/>
-<g class="ic " transform="translate(419.0,41.0) scale(1.75)"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="m10 12-2 2 2 2M14 12l2 2-2 2"/></g>
-<text x="440.0" y="134" class="big" text-anchor="middle">Project</text>
-<text x="440.0" y="162" class="lead" text-anchor="middle">This repository</text>
-<circle class="fact" cx="427.00" cy="200" r="7"/>
-<circle class="ep" cx="453.00" cy="200" r="7"/>
-<text x="440.0" y="234" class="m" text-anchor="middle">Facts · Episodes</text>
-<path class="sep" d="M293.3333333333333 46V226"/>
-<circle class="ring" cx="733.3333333333333" cy="62" r="34"/>
-<g class="ic " transform="translate(712.3333333333333,41.0) scale(1.75)"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.6-4 3.6-6.3 7.5-6.3s6.9 2.3 7.5 6.3"/></g>
-<text x="733.3333333333333" y="134" class="big" text-anchor="middle">Personal topic</text>
-<text x="733.3333333333333" y="162" class="lead" text-anchor="middle">Only after you open it</text>
-<circle class="fact" cx="720.33" cy="200" r="7"/>
-<circle class="dot-off" cx="746.33" cy="200" r="6.3"/>
-<text x="733.3333333333333" y="234" class="m" text-anchor="middle">Facts</text>
-<path class="sep" d="M586.6666666666666 46V226"/>
+<circle class="ring" cx="146.667" cy="62" r="34"/>
+<g class="ic" transform="translate(125.667,41) scale(1.75)"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5M12 3.5C9.4 5.9 8.2 8.7 8.2 12s1.2 6.1 3.8 8.5"/></g>
+<text x="146.667" y="134" class="big" text-anchor="middle">Global</text>
+<text x="146.667" y="162" class="lead" text-anchor="middle">In every project</text>
+<circle class="fact" cx="110.667" cy="192" r="7"/>
+<circle class="rf" cx="134.667" cy="192" r="7"/>
+<circle class="cm" cx="158.667" cy="192" r="7"/>
+<circle class="dot-off" cx="182.667" cy="192" r="7"/>
+<circle class="ring" cx="440" cy="62" r="34"/>
+<g class="ic" transform="translate(419,41) scale(1.75)"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="m10 12-2 2 2 2M14 12l2 2-2 2"/></g>
+<text x="440" y="134" class="big" text-anchor="middle">Project</text>
+<text x="440" y="162" class="lead" text-anchor="middle">Only in this repository</text>
+<circle class="fact" cx="404" cy="192" r="7"/>
+<circle class="rf" cx="428" cy="192" r="7"/>
+<circle class="cm" cx="452" cy="192" r="7"/>
+<circle class="ep" cx="476" cy="192" r="7"/>
+<path class="sep" d="M293.333 46V206"/>
+<circle class="ring" cx="733.333" cy="62" r="34"/>
+<g class="ic" transform="translate(712.333,41) scale(1.75)"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.6-4 3.6-6.3 7.5-6.3s6.9 2.3 7.5 6.3"/></g>
+<text x="733.333" y="134" class="big" text-anchor="middle">Personal topic</text>
+<text x="733.333" y="162" class="lead" text-anchor="middle">While the topic is open</text>
+<circle class="fact" cx="697.333" cy="192" r="7"/>
+<circle class="rf" cx="721.333" cy="192" r="7"/>
+<circle class="cm" cx="745.333" cy="192" r="7"/>
+<circle class="ep" cx="769.333" cy="192" r="7"/>
+<path class="sep" d="M586.667 46V206"/>
+<circle class="fact" cx="190" cy="234" r="5"/>
+<text x="202" y="239" class="m">To follow</text>
+<circle class="rf" cx="335" cy="234" r="5"/>
+<text x="347" y="239" class="m">For reference</text>
+<circle class="cm" cx="480" cy="234" r="5"/>
+<text x="492" y="239" class="m">Under way</text>
+<circle class="ep" cx="625" cy="234" r="5"/>
+<text x="637" y="239" class="m">Episodes</text>
 </svg>
