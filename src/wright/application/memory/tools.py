@@ -326,8 +326,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "pin": {"type": "boolean", "description": "Only when asked, or to keep a pin."},
                     "supersedes": {
                         "type": "string",
-                        "description": "Id of the fact this makes untrue, in the same space. For a changed value, the old "
-                        "sentence with only that value replaced. Not for an exception or a special case: the old one "
+                        "description": "Id of the fact this makes untrue, in the same space. For a changed value, content is the "
+                        "whole old sentence with only that value replaced. If more than one fact fits, ask the user first. Not for an exception or a special case: the old one "
                         "still holds elsewhere, so use separate.",
                     },
                     "overrides": {

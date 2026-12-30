@@ -76,6 +76,7 @@ from ...domain.policy.memory.write import (
     MAX_DECISION_CANDIDATES,
     PendingCorrection,
     adds_scope,
+    bare_correction,
     can_agent_supersede,
     conflicts_with_statement,
     correction_values,
@@ -519,6 +520,12 @@ class MemoryService:
                     return WriteOutcome(
                         "rejected", message=f"{superseded.id} is in another space. Write the replacement to the same "
                         "space as the fact it replaces.",
+                    )
+                if request.actor == "agent" and (pair := bare_correction(content, superseded.content)):
+                    return WriteOutcome(
+                        "rejected", message=f"Nothing saved: this no longer says what the value belongs to. Retry with the "
+                        f"whole old sentence and only {pair[0]} replaced by {pair[1]}. If more than one fact states "
+                        f"{pair[0]}, ask the user which one is meant.",
                     )
                 if replaced is not None and superseded.revision != replaced.revision:
                     return WriteOutcome("rejected", message="The original record changed. Check the current version.")

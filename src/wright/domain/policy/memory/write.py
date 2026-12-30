@@ -385,6 +385,22 @@ def correction_values(texts: Sequence[str]) -> tuple[str, str] | None:
     return None
 
 
+def bare_correction(content: str, old: str) -> tuple[str, str] | None:
+    """The two values, when ``content`` only corrects the value in ``old`` and no longer says what it belongs to."""
+    pair = correction_values((content,))
+    if pair is None or not states_value(old, [pair[0]]):
+        return None
+
+    def subjects(text: str) -> set[str]:
+        # Short English words such as "is" say nothing about what is meant.
+        return {
+            term for term in _terms([text])
+            if not any(ch.isdigit() for ch in term) and (len(term) >= 4 or not term.isascii())
+        }
+
+    return None if subjects(content) & subjects(old) else pair
+
+
 @dataclass(frozen=True)
 class PendingCorrection:
     old: str
@@ -561,6 +577,7 @@ __all__ = [
     "USER_COVERAGE",
     "PendingCorrection",
     "adds_scope",
+    "bare_correction",
     "can_agent_supersede",
     "classify_sensitivity",
     "conflicts_with_statement",
