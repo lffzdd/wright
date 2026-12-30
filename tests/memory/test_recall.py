@@ -264,37 +264,6 @@ def test_recall_budgets_the_style_guidance_and_drops_it_on_forget(tmp_path):
     assert reproject_facts(service, context).fact_text == ""
 
 
-@pytest.mark.parametrize("content", [
-    "用户希望用中文回复。",
-    "用户希望先给结论，然后详细解释每一步。",
-    "遇到含糊的问题，请先追问用户。",
-    "除非我追问，否则不要切换话题。",
-    "I prefer detailed answers even if I ask for an example.",
-    "Use examples first, then explain the details.",
-])
-def test_ordinary_preferences_add_no_length_limit(tmp_path, content):
-    service = make_service(tmp_path)
-    pref = write(service, content, kind="preference", subject="user").fact
-    instructions = _instructions(service, spaces=[REPO])
-    assert content in instructions and "[user default]" in render_facts([pref])[0]
-    for block in (instructions, render_facts([pref])[0]):
-        assert "at most two sentences" not in block
-
-
-@pytest.mark.parametrize("content", [
-    "用户喜欢简洁的回答，除非用户追问，否则先给结论即可。",
-    "先说结论，追问时再展开。",
-    "用户希望回答简洁，除非他追问，否则先给结论。",
-    "I prefer a brief conclusion. Leave the details for follow-up questions.",
-])
-def test_delay_details_guidance_requires_a_complete_user_preference(tmp_path, content):
-    service = make_service(tmp_path)
-    pref = write(service, content, kind="preference", subject="user").fact
-    for block in (_instructions(service, spaces=[REPO]), render_facts([pref])[0]):
-        assert "at most two sentences" in block
-    assert "at most two sentences" not in render_facts([pref.evolve(origin="agent_inferred")])[0]
-
-
 def test_project_reply_defaults_take_priority_even_when_global_is_pinned(tmp_path):
     service = make_service(tmp_path)
     common = write(service, "Reply in Chinese.", kind="preference", subject="user", space=GLOBAL_SPACE_ID, pin=True).fact

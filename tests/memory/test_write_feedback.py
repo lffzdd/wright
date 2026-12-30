@@ -183,19 +183,8 @@ def test_confirmation_reminder_is_request_scoped_and_contains_no_memory_text(tmp
     assert receipts() == []
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "记住书柜净宽是182厘米。只回答“好”。",
-        "记住书柜净宽是182厘米，不用回复。",
-        "Remember the shelf is 182 cm wide. Reply only with OK.",
-        "Remember the shelf width. Respond with exactly 'ok'.",
-        "书柜净宽是182厘米。",
-    ],
-)
-def test_no_extra_acknowledgement_for_a_constrained_reply_or_implicit_save(
-    tmp_path, text
-):
+def test_no_extra_acknowledgement_for_an_implicit_save(tmp_path):
+    text = "书柜净宽是182厘米。"
     session = Session.create("test", tmp_path)
     session.begin_user_turn(text)
     session.append_user_message(text)

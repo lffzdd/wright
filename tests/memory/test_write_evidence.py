@@ -9,7 +9,6 @@ from tests.memory.test_extraction import _finished_turn
 from tests.memory.test_extraction_batches import declining, finish
 from tests.memory.test_tools_and_manager import _session, _setup
 from tests.memory.test_turn_memory_pause import _turn
-from wright.domain.model.tool import ToolCall, ToolResult
 from wright.domain.policy.memory.preferences import preference_evidence
 
 
@@ -95,40 +94,14 @@ def ambiguous(tmp_path):
     return manager, session, shelf, desk, correct
 
 
-@pytest.mark.parametrize("choose_shelf", [True, False])
-def test_next_turn_can_select_either_target_but_cannot_change_the_value(tmp_path, choose_shelf):
+def test_after_being_asked_the_user_names_the_fact_and_its_value(tmp_path):
     manager, session, shelf, desk, correct = ambiguous(tmp_path)
-    chosen, other = (shelf, desk) if choose_shelf else (desk, shelf)
-    _turn(session, "书柜那条。" if choose_shelf else "桌子那条。")
+    _turn(session, "书柜是180。")
     manager.observe_session(session)
-    assert not correct(other).ok
-    assert not correct(chosen, "181").ok
-    result = correct(chosen)
-    assert result.ok and result.data["superseded"] == chosen.id
-    assert manager.service.get_fact(other.id) == other
-
-
-@pytest.mark.parametrize("cause", ["rewind", "space", "revision", "forget", "cancel", "session", "pause"])
-def test_confirmation_is_short_lived_and_bound_to_scope_and_versions(tmp_path, cause):
-    manager, session, shelf, desk, correct = ambiguous(tmp_path)
-    if cause == "rewind":
-        manager.discard_turns(session, ["rewound"])
-    elif cause == "space":
-        manager.enter_space("旅行")
-        manager.leave_space()
-    elif cause == "revision":
-        manager.service.update_fact(shelf.id, actor="user", tier="pinned")
-    elif cause == "forget":
-        manager.service.forget(desk.id, actor="user")
-    elif cause == "session":
-        session = _session("另一个会话。")
-    else:
-        _turn(session, "算了，不改了。" if cause == "cancel" else "这轮不要使用记忆。")
-        manager.observe_session(session)
-    _turn(session, "书柜那条。")
-    manager.observe_session(session)
-    assert not correct(shelf).ok
-    assert manager.service.get_fact(shelf.id).is_active
+    assert not correct(desk).ok and not correct(shelf, "181").ok
+    result = correct(shelf)
+    assert result.ok and result.data["superseded"] == shelf.id
+    assert manager.service.get_fact(desk.id) == desk
 
 
 @pytest.mark.parametrize("proposal", ["提交信息用中文写。", "发布分支上的提交信息用中文，其他分支照旧（提交信息用英文写）。"])
@@ -139,22 +112,6 @@ def test_proposal_cannot_erase_scope_or_merge_the_default(tmp_path, proposal):
     result = tools["memory_write"].call({"kind": "constraint", "content": proposal, "supersedes": old.id})
     assert not result.ok and "separate=true" in result.err
     assert manager.service.get_fact(old.id) == old
-
-
-def test_ask_before_write_can_be_answered_even_without_question_mark(tmp_path):
-    manager, tools = _setup(tmp_path)
-    session = _finished_turn(tmp_path, [(ToolCall("ask_user", {}, "ask"), ToolResult.success({}))])
-    session.message_records = _session("不是182，是180。").message_records
-    shelf, desk = [write(manager.service, text, space=manager.repo_space_id).fact
-                   for text in ("书柜宽度是182厘米。", "桌子宽度为182厘米。")]
-    manager.observe_session(session)
-    manager.finalize_turn(session, "请告诉我书柜和桌子哪一个要改为180。", extract_semantic=False)
-    _turn(session, "桌子那条。")
-    manager.observe_session(session)
-    result = tools["memory_write"].call({
-        "kind": "fact", "content": "桌子宽度为180厘米。", "supersedes": desk.id,
-    })
-    assert result.ok and manager.service.get_fact(shelf.id) == shelf
 
 
 def test_display_limit_cannot_hide_an_ambiguous_name(tmp_path):

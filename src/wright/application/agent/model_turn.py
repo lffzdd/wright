@@ -592,7 +592,6 @@ class ModelTurnRunner:
             text = reply_instructions()
             if text:
                 reminders = [*reminders, {"role": "user", "content": text}]
-        # Recall applies a user-requested topic change before the resident block is projected.
         records = self.session_state.message_records
         if self._schemas_for != self.tool_lookup:
             # Another model, or the provider turned the last request down.

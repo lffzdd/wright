@@ -67,24 +67,19 @@ from ...domain.policy.memory.forget import forget_targets, source_id
 from ...domain.policy.memory.matter import same_matter, should_put_away
 from ...domain.policy.memory.preferences import (
     can_replace_preference,
-    complete_preference_group,
     is_global_reply_default,
-    is_verbatim_clarification,
     preference_matches_statement,
     preference_sources,
-    preference_suffix,
     uses_user_wording,
 )
 from ...domain.policy.memory.user_text import declines_storage
 from ...domain.policy.memory.write import (
     DECISION_SIMILARITY,
     MAX_DECISION_CANDIDATES,
-    PendingCorrection,
     adds_scope,
     bare_correction,
     can_agent_supersede,
     conflicts_with_statement,
-    correction_values,
     decision_similarity,
     directly_stated,
     looks_sensitive,
@@ -118,10 +113,6 @@ REMINDER_LEASE_SECONDS = 60
 
 class MemoryServiceError(ValueError):
     """A request the service refuses. The message is safe to show the model."""
-
-
-class _AbortPreferenceGroup(Exception):
-    """Roll back provisional facts, marker merges and their change log together."""
 
 
 def _now() -> datetime:
@@ -250,38 +241,6 @@ class MemoryService:
             return f"overrides: {target_id} is not an active global preference of the user. Nothing saved."
         return ""
 
-    def write_preferences(self, request: WriteRequest, additional: tuple[str, ...]) -> WriteOutcome:
-        parts = (request.content, *additional)
-        if (
-            request.actor != "agent" or request.kind != "rule" or request.subject != "user"
-            or request.create_only or request.supersedes or request.overrides or request.duplicate_of
-            or request.markers or request.sensitivity_hint or request.force_new
-            or not complete_preference_group(parts, request.user_texts)
-        ):
-            return WriteOutcome("rejected", message="Nothing saved. Group only independent new preferences "
-                                "in the user's exact complete sentences. Keep shared conditions together.")
-        saved: list[Fact] = []
-        try:
-            with self.store.transaction():
-                for part in parts:
-                    # Each write checks the reason for secrets and sensitivity.
-                    # A generated explanation is dropped by the normal wording
-                    # check. A real shared qualifier cannot be assigned safely.
-                    outcome = self._write_fact(replace(request, content=part), siblings=saved)
-                    fact = outcome.fact
-                    if (
-                        outcome.status != "created" or fact is None or not fact.is_user_preference
-                        or fact.why or fact.space_id != request.space_id or fact.sensitivity == "sensitive"
-                    ):
-                        raise _AbortPreferenceGroup
-                    saved.append(fact)
-        except _AbortPreferenceGroup:
-            return WriteOutcome("rejected", message="Nothing saved. Check each preference separately for "
-                                "existing records, scope and confirmation before retrying.")
-        self._bump()
-        return WriteOutcome("created", fact=saved[0], additional_facts=tuple(saved[1:]),
-                            message=f"Saved {len(saved)} independent preferences.")
-
     def write_fact(
         self, request: WriteRequest, *, review_override: Callable[[Fact, Fact], bool] | None = None,
     ) -> WriteOutcome:
@@ -302,7 +261,6 @@ class MemoryService:
 
     def _write_fact(
         self, request: WriteRequest, *, review_override: Callable[[Fact, Fact], bool] | None = None,
-        siblings: Sequence[Fact] = (),
     ) -> WriteOutcome:
         content = " ".join(str(request.content or "").split()) if "\n" not in str(request.content or "") else str(request.content).strip()
         why = str(request.why or "").strip()
@@ -347,26 +305,17 @@ class MemoryService:
         replaced = self.store.get_fact(request.supersedes) if request.supersedes else None
         if replaced is None or replaced.status != "active" or replaced.space_id != space_id:
             replaced = None
-        confirmation = request.confirmation
-        confirmed = (
-            request.actor == "agent" and replaced is not None and confirmation is not None
-            and confirmation.selects(replaced, content, texts)
-        )
-        clarification = False
         if (
-            request.actor == "agent" and request.kind == "rule" and subject == "user"
-            and replaced is not None and (suffix := preference_suffix(replaced, content))
-            and not uses_user_wording(content, texts)
+            request.actor == "agent" and replaced is not None and replaced.is_user_preference
+            and len(content) > len(kept := replaced.content.rstrip("。.!！")) and content.startswith(kept)
+            and content[len(kept):].strip(" 。.!！") and not uses_user_wording(content, texts)
         ):
-            if not is_verbatim_clarification(replaced, suffix, texts):
-                return WriteOutcome(
-                    "rejected",
-                    message="Preference unchanged. A bare yes or no adds nothing. Only for a lasting clarification, "
-                    "retry once with supersedes, the entire original preference, a sentence break and the user's "
-                    "complete reply verbatim, including any initial agreement. Never save the reply alone.",
-                )
-            clarification = True
-        if request.actor == "user" or confirmed or clarification or everywhere:
+            # Comparing word by word, what is added could lose a "not" the user said.
+            return WriteOutcome(
+                "rejected", message="Preference unchanged. Save what the user added as a sentence of its own with "
+                "separate=true, in their exact words. A bare yes or no adds nothing.",
+            )
+        if request.actor == "user" or everywhere:
             origin = "user_stated"
         elif request.actor == "extractor":
             origin = "agent_inferred"
@@ -428,7 +377,7 @@ class MemoryService:
             request.actor == "agent" and request.kind == "rule" and subject == "user"
             and origin == "user_stated"
         )
-        local_default = stated_preference and space_id != GLOBAL_SPACE_ID and not clarification
+        local_default = stated_preference and space_id != GLOBAL_SPACE_ID
         if (
             request.actor == "agent" and request.kind == "rule" and subject == "user" and request.user_texts
             and (origin == "agent_inferred" or (local_default and not uses_user_wording(content, texts)))
@@ -438,8 +387,7 @@ class MemoryService:
             return WriteOutcome(
                 "rejected",
                 message=(
-                    "Preference not saved: no matching user statement. For independent preferences, "
-                    "put only the first complete sentence in content and the rest in additional_preferences. "
+                    "Preference not saved: no matching user statement. Save independent preferences one at a time. "
                     "If the user expressed a single preference, "
                     "retry once with just that statement in the original language, preserving scope and conditions. "
                     "Use subject=user for how the user wants replies, even within one project. "
@@ -562,18 +510,12 @@ class MemoryService:
                         if item.id != superseded.id and states_value(item.content, values)
                     )
                     candidates_for_value = (superseded, *others)
-                    if confirmed and confirmation and confirmation != PendingCorrection.capture(
-                        (confirmation.old, confirmation.new), candidates_for_value,
-                    ):
-                        return WriteOutcome("rejected", message="The candidate records changed. Ask again.")
                     if others and named_targets(candidates_for_value, request.user_texts) != {superseded.id}:
-                        pair = correction_values(request.user_texts)
-                        pending = PendingCorrection.capture(pair, candidates_for_value) if pair else None
                         return WriteOutcome(
-                            "needs_decision", related=others[:MAX_DECISION_CANDIDATES], pending=pending,
+                            "needs_decision", related=others[:MAX_DECISION_CANDIDATES],
                             message=f"Nothing saved. Other facts also state {', '.join(values)} and the user's "
-                            "words do not say which one is meant. Ask the user which one to correct; do not "
-                            "pick one yourself.",
+                            "words do not say which one is meant. Ask the user to say which one and its new value in one "
+                            "sentence; do not pick one yourself.",
                         )
 
                 if request.actor == "agent" and adds_scope(superseded.content, content, texts):
@@ -627,7 +569,7 @@ class MemoryService:
                 request.actor == "agent" and not request.supersedes and not request.separate
                 and not request.create_only and not request.force_new and status == "active"
             ):
-                related = _decision_candidates(fact, [item for item in candidates if item not in siblings])
+                related = _decision_candidates(fact, candidates)
                 if related:
                     return WriteOutcome(
                         "needs_decision", related=related,

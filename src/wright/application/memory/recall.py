@@ -32,15 +32,11 @@ from ...domain.policy.memory import (
 )
 from ...domain.policy.memory.lexical import expansion_tokens
 from ...domain.policy.memory.preferences import archived_override, preference_in_scope
-from ...domain.policy.memory.user_text import (
-    defers_details_until_asked,
-    should_skip_turn_recall,
-)
+from ...domain.policy.memory.user_text import should_skip_turn_recall
 from ...domain.policy.memory.write import correction_values, states_value
 from ...utils.token_counter import estimate_tokens
 from .dto import MemoryContextDTO, ResidentView
 from .projection import (
-    BRIEF_REPLY_GUIDANCE,
     EPISODE_RECALL_PREFIX,
     EPISODE_RECALL_SUFFIX,
     FACT_RECALL_PREFIX,
@@ -127,8 +123,6 @@ def _fact_line(
     line = f"- [{fact.id}] ({space}, {fact.kind}) {label}{text}"
     if include_why and fact.why:
         line += f" (why: {' '.join(fact.why.split())})"
-    if is_default and defers_details_until_asked(text):
-        line += f"\n  {BRIEF_REPLY_GUIDANCE}"
     return line, is_default
 
 
@@ -177,8 +171,6 @@ def reply_defaults(
             continue
         text = " ".join(fact.content.split())
         line = f"- ({_space_label(fact.space_id, current_space)}) [{fact.id}] {text}"
-        if defers_details_until_asked(text):
-            line += f"\n  {BRIEF_REPLY_GUIDANCE}"
         cost = estimate_tokens(line)
         if used + cost > DEFAULTS_TOKEN_BUDGET:
             continue

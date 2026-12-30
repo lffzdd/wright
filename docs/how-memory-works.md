@@ -22,20 +22,19 @@
 
 Facts and what is under way can go in any space. Episodes stay in the project or topic where they happened. While a personal topic is open, what is said there stays in that topic.
 
-| Start your message with | What happens |
+| You can say | What happens |
 | --- | --- |
 | “Open the renovation topic.” | Opens the topic or creates it. New facts go there by default. |
-| “Let's talk about renovation. What countertop color did we pick?” | Resumes the existing renovation topic before answering. If there is no match, the current topic stays open. |
+| “Let's talk about renovation. What countertop color did we pick?” | Opens the renovation topic, so the answer can use what it holds. New facts go there from now on. |
 | “Search memory in the renovation topic for the countertop color.” | Looks in that topic for this turn and keeps your current topic open. |
 | “Save this in the travel topic. I prefer a window seat on long train trips.” | Saves the preference to travel and leaves your default destination unchanged. |
-| “Let's stop talking about renovation.” | Closes the topic only if renovation is open. |
-| “Leave the current topic.” or “Let's get back to the project.” | Returns to the project and stops bringing in memories from the topic. |
+| “Let's stop talking about renovation.” or “Let's get back to the project.” | Returns to the project and stops bringing in memories from the topic. |
 
-Asking about a countertop or discussing `renovation.py` won’t open the renovation topic. Leaving a topic keeps earlier messages in the conversation.
+There are no fixed phrases to learn. Merely mentioning renovation or discussing `renovation.py` should not open the topic. If it does, tell Wright to leave it. Leaving a topic keeps earlier messages in the conversation.
 
 A project is the folder the session started in. Changing directories in the shell doesn't change it, and every [worktree](worktrees.md) of a project shares its memory. A fix remembered from another branch may not be in yours yet, so check the files before relying on it.
 
-An empty search in this project won’t open other repositories. To look in another project, try *“Search memory in the alpha project for the staging nickname.”* To search more broadly, try *“Search memory across all projects for the nickname Blue Whale.”* This gives read access for one turn. The results remain in your conversation.
+An empty search in this project won’t open other repositories. To look in another project, try *“Search memory in the alpha project for the staging nickname.”* To search more broadly, try *“Search memory across all projects for the nickname Blue Whale.”* Other projects can be searched but not changed. The results remain in your conversation.
 
 ## How do I pause memory for one turn?
 
@@ -49,7 +48,7 @@ If you interrupt a turn to pause memory, the pause applies to subsequent request
 
 - **You tell it.** Say *“Remember: run tests with `uv run pytest` in this project.”* or choose **Memory → Remember something**.
 - **You express a lasting preference or make a decision.** Wright may save a clear preference, feedback on its work or a settled project rule even if you don’t say “remember.” Specify “only in this repository” or “just this time” when appropriate. Saving a sensitive fact, such as a health detail, requires an explicit request to remember that detail.
-- **You correct it.** When a default changes, tell Wright which rule no longer applies. It can replace the fact and keep the old version in its history. If you say “It’s 180, not 182,” Wright can keep the original object and unit. If two records match, specify which one to change. On the **Memory** page, you can edit a fact directly, choose when it is used or forget it.
+- **You correct it.** When a default changes, tell Wright which rule no longer applies. It can replace the fact and keep the old version in its history. If you say “It’s 180, not 182,” Wright can keep the original object and unit. If two records match, say which one and its new value together, such as “The bookcase is 180.” On the **Memory** page, you can edit a fact directly, choose when it is used or forget it.
 - **It records the work.** Wright usually saves project turns that read, edit or run something as episodes. Work in a personal topic is saved in that topic. Turns that switch topics midway, look up another project’s memory or successfully forget a memory are excluded from episodes and automatic extraction.
 - **It notes what you have not finished.** When something you have under way comes up, Wright notes how far it is after the conversation, moves it on when you report news and closes it when it is done. In a project it notes only what the code and git do not show. It never reminds you or starts on it by itself. For something at a set time, make a [schedule](schedules.md).
 - **It learns from a conversation.** Wright can connect a proposal, your “yes” and a later “only in this repository.” It reviews up to five eligible turns together, or runs sooner when the evidence reaches about 6,000 tokens, the session is idle for two minutes or you close it. If the agent already saved part of a turn, the review only adds what it left out. It skips turns where the agent forgot a fact. Inferred project facts must cite evidence, and preferences need your own words. This review cannot replace facts you stated, confirmed or pinned.

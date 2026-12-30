@@ -42,12 +42,6 @@ REPLY_STYLE_GUIDANCE = (
     "even for general questions. A question in another language does not request a switch. "
     "Apply each setting separately. An exception for a previous reply has expired."
 )
-BRIEF_REPLY_GUIDANCE = (
-    "If this preference applies and details are reserved for follow-ups, the entire answer to a general question "
-    "must be one short paragraph of at most two sentences. "
-    "End there, with no list, code, headings or offer to elaborate. "
-    "If the user asks for detail, give it."
-)
 
 
 def matter_line(matter: Matter, *, with_space: bool = False) -> str:
@@ -306,7 +300,6 @@ def _one_line(text: str, limit: int) -> str:
 
 
 __all__ = [
-    "BRIEF_REPLY_GUIDANCE",
     "EPISODE_RECALL_PREFIX",
     "EPISODE_RECALL_SUFFIX",
     "FACT_RECALL_PREFIX",
