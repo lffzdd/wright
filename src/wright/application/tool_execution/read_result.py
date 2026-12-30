@@ -12,9 +12,10 @@ from dataclasses import replace
 from typing import Any
 
 from ...domain.model.llm.tool_text import result_text
+from ...domain.model.recorded_call import call_line
 from ...domain.model.tool import ArtifactRef, ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import READ_RESULT, call_line
+from ...domain.model.tool_names import READ_RESULT
 from ...domain.model.tool_runtime import ToolRuntime
 from ...utils.token_counter import BYTES_PER_TOKEN, IMAGE_TOKENS, tool_image_references
 
@@ -64,7 +65,7 @@ def _answered(message: dict[str, Any], runtime: ToolRuntime) -> dict[str, str]:
     if not call:
         return {}
     name, about = call_line(call)
-    return {"result_of": f"{name}: {' '.join(about.split())[:200]}"}
+    return {"result_of": f"{name}: {about}"}
 
 
 read_result_tool = Tool(

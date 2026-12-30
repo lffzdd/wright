@@ -95,6 +95,22 @@ def test_results_that_cannot_be_had_again_are_named_for_an_agent_that_can_read_t
     assert "./step.sh 99" in text and "./step.sh 1 " not in text
 
 
+def test_the_list_of_results_knows_old_names_and_keeps_no_credentials(session):
+    secret = "sk-" + "a1B2" * 8
+
+    def ran(call_id, name, arguments):
+        session.append_message({"role": "assistant", "content": "", "tool_calls": [
+            {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}]})
+        session.append_message(
+            {"role": "tool", "tool_call_id": call_id, "content": json.dumps(ToolResult.success("out\n" * 200).to_dict())})
+
+    ran("a", "execute_command", {"command": f"curl -H 'X: {secret}' example.test"})
+    ran("b", "mcp__db__query", {"password": "hunter-two", "sql": "select 1"})
+    text = carried_over(session, 100_000, reads_results=True)
+    assert "shell: curl -H 'X: [redacted]' example.test -> " in text and "mcp__db__query: select 1 -> " in text
+    assert secret not in text and "hunter-two" not in text
+
+
 def test_an_answer_keeps_to_its_room_and_to_its_own_conversation(session):
     def ask(call_id, question, answer, **source):
         session.append_message({"role": "assistant", "content": "", "tool_calls": [

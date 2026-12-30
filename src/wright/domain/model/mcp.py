@@ -142,7 +142,8 @@ def mcp_entry_problem(entry: object) -> str | None:
     return None
 
 
-def _secret_name(name: str) -> bool:
+def is_secret_name(name: str) -> bool:
+    """Whether a field of this name usually holds a credential."""
     return bool(_SECRET_NAME.search(name)) and not _NOT_SECRET_NAME.search(name)
 
 
@@ -154,11 +155,11 @@ def mask_mcp_args(args: Sequence[str]) -> list[str]:
         named = _NAMED_VALUE.fullmatch(item)
         if expects_value and not item.startswith("-"):
             shown.append(REDACTED)
-        elif named and _secret_name(named[1]):
+        elif named and is_secret_name(named[1]):
             shown.append(f"{named[1]}={REDACTED}")
         else:
             shown.append(mask_mcp_url(item) if "://" in item else mask_secrets(item))
-        expects_value = item.startswith("-") and "=" not in item and _secret_name(item)
+        expects_value = item.startswith("-") and "=" not in item and is_secret_name(item)
     return shown
 
 
@@ -175,7 +176,7 @@ def _url_secrets(url: str) -> list[str]:
         found.append(credentials.partition(":")[2] or credentials)
     for pair in parts.query.split("&"):
         name, _, value = pair.partition("=")
-        if value and _secret_name(unquote_plus(name)):
+        if value and is_secret_name(unquote_plus(name)):
             found.append(value)
     return found
 
@@ -200,7 +201,7 @@ def mcp_secrets(entry: Mapping[str, Any]) -> tuple[str, ...]:
     found: set[str] = set()
     env, headers = entry.get("env"), entry.get("headers")
     for name, value in (env.items() if isinstance(env, Mapping) else ()):
-        if _secret_name(str(name)) or find_secrets(str(value)):
+        if is_secret_name(str(name)) or find_secrets(str(value)):
             found.add(str(value))
     for value in (headers.values() if isinstance(headers, Mapping) else ()):
         # "Bearer X" and "Basic X": the server may echo only the second part.

@@ -16,6 +16,7 @@ from typing import Any
 
 from ...common.constants import BYTES_PER_TOKEN, DEFAULT_CONTEXT_LIMIT
 from ...domain.model.mcp import mcp_server_of
+from ...domain.model.recorded_call import call_line
 from ...domain.model.session import (
     COMPACT_SUMMARY_SOURCE,
     USER_AUTHORED_SOURCES,
@@ -30,7 +31,6 @@ from ...domain.model.tool_names import (
     SHELL,
     SPAWN_AGENT,
     WEB_FETCH,
-    call_line,
     called_tool,
 )
 from ...utils.token_counter import estimate_tokens
@@ -49,7 +49,8 @@ _RESULT_TOKENS = 2_000
 _LEAST_RESULT_TOKENS = 60
 # A file can be read again. These may say something else by now, take minutes or change something.
 _ONCE = frozenset({SHELL, "shell_output", WEB_FETCH, SPAWN_AGENT, "wait_agent"})
-_EARLIER_RESULTS = "<earlier-results>"
+_EARLIER_RESULTS = "<earlier-results>\nResults from before, oldest first"
+_EARLIER_RESULTS_END = "\n</earlier-results>\n\n"
 
 
 def carried_over(session: Session, context_limit: int | None, *, reads_results: bool = False) -> str:
@@ -182,7 +183,7 @@ def _earlier_results(session: Session, budget: int) -> str:
             continue
         if estimate_tokens(content) < _LEAST_RESULT_TOKENS:
             continue
-        line = f"{name}: {_line(about)} -> {record.id}"
+        line = f"{name}: {about} -> {record.id}"
         budget -= estimate_tokens(line)
         if budget < 0 or len(lines) == _RESULTS:
             break
@@ -190,8 +191,8 @@ def _earlier_results(session: Session, budget: int) -> str:
     if not lines:
         return ""
     return (
-        f"{_EARLIER_RESULTS}\nResults from before, oldest first, each with its id after it; they are no longer sent. {READ_RESULT} with the id gives one "
-        "as it was. Run something again only for how things are now.\n" + "\n".join(reversed(lines)) + "\n</earlier-results>"
+        f"{_EARLIER_RESULTS}, each with its id after it; they are no longer sent. {READ_RESULT} with the id gives one "
+        "as it was. Run something again only for how things are now.\n" + "\n".join(reversed(lines)) + _EARLIER_RESULTS_END.rstrip()
     )
 
 
@@ -199,6 +200,14 @@ def names_earlier_results(session: Session) -> bool:
     """Whether the latest summary names results to read."""
     latest = next((record for record in reversed(session.message_records) if record.source == COMPACT_SUMMARY_SOURCE), None)
     return latest is not None and _EARLIER_RESULTS in str(latest.message.get("content"))
+
+
+def without_earlier_results(content: str) -> str:
+    """A summary for another session, where the ids of the results mean something else."""
+    # Wright's list comes after what the user wrote, and no line of it holds a line break.
+    start = content.rfind(_EARLIER_RESULTS)
+    end = content.find(_EARLIER_RESULTS_END, start)
+    return content if start < 0 or end < 0 else content[:start] + content[end + len(_EARLIER_RESULTS_END):]
 
 
 def _running_work(session: Session) -> str:
@@ -254,4 +263,4 @@ def _shorten(text: str, tokens: int) -> str:
     return f"{data[:half].decode('utf-8', 'ignore')}\n[… cut …]\n{data[-half:].decode('utf-8', 'ignore')}"
 
 
-__all__ = ["carried_over", "names_earlier_results"]
+__all__ = ["carried_over", "names_earlier_results", "without_earlier_results"]

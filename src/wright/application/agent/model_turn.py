@@ -608,12 +608,16 @@ class ModelTurnRunner:
         A request that folds for the first time names that tool in its placeholders, and one that has
         everything again does without it. So folding is tried on a copy, before the request is built.
         """
-        if self._prompt_manager.names_results() or not self._prompt_manager.reads_results():
+        if not self._prompt_manager.reads_results():
             return encoded
         schemas, names = encoded
-        trial = self.compactor.detached()
-        self._project(ContextBuilder(trial), schemas, records, reminders, optional)
-        return encoded if trial.folds() == (READ_RESULT in names) else self._encoded_tools(folded=trial.folds())
+        # A summary written on the way to this request names some, whatever is folded.
+        needed = self._prompt_manager.names_results()
+        if not needed:
+            trial = self.compactor.detached()
+            self._project(ContextBuilder(trial), schemas, records, reminders, optional)
+            needed = trial.folds()
+        return encoded if needed == (READ_RESULT in names) else self._encoded_tools(folded=needed)
 
     def _project(
         self, builder: ContextBuilder, schemas: list[dict], records: Sequence[MessageRecord],
