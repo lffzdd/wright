@@ -62,7 +62,7 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", 
 <g class="ic " transform="translate(309.0,41.0) scale(1.75)"><path d="M14.5 5.5 18.5 9.5M4 20l1-4.5L15.8 4.7a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.5 19z"/></g>
 <text x="330.0" y="134" class="big" text-anchor="middle">你纠正它</text>
 <text x="330.0" y="162" class="lead" text-anchor="middle">在记忆页面编辑、</text>
-<text x="330.0" y="182" class="lead" text-anchor="middle">设为常驻或遗忘</text>
+<text x="330.0" y="182" class="lead" text-anchor="middle">选什么时候用，或遗忘</text>
 <circle class="fact" cx="330.0" cy="226" r="7"/>
 <text x="330.0" y="258" class="m" text-anchor="middle">事实 · 来自你</text>
 <circle class="ring" cx="550.0" cy="62" r="34"/>

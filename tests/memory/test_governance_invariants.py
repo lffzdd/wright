@@ -146,7 +146,7 @@ START = datetime(2026, 11, 1, tzinfo=timezone.utc)
 
 
 def _fact(**changes):
-    base = Fact(id="f-1", space_id="repo:p", kind="fact", subject="project", content="x", origin="user_stated",
+    base = Fact(id="f-1", space_id="repo:p", kind="rule", subject="project", content="x", origin="user_stated",
                 sensitivity="none", tier="indexed", status="active", created_at=START.isoformat(),
                 updated_at=START.isoformat())
     return replace(base, **changes)
@@ -155,8 +155,8 @@ def _fact(**changes):
 @pytest.mark.parametrize(("fact", "days", "action"), [
     (_fact(status="quarantined", origin="external", tier="archived"), 7, None),
     (_fact(status="quarantined", origin="external", tier="archived"), 7.1, "delete"),
-    (_fact(), 90, None),
-    (_fact(), 90.1, "demote"),
+    (_fact(), 1000, None),  # a rule the user set does not wear off
+    (_fact(origin="agent_inferred"), 60, None),
     (_fact(origin="agent_inferred"), 60.1, "demote"),
     (_fact(tier="pinned"), 1000, None),
     (_fact(tier="archived"), 1000, None),  # what the user said is never deleted for idleness
@@ -165,6 +165,9 @@ def _fact(**changes):
     (_fact(origin="agent_inferred", tier="archived", sources=("ep-a", "sess=x;ep=ep-a")), 1, None),
     (_fact(origin="agent_inferred", tier="archived", sources=("ep-a", "ep-b")), 1, "promote"),
     (_fact(origin="agent_inferred", tier="archived", use_count=3), 1, "promote"),
+    (_fact(kind="reference", origin="agent_inferred", use_count=3), 90, None),  # nothing to promote it to
+    (_fact(kind="reference", origin="agent_inferred"), 180.1, "delete"),
+    (_fact(kind="reference"), 1000, None),
     (_fact(status="superseded", tier="archived", origin="agent_inferred"), 1000, None),
 ])
 def test_cleanup_schedule_matches_the_documented_limits(fact, days, action):

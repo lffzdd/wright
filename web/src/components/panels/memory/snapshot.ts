@@ -33,7 +33,7 @@ export function snapshotOf(raw: Raw): MemorySnapshot {
     })),
     facts: list(raw.facts).map((item) => ({
       ...item,
-      id: text(item.id), space_id: text(item.space_id), kind: (text(item.kind) || "fact") as Fact["kind"],
+      id: text(item.id), space_id: text(item.space_id), kind: (text(item.kind) || "reference") as Fact["kind"],
       subject: text(item.subject),
       content: text(item.content), why: text(item.why), session_id: text(item.session_id),
       origin: (text(item.origin) || "agent_inferred") as Fact["origin"],

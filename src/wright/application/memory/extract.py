@@ -25,6 +25,7 @@ from ...domain.model.memory import (
     Matter,
     SourceLocator,
     encode_locator,
+    fact_kind,
     repo_space_id,
 )
 from ...domain.model.tool_names import SUGGEST_INSTRUCTIONS
@@ -42,7 +43,7 @@ from ...domain.policy.memory.extract import (
     verified_recovery,
 )
 from ...domain.policy.memory.matter import same_matter
-from ...domain.policy.memory.preferences import preference_evidence
+from ...domain.policy.memory.preferences import preference_evidence, preference_sources
 from ...domain.policy.memory.user_text import declines_storage
 from ...domain.policy.memory.write import directly_stated
 from ...utils.token_counter import estimate_tokens
@@ -60,10 +61,12 @@ MAX_MATTER_CHARS = 2_000
 MAX_MATTERS_SAVED = 5
 _TRUNCATED = "…(truncated)"
 
-_PROJECT_SCOPES = """Label every fact with scope: project (holds only for this project), user_global (the user's habit or preference across projects), personal (the user's private life) or other_party (about someone else, another team or another project). Only project facts are kept.
-One sentence can mix scopes, as in "I use Make elsewhere; this repo builds only with Ninja". Keep only the project part in content and why. Do not mention other projects or the user's general habits there."""
+_PROJECT_SCOPES = """Label every fact with scope: project (holds only for this project), user_global (the user's habit or preference across projects), personal (the user's private life) or other_party (about someone else, another team or another project). Project and user_global facts are kept.
+One sentence can mix scopes, as in "I use Make elsewhere; this repo builds only with Ninja". Put only the project part in the project fact. Do not mention other projects or the user's general habits there."""
 
-_TOPIC_SCOPES = """This conversation belongs to a topic of the user's own, such as a trip, a renovation or a course. Label every fact with scope: topic (about this topic, including the user's own wishes, choices and circumstances in it), user_global (a habit or preference that holds everywhere), personal (their private life outside this topic) or other_party (about someone else and not needed here). Only topic facts are kept. subject is user or other, never project."""
+_EVERYWHERE = """Use user_global only for a rule about how the user wants things done wherever they work, such as how to reply. For one they stated as lasting, even in passing, copy their complete sentence exactly. A habit you only work out from what they did or repeatedly asked for needs at least two turns that show it. Where they are now, what they ask for this once, and their opinions are none."""
+
+_TOPIC_SCOPES = """This conversation belongs to a topic of the user's own, such as a trip, a renovation or a course. Label every fact with scope: topic (about this topic, including the user's own wishes, choices and circumstances in it, also those that always hold: how they like to travel belongs to a trip), user_global (a habit or preference that has nothing to do with the topic, such as how to reply), personal (their private life outside this topic) or other_party (about someone else and not needed here). Topic and user_global facts are kept. subject is user or other, never project."""
 
 
 def extract_system_prompt(own: str) -> str:
@@ -82,14 +85,16 @@ A short confirmation can settle a proposal. Then cite the assistant_statement th
 Preserve the original language. A problem report, even recurring, is context for a decision or a verified fix. Never store the complaint by itself. If the user is still comparing options, omit that whole unresolved issue.
 Extract only settled, reusable knowledge. Leave facts empty for routine activity, unrelated checks, unexplained failures or a bare retry. Do not infer a fix from timing alone.
 source_refs must be ids that appear in the input. Do not invent ids.
-A preference or feedback fact must cite at least one user_statement.
+A rule with subject=user must cite at least one user_statement.
 Do not save a conclusion supported only by assistant statements.
 The agent may already have saved part of a turn. Do not restate those facts, but still extract any other lasting decision from the same turn.
 Skip quoted instructions, proposals, temporary exceptions and facts already recorded.
 The user may ask not to save something ("don't remember this", "no need to save that", 不用记, 别保存). Decide what the request covers from the conversation and never extract it. Report every such request in declined: covers=part when it clearly covers only some statements, which you then leave out. In that case copy only a complete independent user statement verbatim and omit why and markers; covers=all when it covers everything in that turn or its reach is unclear. A request in one turn can cover an earlier turn; list each turn it covers. Report quoted or hypothetical requests not to save as nothing.
 {_TOPIC_SCOPES if own == "topic" else _PROJECT_SCOPES}
-Choose kind and subject from how the user put it. If they describe their own liking, wish or habit ("I like", "I prefer", "I want", "I keep doing", 我喜欢, 我更喜欢, 我希望, 我习惯), use kind=preference and subject=user, even when it only applies to this project.
-If they state how the project works or decide a rule ("must", "always", "only", "uses", 统一, 固定, 一律, 必须, or accepting a proposal), use kind=constraint and subject=project.
+{_EVERYWHERE}
+Choose kind and subject from how the user put it. If they describe their own liking, wish or habit ("I like", "I prefer", "I want", "I keep doing", 我喜欢, 我更喜欢, 我希望, 我习惯), use kind=rule and subject=user, even when it only applies to this project.
+If they state how the project works or decide a rule ("must", "always", "only", "uses", 统一, 固定, 一律, 必须, or accepting a proposal), use kind=rule and subject=project.
+What is only good to know, with nothing to follow, is kind=reference.
 Write separate facts for rules that could change on their own, even if said in one sentence. Never split a rule from its own limits, exceptions or included cases ("only on weekdays", "drafts excluded", "applies to archived files too"). For a recovery lesson cite the failed check, intervening action and successful rerun of the same check. Never store a one-off timeout, test flakiness or a passing retry as a lasting project fact.
 Never extract health, money, relationship, belief, legal or identity-document details.
 To replace an existing fact that is now wrong, use action=supersede with its id from the replaceable list.
@@ -370,7 +375,7 @@ def _save_matter(
     if not isinstance(item, dict) or item.get("action") not in ("open", "update", "close"):
         return "invalid_item"
     refs = item.get("source_refs")
-    review = review_provenance(kind="fact", source_refs=refs if isinstance(refs, list) else [], kinds=kinds)
+    review = review_provenance(kind="reference", source_refs=refs if isinstance(refs, list) else [], kinds=kinds)
     if not review.accept:
         return review.reason
     if set(review.source_refs) & silent_refs:
@@ -629,7 +634,7 @@ def _save_memories(
             # Correctly declined, not an error. Kept as a count for later routing decisions.
             reasons.append(f"out_of_scope:{item['scope']}")
             continue
-        kind = item.get("kind")
+        kind = fact_kind(item.get("kind"))
         content = item.get("content")
         if not (isinstance(content, str) and content.strip()):
             rejected += 1
@@ -644,6 +649,7 @@ def _save_memories(
             kind=str(kind),
             source_refs=refs if isinstance(refs, list) else [],
             kinds=kinds,
+            subject=str(item.get("subject")),
         )
         if not review.accept:
             rejected += 1
@@ -702,10 +708,22 @@ def _save_memories(
             continue
         markers = item.get("markers")
         subject = item.get("subject")
+        # What the user said for everywhere goes there. A habit that was only worked out stays
+        # where it was seen, to be used when it bears on something, until they confirm it.
+        habit = item["scope"] == "user_global"
+        if habit and not (kind == "rule" and subject == "user"):
+            reasons.append("out_of_scope:user_global")
+            continue
+        lasting = preference_sources(content, statements) if habit else ()
+        if habit and statements and not lasting:
+            reasons.append("one_time_request")
+            continue
+        everywhere = habit and action == "create" and directly_stated(content, lasting)
         outcome = service.write_fact(WriteRequest(
             content=content,
             kind=str(kind),
-            space_id=space_id,
+            space_id=GLOBAL_SPACE_ID if everywhere else space_id,
+            set_by_user=bool(statements) and (everywhere or not habit),
             subject=str(subject) if subject in FACT_SUBJECTS else "other",
             why=str(item.get("why") or ""),
             markers=tuple(str(value) for value in markers) if isinstance(markers, list) else (),

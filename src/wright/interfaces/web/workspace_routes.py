@@ -169,7 +169,7 @@ class RuleBody(BaseModel):
 
 class FactBody(BaseModel):
     content: str
-    kind: str = "fact"
+    kind: str = "reference"
     subject: str = "other"
     space: str = ""
     why: str = ""

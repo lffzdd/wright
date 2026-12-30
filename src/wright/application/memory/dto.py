@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ...domain.model.memory import EpisodeRecord, Fact, Matter
+from ...domain.model.memory import EpisodeRecord, Fact, Matter, fact_kind
 from ...domain.policy.memory.write import PendingCorrection
 
 
@@ -39,6 +39,11 @@ class WriteRequest:
     # Session scope for resolving ambiguous corrections. Never supplied by the model.
     readable_space_ids: tuple[str, ...] = ()
     confirmation: PendingCorrection | None = None
+    # Looking back, a rule traced to the user's words alone, not worked out from what was done.
+    set_by_user: bool = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "kind", fact_kind(self.kind))
 
 
 @dataclass(frozen=True)
@@ -102,11 +107,11 @@ class SearchHit:
 
 @dataclass(frozen=True)
 class ResidentView:
-    """The block every request carries: pinned facts and the index."""
+    """The block every request carries: the rules that apply, in full or in one line."""
 
     text: str = ""
-    pinned_ids: tuple[str, ...] = ()
-    indexed_ids: tuple[str, ...] = ()
+    full_ids: tuple[str, ...] = ()
+    summary_ids: tuple[str, ...] = ()
     estimated_tokens: int = 0
 
 

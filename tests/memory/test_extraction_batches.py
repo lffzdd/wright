@@ -60,7 +60,7 @@ def test_window_carries_short_confirmation_and_resolves_each_original_source(tmp
     assert "unrelated new transcript" not in packet
     assert packet.index("那统一用 pnpm") < packet.index("好的") < packet.index("只改这个仓库")
     [fact] = manager.service.list_facts()
-    assert fact.origin == "agent_inferred" and fact.tier == "archived"
+    assert fact.origin == "agent_inferred" and fact.always_applies
     assert set(fact.sources[:3]) == {"ep-r1", "ep-r2", "ep-r3"}
     assert [(s.root_run_id, s.local_id) for s in map(parse_locator, fact.sources[3:])] == [
         ("r1", "ev-a-a"), ("r2", "ev-u-same"), ("r3", "ev-u-same"),

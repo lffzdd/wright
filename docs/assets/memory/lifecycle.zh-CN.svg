@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="318" viewBox="0 0 880 318" lang="zh" role="img" aria-labelledby="t">
-<title id="t">事实在常驻、索引和按需之间移动，也可能被新事实取代，或被遗忘</title>
+<title id="t">要遵守的会怎样变化</title>
 <style>
 text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; fill: #1f2328 }
 .m { fill: #59636e; font-size: 12.5px }
@@ -50,27 +50,23 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", 
   .fact-o { stroke: #ab7df8 } .ep-o { stroke: #39c5cf }
 }
 </style>
+<style>
+.cm { fill: #bc4c00 } .rf { fill: #0969da } .rf-bg { fill: #ddf4ff } .rf-i { fill: none; stroke: #0969da }
+@media (prefers-color-scheme: dark) { .cm { fill: #f0883e } .rf { fill: #4493f8 } .rf-bg { fill: #121d2f } .rf-i { stroke: #4493f8 } }
+</style>
 <rect class="card" width="880" height="318" rx="14"/>
-<circle class="fact-bg" cx="150" cy="62" r="34"/>
-<g class="ic fact-i" transform="translate(129.0,41.0) scale(1.75)"><path d="M9 3.5h6M10 3.5v6L6.5 13v1.5h11V13L14 9.5v-6M12 14.5V21"/></g>
-<text x="150" y="134" class="big" text-anchor="middle">常驻</text>
-<text x="150" y="160" class="lead" text-anchor="middle">你设为常驻的事实</text>
-<circle class="fact-bg" cx="440" cy="62" r="34"/>
-<g class="ic fact-i" transform="translate(419.0,41.0) scale(1.75)"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.8" cy="6.5" r=".9"/><circle cx="4.8" cy="12" r=".9"/><circle cx="4.8" cy="17.5" r=".9"/></g>
-<text x="440" y="134" class="big" text-anchor="middle">索引</text>
-<text x="440" y="160" class="lead" text-anchor="middle">你说的事实从这里开始</text>
-<circle class="fact-bg" cx="730" cy="62" r="34"/>
-<g class="ic fact-i" transform="translate(709.0,41.0) scale(1.75)"><rect x="3.5" y="4" width="17" height="4.5" rx="1.5"/><path d="M5 8.5v9.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5M10 12.5h4"/></g>
-<text x="730" y="134" class="big" text-anchor="middle">按需</text>
-<text x="730" y="160" class="lead" text-anchor="middle">推断的事实从这里开始</text>
-<path class="arrow" d="M198 54H390" marker-end="url(#a)"/>
-<path class="arrow" d="M392 72H200" marker-end="url(#a)"/>
-<text x="295.0" y="44" class="al" text-anchor="middle">你取消常驻</text>
-<text x="295.0" y="92" class="al" text-anchor="middle">你设为常驻</text>
-<path class="arrow" d="M488 54H680" marker-end="url(#a)"/>
-<path class="arrow" d="M682 72H490" marker-end="url(#a)"/>
-<text x="585.0" y="44" class="al" text-anchor="middle">几个月没用</text>
-<text x="585.0" y="92" class="al" text-anchor="middle">经常被用到</text>
+<circle class="fact-bg" cx="190" cy="62" r="34"/>
+<g class="ic fact-i" transform="translate(169,41) scale(1.75)"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></g>
+<text x="190" y="134" class="big" text-anchor="middle">每次都带上</text>
+<text x="190" y="160" class="lead" text-anchor="middle">你说的从这里开始</text>
+<circle class="fact-bg" cx="690" cy="62" r="34"/>
+<g class="ic fact-i" transform="translate(669,41) scale(1.75)"><rect x="3.5" y="4" width="17" height="4.5" rx="1.5"/><path d="M5 8.5v9.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5M10 12.5h4"/></g>
+<text x="690" y="134" class="big" text-anchor="middle">聊到相关的才用</text>
+<text x="690" y="160" class="lead" text-anchor="middle">推断的习惯从这里开始</text>
+<path class="arrow" d="M240 54H638" marker-end="url(#a)"/>
+<path class="arrow" d="M640 72H242" marker-end="url(#a)"/>
+<text x="440" y="44" class="al" text-anchor="middle">你这样改，或推断的两个月没用到</text>
+<text x="440" y="92" class="al" text-anchor="middle">你确认，或多次得到印证</text>
 <path class="sep" d="M40 190H840"/>
 <circle class="ring" cx="200" cy="252" r="26"/>
 <g class="ic" transform="translate(185,237) scale(1.25)"><path d="M4 9h12.5M13 5.5 16.5 9 13 12.5M20 15H7.5M11 11.5 7.5 15l3.5 3.5"/></g>

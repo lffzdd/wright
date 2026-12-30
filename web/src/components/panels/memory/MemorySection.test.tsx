@@ -5,7 +5,7 @@ import { MemorySection } from "./MemorySection";
 
 type Item = Record<string, unknown>;
 const fact = (id: string, content: string, more: Item = {}): Item => ({
-  id, content, kind: "fact", space_id: "repo:p", tier: "indexed", status: "active", sensitivity: "none",
+  id, content, kind: "reference", space_id: "repo:p", tier: "indexed", status: "active", sensitivity: "none",
   origin: "user_stated", revision: 1, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", ...more,
 });
 const episode = (id: string, goal: string, more: Item = {}): Item => ({
@@ -62,27 +62,34 @@ describe("matters", () => {
 });
 
 describe("facts", () => {
-  it("groups them by when they are used, and filters by that and by kind", async () => {
+  it("puts what to follow before what to know, filters by that, and names only what is used differently", async () => {
     show({ facts: [
-      fact("f-1", "Answer in Chinese.", { kind: "preference", tier: "pinned" }),
-      fact("f-2", "Never delete **released** tags.", { kind: "constraint" }),
+      fact("f-0", "The staging host is behind the VPN."), fact("f-1", "Answer in Chinese.", { kind: "rule" }),
+      fact("f-2", "Never delete **released** tags.", { kind: "rule", tier: "archived" }),
     ] });
-    expect(within(await screen.findByRole("region", { name: "Always on" })).getByText("Answer in Chinese.")).toBeTruthy();
-    expect(screen.getByText("Never delete released tags.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Constraint" }));
+    const rules = within(await screen.findByRole("region", { name: "To follow" }));
+    expect(rules.getByText("Answer in Chinese.").closest("li")?.textContent).not.toContain("relevant");
+    expect(rules.getByText("Never delete released tags.").closest("li")?.textContent).toContain("Only when relevant");
+    expect(screen.getAllByRole("region").map((item) => item.getAttribute("aria-label"))).toEqual(["To follow", "For reference"]);
+    fireEvent.click(screen.getByRole("radio", { name: "For reference 1" }));
     expect(screen.queryByText("Answer in Chinese.")).toBeNull();
-    expect(screen.getByRole("radio", { name: "All 1" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Constraint" }));
-    fireEvent.click(screen.getByRole("radio", { name: "On demand 0" }));
-    expect(screen.getByText("Nothing matches.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "What the kinds of fact mean" }));
-    expect(screen.getByRole("dialog").textContent).toContain("Something that must or must not happen");
+    fireEvent.click(screen.getByRole("button", { name: "What the two kinds mean" }));
+    expect(screen.getByRole("dialog").textContent).toContain("what must or must not happen");
+  });
+
+  it("switches when one is used, as its kind needs it", async () => {
+    show({ facts: [fact("f-1", "Answer in Chinese.", { kind: "rule" }), fact("f-2", "CI uses uv.")] });
+    for (const [name, choice] of [["Answer in Chinese.", "Use only when relevant"], ["CI uses uv.", "Take along every time"]]) {
+      fireEvent.click(await screen.findByRole("button", { name: `Actions for ${name}` }));
+      fireEvent.click(screen.getByRole("menuitem", { name: choice }));
+    }
+    await waitFor(() => expect(sent("PATCH").map((call) => call.body)).toEqual([{ tier: "archived" }, { tier: "pinned" }]));
   });
 
   it("opens one on its own page, with its use, session and changes, and comes back to the same list", async () => {
     const openSession = vi.fn();
     show({ facts: [
-      fact("f-1", "Answer in Chinese.", { kind: "preference", sensitivity: "personal", use_count: 153, session_id: "s-7" }),
+      fact("f-1", "Answer in Chinese.", { kind: "rule", sensitivity: "personal", use_count: 153, session_id: "s-7" }),
       fact("f-2", "CI uses uv."),
     ] }, {
       openSession,
@@ -98,7 +105,7 @@ describe("facts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open that session" }));
     expect(openSession).toHaveBeenCalledWith("s-7");
     fireEvent.click(await screen.findByRole("button", { name: /You edited a fact/ }));
-    expect(screen.getByText("On demand", { selector: ".mem-diff-old" })).toBeTruthy();
+    expect(screen.getByText("Only when relevant", { selector: ".mem-diff-old" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(sent("POST").map((call) => call.url)).toEqual(["/api/v1/workspaces/ws/memory/changes/7/revert"]));
     fireEvent.click(screen.getByRole("button", { name: "Back to Facts" }));

@@ -34,6 +34,8 @@ _LANGUAGE = re.compile(
     re.IGNORECASE,
 )
 
+_REPLYING = re.compile(r"回答|回复|作答|\b(?:reply|replies|respond|answer)\b", re.IGNORECASE)
+
 _SEARCH_TYPES = ("fact", "matter", "episode")
 # Kept as its own record, but saved with the same tool: the model has one place to put what the user asks to note.
 MATTER_KIND = "matter"
@@ -193,13 +195,18 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 {"status": "created", "matter": record}, summary=f"Noted in {_destination(matter.space_id)}. Nothing will remind the user.",
             )
         markers = args.get("markers")
+        subject = str(args.get("subject") or "other")
+        text = str(args.get("content") or "")
+        if args.get("kind") == "rule" and _REPLYING.search(text) and _LANGUAGE.search(text):
+            # Which language to reply in is the user's own rule, also where it holds for one project.
+            subject = "user"
         request = WriteRequest(
             content=str(args.get("content") or ""),
             kind=str(args.get("kind") or ""),
             space_id=space_id,
             create_only=space_id not in manager.readable_space_ids,
             readable_space_ids=manager.readable_space_ids,
-            subject=str(args.get("subject") or "other"),
+            subject=subject,
             why=str(args.get("why") or ""),
             markers=tuple(str(item) for item in markers) if isinstance(markers, list) else (),
             pin=bool(args.get("pin", False)),
@@ -226,7 +233,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         del runtime
         fact_id = str(args.get("id") or "")
         pin = args.get("pin")
-        tier = None if pin is None else ("pinned" if pin else "indexed")
         markers = args.get("markers")
         try:
             item = manager.tool_item(fact_id, write=True)
@@ -238,6 +244,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 return ToolResult.success({"matter": {**matter.to_dict(), "content": matter.title}})
             if isinstance(item, EpisodeRecord):
                 return _fail("An episode cannot be changed.")
+            tier = None if pin is None else "pinned" if pin else "archived" if item.kind == "rule" else "indexed"
             fact = manager.service.update_fact(
                 fact_id,
                 actor="agent",
@@ -329,7 +336,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             # is to know comes with the result of a save, when it is needed.
             description=(
                 "Save one self-contained fact to long-term memory, in the user's own words. Skip what the memory in "
-                "your context already says. How to reply is kind=preference, subject=user. "
+                "your context already says. How to reply is kind=rule, subject=user. "
                 "Tell the user only what the result says was saved, without ids or other memories. "
                 "This sets no reminder: use create_schedule."
             ),
@@ -347,13 +354,13 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     },
                     "kind": {
                         "type": "string", "enum": [*FACT_KINDS, MATTER_KIND],
-                        "description": "preference: how the user likes things done. feedback: a correction of your behavior. "
-                        "constraint: a rule of the project. reference: where something lives. matter: only when they ask "
-                        "you to note something still to be done, at no set time. fact: the rest.",
+                        "description": "rule: something to follow from now on, such as how the user likes things done, a correction "
+                        "of your behavior or a rule of the project. reference: something to know. matter: only when they "
+                        "ask you to note something still to be done, at no set time.",
                     },
                     "subject": {
                         "type": "string", "enum": list(FACT_SUBJECTS),
-                        "description": "user: their preferences, feedback and attributes. project: this repository or team. "
+                        "description": "user: how they want things, and what is true of them. project: this repository or team. "
                         "other: anything else, and things in personal topics.",
                     },
                     "why": {"type": "string"},
@@ -366,7 +373,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                         "type": "array", "items": {"type": "string"},
                         "description": "Distinctive names, hosts or code names in the fact.",
                     },
-                    "pin": {"type": "boolean", "description": "Only when asked, or to keep a pin."},
+                    "pin": {"type": "boolean", "description": "Only when they ask that a reference is always at hand; rules are."},
                     "supersedes": {
                         "type": "string",
                         "description": "Id of the fact this makes untrue, in the same space. For a changed value, content is the "
@@ -409,7 +416,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "progress": {"type": "string", "description": "Matters only: how far it is now, as a whole."},
                     "next_step": {"type": "string", "description": "Matters only: what is left to do."},
                     "status": {"type": "string", "enum": list(MATTER_STATUSES), "description": "Matters only."},
-                    "pin": {"type": "boolean", "description": "true pins it, false moves it back to the index."},
+                    "pin": {"type": "boolean", "description": "true: in every request. false: only when relevant."},
                     "expected_revision": {"type": "integer", "description": "Revision you read; stale writes are refused."},
                 },
                 "required": ["id"],

@@ -19,22 +19,24 @@ export function confirmFact(projectId: string, fact: Fact, run: RunAction) {
   void run(() => api.confirmFact(projectId, fact.id));
 }
 
-export function setTier(projectId: string, fact: Fact, tier: Tier, run: RunAction) {
+/** Whether every request in its scope takes it along. Rules do unless set aside, the rest only when kept at hand. */
+export const alwaysTaken = (fact: Fact) => fact.tier === "pinned" || (fact.kind === "rule" && fact.tier === "indexed");
+
+/** What is only known can be kept at hand once the reader said it themselves. */
+export const canSwitchUse = (fact: Fact) => fact.kind === "rule" || alwaysTaken(fact) || saidByUser(fact);
+
+export function setAlwaysTaken(projectId: string, fact: Fact, always: boolean, run: RunAction) {
+  const [taken, setAside]: [Tier, Tier] = fact.kind === "rule" ? ["indexed", "archived"] : ["pinned", "indexed"];
+  const tier = always ? taken : setAside;
   void run(() => api.updateFact(projectId, fact.id, { tier }));
 }
 
-/** The ways a fact can reach the agent from here. Only what the user said can be always on. */
-export function tierChoices(fact: Fact): Tier[] {
-  const tiers: Tier[] = saidByUser(fact) ? ["pinned", "indexed", "archived"] : ["indexed", "archived"];
-  return tiers.includes(fact.tier) ? tiers : [fact.tier, ...tiers];
-}
-
-const TIER_ACTIONS: Record<Tier, string> = { pinned: "pin", indexed: "index", archived: "archive" };
-
 export function factMenu(tr: Tr, projectId: string, fact: Fact, run: RunAction): MenuEntry[] {
-  const menu: MenuEntry[] = tierChoices(fact).filter((tier) => tier !== fact.tier).map((tier) => ({
-    label: tr(`web.memory.fact.${TIER_ACTIONS[tier]}`), onSelect: () => setTier(projectId, fact, tier, run),
-  }));
+  const always = alwaysTaken(fact);
+  const menu: MenuEntry[] = canSwitchUse(fact) ? [{
+    label: tr(`web.memory.use.set_${always ? "relevant" : "always"}`),
+    onSelect: () => setAlwaysTaken(projectId, fact, !always, run),
+  }] : [];
   if (fact.sensitivity !== "none" || fact.space_id.startsWith("repo:")) {
     menu.push({
       label: tr(`web.memory.fact.${fact.shareable ? "keep_private" : "allow_share"}`),

@@ -63,11 +63,11 @@ uv tool install git+https://github.com/lffzdd/wright
 
 新开会话问一句「上次怎么跑通测试的？」，Wright 能查到当时试过什么。它会记住两种东西。
 
-![两种记忆：事实是什么是对的，经历是发生过什么。](docs/assets/memory/types.zh-CN.svg)
+![四样东西：要遵守的、供参考的、没做完的事和经历。](docs/assets/memory/types.zh-CN.svg)
 
 每条记忆都属于一个空间。经历只留在产生它的项目里。
 
-![三个空间：全局和个人话题里有事实，项目里还有经历。](docs/assets/memory/spaces.zh-CN.svg)
+![三个空间：全局、项目和个人话题。都可以有要遵守的、供参考的和没做完的事，项目和话题里还有经历。](docs/assets/memory/spaces.zh-CN.svg)
 
 每条事实都标明是你说的还是 Wright 推断的。从工具输出里记下的事实，要等你确认后才会使用。
 

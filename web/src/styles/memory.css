@@ -36,22 +36,16 @@
 .mem-meta-text { font-size: var(--text-xs); color: var(--text-muted); }
 .mem-item-actions { display: flex; align-items: center; gap: 2px; flex: none; opacity: .68; transition: opacity var(--dur-base) var(--ease-out); }
 .mem-item:hover .mem-item-actions, .mem-item:focus-within .mem-item-actions { opacity: 1; }
-.mem-item-actions:has(.mem-pin.on) { opacity: 1; }
-.mem-item-actions:has(.mem-pin.on) .icon-button:not(.mem-pin) { opacity: .68; }
 .mem-item:hover .mem-item-actions .icon-button, .mem-item:focus-within .mem-item-actions .icon-button { opacity: 1; }
 .mem-item-actions .icon-button { width: 28px; height: 28px; border-color: transparent; background: transparent; color: var(--text-secondary); transition: opacity var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out); }
 .mem-item-actions .icon-button:hover, .mem-item-actions .icon-button[aria-expanded="true"] { border-color: var(--border-subtle); background: var(--bg-card-secondary); color: var(--text-primary); }
-.mem-pin.on { color: var(--accent); }
 @media (hover: none) { .mem-item-actions { opacity: 1; } }
 
 /* kind: a small colored dot in front of the label */
 .mem-kind { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-weight: 500; }
 [data-kind] { --kind: var(--text-muted); }
-[data-kind="preference"] { --kind: var(--purple); }
-[data-kind="constraint"] { --kind: var(--danger); }
-[data-kind="fact"] { --kind: var(--info); }
-[data-kind="feedback"] { --kind: var(--warning); }
-[data-kind="reference"] { --kind: var(--ok); }
+[data-kind="rule"] { --kind: var(--accent); }
+[data-kind="reference"] { --kind: var(--info); }
 .mem-kind::before { content: ""; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--kind); }
 
 .mem-flag { display: inline-flex; align-items: center; height: 17px; padding: 0 6px; border-radius: var(--radius-sm); background: var(--bg-card-secondary); color: var(--text-secondary); font-size: 11px; }
@@ -100,11 +94,7 @@
 .mem .mem-composer-space { width: auto; min-width: 200px; height: 30px; }
 .mem .mem-composer-personal { width: 220px; height: 30px; }
 .mem-composer-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
-.mem-composer-foot > .mem-dim { flex: 1; font-size: var(--text-xs); }
-.mem-composer-foot > .mem-check { margin-right: auto; }
-.mem-composer-foot > .mem-kbd { flex: none; font-size: var(--text-xs); }
-.mem-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer; }
-.mem-check input { accent-color: var(--accent); margin: 0; }
+.mem-composer-foot > .mem-kbd { margin-right: auto; font-size: var(--text-xs); }
 .mem-date { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
 .mem .mem-date input, .mem .mem-inline-form input[type="date"] { width: auto; height: 28px; padding: 0 8px; font-size: var(--text-sm); }
 
@@ -159,13 +149,9 @@ a.mem-link:hover { color: var(--accent); border-color: color-mix(in srgb, var(--
 .mem :is(.mem-facts, .mem-change-body) .text-button, .mem-more.text-button, .drawer-body .text-button { color: var(--accent); }
 .mem-note { margin: 0 0 12px; color: var(--text-secondary); font-size: var(--text-sm); }
 .mem-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border-subtle); }
-.mem-top .cap-tabs { flex: 1; margin: 0; border-bottom: 0; }
+.mem-top .cap-tabs { flex: 1; min-width: 0; margin: 0; border-bottom: 0; white-space: nowrap; }
 .mem-top .button { height: 28px; margin-bottom: 6px; padding: 0 10px; font-size: var(--text-sm); }
 .mem-filters { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 10px; }
-.mem-legend { display: flex; align-items: center; flex-wrap: wrap; margin-right: -6px; }
-.mem-legend > button:not(.icon-button) { height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: none; font-size: 12.5px; cursor: pointer; }
-.mem-legend > button:not(.icon-button):hover { background: var(--bg-hover); }
-.mem-legend > button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--kind) 55%, transparent); background: color-mix(in srgb, var(--kind) 10%, transparent); }
 .mem-more { align-self: flex-start; margin: 4px 0 4px 17px; }
 .mem-undo { height: 26px; padding: 0 9px; font-size: var(--text-xs); }
 
@@ -210,5 +196,6 @@ a.mem-link:hover { color: var(--accent); border-color: color-mix(in srgb, var(--
 .mem-help dd { margin: 0; }
 @media (max-width: 640px) {
   .mem-facts { grid-template-columns: 84px minmax(0, 1fr); }
-  .mem-top .cap-tabs { flex-basis: 100%; }
+  .mem-top .cap-tabs { overflow-x: auto; scrollbar-width: none; }
+  .mem-top .cap-tabs button { padding-inline: 8px; }
 }

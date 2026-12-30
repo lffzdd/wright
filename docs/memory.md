@@ -4,7 +4,7 @@
 
 ## Check what carries across sessions
 
-1. Open **Memory → Remember something**. Enter *“Use orbit_42 as the customer ID in examples.”* Choose **This project**, select **Keep always on** and save.
+1. Open **Memory → Remember something**. Enter *“Use orbit_42 as the customer ID in examples.”* Choose **To follow** and **This project**, and save.
 2. Start a new session in that project. Ask *“Show me a JSON example of a customer with an ID and a name.”*
 3. Open **View model requests** under the reply. Search the first call for `orbit_42` and inspect the system prompt. This lets you distinguish what Wright sent from what the model chose to use.
 
@@ -12,7 +12,7 @@
 
 ## Correct a rule
 
-In **Memory → Facts**, check where each fact came from and which space it belongs to. Keep project conventions in **This project** and preferences that apply everywhere in **Global**. Edit the text, or choose **Only use on demand** for details you rarely need. Changes reach the model from the next session. If many facts are kept always on, some are shortened to a one-line summary.
+In **Memory → Facts**, check where each fact came from and which space it belongs to. Keep project conventions in **This project** and preferences that apply everywhere in **Global**. Edit the text, or choose **Use only when relevant** in its menu for a rule you rarely need. Changes reach the model from the next session. If there are many to follow, some are shortened to a one-line summary.
 
 Facts taken from tool output appear under **Facts · N to review**. Confirm the ones to keep. The rest are removed after seven days.
 

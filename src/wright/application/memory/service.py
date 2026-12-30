@@ -40,6 +40,7 @@ from ...domain.model.memory import (
     Space,
     SpaceError,
     episode_fact_pieces,
+    fact_kind,
     personal_space_id,
     repo_space_id,
     space_type_of,
@@ -240,7 +241,7 @@ class MemoryService:
     def _check_override(target_id: str, target: Fact | None, fact: Fact) -> str:
         """Only the user's own narrower preference may stand in for a global one of theirs."""
         if not fact.is_user_preference:
-            return ("overrides is only for a preference the user stated (kind=preference, subject=user). "
+            return ("overrides is only for a preference the user stated (kind=rule, subject=user). "
                     "Nothing saved.")
         if fact.space_id == GLOBAL_SPACE_ID:
             return ("overrides is for a project or topic preference that replaces a global one there. "
@@ -252,7 +253,7 @@ class MemoryService:
     def write_preferences(self, request: WriteRequest, additional: tuple[str, ...]) -> WriteOutcome:
         parts = (request.content, *additional)
         if (
-            request.actor != "agent" or request.kind != "preference" or request.subject != "user"
+            request.actor != "agent" or request.kind != "rule" or request.subject != "user"
             or request.create_only or request.supersedes or request.overrides or request.duplicate_of
             or request.markers or request.sensitivity_hint or request.force_new
             or not complete_preference_group(parts, request.user_texts)
@@ -332,7 +333,10 @@ class MemoryService:
         if self.store.get_space(space_id) is None:
             return WriteOutcome("rejected", message=f"unknown space: {space_id}")
 
-        if request.actor == "extractor" and space_type == "global":
+        # Looking back at a conversation, only a rule the user put in so many words may hold everywhere.
+        everywhere = request.actor == "extractor" and space_type == "global"
+        if everywhere and not (request.kind == "rule" and subject == "user" and not request.supersedes
+                               and directly_stated(content, preference_sources(content, request.user_texts))):
             return WriteOutcome("rejected", message="automatic extraction requires a project or a topic")
         if request.create_only and request.supersedes:
             return WriteOutcome("rejected", message="Open the topic before replacing an existing fact.")
@@ -350,7 +354,7 @@ class MemoryService:
         )
         clarification = False
         if (
-            request.actor == "agent" and request.kind == "preference" and subject == "user"
+            request.actor == "agent" and request.kind == "rule" and subject == "user"
             and replaced is not None and (suffix := preference_suffix(replaced, content))
             and not uses_user_wording(content, texts)
         ):
@@ -362,7 +366,7 @@ class MemoryService:
                     "complete reply verbatim, including any initial agreement. Never save the reply alone.",
                 )
             clarification = True
-        if request.actor == "user" or confirmed or clarification:
+        if request.actor == "user" or confirmed or clarification or everywhere:
             origin = "user_stated"
         elif request.actor == "extractor":
             origin = "agent_inferred"
@@ -421,12 +425,12 @@ class MemoryService:
         # A local exception must not freeze an inherited global value into
         # either its body or a model-generated explanation.
         stated_preference = (
-            request.actor == "agent" and request.kind == "preference" and subject == "user"
+            request.actor == "agent" and request.kind == "rule" and subject == "user"
             and origin == "user_stated"
         )
         local_default = stated_preference and space_id != GLOBAL_SPACE_ID and not clarification
         if (
-            request.actor == "agent" and request.kind == "preference" and request.user_texts
+            request.actor == "agent" and request.kind == "rule" and subject == "user" and request.user_texts
             and (origin == "agent_inferred" or (local_default and not uses_user_wording(content, texts)))
         ):
             if stated := stated_sentence(content, texts):
@@ -450,6 +454,8 @@ class MemoryService:
         # 5. lifecycle defaults
         status = "quarantined" if origin == "external" else "active"
         tier = "archived" if origin == "external" else default_tier(origin, pin=request.pin)  # type: ignore[arg-type]
+        if request.actor == "extractor" and request.set_by_user and request.kind == "rule":
+            tier = "indexed"
         markers = normalize_markers([*request.markers, *extract_markers(content)])
         if replaced is not None and request.actor == "agent" and origin in USER_ORIGINS:
             # A replacement never has fewer protections, and a pinned fact stays pinned.
@@ -544,7 +550,7 @@ class MemoryService:
                 if request.actor == "agent" and not can_replace_preference(superseded, fact):
                     return WriteOutcome(
                         "rejected", message="A user preference can only be replaced by another user preference "
-                        "(kind=preference, subject=user).",
+                        "(kind=rule, subject=user).",
                     )
                 # A bare value correction may fit more than one fact. Unless the user's
                 # own words single out the target, the user has to say which one.
@@ -748,6 +754,7 @@ class MemoryService:
                 subject=current.subject, space_type=space_type_of(current.space_id), hint=current.sensitivity,
             )
         if kind is not None:
+            kind = fact_kind(kind)
             if kind not in FACT_KINDS:
                 raise MemoryServiceError(f"kind must be one of {', '.join(FACT_KINDS)}")
             changes["kind"] = kind

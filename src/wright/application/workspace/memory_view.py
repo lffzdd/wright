@@ -13,6 +13,7 @@ from ...domain.model.memory import (
     GLOBAL_SPACE_ID,
     ChangeRecord,
     Fact,
+    fact_kind,
     is_locator,
     parse_locator,
     repo_space_id,
@@ -63,8 +64,11 @@ def change_view(change: ChangeRecord) -> dict[str, Any]:
     fields = []
     if change.before is not None and change.after is not None:
         for name in _SHOWN_FIELDS:
-            if before.get(name) != after.get(name):
-                fields.append({"name": name, "before": before.get(name), "after": after.get(name)})
+            old, new = before.get(name), after.get(name)
+            if name == "kind":
+                old, new = fact_kind(old), fact_kind(new)
+            if old != new:
+                fields.append({"name": name, "before": old, "after": new})
     forgotten = change.before is None and change.after is None
     return {
         "id": change.id,
