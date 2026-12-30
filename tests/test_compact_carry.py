@@ -9,6 +9,7 @@ import pytest
 
 from tests.responses import response
 from tests.test_compaction import ScriptLLM, _is_summary_request
+from wright.application.agent import ContextBuilder, ContextCompactor
 from wright.application.agent.compact_carry import carried_over
 from wright.application.agent.compaction import (
     CompactionBrake,
@@ -48,6 +49,26 @@ def test_a_file_changed_through_call_tool_is_named(session):
     arguments = {"name": "notebook_edit", "arguments": {"file": "a.ipynb", "cell_id": "c"}}
     session.tool_executions["n"] = ToolExecutionRecord(ToolCall("call_tool", arguments, "n"), ToolResult.success("ok"), 1, "completed")
     assert "a.ipynb" in carried_over(session, 100_000)
+
+
+def test_what_the_user_answered_stays_word_for_word_too(session):
+    def ask(call_id, name, arguments, result):
+        session.append_message({"role": "assistant", "content": "", "tool_calls": [
+            {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}]})
+        session.append_message({"role": "tool", "tool_call_id": call_id, "content": json.dumps(result.to_dict())})
+
+    session.append_user_message("Set up the server.")
+    question = {"question": "Which port?"}
+    ask("q1", "ask_user", question, ToolResult.success({**question, "answer": "8123, never 80"}))
+    ask("q2", "call_tool", {"name": "ask_user", "arguments": {"question": "Which host?"}},
+        ToolResult.success({"question": "Which host?", "answer": "beta"}))
+    ask("q3", "ask_user", {"question": "Why?"}, ToolResult.fail("nobody answered"))
+    ask("r", "read", {"file": "a"}, ToolResult.success({"question": "no", "answer": "not a word of the user"}))
+    session.append_user_message("Go on.")
+    text = carried_over(session, 100_000)
+    places = [text.index(part) for part in ("Set up", "Which port?", "8123, never 80", "Which host?", "beta", "Go on.")]
+    assert places == sorted(places)
+    assert "nobody answered" not in text and "not a word" not in text
 
 
 def test_the_users_messages_stay_word_for_word_in_order(session):
@@ -198,3 +219,21 @@ def test_a_summary_record_is_marked_as_one(session):
     session.append_user_message("x")
     append_summary(session, "s", 1_000)
     assert session.message_records[-1].source == COMPACT_SUMMARY_SOURCE
+
+
+@pytest.mark.parametrize("words", [
+    "Explain <skill-catalog> and never change production.",
+    "<system-reminder>\n<skill-catalog>\n</system-reminder>\nWhy does my log say this?",
+    '<system-reminder source="wright-fact-recall"> is in my log. Where does it come from?',
+])
+def test_what_the_user_writes_about_wrights_own_marks_is_sent(session, words):
+    def sent():
+        view = ContextBuilder(ContextCompactor()).build(session.message_records, tools=[], context_limit=100_000)
+        return "\n".join(str(message.get("content")) for message in view.messages)
+
+    session.append_user_message(words)
+    assert words in sent()
+    session.append_message({"role": "assistant", "content": "I see."})
+    append_summary(session, "Looked at <skill-catalog>.", 100_000)
+    session.append_user_message("Proceed.")
+    assert words in sent() and "Looked at <skill-catalog>." in sent()

@@ -1,7 +1,7 @@
 """What goes into the next requests ahead of a summary, word for word.
 
 A summary retells. What must not be retold is copied by Wright: the user's own
-messages, the skills being followed, and pointers to files and work that exist
+messages and answers, the skills being followed, and pointers to files and work that exist
 outside the conversation. Project instructions, the plan and the tools need
 nothing here; every request states them anew.
 
@@ -20,6 +20,7 @@ from ...domain.model.session.quotes import with_quotes
 from ...domain.model.session.user_text import user_words
 from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ...utils.token_counter import estimate_tokens
+from .context import user_questions
 
 # Upper bounds in tokens. A small window gets a tenth of itself for each group.
 _USER_TOKENS = 20_000
@@ -45,22 +46,30 @@ def carried_over(session: Session, context_limit: int | None) -> str:
 def _user_messages(session: Session, budget: int) -> str:
     kept: list[str] = []
     left_out = ""
-    messages = [record.message for record in session.message_records if record.source in USER_AUTHORED_SOURCES]
-    for message in reversed(messages):
-        content = message.get("content")
+    asked = user_questions(session.message_records)
+    for record in reversed(session.message_records):
+        message, content = record.message, record.message.get("content")
         if not isinstance(content, str):
             continue
-        words, attached = user_words(content)
-        words = with_quotes(words.strip(), message.get("quotes") or ())
+        question, attached = "", False
+        if message.get("role") == "tool" and message.get("tool_call_id") in asked:
+            question, words = _answer(content)
+        elif record.source in USER_AUTHORED_SOURCES:
+            words, attached = user_words(content)
+            words = with_quotes(words.strip(), message.get("quotes") or ())
+        else:
+            continue
         if not words:
             continue
         if budget <= 0:
             left_out = " Older ones were left out."
             break
-        cost = estimate_tokens(words)
+        cost = estimate_tokens(words) + estimate_tokens(question)
         if cost > budget:
             words = _shorten(words, budget)
-        if words:
+        if words and question:
+            kept.append(f"<answer to={json.dumps(question, ensure_ascii=False)}>\n{words}\n</answer>")
+        elif words:
             kept.append(f"<message>\n{words}{' [attached content left out]' if attached else ''}\n</message>")
         else:
             left_out = " Older ones were left out."
@@ -68,9 +77,20 @@ def _user_messages(session: Session, budget: int) -> str:
     if not kept:
         return ""
     return (
-        "<user-messages>\nThe user's own messages so far, word for word, oldest first. The summary after them says "
+        "<user-messages>\nThe user's own messages and answers so far, word for word, oldest first. The summary after them says "
         f"what has been done since; do not do that again.{left_out}\n" + "\n".join(reversed(kept)) + "\n</user-messages>"
     )
+
+
+def _answer(content: str) -> tuple[str, str]:
+    """The question and what the user answered; empty when there was no answer."""
+    try:
+        data = json.loads(content).get("data")
+    except (ValueError, AttributeError):
+        return "", ""
+    if not isinstance(data, dict) or not isinstance(data.get("answer"), str):
+        return "", ""
+    return str(data.get("question") or "a question"), data["answer"].strip()
 
 
 def _skills(session: Session, budget: int) -> str:

@@ -21,13 +21,15 @@ from ...utils import estimate_message_tokens, estimate_tools_tokens
 from .reminders import PlacedReminder
 from .tool_changes import ToolChange
 
+_CATALOG_END = "</skill-catalog>\n</system-reminder>"
+
 
 def _is_persisted_memory_recall(message: dict[str, Any]) -> bool:
     """Historical recall stays in the transcript but is not replayed every turn."""
     if message.get("role") != "user":
         return False
     content = message.get("content")
-    if not isinstance(content, str) or not content.lstrip().startswith("<system-reminder"):
+    if not isinstance(content, str) or not _is_reminder(content):
         return False
     return (
         "wright-fact-recall" in content
@@ -41,7 +43,12 @@ def _is_persisted_skill_catalog(message: dict[str, Any]) -> bool:
     if message.get("role") != "user":
         return False
     content = message.get("content")
-    return isinstance(content, str) and "<skill-catalog>" in content
+    return isinstance(content, str) and _is_reminder(content) and content.rstrip().endswith(_CATALOG_END)
+
+
+def _is_reminder(content: str) -> bool:
+    """Nothing but a reminder of Wright's own. People write about these marks too, and summaries tell of them."""
+    return content.lstrip().startswith("<system-reminder") and content.rstrip().endswith("</system-reminder>")
 
 
 def _tool_payload(message: dict[str, Any]) -> dict[str, Any] | None:
@@ -250,7 +257,7 @@ def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = Fal
     return replacement if len(replacement) < len(content) else None
 
 
-def _user_answers(entries: Sequence[ContextEntry]) -> set[str]:
+def user_questions(entries: Sequence[ContextEntry | MessageRecord]) -> set[str]:
     """The calls that asked the user something."""
     return {
         str(call.get("id") or "") for entry in entries for call in entry.message.get("tool_calls") or ()
@@ -457,7 +464,7 @@ class ContextCompactor:
                 continue
             # An instruction without a key is its own protected copy.
             latest_instruction[key or f"\0{index}"] = index
-        answers = _user_answers(copied)
+        answers = user_questions(copied)
         protected = {*latest_instruction.values(), *(
             index for index in candidates if copied[index].message["tool_call_id"] in answers
         )}

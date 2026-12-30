@@ -230,7 +230,7 @@ def classify_context(
     reserve = int(getattr(view, "output_reserve_tokens", 0) or 0)
     tallies["output_reserve"].tokens = reserve
     total = sum(tally.tokens for tally in tallies.values())
-    folded = [item for item in tallies["tool_output"].items if item.get("folded")]
+    folded = [item for tally in tallies.values() for item in tally.items if item.get("folded")]
     walk.summarize_turns()
     turns = walk.turns
     report = {
