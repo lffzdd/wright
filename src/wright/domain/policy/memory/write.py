@@ -38,36 +38,6 @@ _REFERENCE = re.compile(
     re.IGNORECASE,
 )
 
-_SENSITIVE_GROUPS = (
-    # health
-    (
-        r"过敏|\ballerg(?:y|ies|ic|en)\b|生病|病情|病史|医院|诊断|确诊|手术|住院|抑郁|焦虑|心理(?:医生|咨询|治疗)|精神科|吃药|服药|"
-        r"怀孕|流产|癌|肿瘤|糖尿病|高血压|艾滋|(?<![a-z])hiv(?![a-z])|残疾|"
-        r"\btherap(?:y|ist)\b|\bdiagnos|\bdepress(?:ion|ed)\b|\banxiety\b|\bpsychiatr|\bpregnan|"
-        r"\bcancer\b|\bdiabet|\bmedication\b|\bdisorder\b|\bdisabilit"
-    ),
-    # money
-    (
-        r"工资|薪资|薪水|年薪|月薪|收入|存款|负债|欠款|贷款|房贷|破产|"
-        r"\bsalary\b|\bincome\b|\bdebt\b|\bmortgage\b|\bbankrupt"
-    ),
-    # relationships and family conflict
-    r"离婚|分手|出轨|婚外|家暴|恋爱|约会|\bdivorc|\baffair\b|\bbreak ?up\b|\bdating\b",
-    # beliefs and identity
-    (
-        r"宗教|信仰|政治(?:立场|倾向|观点)|性取向|同性恋|双性恋|跨性别|"
-        r"\breligio|\bpolitical (?:view|leaning|affiliation)|\bsexual orientation\b|\bgay\b|"
-        r"\blesbian\b|\bbisexual\b|\btransgender\b"
-    ),
-    # legal and identity documents
-    (
-        r"犯罪|案底|诉讼|起诉|判刑|逮捕|身份证|护照号|社保号|"
-        r"\blawsuit\b|\barrest|\bcriminal record\b|\bpassport (?:number|no)\b|\bssn\b|\bsocial security\b"
-    ),
-)
-# Only for what would be sent to an embedding model: nobody labels a question or an episode.
-_SENSITIVE = re.compile("|".join(_SENSITIVE_GROUPS), re.IGNORECASE)
-
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _URL = re.compile(r"https?://[^\s'\"<>）)]+")
 _HOST = re.compile(
@@ -99,10 +69,6 @@ def _save_requests(texts: Iterable[str]) -> Iterable[str]:
                 # A preceding clause can mention unrelated private information.
                 start = max(sentence.rfind(sep, 0, match.start()) for sep in "，,") + 1
                 yield sentence[start:]
-
-
-def looks_sensitive(text: str) -> bool:
-    return bool(text) and _SENSITIVE.search(text) is not None
 
 
 def classify_sensitivity(*, subject: FactSubject, space_type: SpaceType, hint: Sensitivity | None = None) -> Sensitivity:
@@ -286,7 +252,6 @@ __all__ = [
     "default_tier",
     "extract_markers",
     "infer_origin",
-    "looks_sensitive",
     "marker_is_distinctive",
     "normalize_for_match",
     "normalize_markers",

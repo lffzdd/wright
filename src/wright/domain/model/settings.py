@@ -168,7 +168,7 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         "memory.embedding_model", "str", "", env=("WRIGHT_MEMORY_EMBEDDING_MODEL",),
         description=(
             "Also recall memories that mean the same in other words, as provider/model. Memories and each "
-            "message are sent to that provider; sensitive facts never are. Empty matches words only."
+            "message are sent to that provider, except facts marked sensitive. Empty matches words only."
         ),
     ),
     SettingSpec(

@@ -162,7 +162,7 @@ it("offers recall by meaning off, and says who gets the memories before it is tu
 
   const recall = await screen.findByRole("switch", { name: "Recall by meaning too" });
   expect(recall.getAttribute("aria-checked")).toBe("false");
-  expect(screen.getByText(/sensitive facts never do/)).toBeTruthy();
+  expect(screen.getByText(/except facts marked sensitive/)).toBeTruthy();
   fireEvent.click(recall);
   await waitFor(() => expect(calls.some((call) => (
     JSON.stringify(call.body ?? {}).includes('"sf/BAAI/bge-m3"')

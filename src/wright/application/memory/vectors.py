@@ -1,7 +1,7 @@
 """Find memories by meaning, beside the word match.
 
 Off unless an embedding model is chosen, because the text of memories and the
-user's question then go to that model's provider. Sensitive ones never do,
+user's question then go to that model's provider. Facts marked sensitive never do,
 whatever the setting: they stay reachable by their words.
 """
 
@@ -18,7 +18,7 @@ from ...core.logger import get_logger
 from ...domain.gateway.embedder import IEmbedder
 from ...domain.gateway.memory import IMemoryStore
 from ...domain.model.memory import EpisodeRecord, Fact
-from ...domain.policy.memory import find_secrets, looks_sensitive
+from ...domain.policy.memory import find_secrets
 
 logger = get_logger(__name__)
 
@@ -48,7 +48,7 @@ class MemoryVectors:
         """
         if self._clock() < self._paused_until or not texts or not query.strip():
             return []
-        if looks_sensitive(query) or find_secrets(query):
+        if find_secrets(query):
             return []
         query = query[:MAX_TEXT_CHARS]
         texts = {key: text[:MAX_TEXT_CHARS] for key, text in texts.items() if text.strip()}
@@ -125,16 +125,17 @@ def fuse(*rankings: Sequence[str]) -> list[str]:
 
 
 def embedded_texts(facts: Sequence[Fact], episodes: Sequence[EpisodeRecord]) -> dict[str, str]:
-    """What is embedded of each memory. One with sensitive text is left out and never sent."""
+    """What is embedded of each memory. A fact marked sensitive is left out and never sent."""
     texts = {
         fact.id: f"{fact.content} {fact.why}".strip() for fact in facts
-        if fact.sensitivity != "sensitive" and not looks_sensitive(f"{fact.content} {fact.why}")
+        if fact.sensitivity != "sensitive"
     }
     for episode in episodes:
+        # The record of saving one fact only repeats it.
+        if episode.memory_fact_id:
+            continue
         parts = [episode.goal, *(item.text for item in episode.lessons), episode.outcome]
-        text = "\n".join(part for part in parts if part)
-        if not looks_sensitive(text):
-            texts[episode.id] = text
+        texts[episode.id] = "\n".join(part for part in parts if part)
     return texts
 
 

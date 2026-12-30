@@ -75,7 +75,7 @@ Wright usually picks a few facts and earlier episodes that match what you asked.
 
 If you ask about a business trip, a saved note might only mention flights and hotels. When the first selection misses the topic, Wright can try related words in the same readable spaces. If that finds new candidates, one extra model call checks them against your original question.
 
-Wright matches words by default. If you save notes in one language and ask in another, turn on **Settings → Memory → Options → Recall by meaning too** and choose a model. Your memories and messages are then sent to that model's provider. Anything with sensitive details, such as your health, is left out, both facts and past work. If the provider can't be reached, Wright goes back to matching words.
+Wright matches words by default. If you save notes in one language and ask in another, turn on **Settings → Memory → Options → Recall by meaning too** and choose a model. Your memories and messages are then sent to that model's provider. Only facts marked sensitive are left out. Your messages and past work are sent as they are, even when they mention something private. If the provider can't be reached, Wright goes back to matching words.
 
 Picking memories and learning lessons can add model calls. To use a smaller model for them or turn them off, see `llm.memory_model`, `memory.recall` and `memory.auto_extract` in [Configuration](configuration.md). Exact limits are in the [technical design (Chinese)](architecture/memory.md).
 

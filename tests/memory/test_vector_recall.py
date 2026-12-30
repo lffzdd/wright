@@ -96,14 +96,12 @@ def test_new_memories_go_along_with_the_question_and_only_once(memory):
     assert memory.embedder.sent == [["deploy", "上线前要两个人批准"], ["deploy"]]
 
 
-def test_a_sensitive_fact_or_question_is_never_sent(memory):
+def test_a_fact_marked_sensitive_is_never_sent(memory):
     memory.write("上线前要两个人批准")
-    memory.write_fact(WriteRequest(content="用户对花生过敏", kind="fact", subject="user", space_id="global", actor="user"))
+    memory.write_fact(WriteRequest(content="用户对花生过敏", kind="fact", subject="user", space_id="global", actor="user",
+                                   sensitivity_hint="sensitive"))
     recall(memory, "deploy")
     assert "过敏" not in str(memory.embedder.sent)
-    memory.embedder.sent.clear()
-    recall(memory, "我确诊了糖尿病，午饭吃什么")
-    assert memory.embedder.sent == []
 
 
 def test_a_failure_leaves_the_word_match_and_pauses(memory):
@@ -166,15 +164,6 @@ def test_off_without_a_model_and_when_it_cannot_be_used(tmp_path, caplog):
         object(), directory=tmp_path / "b", embedding_model="nobody/embed"
     )
     assert manager.service.vectors is None and "keyword-only" in caplog.text
-
-
-@pytest.mark.parametrize("sensitive", [{"goal": "我确诊了糖尿病，安排上线"}, {"goal": "上线脚本", "outcome": "用户确诊了糖尿病"}])
-def test_an_episode_with_sensitive_text_is_never_sent(memory, sensitive):
-    memory.save_episode(episode("ep-1", **sensitive))
-    memory.save_episode(episode("ep-2", goal="发布说明", outcome="好了"))
-    recall(memory, "deploy")
-    assert "糖尿病" not in str(memory.embedder.sent) and "发布说明" in str(memory.embedder.sent)
-    assert rows(memory) == {"ep-2"}
 
 
 def test_a_vector_goes_when_a_lesson_is_taken_out_of_the_text(memory):
