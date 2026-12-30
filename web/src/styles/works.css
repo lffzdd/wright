@@ -46,11 +46,6 @@
 .work-sources label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-sources > .hint { margin: 8px 0 0; }
 
-.sess-work { position: relative; display: grid; flex: none; }
-.sidebar .sess-work > .recent-mark.sdot { position: absolute; right: -3px; top: -3px; }
-.sidebar .sess-work > .sdot:not(.st-idle) { outline: 2px solid var(--bg-sidebar); }
-.sidebar .sess-work > :is(.sdot.st-queued, .sdot.st-interrupted) { background: var(--bg-sidebar); }
-
 .work-made-of { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 640px; margin: 0 0 20px; padding: 0; border: 0; background: none; }
 .work-chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--bg-card); color: var(--text-2); font: 400 12px var(--font-sans); }
 .work-chip.act { border-style: dashed; background: none; }

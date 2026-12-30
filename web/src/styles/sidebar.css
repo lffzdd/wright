@@ -77,7 +77,6 @@ body.sidebar-resizing * { cursor: col-resize; }
 .session-entry:hover .session-row, .session-row.selected { color: var(--text-primary); }
 .session-entry:hover .session-actions, .session-entry:focus-within .session-actions,
 .session-actions:has([aria-expanded="true"]) { opacity: 1; }
-.session-entry:hover .session-meta, .session-entry:focus-within .session-meta { visibility: hidden; }
 /* Row: the whole entry is the hover target, so moving onto ⋯ keeps the row lit. */
 .sidebar .session-entry { position: relative; border-radius: 8px; background: transparent; }
 .sidebar .session-entry:hover .sess { background: var(--bg-hover); }
@@ -85,8 +84,14 @@ body.sidebar-resizing * { cursor: col-resize; }
   position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
   width: 24px; height: 24px; opacity: 0; transition: opacity .12s;
 }
-.sidebar .session-entry:hover .s-more, .sidebar .session-entry:focus-within .s-more,
+/* The menu takes the place of what the end of the row says. A click leaves the focus there, and that brings no menu. */
+.sidebar .session-entry:is(:hover, :has(:focus-visible)) .s-more,
 .sidebar .s-more:has([aria-expanded="true"]) { opacity: 1; }
+.sidebar .session-entry:is(:hover, :has(:focus-visible), :has([aria-expanded="true"])) .s-side { visibility: hidden; }
+@media (hover: none) {
+  .sidebar .session-entry:focus-within .s-more { opacity: 1; }
+  .sidebar .session-entry:focus-within .s-side { visibility: hidden; }
+}
 .sidebar .session-entry .s-more .icon-button {
   width: 24px; height: 24px; border-radius: 6px; border: 0; background: transparent;
   display: grid; place-items: center; color: var(--text-3); transition: background .12s, color .12s;
@@ -190,7 +195,6 @@ body.sidebar-resizing * { cursor: col-resize; }
 .session-row.selected { font-weight: 500; }
 .session-row.renaming { padding-right: 4px; }
 .session-title { min-width: 0; }
-.session-meta { font-weight: 400; }
 .inline-rename {
   flex: 1; min-width: 0; height: 22px; padding: 0 6px; font: inherit; font-size: var(--text-sm);
   color: var(--text-primary); background: var(--bg-main); border: 1px solid var(--accent); border-radius: var(--radius-sm); outline: none;
@@ -244,7 +248,7 @@ body.sidebar-resizing * { cursor: col-resize; }
   content: ""; position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: 50%;
   background: var(--accent); box-shadow: 0 0 0 2px var(--bg-elev);
 }
-.sidebar .sb-list { display: block; padding: 8px 8px 12px; }
+.sidebar .sb-list { display: block; margin-top: 6px; padding: 0 8px 12px; }
 .sidebar .sb-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .sidebar .sb-section + .sb-section { margin-top: 10px; }
 .sidebar .sb-group { font-size: 11.5px; font-weight: 500; line-height: 1.6; color: var(--text-3); padding: 5px 10px; }
@@ -259,11 +263,13 @@ body.sidebar-resizing * { cursor: col-resize; }
 .sidebar .sb-fold:is(:hover, :focus-visible, [aria-expanded="false"], :has(+ .sb-more)) svg { opacity: 1; }
 .sidebar .sb-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .sidebar .sb-count { font-variant-numeric: tabular-nums; }
-/* The heading stays at the top while its group scrolls by. */
-.sidebar .sb-head { position: sticky; top: 0; z-index: 2; background: var(--bg-sidebar); }
+/* The heading stays at the top while its group scrolls by. Its shadow covers what a scaled page shows above it. */
+.sidebar .sb-head {
+  position: sticky; top: 0; z-index: 2; background: var(--bg-sidebar); box-shadow: 0 -5px 0 var(--bg-sidebar);
+}
 /* The upper part of the next row, fading out; a click anywhere on it lists them all. */
 .sidebar .sb-peek {
-  position: relative; height: 38px; overflow: hidden; opacity: .7; transition: opacity .12s;
+  position: relative; height: 27px; overflow: hidden; opacity: .7; transition: opacity .12s;
   mask-image: linear-gradient(#000 15%, transparent 95%);
 }
 .sidebar .sb-peek:hover { opacity: 1; }
@@ -277,32 +283,30 @@ body.sidebar-resizing * { cursor: col-resize; }
 .sidebar .sb-more:hover { color: var(--text); background: var(--bg-active); }
 @media (hover: none) { .sidebar .sb-fold svg { opacity: 1; } }
 .sidebar .sb-empty { padding: 24px 12px; color: var(--text-3); font-size: 12.5px; text-align: center; }
-.sidebar .s-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
 /* ── .sess ── */
 .sidebar .sess, .sidebar .session-row.sess {
   width: 100%; text-align: left; border: 0; background: transparent; cursor: pointer;
   height: auto; min-height: 0; align-items: center; color: var(--text); line-height: 1.6;
-  padding: 7px 40px 7px 10px; gap: 10px; border-radius: 8px; transition: background .12s;
+  padding: 6px 10px; gap: 10px; border-radius: 8px; transition: background .12s;
 }
 .sidebar .sess.selected, .sidebar .session-entry:hover .sess.selected { background: var(--bg-active); }
 .sidebar .sess.selected .s-title { font-weight: 500; }
 .sidebar .s-title, .sidebar .sess .s-title, .sidebar .session-title.s-title {
-  flex: none; font-size: 13.5px; font-weight: 400; color: var(--text); line-height: 1.6;
+  flex: 1; font-size: 13.5px; font-weight: 400; color: var(--text); line-height: 1.6;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
-/* ── .s-sub ── */
-.sidebar .s-sub, .sidebar .session-meta.s-sub {
-  display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--text-3);
-  line-height: 1.5; white-space: nowrap; overflow: hidden; flex: none; visibility: visible;
+/* ── .s-side: the end of a row ── */
+.sidebar .s-side {
+  flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 20px;
+  font-size: 11.5px; font-weight: 400; color: var(--text-3); white-space: nowrap;
 }
-.sidebar .s-sub span { overflow: hidden; text-overflow: ellipsis; }
-.sidebar .s-sub .st-label { flex: none; font-weight: 400; }
-.sidebar .s-sub .st-label.waiting { color: var(--warning); }
-.sidebar .s-sub .st-label.running { color: var(--accent); }
-.sidebar .s-sub .st-label.error { color: var(--red); }
-.sidebar .s-sub .ic { width: 11px; height: 11px; flex: none; color: var(--text-3); }
+.sidebar .archived .s-side { min-width: 44px; }
+.sidebar .s-side .work-icon { width: auto; height: auto; background: none; color: inherit; }
+.sidebar .st-label.waiting, .sidebar .st-label.interrupted { color: var(--warning); }
+.sidebar .st-label.running { color: var(--accent); }
+.sidebar .st-label.error { color: var(--red); }
 
 /* ── .sdot ── */
 .sidebar .sdot, .sidebar .recent-mark.sdot {
@@ -315,7 +319,6 @@ body.sidebar-resizing * { cursor: col-resize; }
 .sidebar .sdot.st-waiting { background: var(--amber); box-shadow: none; }
 .sidebar .sdot.st-error { background: var(--red); box-shadow: none; }
 .sidebar .sdot.st-interrupted { background: transparent; box-shadow: inset 0 0 0 1.5px var(--amber); }
-.sidebar .s-sub .st-label.interrupted { color: var(--warning); }
 .sidebar .sb-foot, .sidebar .sidebar-foot {
   height: auto; padding: 2px 8px 8px 16px;
   display: flex; align-items: center; gap: 4px;
@@ -327,3 +330,18 @@ body.sidebar-resizing * { cursor: col-resize; }
 .sidebar .session-entry .session-actions.archived-actions { width: auto; display: flex; gap: 2px; }
 
 .update-pill { border-radius: 999px; }
+
+/* What the row under the pointer has no room for, beside the list. */
+.session-card {
+  position: fixed; z-index: var(--z-tip); width: max-content; max-width: 320px; padding: 10px 12px; pointer-events: none;
+  display: grid; gap: 5px; border: 1px solid var(--border-subtle); border-radius: 10px;
+  background: var(--bg-elev); box-shadow: var(--shadow-md); font-size: 12px; line-height: 1.5; color: var(--text-3);
+}
+.session-card strong { font-size: 13px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+.session-card-line { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-2); }
+.session-card-line > span:not(.work-icon) { min-width: 0; overflow-wrap: anywhere; }
+.session-card-line svg { flex: none; }
+.session-card-line em { flex: none; font-style: normal; color: var(--text-3); }
+/* In its own colours here; in the list, colour is kept for what needs a look. Its box hangs out to line up with the branch. */
+.session-card .work-icon { width: 18px; height: 18px; margin: 0 -3px; border-radius: 5px; }
+.session-card .work-icon svg { width: 11px; height: 11px; }

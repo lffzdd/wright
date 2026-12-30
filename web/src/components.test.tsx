@@ -11,6 +11,7 @@ import { EnvironmentChoice } from "./components/composer/EnvironmentChoice";
 import { sessionTitle } from "./components/session/session";
 import { DiffViewer } from "./components/code/DiffViewer";
 import { MarkdownContent } from "./components/code/Markdown";
+import type { Work } from "./types";
 
 afterEach(() => {
   cleanup();
@@ -473,7 +474,7 @@ describe("SessionRail", () => {
     );
     expect([...container.querySelectorAll(".sb-group")].map((node) => node.textContent)).toEqual(["Today", "Last 7 days", "Earlier"]);
     expect(within(screen.getByRole("region", { name: "Today" })).getAllByRole("button", { name: /task|Task/ })).toHaveLength(8);
-    expect(screen.getByRole("button", { name: /Yesterday task/ }).textContent).toMatch(/Yesterday \d\d:\d\d/);
+    expect(screen.getByRole("button", { name: /Yesterday task/ }).textContent).toBe("Yesterday taskYesterday");
     expect(screen.getByRole("button", { name: /Task 3/ }).textContent).toContain("5 min ago");
     expect(screen.getByRole("button", { name: /Old task/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
@@ -515,14 +516,33 @@ describe("SessionRail", () => {
     expect(screen.getByRole("button", { name: /Task a/ })).toBeTruthy();
   });
 
-  it("shows the session's branch before its time; a worktree branch wins over the checkout's", () => {
-    render(<SessionRail selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open sessions={[
-      { session_id: "l", user_goal: "Local task", status: "closed", active: false, talked_at: ago(5), git_branch: "fix/token" },
-      { session_id: "w", user_goal: "Worktree task", status: "closed", active: false, talked_at: ago(6),
-        branch_name: "wright/w", git_branch: "main" },
-    ]} />);
-    expect(screen.getByRole("button", { name: /Local task/ }).textContent).toContain("fix/token · 5 min ago");
-    expect(screen.getByRole("button", { name: /Worktree task/ }).textContent).toContain("wright/w · ");
+  it("says on a card beside a row what the row leaves out, once the pointer rests there", () => {
+    const now = Date.now();
+    vi.useRealTimers();
+    vi.useFakeTimers({ now });
+    try {
+      const work = { id: "weekly", name: "Weekly report", icon: "pen", color: "blue" } as Work;
+      const { container } = render(<SessionRail selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open
+        workOf={(session) => (session.work === work.id ? work : undefined)} sessions={[
+          { session_id: "l", user_goal: "Local task", status: "closed", active: false, talked_at: ago(5), git_branch: "fix/token" },
+          { session_id: "w", user_goal: "Worktree task", status: "closed", active: false, talked_at: ago(6),
+            environment: "worktree", branch_name: "wright/w", git_branch: "main", work: work.id },
+        ]} />);
+      const local = screen.getByRole("button", { name: /Local task/ });
+      const other = screen.getByRole("button", { name: /Worktree task/ });
+      expect(local.textContent).toBe("Local task5 min ago");
+      expect(container.querySelectorAll(".s-side .work-icon")).toHaveLength(1);
+      fireEvent.pointerOver(local);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      act(() => { vi.advanceTimersByTime(600); });
+      expect(screen.getByRole("tooltip").textContent).toContain("Local taskfix/token");
+      fireEvent.pointerOver(other);
+      expect(screen.getByRole("tooltip").textContent).toContain("Worktree taskwright/wown worktreeWeekly report");
+      fireEvent.pointerDown(other);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says which sessions run in another Wright", () => {
@@ -532,8 +552,7 @@ describe("SessionRail", () => {
       { session_id: "o", user_goal: "Own task", status: "idle", active: true, execution: "idle", talked_at: ago(5) },
     ]} />);
     const row = screen.getByRole("button", { name: /Terminal task/ });
-    expect(row.textContent).toContain("Open elsewhere · 5 min ago");
-    expect(row.title).toContain("another Wright (tui, process 12)");
+    expect(row.textContent).toBe("Terminal taskOpen elsewhere");
     expect(screen.getByRole("button", { name: /Own task/ }).textContent).not.toContain("elsewhere");
   });
 

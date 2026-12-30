@@ -33,11 +33,8 @@ export function ArchivedSessions({ projectId, changed, actions, onError }: {
       const title = sessionTitle(session, tr);
       return <div className="session-entry archived" key={session.session_id}>
         <button type="button" className="session-row sess" title={title} onClick={() => onOpen(session)}>
-          <span className="recent-mark sdot" aria-hidden="true" />
-          <span className="s-main">
-            <span className="session-title s-title">{title}</span>
-            <span className="session-meta s-sub"><span className="st-label">{rowTime(session.talked_at)}</span></span>
-          </span>
+          <span className="session-title s-title">{title}</span>
+          <span className="s-side"><span className="st-label">{rowTime(session.talked_at)}</span></span>
         </button>
         <span className="session-actions s-more archived-actions">
           <button type="button" className="icon-button" aria-label={tr("web.restore_session", { label: title })}

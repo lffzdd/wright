@@ -38,13 +38,12 @@ export function dateGroup(iso: string | undefined, now = new Date()): DateGroup 
   return days < 30 ? "month" : "older";
 }
 
-/** The time a sidebar row shows: relative today, then clock, weekday or date as it ages. */
+/** The time a sidebar row shows: relative today, then the day, by its name for a week and by its date after. */
 export function rowTime(iso: string | undefined, now = new Date()): string {
   const timestamp = iso ? Date.parse(iso) : Number.NaN;
   if (!Number.isFinite(timestamp)) return "";
   const date = new Date(timestamp);
   const locale = getLocale() === "zh-CN" ? "zh-CN" : "en";
-  const clock = () => date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
   switch (dateGroup(iso, now)) {
     case "today": {
       const delta = now.getTime() - timestamp;
@@ -52,10 +51,20 @@ export function rowTime(iso: string | undefined, now = new Date()): string {
       if (delta < 3_600_000) return t("web.minutes_ago", { count: Math.floor(delta / 60_000) });
       return t("web.hours_ago", { count: Math.floor(delta / 3_600_000) });
     }
-    case "week": return daysBefore(date, now) === 1 ? t("web.yesterday_at", { time: clock() })
+    case "week": return daysBefore(date, now) === 1 ? t("web.yesterday")
       : date.toLocaleDateString(locale, { weekday: "short" });
     default: return date.toLocaleDateString(locale, date.getFullYear() === now.getFullYear() ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
   }
+}
+
+/** The day and the clock, however long ago. */
+export function fullTime(iso: string | undefined, now = new Date()): string {
+  const date = new Date(iso ?? Number.NaN);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString(getLocale() === "zh-CN" ? "zh-CN" : "en", {
+    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
+  });
 }
 
 export function isToday(iso?: string): boolean {

@@ -111,10 +111,10 @@ describe("dateGroup", () => {
     expect(dateGroup(at(19, 9), now)).toBe("older");
   });
 
-  it("says how long ago today, the clock yesterday and the weekday this week", () => {
+  it("says how long ago today, yesterday, and the weekday this week", () => {
     expect(rowTime(new Date(now.getTime() - 12 * 60_000).toISOString(), now)).toBe(t("web.minutes_ago", { count: 12 }));
     expect(rowTime(new Date(now.getTime() - 2 * 3_600_000).toISOString(), now)).toBe(t("web.hours_ago", { count: 2 }));
-    expect(rowTime(at(17), now)).toBe(t("web.yesterday_at", { time: "09:30" }));
+    expect(rowTime(at(17), now)).toBe(t("web.yesterday"));
     expect(rowTime(at(16), now)).toBe("Mon");
   });
 });
