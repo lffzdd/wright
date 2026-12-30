@@ -456,7 +456,7 @@ describe("SessionRail", () => {
     expect(container.querySelectorAll(".recent-mark.fail")).toHaveLength(1);
   });
 
-  it("groups sessions under date headings without cutting the list short", () => {
+  it("groups sessions under date headings, whole when only a few are left over", () => {
     const days = (count: number) => {
       const date = new Date();
       date.setDate(date.getDate() - count);
@@ -466,17 +466,29 @@ describe("SessionRail", () => {
       { session_id: "t", user_goal: "Today task", status: "closed", active: false, talked_at: ago(1) },
       { session_id: "y", user_goal: "Yesterday task", status: "closed", active: false, talked_at: days(1) },
       { session_id: "o", user_goal: "Old task", status: "closed", active: false, talked_at: days(90) },
-      ...Array.from({ length: 8 }, (_, index) => ({ session_id: `s${index}`, user_goal: `Task ${index}`, status: "closed", active: false, talked_at: ago(index + 2) })),
+      ...Array.from({ length: 7 }, (_, index) => ({ session_id: `s${index}`, user_goal: `Task ${index}`, status: "closed", active: false, talked_at: ago(index + 2) })),
     ];
     const { container } = render(
       <SessionRail sessions={sessions} selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open />,
     );
     expect([...container.querySelectorAll(".sb-group")].map((node) => node.textContent)).toEqual(["Today", "Last 7 days", "Earlier"]);
-    expect(within(screen.getByRole("region", { name: "Today" })).getAllByRole("button", { name: /task|Task/ })).toHaveLength(9);
+    expect(within(screen.getByRole("region", { name: "Today" })).getAllByRole("button", { name: /task|Task/ })).toHaveLength(8);
     expect(screen.getByRole("button", { name: /Yesterday task/ }).textContent).toMatch(/Yesterday \d\d:\d\d/);
     expect(screen.getByRole("button", { name: /Task 3/ }).textContent).toContain("5 min ago");
     expect(screen.getByRole("button", { name: /Old task/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  });
+
+  it("lists the newest six of a long group, the open one, and the rest on request", () => {
+    const sessions = Array.from({ length: 12 }, (_, index) => (
+      { session_id: `s${index}`, user_goal: `Task ${index}.`, status: "closed", active: false, talked_at: ago(index + 1) }));
+    render(<SessionRail sessions={sessions} selected="s11" onSelect={vi.fn()} onCreate={vi.fn()} open />);
+    const rows = () => screen.getAllByText(/^Task \d+\.$/).map((node) => node.textContent);
+    expect(rows()).toEqual([0, 1, 2, 3, 4, 5, 11].map((index) => `Task ${index}.`));
+    fireEvent.click(screen.getByRole("button", { name: "5 more" }));
+    expect(rows()).toHaveLength(12);
+    fireEvent.click(screen.getByRole("button", { name: "Only the latest 6" }));
+    expect(rows()).toHaveLength(7);
   });
 
   it("folds a group and remembers it, but keeps the open session and the working ones in sight", () => {

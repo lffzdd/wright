@@ -6,6 +6,10 @@ import type { DateGroup } from "./session";
 import { isWorking } from "./sessionState";
 
 const FOLDED_KEY = "wright.sidebar.folded";
+/** So many of a group are listed at first. */
+const FIRST = 6;
+/** Fewer left over than this are listed too: they take no more room than the line that would stand for them. */
+const WORTH_HIDING = 3;
 
 function storedFolds(): string[] {
   try {
@@ -38,12 +42,15 @@ export function GroupHead({ label, open, count, onToggle }: {
 }) {
   return <button type="button" className="sb-group sb-fold" aria-expanded={open} onClick={onToggle}>
     <span>{label}</span>
-    <CaretDown size={10} weight="bold" aria-hidden="true" />
     {!open && count !== undefined && <span className="sb-count">{count}</span>}
+    <CaretDown size={10} weight="bold" aria-hidden="true" />
   </button>;
 }
 
-/** One group of sessions. Folded, it still shows the one on screen and those that are working or waiting. */
+/**
+ * One group of sessions: the newest few, and the rest on request. Folded or cut short, it still shows the one on
+ * screen and those that are working or waiting.
+ */
 export function SessionGroup({ group, sessions, selected, open, onToggle, row }: {
   group: DateGroup;
   sessions: SessionSummary[];
@@ -52,10 +59,20 @@ export function SessionGroup({ group, sessions, selected, open, onToggle, row }:
   onToggle: () => void;
   row: (session: SessionSummary) => ReactNode;
 }) {
-  const label = useT()(`web.group.${group}`);
-  const shown = open ? sessions : sessions.filter((one) => one.session_id === selected || isWorking(one));
+  const tr = useT();
+  const label = tr(`web.group.${group}`);
+  const [all, setAll] = useState(false);
+  const long = sessions.length >= FIRST + WORTH_HIDING;
+  const listed = long && !all ? FIRST : sessions.length;
+  const shown = sessions.filter((one, index) => (
+    (open && index < listed) || one.session_id === selected || isWorking(one)));
+  const hidden = sessions.length - shown.length;
   return <section className="sb-section" aria-label={label}>
     <GroupHead label={label} open={open} count={sessions.length} onToggle={onToggle} />
     {shown.map(row)}
+    {open && long && (all || hidden > 0) && <button type="button" className="sb-more" aria-expanded={all}
+      onClick={() => setAll(!all)}>
+      {all ? tr("web.group.fewer", { count: FIRST }) : tr("web.group.more", { count: hidden })}
+    </button>}
   </section>;
 }

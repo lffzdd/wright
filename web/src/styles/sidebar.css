@@ -254,10 +254,17 @@ body.sidebar-resizing * { cursor: col-resize; }
   background: transparent; text-align: left; cursor: pointer; transition: color .12s, background .12s;
 }
 .sidebar .sb-fold:hover { color: var(--text-2); background: var(--bg-hover); }
+.sidebar .sb-fold > span:first-child { margin-right: auto; }
 .sidebar .sb-fold svg { flex: none; opacity: 0; transition: transform .15s, opacity .12s; }
 .sidebar .sb-fold:is(:hover, :focus-visible, [aria-expanded="false"]) svg { opacity: 1; }
 .sidebar .sb-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
-.sidebar .sb-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.sidebar .sb-count { font-variant-numeric: tabular-nums; }
+/* In line with the titles of the rows above it. */
+.sidebar .sb-more {
+  width: 100%; padding: 5px 10px 5px 42px; border: 0; border-radius: 8px; background: transparent;
+  font-size: 12px; line-height: 1.6; text-align: left; color: var(--text-3); cursor: pointer; transition: color .12s, background .12s;
+}
+.sidebar .sb-more:hover { color: var(--text); background: var(--bg-hover); }
 @media (hover: none) { .sidebar .sb-fold svg { opacity: 1; } }
 .sidebar .sb-empty { padding: 24px 12px; color: var(--text-3); font-size: 12.5px; text-align: center; }
 .sidebar .s-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
