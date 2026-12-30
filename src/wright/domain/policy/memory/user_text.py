@@ -48,28 +48,6 @@ _ROUTINE_COMMAND = re.compile(
     r"(?:continue|go ahead|proceed|next step|run (?:the )?tests)"
 )
 
-# Require a complete directive, not "memory mapping" or "记忆化搜索".
-_PAUSE_MEMORY = re.compile(
-    r"(?:^|[，,。.!！;；\n])\s*(?:"
-    r"(?:但(?:是)?)?(?:请)?(?:(?:这|本)(?:一)?(?:次|轮|回合|条消息|次回答)[，,]?\s*)?"
-    r"(?:请)?(?:先|暂时|临时)?(?:(?:别|不要|不)(?:使用|用|读取|参考|调用|查阅)|暂停|停用|禁用|关闭)"
-    r"(?:我的|之前的|已有的|已保存的|任何)?(?:长期)?记忆(?:功能)?"
-    r"|(?:but\s+)?(?:please\s+)?(?:for this (?:turn|reply|answer),?\s+)?"
-    r"(?:(?:do not|don['’]t) (?:use|read|access|consult)|without (?:using|reading|accessing)"
-    r"|disable|pause|turn off) (?:my |your |any )?(?:saved |long-term )?memor(?:y|ies)"
-    r"(?: for this (?:turn|reply|answer))?"
-    r")\s*(?=$|[，,。!！:：;；\n]|\.(?![\w./\\-]))",
-    re.IGNORECASE,
-)
-
-
-def requests_memory_pause(text: str) -> bool:
-    """Only direct user instructions can opt the current turn out of long-term memory."""
-    if "记忆" not in text and "memor" not in text.lower():
-        return False
-    return bool(_PAUSE_MEMORY.search(_QUOTED_TEXT.sub(" ", text)))
-
-
 def should_skip_turn_recall(text: str) -> bool:
     """Skip selection for acknowledgements and a few standalone commands."""
     if is_trivial_user_text(text):
@@ -78,10 +56,6 @@ def should_skip_turn_recall(text: str) -> bool:
         return False
     command = " ".join(normalize_user_text(text).split())
     return command in {"好", "可以", "行", "yes", "sure"} or _ROUTINE_COMMAND.fullmatch(command) is not None
-
-
-def declines_storage(text: str) -> bool:
-    return bool(_DO_NOT_SAVE.search(_QUOTED_TEXT.sub(" ", text)))
 
 
 def user_statements(text: str) -> Iterator[str]:
@@ -125,12 +99,10 @@ def is_substantive_user_text(text: str) -> bool:
 
 
 __all__ = [
-    "declines_storage",
     "is_blank_user_text",
     "is_substantive_user_text",
     "is_trivial_user_text",
     "normalize_user_text",
-    "requests_memory_pause",
     "should_skip_turn_recall",
     "user_statements",
 ]

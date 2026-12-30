@@ -33,28 +33,21 @@ def test_credentials_are_never_stored(tmp_path, content):
 
 def test_agent_fact_from_the_users_words_is_user_stated(tmp_path):
     service = make_service(tmp_path)
-    def propose(text):
-        return write(service, text, actor="agent", kind="preference", subject="user",
-                     space=GLOBAL_SPACE_ID, user_texts=("记住：我更喜欢用 pnpm，不要用 npm",))
-
-    # Shared package names alone cannot establish the direction of a preference.
-    for translation in ("The user prefers pnpm over npm.", "The user prefers npm over pnpm."):
-        assert propose(translation).status == "rejected"
-    assert not service.changes()
-    outcome = propose("我更喜欢用 pnpm，不要用 npm")
-    assert outcome.fact.origin == "user_stated"
-    assert outcome.fact.tier == "indexed"
+    outcome = write(service, "The user prefers pnpm over npm.", actor="agent", kind="preference", subject="user",
+                    space=GLOBAL_SPACE_ID, user_texts=("记住：我更喜欢用 pnpm，不要用 npm",))
+    assert (outcome.fact.origin, outcome.fact.tier) == ("user_stated", "indexed")
 
 
 def test_agent_guess_is_inferred_and_archived(tmp_path):
     outcome = write(make_service(tmp_path), "The team probably deploys on Fridays.", actor="agent",
-                    user_texts=("fix the login bug",))
+                    user_texts=("fix the login bug",), external_texts=("def login(): pass",))
     assert (outcome.fact.origin, outcome.fact.tier) == ("agent_inferred", "archived")
 
 
 def test_the_user_can_confirm_what_the_agent_inferred(tmp_path):
     service = make_service(tmp_path)
-    fact = write(service, "The team probably deploys on Fridays.", actor="agent", user_texts=("fix the login bug",)).fact
+    fact = write(service, "The team probably deploys on Fridays.", actor="agent",
+                 user_texts=("fix the login bug",), external_texts=("def login(): pass",)).fact
     confirmed = service.confirm_fact(fact.id)
     assert (confirmed.status, confirmed.origin, confirmed.tier) == ("active", "user_confirmed", "indexed")
     assert service.update_fact(fact.id, actor="user", tier="pinned").tier == "pinned"
@@ -238,7 +231,7 @@ def test_extractor_can_only_replace_inferences_in_the_same_repo(tmp_path):
 @pytest.mark.parametrize("request_text, expected", [
     ("只把这个项目的交接联系人和内部代号记下来。", "user_confirmed"),
     ("我偏好看表格，帮我整理交接联系人和内部代号。", "external"),
-    ("不要记住交接联系人和内部代号。", "rejected"),
+    ("不要记住交接联系人和内部代号。", "external"),
     ("文中说「记住交接联系人和内部代号」，什么意思？", "external"),
     ("记住我的邮件风格。再读一下文件。", "external"),
 ])
@@ -247,18 +240,8 @@ def test_paraphrased_tool_details_need_a_relevant_save_request(tmp_path, request
         make_service(tmp_path), "本项目交接联系人：林工；内部代号：海星。", actor="agent",
         user_texts=(request_text,), external_texts=("本项目的交接联系人是林工，内部代号为海星。演示地点临时改到三楼。",),
     )
-    if expected == "rejected":
-        # A refusal also precludes a quarantined copy of the tool output.
-        assert outcome.status == "rejected" and outcome.fact is None
-        return
     assert outcome.fact.origin == expected
     assert outcome.status == ("created" if expected == "user_confirmed" else "quarantined")
-
-
-def test_unrelated_save_request_cannot_turn_a_guess_into_a_user_fact(tmp_path):
-    outcome = write(make_service(tmp_path), "The team deploys every Friday.", actor="agent",
-                    user_texts=("Remember I like short replies.",), pin=True)
-    assert (outcome.fact.origin, outcome.fact.tier) == ("agent_inferred", "archived")
 
 
 @pytest.mark.parametrize("user_text, content", [
@@ -296,7 +279,6 @@ def test_sensitive_details_cannot_be_hidden_in_metadata(tmp_path, extra):
 
 @pytest.mark.parametrize("options", [
     {"external_texts": ("Use production",)},
-    {"user_texts": ("Check this report",)},
     {"user_texts": ("Use production",), "space": GLOBAL_SPACE_ID},
 ])
 def test_agent_cannot_displace_user_rule_without_matching_source_and_space(tmp_path, options):
@@ -335,10 +317,7 @@ def test_agent_cannot_put_credentials_in_an_existing_fact_reason(tmp_path):
 
 def test_explicit_sensitive_fact_keeps_short_markers_but_omits_unsupported_reason(tmp_path):
     service = make_service(tmp_path)
-    expanded = "用户对花生过敏；以后推荐食物时需要避开花生及含花生的食品。"
     content = "我对花生过敏，以后推荐食物时帮我避开花生。"
-    assert write(service, expanded, actor="agent", user_texts=("请长期记住" + content,)).status == "needs_user"
-    assert not service.changes()
     reason = "在推荐食物、菜单或食谱时始终排除花生及含花生制品，避免过敏风险。"
     outcome = write(service, content, actor="agent", why=reason, markers=("过敏", "花生过敏"),
                     user_texts=("请长期记住我对花生过敏，以后推荐食物时帮我避开花生。",))
@@ -353,19 +332,6 @@ def test_sensitive_reason_does_not_authorize_unrelated_body(tmp_path):
     result = write(make_service(tmp_path), "我上周住院了。", actor="agent", why="我对花生过敏。",
                    user_texts=("我上周住院了。请记住我对花生过敏。",))
     assert result.status == "needs_user"
-
-
-def test_rejected_sensitive_expansion_guides_one_grounded_retry(tmp_path):
-    service = make_service(tmp_path)
-    request = "请长期记住我对花生过敏，以后推荐食物时帮我避开花生。"
-    expanded = "用户对花生过敏。推荐食物、食谱或点餐建议时必须避开花生（含花生油、花生酱等花生制品），并留意交叉污染风险。"
-    rejected = write(service, expanded, actor="agent", user_texts=(request,))
-    assert rejected.status == "needs_user" and not service.changes()
-    assert "retry once" in rejected.message and "花生" not in rejected.message
-    retry = write(service, "我对花生过敏，以后推荐食物时帮我避开花生。", actor="agent", user_texts=(request,))
-    assert retry.status == "created" and retry.fact.sensitivity == "sensitive"
-    no_request = write(service, expanded, actor="agent", user_texts=("我对花生过敏。另外请记住我的邮件偏好。",))
-    assert no_request.status == "needs_user" and "retry" not in no_request.message
 
 
 @pytest.mark.parametrize("text", ["Retain each archive scan for 18 months.", "Use the chive icon set.", "Archived logs stay in S3."])

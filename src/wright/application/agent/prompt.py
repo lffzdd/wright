@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 from ...domain.model.mcp import mcp_server_of
 from ...domain.model.tool_names import READ_RESULT
-from ..memory.prompt import write_confirmation_reminder
 from ..planning.prompt import plan_prompt_block
 from ..skills import SKILL_LOADER_NAME, catalog_section
 from ..workspace.modes import mode_notice
@@ -137,10 +136,6 @@ class AgentPromptManager:
     def ephemeral_reminders(self) -> list[dict]:
         """What holds right now, for this request. Nothing here is appended to the transcript."""
         reminders: list[dict] = []
-        if any(tool.name == "memory_write" for tool in self.schema_tools):
-            confirmation = write_confirmation_reminder(self.session_state)
-            if confirmation:
-                reminders.append({"role": "user", "content": confirmation})
         # Last, so the newest constraints sit right before the model's reply.
         mcp = self.mcp_reminder()
         if mcp is not None:

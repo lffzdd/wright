@@ -31,7 +31,6 @@ from .turn_snapshot import (
     turn_handled_facts,
     turn_links,
     turn_memory_activity,
-    turn_pauses_memory,
     turn_tools,
     turn_usage,
     turn_verification,
@@ -133,8 +132,6 @@ def snapshot_from_session(
     topic: str = "",
 ) -> dict[str, Any] | None:
     """Freeze a turn of one project, or of the personal ``topic``, before deferral, including memory tool outcomes."""
-    if turn_pauses_memory(session_state):
-        return None
     activity = turn_memory_activity(session_state, topic)
     if activity in ("personal_space", "other_projects", "forgotten"):
         # Both the goal and the answer would be visible to recall in a space they do not belong to.

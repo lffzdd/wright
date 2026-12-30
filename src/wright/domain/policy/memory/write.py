@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
-from difflib import SequenceMatcher
 from typing import Literal
 
 from ...model.memory import (
@@ -26,7 +25,7 @@ from ...model.memory import (
     Tier,
 )
 from .lexical import tokenize
-from .user_text import declines_storage, user_statements
+from .user_text import user_statements
 
 # A preference or decision can support a fact, but only a request to keep
 # something can authorize adoption of external or sensitive details.
@@ -205,22 +204,20 @@ def _terms_supported(terms: set[str], evidence: set[str]) -> bool:
 
 
 def infer_origin(
-    content: str,
-    *,
-    user_texts: Sequence[str],
-    external_texts: Sequence[str],
-    project: bool = False,
+    content: str, *, user_texts: Sequence[str], external_texts: Sequence[str], replaces: str = "",
 ) -> Origin:
-    """Compare the user's wording with evidence found only in tool results."""
+    """Whose words these are. The model writes the text; only what tools returned can take the user's name off it.
+
+    ``replaces`` is the fact it takes the place of: only what changes is in question then.
+    """
     statements = tuple(sentence for text in user_texts for sentence in user_statements(text))
-    terms = _terms([content])
+    terms = _terms([content]) - _terms([replaces])
     user_terms = terms & _terms(statements)
     tool_terms = terms & _terms(external_texts)
-    user = coverage(content, statements)
-    external = coverage(content, external_texts)
+    user, external = (0.0, 0.0) if replaces else (coverage(content, statements), coverage(content, external_texts))
     if (
         (external >= EXTERNAL_COVERAGE and external > user)
-        or (len(tool_terms) >= EXTERNAL_COVERAGE * len(terms) and len(tool_terms) > len(user_terms))
+        or (tool_terms and len(tool_terms) >= EXTERNAL_COVERAGE * len(terms) and len(tool_terms) > len(user_terms))
     ):
         for request in _save_requests(user_texts):
             if (
@@ -230,20 +227,25 @@ def infer_origin(
             ):
                 return "user_confirmed"
         return "external"
-    if directly_stated(content, user_texts) or (
-        project and any(directly_stated(scope + content, user_texts) for scope in ("这个项目", "这个仓库"))
+    if not any(text.strip() for text in user_texts):
+        return "agent_inferred"
+    if external_texts and terms and not (
+        terms & _terms(user_texts) if replaces
+        else coverage(content, user_texts) >= USER_COVERAGE or _terms_supported(terms, _terms(user_texts))
     ):
-        return "user_stated"
-    return "agent_inferred"
+        # Something else was read in this turn, and nothing here is like what the user said.
+        return "agent_inferred"
+    return "user_stated"
 
 
 def can_agent_supersede(current: Fact, space_id: str, origin: Origin) -> bool:
-    """Main-agent corrections need evidence even when the old record was inferred."""
-    return current.space_id == space_id and origin in USER_ORIGINS
+    """What a tool returned or the model worked out never displaces what the user said."""
+    return current.space_id == space_id and (
+        origin in USER_ORIGINS or (origin == "agent_inferred" and current.origin == "agent_inferred")
+    )
 
 
-# Keep values like 18.0, -25, AB180, 32GB and Fly.io whole on both sides
-# of the evidence check. A sentence-final period is not part of the value.
+# Keep values like 18.0, -25, AB180, 32GB and Fly.io whole. A sentence-final period is not part of the value.
 _PIECE = re.compile(r"[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*|[^\s]")
 
 
@@ -251,129 +253,14 @@ def _pieces(text: str) -> list[str]:
     return _PIECE.findall(unicodedata.normalize("NFKC", text).lower().rstrip(" 。.!"))
 
 
-def _supports_edit(statement: list[str], span: list[str], *, insertion: bool) -> bool:
-    if insertion:
-        # An added explanation may condense the statement (已经迁移 -> 已迁移).
-        # Each whole token must still appear in order in that statement.
-        remaining = iter(statement)
-        return all(token in remaining for token in span)
-    return any(statement[i:i + len(span)] == span for i, token in enumerate(statement) if token == span[0])
-
-
-_CLAUSE_BREAKS = frozenset({",", "，", ";", "；", ":", "：", "、"})
-
-
-def _whole_clauses(statement: list[str], proposal: list[str]) -> bool:
-    """``proposal`` is one or more consecutive clauses of ``statement``, never part of one.
-
-    Starting mid-clause could drop a leading negation or condition.
-    """
-    size = len(proposal)
-    for start in range(len(statement) - size + 1):
-        end = start + size
-        if statement[start:end] == proposal and (start == 0 or statement[start - 1] in _CLAUSE_BREAKS) \
-                and (end == len(statement) or statement[end] in _CLAUSE_BREAKS):
-            return True
-    return False
-
-
-def _without_request(source: str) -> str:
-    request = REMEMBER_INTENT.search(source)
-    if request and source[:request.start()].strip().casefold() in ("", "请", "请长期", "please"):
-        return re.sub(r"^that\s+", "", source[request.end():].lstrip(" ：:，,"), flags=re.IGNORECASE)
-    return source.strip()
-
-
-def directly_stated(content: str, texts: Sequence[str]) -> bool:
-    """Use complete clauses so a shared substring cannot lose a negation or unit."""
-    proposal = _pieces(content)
-    if not proposal:
-        return False
-    for text in texts:
-        for source in user_statements(text):
-            if _whole_clauses(_pieces(source), proposal):
-                return True
-            words = _pieces(_without_request(source))
-            if _whole_clauses(words, proposal):
-                return True
-            if proposal[:2] == ["用", "户"] and _whole_clauses(words, ["我", *proposal[2:]]):
-                return True
-    return False
-
-
-def stated_sentence(content: str, texts: Sequence[str]) -> str:
-    """The user's own sentence that ``content`` rewords, to be copied instead; empty when none is clearly meant.
-
-    Only a hint: what is copied from it is checked like any other proposal. A sentence with private
-    details is not repeated, since the proposal may have left them out on purpose.
-    """
-    best, score = "", 0.0
-    for sentence in dict.fromkeys(
-        _without_request(part.strip()).strip() for text in texts for part in user_statements(text)
-    ):
-        if sentence and resembles_statement(content, (sentence,)) and (found := coverage(content, (sentence,))) > score:
-            best, score = sentence, found
-    return "" if looks_sensitive(best) else best
-
-
-def resembles_statement(content: str, texts: Sequence[str]) -> bool:
-    """Overlap can flag a questionable paraphrase but cannot establish authority."""
-    statements = tuple(sentence for text in texts for sentence in user_statements(text))
-    return coverage(content, statements) >= USER_COVERAGE or _terms_supported(_terms([content]), _terms(statements))
-
-
-def conflicts_with_statement(content: str, texts: Sequence[str], existing: Iterable[Fact] = ()) -> bool:
-    """Reject altered quotations without treating every synthesis as a quote."""
-    if directly_stated(content, texts):
-        return False
-    proposal = _pieces(content)
-    # A scoped copy of a default can go stale as soon as the default changes.
-    # Check all its tokens in order, even if the extractor inserted qualifiers.
-    for fact in existing:
-        prior = _pieces(fact.content)
-        if 1 < len(prior) < len(proposal) and _supports_edit(proposal, prior, insertion=True):
-            return True
-    for text in texts:
-        for statement in user_statements(text):
-            original = _pieces(_without_request(statement))
-            if not original or not proposal or original == proposal:
-                continue
-            edits = SequenceMatcher(None, original, proposal, autojunk=False).get_opcodes()
-            changes = [edit for edit in edits if edit[0] != "equal"]
-            if len(changes) == 1 and len(edits) > 1 and changes[0][0] == "replace":
-                return True
-    return False
-
-
-def removed_values(old: str, new: str) -> tuple[str, ...]:
-    """Values with a digit that ``old`` states and ``new`` no longer does, compared whole."""
-    before, after = _pieces(old), _pieces(new)
-    edits = SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
-    removed = (token for tag, i1, i2, _, _ in edits if tag in ("replace", "delete") for token in before[i1:i2])
-    return tuple(dict.fromkeys(token for token in removed if any(ch.isdigit() for ch in token)))
-
-
 def states_value(content: str, values: Sequence[str]) -> bool:
     pieces = set(_pieces(content))
     return any(value in pieces for value in values)
 
 
-def named_targets(candidates: Sequence[Fact], statements: Iterable[str]) -> set[str]:
-    """Match distinctive labels across all candidates, independent of display order."""
-    def labels(text: str) -> set[str]:
-        return {word for word in tokenize(text) if len(word) > 1 and not any(c.isdigit() for c in word)}
-
-    mentioned = {word for text in statements for sentence in user_statements(text) for word in labels(sentence)}
-    owners: dict[str, str] = {}
-    for fact in candidates:
-        for label in labels(fact.content) & mentioned:
-            owners[label] = "" if label in owners else fact.id
-    return {owner for owner in owners.values() if owner}
-
-
 def correction_values(texts: Sequence[str]) -> tuple[str, str] | None:
     """Only carry a single pair of complete values from one direct statement."""
-    if len(texts) != 1 or declines_storage(texts[0]):
+    if len(texts) != 1:
         return None
     statements = list(user_statements(texts[0]))
     if len(statements) != 1:
@@ -382,78 +269,6 @@ def correction_values(texts: Sequence[str]) -> tuple[str, str] | None:
     if len(values) == 2 and values[0] != values[1]:
         return values[0], values[1]
     return None
-
-
-def bare_correction(content: str, old: str) -> tuple[str, str] | None:
-    """The two values, when ``content`` only corrects the value in ``old`` and no longer says what it belongs to."""
-    pair = correction_values((content,))
-    if pair is None or not states_value(old, [pair[0]]):
-        return None
-
-    def subjects(text: str) -> set[str]:
-        # Short English words such as "is" say nothing about what is meant.
-        return {
-            term for term in _terms([text])
-            if not any(ch.isdigit() for ch in term) and (len(term) >= 4 or not term.isascii())
-        }
-
-    return None if subjects(content) & subjects(old) else pair
-
-
-def adds_scope(old: str, new: str, texts: Sequence[str]) -> bool:
-    """Check for a qualifier before the old subject, even if omitted in the proposal."""
-    before, after = _pieces(old), _pieces(new)
-    if before == after or len(before) < 2:
-        return False
-    # A temporal lead-in can introduce an ordinary change. Other qualifiers
-    # need to be kept with the rule, without displacing the unqualified one.
-    for source in (new, *(s for text in texts for s in user_statements(text))):
-        words = _pieces(_without_request(source))
-        match = SequenceMatcher(None, before, words, autojunk=False).find_longest_match()
-        if match.a or not match.b or match.size < 2:
-            continue
-        prefix = words[:match.b]
-        if directly_stated(new, texts):
-            start = max((i + 1 for i, word in enumerate(prefix) if word in _CLAUSE_BREAKS), default=0)
-            prefix = prefix[start:]
-        if not prefix or "".join(prefix) in {"以后", "今后", "fromnowon"}:
-            continue
-        if match.size == len(before) or before[match.size:] != words[match.b + match.size:]:
-            return True
-    return False
-
-
-def replacement_origin(replaced: Fact, content: str, texts: Sequence[str], external: Sequence[str]) -> Origin:
-    """Require direct evidence for each edit before displacing a user's fact."""
-    if content.rstrip("。.!！") == replaced.content.rstrip("。.!！"):
-        return replaced.origin
-    before, after = _pieces(replaced.content), _pieces(content)
-    edits = SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
-    spans = [(tag, after[start:end]) for tag, _, _, start, end in edits if tag in ("replace", "insert")]
-    if not spans:
-        return "agent_inferred"
-    drops_text = any(tag == "delete" for tag, *_ in edits)
-
-    def supported_by(sources: Iterable[str]) -> bool:
-        statements = [_pieces(source) for source in sources]
-        # A substring can omit a leading qualifier or negation. A deletion
-        # alongside another edit needs a full statement of the new rule.
-        if drops_text:
-            return any(_whole_clauses(statement, after) for statement in statements)
-        return all(
-            any(_supports_edit(statement, span, insertion=tag == "insert") for statement in statements)
-            for tag, span in spans
-        )
-
-    if supported_by(sentence for text in texts for sentence in user_statements(text)):
-        return "user_stated"
-    if supported_by(external):
-        if any(_REFERENCE.fullmatch(request.strip()) for request in _save_requests(texts)):
-            return "user_confirmed"
-        return "external"
-    # Fuzzy overlap could give a partial number or a single supported edit
-    # authority over all changes in the proposal.
-    return "agent_inferred"
 
 
 def default_tier(origin: Origin, *, pin: bool) -> Tier:
@@ -544,30 +359,21 @@ __all__ = [
     "RELATED_SIMILARITY",
     "REMEMBER_INTENT",
     "USER_COVERAGE",
-    "adds_scope",
-    "bare_correction",
     "can_agent_supersede",
     "classify_sensitivity",
-    "conflicts_with_statement",
     "correction_values",
     "coverage",
     "decision_similarity",
     "default_tier",
-    "directly_stated",
     "extract_markers",
     "has_remember_intent",
     "infer_origin",
     "looks_sensitive",
     "marker_is_distinctive",
-    "named_targets",
     "normalize_for_match",
     "normalize_markers",
-    "removed_values",
-    "replacement_origin",
-    "resembles_statement",
     "review_sensitive_write",
     "shingles",
     "similarity",
-    "stated_sentence",
     "states_value",
 ]

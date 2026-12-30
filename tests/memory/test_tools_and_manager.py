@@ -155,21 +155,6 @@ def test_agent_correction_preserves_history_and_pin_in_one_write(tmp_path):
     assert tools["memory_update"].call({"id": new["id"], "pin": False}).ok
 
 
-def test_reworded_preference_can_retry_in_the_users_language_without_an_archived_copy(tmp_path):
-    manager, tools = _setup(tmp_path)
-    manager.observe_session(_session("记住，我喜欢简洁的回答，除非我追问，否则先给结论就好。"))
-    settings = {"kind": "preference", "space": "global", "subject": "user"}
-    write = tools["memory_write"].call
-    translated = write({**settings, "content": "I prefer concise replies with details on request."})
-    assert not translated.ok and "original language" in translated.err
-    assert not manager.service.changes()
-    grounded = write({**settings, "content": "我喜欢简洁的回答，除非我追问，否则先给结论就好。"})
-    assert grounded.ok
-    [fact] = manager.service.list_facts(statuses=None)
-    assert fact.origin == "user_stated" and fact.is_user_preference
-    assert "我喜欢简洁的回答" in manager.reply_instructions()
-
-
 @pytest.mark.parametrize("alias", ["this project", "This Repo", "current_project", "本项目"])
 def test_common_space_names_reach_this_project(tmp_path, alias):
     manager, tools = _setup(tmp_path)

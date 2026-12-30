@@ -36,7 +36,6 @@ from ...domain.model.tool_runtime import LastRequest
 from ...domain.protocol import encode_tools
 from ...utils.token_counter import estimate_message_tokens
 from ..memory import MemoryManager
-from ..memory.turn_snapshot import turn_pauses_memory
 from ..session_runtime.events import SessionEvents
 from ..workspace.sent_request import SentRequest
 from .compaction import CompactionBrake, CompactionError, append_summary, summarize
@@ -557,9 +556,6 @@ class ModelTurnRunner:
         return self.memory.project_system_prompt(base_prompt, self._resident_block())
 
     def _resident_block(self) -> str:
-        # A paused turn neither consumes nor replaces the session's cached block.
-        if turn_pauses_memory(self.session_state):
-            return ""
         memory = self.memory
         key = (
             tuple(getattr(memory, "readable_space_ids", ()) or ()),

@@ -20,7 +20,6 @@ from ...domain.model.memory import (
 )
 from ...domain.policy.memory import find_secrets, looks_sensitive
 from ...domain.policy.memory.lesson import may_teach, supported_outcome
-from ...domain.policy.memory.user_text import declines_storage
 from .extract import ExtractionTurn, ExtractOutcome, locator_token
 from .llm_util import SideQueryResult
 
@@ -53,19 +52,13 @@ Fields:
 - applies_when: the kind of task or symptom that should bring this to mind, and any limit on it
 - source_refs: ids of the sources that show it, such as "s3", including the failure and the step that worked
 
-If the user asked not to remember something, leave it out.
+If the user asked not to remember something, in any turn, leave it out.
 
 Output strict JSON only:
 {{"lessons": [{{"task": "", "situation": "", "actions": "", "outcome": "", "lesson": "", "applies_when": "", "source_refs": []}}]}}"""
 
 
 def worth_asking(turns: list[ExtractionTurn]) -> bool:
-    if any(
-        item["kind"] == "user_statement" and declines_storage(str(item.get("summary") or ""))
-        for turn in turns for item in turn.evidence
-    ):
-        # Such a request can reach back over earlier turns of the batch.
-        return False
     return may_teach([(turn.status, turn.evidence) for turn in turns])
 
 

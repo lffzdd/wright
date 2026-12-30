@@ -17,6 +17,8 @@ from ...domain.model.memory import (
     MAX_EPISODE_OUTCOME_CHARS,
     MAX_EPISODE_TOOLS,
     MAX_EVIDENCE_TEXT,
+    SourceLocator,
+    encode_locator,
 )
 from ...domain.model.memory.space import SpaceError, personal_space_id
 from ...domain.model.session import USER_AUTHORED_SOURCES
@@ -26,7 +28,6 @@ from ...domain.policy.memory import (
     tool_failure_text,
     tool_target,
 )
-from ...domain.policy.memory.user_text import requests_memory_pause
 
 MEMORY_LOOKUPS = frozenset({"memory_read", "memory_search", "memory_space"})
 FACT_OPERATIONS = frozenset({"memory_write", "memory_update", "memory_forget"})
@@ -57,9 +58,14 @@ def real_user_texts(session_state: Any) -> list[str]:
     return texts
 
 
-def turn_pauses_memory(session_state: Any) -> bool:
-    """An interjection can pause the rest of a turn, but cannot silently re-enable it."""
-    return any(requests_memory_pause(text) for text in real_user_texts(session_state))
+def user_message_locator(session_state: Any) -> str:
+    """Points at the user's latest message of the active turn."""
+    start = int(getattr(session_state, "active_turn_start_message_index", 0))
+    record = next(item for item in reversed(session_state.message_records[start:]) if item.source in USER_AUTHORED_SOURCES)
+    return encode_locator(SourceLocator(
+        session_id=str(session_state.session_id), root_run_id=root_run_identity(session_state)[0],
+        kind="user_statement", message_id=str(record.id),
+    ))
 
 
 _COMMIT_LINE = re.compile(r"^\[[^\]\s]+(?: \(root-commit\))? ([0-9a-f]{7,40})\]", re.MULTILINE)
@@ -70,12 +76,18 @@ MAX_TOOL_TEXT = 20_000
 def turn_tool_texts(session_state: Any) -> list[str]:
     """Tool results of the active turn. Used to tell copied text from the user's words."""
     start = int(getattr(session_state, "active_turn_start_message_index", 0))
+    executions = getattr(session_state, "tool_executions", {})
     texts: list[str] = []
     for record in list(getattr(session_state, "message_records", []))[start:]:
         message = getattr(record, "message", {})
         if not isinstance(message, dict) or message.get("role") != "tool":
             continue
         text = _message_text(record)
+        execution = executions.get(message.get("tool_call_id"))
+        if execution is not None and _tool_invocation(execution.call)[0] in MEMORY_LOOKUPS | FACT_OPERATIONS:
+            # What is remembered already came from somewhere known, except what still waits for the user's yes.
+            if "quarantined" not in text:
+                continue
         if text:
             texts.append(text[:MAX_TOOL_TEXT])
     return texts
@@ -397,19 +409,6 @@ def _tool_invocation(call: Any) -> tuple[str, dict]:
     return call.name, args
 
 
-def turn_write_results(session_state: Any) -> list[dict[str, Any]]:
-    """Successful fact write results for this turn, including deferred calls."""
-    start = int(getattr(session_state, "active_turn_start_step", 0))
-    results = []
-    for execution in getattr(session_state, "tool_executions", {}).values():
-        if execution.step <= start or _tool_invocation(execution.call)[0] != "memory_write":
-            continue
-        result = execution.result
-        if result is not None and result.ok and isinstance(result.data, dict):
-            results.append(result.data)
-    return results
-
-
 def _written_facts(data: Any) -> tuple[dict, ...]:
     fact = data.get("fact") if isinstance(data, dict) else None
     return (fact,) if isinstance(fact, dict) else ()
@@ -722,9 +721,8 @@ __all__ = [
     "turn_evidence",
     "turn_forgot_memory",
     "turn_handled_facts",
-    "turn_pauses_memory",
     "turn_tools",
     "turn_usage",
     "turn_verification",
-    "turn_write_results",
+    "user_message_locator",
 ]

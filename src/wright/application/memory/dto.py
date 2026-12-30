@@ -37,7 +37,7 @@ class WriteRequest:
     create_only: bool = False
     # Session scope for resolving ambiguous corrections. Never supplied by the model.
     readable_space_ids: tuple[str, ...] = ()
-    # Looking back, a rule traced to the user's words alone, not worked out from what was done.
+    # Looking back, a rule traced to what the user said, not worked out from what was done.
     set_by_user: bool = False
 
     def __post_init__(self) -> None:
@@ -54,8 +54,6 @@ class WriteOutcome:
     superseded: str = ""
     moved_to: str = ""
     merged_markers: bool = False
-    # Refused for its wording: the sentence of the user that it reworded, to be copied.
-    stated: str = ""
 
     @property
     def ok(self) -> bool:
@@ -63,8 +61,6 @@ class WriteOutcome:
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"status": self.status, "message": self.message}
-        if self.stated:
-            payload["user_said"] = self.stated
         if self.fact is not None:
             payload["fact"] = self.fact.to_dict()
         if self.related:

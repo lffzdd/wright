@@ -68,28 +68,14 @@ from ...domain.policy.memory.matter import same_matter, should_put_away
 from ...domain.policy.memory.preferences import (
     can_replace_preference,
     is_global_reply_default,
-    preference_matches_statement,
-    preference_sources,
-    uses_user_wording,
 )
-from ...domain.policy.memory.user_text import declines_storage
 from ...domain.policy.memory.write import (
     DECISION_SIMILARITY,
     MAX_DECISION_CANDIDATES,
-    adds_scope,
-    bare_correction,
     can_agent_supersede,
-    conflicts_with_statement,
     decision_similarity,
-    directly_stated,
     looks_sensitive,
-    named_targets,
-    removed_values,
-    replacement_origin,
-    resembles_statement,
     review_sensitive_write,
-    stated_sentence,
-    states_value,
 )
 from .dto import SearchHit, WriteOutcome, WriteRequest
 from .vectors import MemoryVectors, embedded_texts, fuse
@@ -251,14 +237,6 @@ class MemoryService:
             self._bump()
         return result
 
-    @staticmethod
-    def _not_verbatim(stated: str) -> WriteOutcome:
-        return WriteOutcome(
-            "rejected", stated=stated,
-            message="Not saved: these are not the user's exact words. Retry once with exactly this sentence as content, "
-            f"unless it says something that is not to be saved: {stated}",
-        )
-
     def _write_fact(
         self, request: WriteRequest, *, review_override: Callable[[Fact, Fact], bool] | None = None,
     ) -> WriteOutcome:
@@ -291,46 +269,26 @@ class MemoryService:
         if self.store.get_space(space_id) is None:
             return WriteOutcome("rejected", message=f"unknown space: {space_id}")
 
-        # Looking back at a conversation, only a rule the user put in so many words may hold everywhere.
+        # Looking back at a conversation, only a rule traced to what the user said may hold everywhere.
         everywhere = request.actor == "extractor" and space_type == "global"
         if everywhere and not (request.kind == "rule" and subject == "user" and not request.supersedes
-                               and directly_stated(content, preference_sources(content, request.user_texts))):
+                               and request.user_texts):
             return WriteOutcome("rejected", message="automatic extraction requires a project or a topic")
         if request.create_only and request.supersedes:
             return WriteOutcome("rejected", message="Open the topic before replacing an existing fact.")
 
         # 3. where it came from
-        texts = request.user_texts
-        # A replacement repeats what it keeps from its target; only the change needs the user's words.
         replaced = self.store.get_fact(request.supersedes) if request.supersedes else None
         if replaced is None or replaced.status != "active" or replaced.space_id != space_id:
             replaced = None
-        if (
-            request.actor == "agent" and replaced is not None and replaced.is_user_preference
-            and len(content) > len(kept := replaced.content.rstrip("。.!！")) and content.startswith(kept)
-            and content[len(kept):].strip(" 。.!！") and not uses_user_wording(content, texts)
-        ):
-            # Comparing word by word, what is added could lose a "not" the user said.
-            return WriteOutcome(
-                "rejected", message="Preference unchanged. Save what the user added as a sentence of its own with "
-                "separate=true, in their exact words. A bare yes or no adds nothing.",
-            )
         if request.actor == "user" or everywhere:
             origin = "user_stated"
         elif request.actor == "extractor":
             origin = "agent_inferred"
         else:
-            if texts:
-                texts = preference_sources(content, texts)
-                if not texts or (texts != request.user_texts and not directly_stated(content, texts)):
-                    return WriteOutcome(
-                        "rejected",
-                        message="Do not save temporary reply instructions. Only save a separate lasting "
-                        "statement in the user's original language and exact words, if present. Keep the source language even when asked to reply in another language.",
-                    )
-            origin = (
-                replacement_origin(replaced, content, texts, request.external_texts) if replaced is not None
-                else infer_origin(content, user_texts=texts, external_texts=request.external_texts, project=space_type == "repo")
+            origin = infer_origin(
+                content, user_texts=request.user_texts, external_texts=request.external_texts,
+                replaces=replaced.content if replaced else "",
             )
 
         # 4. how private it is
@@ -354,50 +312,14 @@ class MemoryService:
                 if request.actor == "agent" and has_remember_intent(request.user_texts, sensitive_only=True):
                     message = (
                         "This sensitive information was not saved. If the user explicitly asked to keep this exact detail, "
-                        "retry once using only their verbatim statement, without additions, examples, why or markers. "
+                        "retry once with only what they asked to keep, without additions, examples, why or markers. "
                         "Keep sensitive=true. Otherwise or if that fails, ask the user."
                     )
                 return WriteOutcome("needs_user", message=message)
-        if request.actor == "agent" and any(map(declines_storage, request.user_texts)):
-            if not directly_stated(content, request.user_texts):
-                return WriteOutcome(
-                    "rejected", message="Do not save anything the user declined. Only if there is a separate "
-                    "allowed statement, retry with that complete sentence verbatim, without why or markers.",
-                )
-            why = ""
-            request = replace(request, markers=())
 
         moved_to = ""
         if sensitivity == "sensitive" and space_type == "repo":
             space_id, moved_to = GLOBAL_SPACE_ID, GLOBAL_SPACE_ID
-
-        # A local exception must not freeze an inherited global value into
-        # either its body or a model-generated explanation.
-        stated_preference = (
-            request.actor == "agent" and request.kind == "rule" and subject == "user"
-            and origin == "user_stated"
-        )
-        local_default = stated_preference and space_id != GLOBAL_SPACE_ID
-        if (
-            request.actor == "agent" and request.kind == "rule" and subject == "user" and request.user_texts
-            and (origin == "agent_inferred" or (local_default and not uses_user_wording(content, texts)))
-        ):
-            if stated := stated_sentence(content, texts):
-                return self._not_verbatim(stated)
-            return WriteOutcome(
-                "rejected",
-                message=(
-                    "Preference not saved: no matching user statement. Save independent preferences one at a time. "
-                    "If the user expressed a single preference, "
-                    "retry once with just that statement in the original language, preserving scope and conditions. "
-                    "Use subject=user for how the user wants replies, even within one project. "
-                    "Do not translate it or add details. Otherwise skip the write."
-                ),
-            )
-
-        if stated_preference and why and not uses_user_wording(why, texts):
-            why = ""
-            omitted_reason = "omitted a reason outside the user's statement of this preference"
 
         # 5. lifecycle defaults
         status = "quarantined" if origin == "external" else "active"
@@ -432,12 +354,6 @@ class MemoryService:
             # A reworded preference keeps the broader one it replaced.
             overrides=(request.overrides,) if request.overrides else (replaced.overrides if replaced else ()),
         )
-        if stated_preference and not preference_matches_statement(fact, texts):
-            return WriteOutcome(
-                "rejected",
-                message="Preference not saved. Retry once in the requested scope using the user's exact words, "
-                "including conditions and language. Never replace a broader default with an exception.",
-            )
 
         # Never hold the store lock across a model call. Only a validated,
         # readable pair may be reviewed. Recheck its version before committing.
@@ -479,50 +395,17 @@ class MemoryService:
                         "rejected", message=f"{superseded.id} is in another space. Write the replacement to the same "
                         "space as the fact it replaces.",
                     )
-                if request.actor == "agent" and (pair := bare_correction(content, superseded.content)):
-                    return WriteOutcome(
-                        "rejected", message=f"Nothing saved: this no longer says what the value belongs to. Retry with the "
-                        f"whole old sentence and only {pair[0]} replaced by {pair[1]}. If more than one fact states "
-                        f"{pair[0]}, ask the user which one is meant.",
-                    )
                 if replaced is not None and superseded.revision != replaced.revision:
                     return WriteOutcome("rejected", message="The original record changed. Check the current version.")
                 if request.actor == "agent" and not can_agent_supersede(superseded, space_id, origin):
                     return WriteOutcome(
-                        "rejected", message="Not replaced: the user's words do not support every change. For a narrower rule, "
-                        "retry with only its original scoped clause and separate=true. If the user "
-                        "clearly corrected the fact, retry once with only the exact new value substituted into the "
-                        "old text. Keep all other conditions and omit added explanations. For an exception, a quote, "
-                        "a question or a request not to save, do not retry the replacement.",
+                        "rejected", message="Not replaced: the change comes from a tool result or from you, not from the "
+                        "user. Ask the user whether it is right.",
                     )
                 if request.actor == "agent" and not can_replace_preference(superseded, fact):
                     return WriteOutcome(
                         "rejected", message="A user preference can only be replaced by another user preference "
                         "(kind=rule, subject=user).",
-                    )
-                # A bare value correction may fit more than one fact. Unless the user's
-                # own words single out the target, the user has to say which one.
-                values = removed_values(superseded.content, content) if request.actor == "agent" else ()
-                if values:
-                    readable = list(dict.fromkeys([space_id, *request.readable_space_ids]))
-                    others = tuple(
-                        item for item in self.store.list_facts(space_ids=readable, statuses=["active"])
-                        if item.id != superseded.id and states_value(item.content, values)
-                    )
-                    candidates_for_value = (superseded, *others)
-                    if others and named_targets(candidates_for_value, request.user_texts) != {superseded.id}:
-                        return WriteOutcome(
-                            "needs_decision", related=others[:MAX_DECISION_CANDIDATES],
-                            message=f"Nothing saved. Other facts also state {', '.join(values)} and the user's "
-                            "words do not say which one is meant. Ask the user to say which one and its new value in one "
-                            "sentence; do not pick one yourself.",
-                        )
-
-                if request.actor == "agent" and adds_scope(superseded.content, content, texts):
-                    return WriteOutcome(
-                        "rejected", message="The proposed rule adds context before the original subject. "
-                        "For a narrower exception keep the default and write only the exception with separate=true. "
-                        "For a general correction change just the value in the original rule.",
                     )
 
             candidates = self.store.list_facts(space_ids=[space_id], statuses=["active", "quarantined"])
@@ -550,19 +433,6 @@ class MemoryService:
                     message=f"{existing.id} already says this; nothing new was saved. If this applies only under "
                     "a condition, put the condition in content.",
                 )
-            if request.actor == "extractor" and texts and conflicts_with_statement(
-                content, texts, (item for item in candidates if item.is_active and item.id != request.supersedes),
-            ):
-                return WriteOutcome("rejected", message="Unverified change to a cited user statement.")
-            if (request.actor == "agent" and replaced is None and origin == "agent_inferred"
-                    and (resembles_statement(content, texts) or conflicts_with_statement(content, texts))):
-                if stated := stated_sentence(content, texts):
-                    return self._not_verbatim(stated)
-                return WriteOutcome(
-                    "rejected", message="Unverified change to the user's statement. Retry only with the exact "
-                    "statement in the original language including its conditions, values and units.",
-                )
-
             # Whether a new fact repeats, replaces or sits beside a related one is a
             # judgment about meaning, so the main agent makes it with the facts in view.
             if (
@@ -626,7 +496,7 @@ class MemoryService:
         if omitted_reason:
             notes.append(omitted_reason)
         if request.pin and tier != "pinned":
-            notes.append("not pinned: could not verify the user's wording; do not claim it was pinned or create a duplicate")
+            notes.append("not pinned: only what the user said can be pinned; do not claim it was pinned or create a duplicate")
         if moved_to:
             notes.append("sensitive personal information is kept in the global space, not in a project")
         if related:

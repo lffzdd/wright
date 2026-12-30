@@ -56,7 +56,6 @@ FAILED_THEN_FIXED = (said("跑一下浏览器测试"), tool(1, False, "pytest te
     ([turn(*FAILED_THEN_FIXED)], True),
     ([turn(said("重构"), tool(1, True, "ls"), status="cancelled")], True),
     ([turn(said("改一下"), tool(1, True, "ls")), turn(said("不对，要改模板"), root="r2")], True),
-    ([turn(*FAILED_THEN_FIXED), turn(said("上面这些不要记住"), root="r2")], False),
 ])
 def test_the_model_is_asked_only_when_something_went_wrong_or_was_corrected(turns, asked):
     assert worth_asking(turns) is asked

@@ -8,7 +8,6 @@ text and tool output so the service can tell them apart.
 
 from __future__ import annotations
 
-import re
 from dataclasses import replace
 from typing import Any
 
@@ -22,19 +21,10 @@ from ...domain.model.memory import (
 )
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
-from ...domain.policy.memory.matter import asks_to_note
 from .dto import WriteOutcome, WriteRequest
 from .manager import MemoryManager
-from .prompt import FORGET_MANUAL, LANGUAGE_DEFAULT, WRITE_MANUAL
+from .prompt import FORGET_MANUAL, WRITE_MANUAL
 from .service import MemoryServiceError
-
-_LANGUAGE = re.compile(
-    r"[中英日法德韩俄]文|[中英日法德韩俄]语|汉语|西班牙语|普通话|什么语言|"
-    r"\b(?:language|english|chinese|mandarin|japanese|french|german|korean|russian|spanish)\b",
-    re.IGNORECASE,
-)
-
-_REPLYING = re.compile(r"回答|回复|作答|\b(?:reply|replies|respond|answer)\b", re.IGNORECASE)
 
 _SEARCH_TYPES = ("fact", "matter", "episode")
 # Kept as its own record, but saved with the same tool: the model has one place to put what the user asks to note.
@@ -90,7 +80,7 @@ def _write_result(outcome: WriteOutcome, requested_space: str, *, proposed_why: 
             and proposed_why and proposed_why != fact.why):
         return ToolResult.fail(
             "No new rule was saved. The content repeats an existing fact and the new why was discarded. "
-            "For an exception, retry with separate=true and only the user's exact scoped rule in content. "
+            "For an exception, retry with separate=true and the rule with its condition in content. "
             "Otherwise skip the restatement.",
             {"status": "duplicate"}, summary="Duplicate. The new reason was not saved.",
         )
@@ -107,8 +97,6 @@ def _write_result(outcome: WriteOutcome, requested_space: str, *, proposed_why: 
         if outcome.status == "created" and fact.sensitivity != "sensitive":
             record["content"] = fact.content
         data["fact"] = record
-        if outcome.status == "created" and fact.is_user_preference and _LANGUAGE.search(fact.content):
-            data["next"] = LANGUAGE_DEFAULT
     if outcome.related:
         data["related_ids"] = [item.id for item in outcome.related]
     if outcome.superseded:
@@ -124,14 +112,14 @@ def _write_result(outcome: WriteOutcome, requested_space: str, *, proposed_why: 
         summary = f"Replaced the previous entry in {destination}. The old version is inactive and kept in history."
     else:
         summary = f"Saved in {destination}."
+    if fact is not None and fact.sensitivity == "sensitive":
+        summary += " Do not repeat the detail."
     return ToolResult.success(data, summary=summary)
 
 
 def build_memory_tools(manager: MemoryManager) -> list[Tool]:
     def guarded(call):
         def invoke(args: dict[str, Any], runtime: Any = None) -> ToolResult:
-            if manager.memory_paused:
-                return _fail("Long-term memory is paused for this turn. Do not retry.")
             return call(args, runtime)
 
         return invoke
@@ -151,7 +139,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         del runtime
         nonlocal manual_given
         result = save(args)
-        if result.ok or "user_said" in (result.data or {}) or manual_given == manager.current_turn:
+        if result.ok or manual_given == manager.current_turn:
             return result
         manual_given = manager.current_turn
         return replace(result, data={**(result.data or {}), "manual": WRITE_MANUAL})
@@ -163,12 +151,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             return _write_result(WriteOutcome("rejected", message=str(exc)), "")
         user_texts, tool_texts = manager.turn_sources()
         if args.get("kind") == MATTER_KIND:
-            if not asks_to_note(user_texts):
-                # One writer: two would each keep their own version of how far it is.
-                return ToolResult.success(
-                    {"status": "later"}, summary="Nothing to do now: what is under way and how far it is gets noted "
-                    "by itself after the conversation.",
-                )
             if args.get("supersedes"):
                 return _fail("To say how far a matter is or that it is done, use memory_update with its id.")
             closed = space_id not in manager.readable_space_ids
@@ -187,18 +169,13 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 {"status": "created", "matter": record}, summary=f"Noted in {_destination(matter.space_id)}. Nothing will remind the user.",
             )
         markers = args.get("markers")
-        subject = str(args.get("subject") or "other")
-        text = str(args.get("content") or "")
-        if args.get("kind") == "rule" and _REPLYING.search(text) and _LANGUAGE.search(text):
-            # Which language to reply in is the user's own rule, also where it holds for one project.
-            subject = "user"
         request = WriteRequest(
             content=str(args.get("content") or ""),
             kind=str(args.get("kind") or ""),
             space_id=space_id,
             create_only=space_id not in manager.readable_space_ids,
             readable_space_ids=manager.readable_space_ids,
-            subject=subject,
+            subject=str(args.get("subject") or "other"),
             why=str(args.get("why") or ""),
             markers=tuple(str(item) for item in markers) if isinstance(markers, list) else (),
             pin=bool(args.get("pin", False)),
@@ -208,6 +185,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             duplicate_of=str(args.get("duplicate_of") or ""),
             separate=bool(args.get("separate", False)),
             actor="agent",
+            sources=manager.turn_source(),
             user_texts=user_texts,
             external_texts=tool_texts,
         )
@@ -322,7 +300,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             # often to save what the user only mentions (tests/memory/passing_cases.json). The rest of what there
             # is to know comes with the result of a save, when it is needed.
             description=(
-                "Save one self-contained fact to long-term memory, in the user's own words. Skip what the memory in "
+                "Save one self-contained fact to long-term memory. Skip what the memory in "
                 "your context already says. How to reply is kind=rule, subject=user. "
                 "Tell the user only what the result says was saved, without ids or other memories. "
                 "This sets no reminder: use create_schedule."
@@ -332,8 +310,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 "properties": {
                     "content": {
                         "type": "string",
-                        "description": "The user's whole sentence copied exactly, from its first word: language, conditions, "
-                        "scope and values. Leave out unrelated sentences. Independent preferences are saved one by one.",
+                        "description": "What the user means, as a sentence complete on its own, in their language: with its conditions, "
+                        "scope and exact values, and nothing they did not say. Independent preferences are saved one by one.",
                     },
                     "kind": {
                         "type": "string", "enum": [*FACT_KINDS, MATTER_KIND],
@@ -360,7 +338,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "supersedes": {
                         "type": "string",
                         "description": "Id of the fact this makes untrue, in the same space. For a changed value, content is the "
-                        "whole old sentence with only that value replaced. If more than one fact fits, ask the user first. Not for an exception or a special case: the old one "
+                        "whole sentence with the new value. If more than one fact fits, ask the user first. Not for an exception or a special case: the old one "
                         "still holds elsewhere, so use separate.",
                     },
                     "overrides": {

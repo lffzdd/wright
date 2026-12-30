@@ -6,8 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from tests.memory.helpers import Clock, ScriptedSelector, episode, write
-from tests.memory.test_tools_and_manager import _session, _setup, _snapshot
-from wright.application.memory.extract import extract_from_snapshot
+from tests.memory.test_tools_and_manager import _session, _setup
 from wright.application.memory.llm_util import SideQueryResult
 
 
@@ -69,54 +68,6 @@ def test_selector_cannot_reintroduce_project_default_during_personal_conversatio
     assert local.content in instructions and common.content in instructions
 
 
-def test_unverified_project_preference_cannot_bypass_the_user_wording_check(tmp_path):
-    manager, tools = _setup(tmp_path)
-    said = "只在这个仓库里，今后请用英文回答，其他项目继续保持原来的习惯。"
-    manager.observe_session(_session(said))
-    args = {
-        "kind": "rule",
-        "subject": "project",
-        "space": "repo",
-        "content": "Reply in English in this repository.",
-    }
-    failed = tools["memory_write"].call(args)
-    assert not failed.ok and "original language" in failed.err
-    assert not manager.service.list_facts()
-    saved = tools["memory_write"].call({**args, "subject": "user", "content": said})
-    assert saved.ok
-    assert saved.data["fact"]["space_id"] == manager.repo_space_id
-    assert manager.service.get_fact(saved.data["fact"]["id"]).is_user_preference
-
-
-@pytest.mark.parametrize(
-    "user,content",
-    [
-        ("这次用英文回答，解释一下什么是单元测试。", "用英文回答"),
-        ("仅这轮请用日语回复。", "请用日语回复"),
-        ("For this reply only, please respond in French.", "Please respond in French."),
-        ("Answer in Spanish just this once.", "Answer in Spanish"),
-    ],
-)
-def test_temporary_reply_cannot_create_or_replace_a_saved_default(
-    tmp_path, user, content
-):
-    manager, tools = _setup(tmp_path)
-    old = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
-    manager.observe_session(_session(user))
-    for target in ("", old.id):
-        result = tools["memory_write"].call(
-            {
-                "kind": "preference",
-                "subject": "user",
-                "space": "global",
-                "content": content,
-                "supersedes": target,
-            }
-        )
-        assert not result.ok and "temporary" in result.err.lower()
-    assert manager.service.list_facts(statuses=None) == [old]
-
-
 def test_independent_lasting_preference_survives_a_temporary_instruction(tmp_path):
     manager, tools = _setup(tmp_path)
     manager.observe_session(_session("这次用英文回答。以后默认用中文交流。"))
@@ -129,35 +80,6 @@ def test_independent_lasting_preference_survives_a_temporary_instruction(tmp_pat
         }
     )
     assert saved.ok and saved.data["fact"]["origin"] == "user_stated"
-
-
-def test_temporary_request_cannot_be_cited_by_extractor_on_a_mixed_turn(tmp_path):
-    manager, _ = _setup(tmp_path)
-    record = episode("ep-one", project=manager.current_project_id)
-    snapshot = _snapshot(record)
-    ref = snapshot["episode"]["evidence"][0]
-    snapshot["episode"]["evidence"].append(
-        {**ref, "id": "ev-u-2", "message_id": "m3", "summary": "这次用英文回答。"}
-    )
-
-    def query(_system, packet):
-        assert "ev-u-1" in packet
-        reply = '{"declined":[],"facts":[{"action":"create","scope":"project","content":"用英文回答","kind":"preference","source_refs":["ev-u-2"]}]}'
-        return SideQueryResult(reply, False, "", None, 1, "mock")
-
-    outcome = extract_from_snapshot(
-        snapshot, query=query, directory=None, service=manager.service
-    )
-    assert outcome.attempted and not outcome.written
-    assert "unknown_source_ref" in outcome.reason_codes
-
-
-def test_temporary_suffix_cannot_override_a_separate_standing_default(tmp_path):
-    manager, tools = _setup(tmp_path)
-    manager.observe_session(_session("以后默认用中文回答。这次用英文回答。"))
-    args = {"kind": "preference", "space": "global", "subject": "user"}
-    assert not tools["memory_write"].call({**args, "content": "用英文回答"}).ok
-    assert tools["memory_write"].call({**args, "content": "以后默认用中文回答。"}).ok
 
 
 def test_topic_selector_skips_linked_project_preference_episode(tmp_path):
@@ -189,70 +111,11 @@ def test_topic_selector_skips_linked_project_preference_episode(tmp_path):
     assert result.selected_episode_ids == (work.id,)
 
 
-@pytest.mark.parametrize("space", ["repo", "personal"])
-def test_local_default_does_not_freeze_the_current_global_fallback(tmp_path, space):
-    manager, tools = _setup(tmp_path)
-    common = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
-    if space == "personal":
-        target = manager.enter_space("旅行")
-        said = "只在旅行这个话题里，以后请用英文回答。"
-    else:
-        target = manager.repo_space_id
-        said = "只在这个仓库里，今后请用英文回答。"
-    manager.observe_session(_session(said))
-    args = {
-        "kind": "preference",
-        "subject": "user",
-        "space": target,
-        "why": "The global default stays Chinese in other contexts.",
-        "separate": True,  # Exercise coexistence without copying the inherited value.
-    }
-    extra = tools["memory_write"].call({**args, "content": said + "其他地方仍用中文。"})
-    assert not extra.ok and manager.service.list_facts() == [common]
-    saved = tools["memory_write"].call({**args, "content": said})
-    assert saved.ok
-    local = manager.service.get_fact(saved.data["fact"]["id"])
-    assert local.content == said and not local.why and local.is_user_preference
-    write(
-        manager.service,
-        "默认用日语回答。",
-        space="global",
-        kind="preference",
-        subject="user",
-        supersedes=common.id,
-    )
-    block = manager.reply_instructions()
-    assert "中文" not in block and "日语" in block and "英文" in block
-
-
 def _save_reply(tools, content, *, space="global", **options):
     return tools["memory_write"].call({
         "kind": "preference", "subject": "user", "space": space,
         "content": content, **options,
     })
-
-
-@pytest.mark.parametrize(("target", "said", "shortened"), [
-    ("repo", "只在这个仓库里，今后请用英文回答。", "今后请用英文回答。"),
-    ("repo", "Only in this project, reply in English by default.", "reply in English by default."),
-    ("personal:旅行", "只在旅行这个话题里，以后请用英文回答。", "以后请用英文回答。"),
-])
-def test_local_exception_cannot_be_saved_over_global_even_if_model_drops_scope(
-    tmp_path, target, said, shortened
-):
-    manager, tools = _setup(tmp_path)
-    old = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
-    if target.startswith("personal:"):
-        manager.enter_space("旅行")
-    manager.observe_session(_session(said))
-    for content in (said, shortened):
-        for replace_id in ("", old.id):
-            result = _save_reply(tools, content, supersedes=replace_id)
-            assert not result.ok and "scope" in result.err
-    assert manager.service.list_facts(statuses=None) == [old]
-    saved = _save_reply(tools, said, space=target, overrides=old.id)
-    assert saved.ok and not saved.data.get("superseded")
-    assert manager.service.get_fact(old.id) == old
 
 
 def _related(result):
@@ -335,22 +198,6 @@ def test_misclassified_exception_cannot_displace_a_user_default(tmp_path, wrong)
     assert not result.ok and manager.service.list_facts() == [old]
 
 
-def test_global_language_change_cannot_overwrite_a_project_exception(tmp_path):
-    manager, tools = _setup(tmp_path)
-    old = preference(manager, manager.repo_space_id, "默认用中文回复。")
-    manager.observe_session(_session("全局默认改用英文回答。"))
-    result = _save_reply(tools, "默认改用英文回答。", space="repo", supersedes=old.id)
-    assert not result.ok and manager.service.list_facts() == [old]
-
-
-def test_wrong_language_cannot_use_word_overlap_to_replace_the_original(tmp_path):
-    manager, tools = _setup(tmp_path)
-    old = preference(manager, "global", "默认用中文回答。")
-    manager.observe_session(_session("以后默认用日语回答。"))
-    result = _save_reply(tools, "以后默认用英文回答。", supersedes=old.id)
-    assert not result.ok and manager.service.list_facts() == [old]
-
-
 def test_closed_topic_never_returns_an_id_in_a_related_hint(tmp_path):
     manager, tools = _setup(tmp_path)
     topic = manager.service.ensure_personal_space("旅行")
@@ -371,15 +218,6 @@ def test_current_topic_scope_is_not_a_literal_topic_name(tmp_path):
     result = _save_reply(tools, said, space=topic, overrides=prior.id)
     assert result.ok and result.data["fact"]["space_id"] == topic
     assert manager.service.get_fact(prior.id) == prior
-
-
-def test_named_topic_must_match_the_actual_destination(tmp_path):
-    manager, tools = _setup(tmp_path)
-    topic = manager.enter_space("装修")
-    manager.observe_session(_session("只在旅行这个话题里，以后默认用日语回答。"))
-    result = _save_reply(tools, "以后默认用日语回答。", space=topic)
-    assert not result.ok and not manager.service.list_facts()
-    assert manager.service.get_space("personal:旅行") is None
 
 
 def test_override_must_link_the_users_narrower_preference_to_a_global_one(tmp_path):
@@ -513,54 +351,6 @@ def test_superseded_fact_cannot_return_via_its_write_episode(tmp_path):
     assert service.get_episode(linked.id) == linked
 
 
-@pytest.mark.parametrize(("space", "original", "answer"), [
-    ("global", "以后默认用英文回答我。", "对，我用中文问的时候也用英文。"),
-    ("repo", "只在这个仓库里，以后回答用英文。", "是的，一般问题和我用中文问的时候都用英文。"),
-])
-def test_what_the_user_adds_is_saved_beside_the_preference(tmp_path, space, original, answer):
-    manager, tools = _setup(tmp_path)
-    before = preference(manager, manager.current_space_id if space == "repo" else space, original)
-    manager.observe_session(_session(answer))
-    assert not _save_reply(tools, original + answer, space=space, supersedes=before.id).ok
-    assert _save_reply(tools, answer, space=space, separate=True).ok
-    instructions = manager.reply_instructions()
-    assert original in instructions and answer in instructions
-
-
-@pytest.mark.parametrize(("answer", "addition"), [
-    ("对。", "即使我用中文提问也用英文。"),
-    ("对。", "对。"),
-    ("Yes.", "Yes."),
-    ("这次用英文回答。", "这次用英文回答。"),
-    ("「即使我用中文提问也用英文。」", "即使我用中文提问也用英文。"),
-    ("我用中文提问时也用英文吗？", "我用中文提问时也用英文。"),
-    ("我用中文提问时不用英文。", "我用中文提问时用英文。"),
-    ("只在这个仓库里，回答用日语。", "只在这个仓库里，回答用日语。"),
-    ("我用中文提问时也用英文。别保存。", "我用中文提问时也用英文。"),
-    ("继续。", "即使用户用中文提问也用英文。"),
-])
-def test_clarifying_a_preference_does_not_authorize_a_new_condition(tmp_path, answer, addition):
-    manager, tools = _setup(tmp_path)
-    prior = preference(manager, "global", "以后默认用英文回答我。")
-    manager.observe_session(_session(answer, tool_text="即使用户用中文提问也用英文。"))
-    result = _save_reply(tools, prior.content + addition, supersedes=prior.id)
-    assert not result.ok
-    assert manager.service.list_facts(statuses=None) == [prior]
-
-
-@pytest.mark.parametrize(("answer", "addition"), [
-    ("对", "对"),
-    ("我用中文提问时不用英文", "我用中文提问时用英文"),
-])
-def test_unpunctuated_append_cannot_bypass_preference_evidence(tmp_path, answer, addition):
-    manager, tools = _setup(tmp_path)
-    prior = preference(manager, "global", "以后默认用英文回答我")
-    manager.observe_session(_session(answer))
-    result = _save_reply(tools, prior.content + " " + addition, supersedes=prior.id)
-    assert not result.ok
-    assert manager.service.list_facts(statuses=None) == [prior]
-
-
 @pytest.mark.parametrize("topic", [False, True])
 @pytest.mark.parametrize(("default", "displace"), [
     ("默认用中文回答。", True),
@@ -645,17 +435,6 @@ def test_independent_preferences_keep_format_when_language_is_overridden_and_res
     check(active=True)
     manager.service.forget(local_id, actor="user")
     check(active=False)
-
-
-def test_a_shared_condition_cannot_be_detached_from_either_preference(tmp_path):
-    manager, tools = _setup(tmp_path)
-    said = "仅在代码审查时，用中文回答，每次回答都要包含标记 MIST-47。"
-    manager.observe_session(_session(said))
-    for clause in ("用中文回答", "每次回答都要包含标记 MIST-47。"):
-        assert not _save_reply(tools, clause, separate=True).ok
-    assert not manager.service.list_facts(statuses=None)
-    assert _save_reply(tools, said).ok
-    assert said in manager.reply_instructions()
 
 
 @pytest.mark.parametrize("verdict,hidden", [('{"fully_displaced":true}', True),

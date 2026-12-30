@@ -45,7 +45,7 @@ def _candidate(content, **changes):
 
 def test_a_rule_said_for_everywhere_in_passing_holds_everywhere(tmp_path):
     said = "以后回答我都先给一个具体例子。"
-    manager = _look_back(tmp_path, f"{said}这个函数是干什么的？", _candidate(said))
+    manager = _look_back(tmp_path, f"{said}这个函数是干什么的？", _candidate(said, stated=True))
     [fact] = manager.service.list_facts()
     assert (fact.space_id, fact.content) == (GLOBAL_SPACE_ID, said)
     assert fact.content in manager.reply_instructions()
@@ -66,10 +66,4 @@ def test_a_habit_that_was_only_worked_out_stays_here_until_it_is_confirmed(tmp_p
 ])
 def test_the_rest_of_the_users_life_is_left_out(tmp_path, candidate):
     manager = _look_back(tmp_path, "我住在杭州，周末喜欢爬山。帮我看看这个报错。", candidate)
-    assert manager.service.list_facts() == []
-
-
-def test_a_one_time_request_is_no_rule(tmp_path):
-    said = "这次用英文回答。"
-    manager = _look_back(tmp_path, said, _candidate(said))
     assert manager.service.list_facts() == []

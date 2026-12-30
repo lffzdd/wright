@@ -8,7 +8,7 @@ import pytest
 from tests.memory.helpers import ScriptedSelector, episode, make_service, write
 from tests.memory.test_extraction import _finished_turn
 from tests.memory.test_tools_and_manager import _session, _setup, _snapshot
-from tests.memory.test_turn_memory_pause import _runner, _turn
+from tests.memory.turns import _runner, _turn
 from wright.application.memory.extract import extract_from_snapshot
 from wright.application.memory.llm_util import SideQueryResult
 from wright.application.memory.recall import prepare_turn_context, reproject_facts

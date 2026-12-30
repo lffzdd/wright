@@ -1,11 +1,11 @@
-"""A replacement of a user's fact needs the user's words for what it changes, nothing more."""
+"""The model writes the corrected fact; only what a tool returned cannot replace what the user said."""
 
 import pytest
 
 from tests.memory.helpers import write
 from tests.memory.test_extraction import _finished_turn
 from tests.memory.test_tools_and_manager import _session, _setup
-from tests.memory.test_turn_memory_pause import _runner, _turn
+from tests.memory.turns import _runner, _turn
 
 OLD = "客厅书柜净宽是182厘米。"
 NEW = "客厅书柜净宽是180厘米。"
@@ -85,47 +85,6 @@ def test_correction_with_units_keeps_everything_else_from_the_old_fact(tmp_path)
     assert manager.service.get_fact(old.id).status == "superseded"
 
 
-def test_rejected_replacement_names_the_real_reason(tmp_path):
-    manager, tools = _setup(tmp_path)
-    old = write(manager.service, OLD, space=manager.repo_space_id).fact
-    manager.observe_session(_session(CHANGE))
-    result = tools["memory_write"].call(
-        {"kind": "fact", "content": "客厅书柜净宽是175厘米。", "supersedes": old.id}, None
-    )
-    assert not result.ok and "user's words" in result.err and "space" not in result.err
-    assert "retry once" in result.err and "do not retry" in result.err
-    assert manager.service.get_fact(old.id).is_active
-
-
-@pytest.mark.parametrize(
-    "source,proposed",
-    [
-        (OLD, NEW + "必须购买。"),
-        ("净宽1182厘米", "净宽1180厘米"),
-        ("净宽182.5厘米", "净宽180.5厘米"),
-        ("书柜型号AB182", "书柜型号AB180"),
-        (OLD, "客厅书柜净宽"),
-    ],
-)
-def test_replacement_rejects_changes_the_user_did_not_say(tmp_path, source, proposed):
-    manager, tools = _setup(tmp_path)
-    old = write(manager.service, source, space="global").fact
-    manager.observe_session(_session(CHANGE))
-    for target in (old.id, ""):
-        result = tools["memory_write"].call(
-            {
-                "kind": "fact",
-                "content": proposed,
-                "supersedes": target,
-                "space": "global",
-            },
-            None,
-        )
-        assert not result.ok
-    assert manager.service.get_fact(old.id).is_active
-    assert len(manager.service.store.list_facts(space_ids=["global"])) == 1
-
-
 def test_value_seen_only_in_tool_output_cannot_replace_a_user_fact(tmp_path):
     manager, tools = _setup(tmp_path)
     old = write(manager.service, OLD, space=manager.repo_space_id).fact
@@ -135,55 +94,6 @@ def test_value_seen_only_in_tool_output_cannot_replace_a_user_fact(tmp_path):
     )
     assert not result.ok
     assert manager.service.get_fact(old.id).is_active
-
-
-@pytest.mark.parametrize("actor", ["user", "extractor"])
-@pytest.mark.parametrize("statement,proposed", [
-    ("这次临时用端口 9090，不要保存。", "9090"),
-    ("文档里的“端口为9090”是错的。", "9090"),
-    ("Should we switch to port 9090?", "9090"),
-    ("更正一下，端口是18080。", "80"),
-    ("端口改成 19090。", "9090"),
-    ("端口改成 90900。", "9090"),
-    ("端口改成 19090。", "19091"),
-    ("服务代号是 AB9090。", "9090"),
-    ("端口改成 ９０９０。", "909"),
-])
-def test_replacement_requires_a_complete_value_in_a_direct_statement(tmp_path, statement, proposed, actor):
-    manager, tools = _setup(tmp_path)
-    service = manager.service
-    old = write(service, "部署端口为8080", space=manager.repo_space_id, actor=actor, pin=actor == "user").fact
-    manager.observe_session(_session(statement))
-    result = tools["memory_write"].call(
-        {"kind": "fact", "content": "部署端口为" + proposed, "supersedes": old.id}, None
-    )
-    assert not result.ok
-    assert service.list_facts(statuses=None) == [old]
-    assert len(service.changes()) == 1
-
-
-@pytest.mark.parametrize("statement,proposed,accepted", [
-    ("端口改成 587。", "测试环境向外部邮箱发送邮件，端口为587。", False),
-    ("禁止向外部邮箱发送邮件，端口为587。", "向外部邮箱发送邮件，端口为587。", False),
-    ("端口改成 587。", "测试环境禁止向外部邮箱发送邮件，端口为587。", True),
-    ("测试环境向外部邮箱发送邮件，端口为587。", "测试环境向外部邮箱发送邮件，端口为587。", True),
-    ("端口改成 587，重试 5 次。", "测试环境禁止向外部邮箱发送邮件，端口为587，重试 6 次。", False),
-])
-def test_correction_cannot_silently_drop_a_constraint(tmp_path, statement, proposed, accepted):
-    manager, tools = _setup(tmp_path)
-    service = manager.service
-    old = write(service, "测试环境禁止向外部邮箱发送邮件，端口为25。", space=manager.repo_space_id).fact
-    manager.observe_session(_session(statement))
-    result = tools["memory_write"].call(
-        {"kind": "fact", "content": proposed, "supersedes": old.id}, None
-    )
-    assert result.ok is accepted
-    if accepted:
-        assert result.data["fact"]["origin"] == "user_stated"
-        assert service.get_fact(old.id).superseded_by == result.data["fact"]["id"]
-    else:
-        assert service.list_facts(statuses=None) == [old]
-        assert len(service.changes()) == 1
 
 
 @pytest.mark.parametrize("statement,tool_text,origin", [
@@ -198,8 +108,7 @@ def test_correction_accepts_a_complete_normalized_or_confirmed_value(tmp_path, s
     assert result.ok and result.data["fact"]["origin"] == origin
 
 
-@pytest.mark.parametrize("cause", ["wrong_space", "wrong_id"])
-def test_correction_needs_the_right_target_in_the_same_space(tmp_path, cause):
+def test_correction_stays_in_the_space_of_its_target(tmp_path):
     manager, tools = _setup(tmp_path)
     service = manager.service
     space = manager.repo_space_id
@@ -210,8 +119,8 @@ def test_correction_needs_the_right_target_in_the_same_space(tmp_path, cause):
         {
             "content": NEW,
             "kind": "fact",
-            "space": "global" if cause == "wrong_space" else space,
-            "supersedes": other.id if cause == "wrong_id" else old.id,
+            "space": "global",
+            "supersedes": old.id,
         },
         None,
     )
@@ -225,19 +134,6 @@ def test_user_can_correct_an_inference(tmp_path):
     manager.observe_session(_session(CHANGE))
     result = tools["memory_write"].call({"content": NEW, "kind": "fact", "supersedes": old.id}, None)
     assert result.ok and result.data["fact"]["origin"] == "user_stated"
-
-
-def test_correction_requires_the_proposed_decimal_to_agree(tmp_path):
-    manager, tools = _setup(tmp_path)
-    old = write(
-        manager.service, "台面厚度为18.2毫米。", space=manager.repo_space_id
-    ).fact
-    manager.observe_session(_session("更正一下，不是18.2，是18.0。"))
-    args = {"kind": "fact", "content": "台面厚度为180毫米。", "supersedes": old.id}
-    assert not tools["memory_write"].call(args, None).ok
-    args["content"] = "台面厚度为18.0毫米。"
-    result = tools["memory_write"].call(args, None)
-    assert result.ok and result.data["fact"]["content"] == args["content"]
 
 
 def test_failed_supersession_rolls_back_new_fact_and_keeps_cache(tmp_path, monkeypatch):
@@ -260,39 +156,6 @@ def test_failed_supersession_rolls_back_new_fact_and_keeps_cache(tmp_path, monke
     assert (service.generation, manager.resident_generation) == before
 
 
-@pytest.mark.parametrize("statement,proposed,accepted", [
-    # A whole clause of a longer message is the user's own statement of the new rule.
-    ("之前说的默认用中文已经不适用了。我现在要练英语，以后默认用英文回答。", "以后默认用英文回答。", True),
-    ("I'm practising English now, so reply in English by default.", "reply in English by default.", True),
-    # Part of a clause can still drop a leading negation.
-    ("以后不要默认用英文回答。", "默认用英文回答。", False),
-])
-def test_replacement_that_drops_text_may_quote_one_whole_clause(tmp_path, statement, proposed, accepted):
-    manager, tools = _setup(tmp_path)
-    old = write(manager.service, "用户默认希望用中文交流。", kind="preference", subject="user", space="global").fact
-    manager.observe_session(_session(statement))
-    result = tools["memory_write"].call({
-        "kind": "preference", "subject": "user", "space": "global", "content": proposed, "supersedes": old.id,
-    }, None)
-    assert result.ok is accepted, result.err
-
-
-@pytest.mark.parametrize("other_space", ["same", "repo"])
-def test_correction_that_does_not_name_its_target_asks_first(tmp_path, other_space):
-    manager, tools = _setup(tmp_path)
-    topic = manager.enter_space("装修")
-    shelf = write(manager.service, OLD, space=topic, pin=True).fact
-    other = write(manager.service, "卧室衣柜深度是182厘米。" if other_space == "same" else OLD,
-                  space=topic if other_space == "same" else manager.repo_space_id, pin=True, force_new=True).fact
-    manager.observe_session(_session("不是182，是180。"))
-    args = {"kind": "fact", "content": NEW, "supersedes": shelf.id, "space": topic}
-    for _ in range(2):  # Retrying does not settle it: only the user's words do.
-        asked = tools["memory_write"].call(args, None)
-        assert not asked.ok and asked.data["status"] == "needs_decision"
-        assert [item["id"] for item in asked.data["related"]] == [other.id]
-    assert manager.service.get_fact(shelf.id).is_active and manager.service.get_fact(other.id).is_active
-
-
 def test_correction_that_names_its_target_replaces_only_that_fact(tmp_path):
     manager, tools = _setup(tmp_path)
     topic = manager.enter_space("装修")
@@ -313,23 +176,10 @@ def test_unique_old_value_is_replaced_without_a_second_call(tmp_path):
     assert result.ok and result.data["superseded"] == old.id
 
 
-@pytest.mark.parametrize(("old", "said"), [
-    ("书柜宽度是182厘米。", "不是182，是180。"),
-    ("The bookcase is 182 cm wide.", "Not 182, it is 180."),
-])
-def test_the_bare_correction_never_takes_the_place_of_the_fact(tmp_path, old, said):
-    """It says no longer what the value belongs to, and got past the question which record is meant."""
+def test_a_short_answer_is_enough_to_correct_a_fact(tmp_path):
+    """The new value was said a turn earlier: the model knows it, so the user does not repeat it."""
     manager, tools = _setup(tmp_path)
-    service = manager.service
-    fact = write(service, old, space="global", subject="other").fact
-    _turn(session := _finished_turn(tmp_path), said)
-    manager.observe_session(session)
-    result = tools["memory_write"].call(
-        {"kind": "fact", "subject": "other", "space": "global", "content": said, "supersedes": fact.id}, None,
-    )
-    assert not result.ok and "182" in result.err and "180" in result.err
-    assert service.get_fact(fact.id).is_active
-    whole = tools["memory_write"].call(
-        {"kind": "fact", "subject": "other", "space": "global", "content": old.replace("182", "180"), "supersedes": fact.id}, None,
-    )
-    assert whole.ok, whole.err
+    old = write(manager.service, OLD, space=manager.repo_space_id).fact
+    manager.observe_session(_session("书柜那条"))
+    result = tools["memory_write"].call({"kind": "fact", "content": NEW, "supersedes": old.id}, None)
+    assert result.ok and result.data["fact"]["origin"] == "user_stated"

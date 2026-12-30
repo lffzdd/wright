@@ -36,7 +36,7 @@ from .extract import ExtractionTurn, ExtractOutcome, extract_batch, prepare_extr
 from .lessons import LESSON_SYSTEM_PROMPT, lesson_packet, save_lessons, worth_asking
 from .llm_util import metered_events, run_side_query
 from .meter import MemoryMeter
-from .prompt import PAUSED_NOTICE, build_memory_instructions
+from .prompt import build_memory_instructions
 from .recall import (
     build_resident,
     prepare_turn_context,
@@ -52,8 +52,8 @@ from .turn_snapshot import (
     real_user_texts,
     sync_snapshot_agents,
     turn_forgot_memory,
-    turn_pauses_memory,
     turn_tool_texts,
+    user_message_locator,
 )
 
 if TYPE_CHECKING:
@@ -259,9 +259,13 @@ class MemoryManager:
         except Exception:
             return (), ()
 
-    @property
-    def memory_paused(self) -> bool:
-        return turn_pauses_memory(self._session_state)
+    def turn_source(self) -> tuple[str, ...]:
+        """Where the user's own words behind a save are: their latest message of this turn."""
+        session = self._session_state
+        try:
+            return (user_message_locator(session),) if session is not None else ()
+        except Exception:
+            return ()
 
     def _fully_displaced(self, default: Fact, local: Fact) -> bool:
         result = self._side_query(
@@ -339,12 +343,9 @@ class MemoryManager:
         )
 
     def instructions(self) -> str:
-        """Omit the usual read/write guidance and preference rules during a pause."""
-        return "" if self.memory_paused else build_memory_instructions()
+        return build_memory_instructions()
 
     def resident_block(self) -> str:
-        if self.memory_paused:
-            return ""
         try:
             return build_resident(
                 self.service,
@@ -356,9 +357,7 @@ class MemoryManager:
             return ""
 
     def reply_instructions(self) -> str:
-        """The user's reply defaults as a reminder for after their message; empty during a pause."""
-        if self.memory_paused:
-            return ""
+        """The user's reply defaults as a reminder for after their message."""
         try:
             return render_reply_instructions(
                 self.service, space_ids=self.readable_space_ids, current_space=self.current_space_id,
@@ -372,8 +371,6 @@ class MemoryManager:
 
         ``block`` is a block the caller kept from earlier; None renders the current one.
         """
-        if self.memory_paused:
-            return project_resident(system_prompt, PAUSED_NOTICE)
         return project_resident(system_prompt, self.resident_block() if block is None else block)
 
     def recall_for_turn(self, session_state: Any) -> MemoryContextDTO:
@@ -382,14 +379,6 @@ class MemoryManager:
         key = self._recall_key(session_state)
         current = project_id(_project_root_of(session_state))
         cached = self._recall_by_turn.get(key) if key else None
-        if self.memory_paused:
-            if cached is not None and cached.selector_skip_reason == "user_opt_out":
-                return cached
-            context = MemoryContextDTO(project_id=current, selector_skip_reason="user_opt_out")
-            self._record_selection(context)
-            if key:
-                self._recall_by_turn[key] = context
-            return context
         self.service.refresh_forgets()
         if cached is not None and (cached.project_id != current or cached.space_ids != self.readable_space_ids):
             cached = None

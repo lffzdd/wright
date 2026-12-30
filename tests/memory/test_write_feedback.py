@@ -6,8 +6,6 @@ import pytest
 
 from tests.memory.helpers import write
 from tests.memory.test_tools_and_manager import _session, _setup
-from wright.application.agent.prompt import AgentPromptManager
-from wright.domain.model.session import Session, ToolExecutionRecord
 from wright.domain.model.tool import ToolCall
 from wright.domain.protocol import build_tool_results_messages
 
@@ -150,53 +148,6 @@ def test_failed_feedback_preserves_retry_reason_without_claiming_storage(
     assert not wire["ok"] and wire["err"] and wire["data"]["status"] == status
     assert "not saved" in wire["summary"].lower() and args["content"] not in str(wire)
     assert not manager.service.list_facts(statuses=None)
-
-
-def test_confirmation_reminder_is_request_scoped_and_contains_no_memory_text(tmp_path):
-    manager, tools = _setup(tmp_path)
-    text = "请长期记住我对花生过敏，以后推荐食物时帮我避开花生。"
-    manager.observe_session(_session(text))
-    args = {"content": "用户对花生过敏", "kind": "fact", "subject": "user"}
-    call = ToolCall("memory_write", args, "call-1")
-    result = tools["memory_write"].call(args)
-    session = Session.create("test", tmp_path)
-    session.begin_user_turn(text)
-    session.append_user_message(text)
-    session.tool_executions[call.id] = ToolExecutionRecord(call, result, 1, "succeeded")
-    prompt = AgentPromptManager(session, schema_tools=list(tools.values()))
-
-    def receipts():
-        return [
-            m["content"]
-            for m in prompt.ephemeral_reminders()
-            if "wright-memory-write" in m["content"]
-        ]
-
-    [notice] = receipts()
-    assert "sensitive" in notice.lower() and "global" in notice.lower()
-    assert "花生" not in notice and result.data["fact"]["id"] not in notice
-    assert len(session.message_records) == 1
-    session.message_records.extend(_session("这轮别用记忆。").message_records)
-    assert receipts() == []
-    session.message_records = _session("记住这次选择。").message_records
-    session.active_turn_start_step = 1
-    assert receipts() == []
-
-
-def test_no_extra_acknowledgement_for_an_implicit_save(tmp_path):
-    text = "书柜净宽是182厘米。"
-    session = Session.create("test", tmp_path)
-    session.begin_user_turn(text)
-    session.append_user_message(text)
-    manager, tools = _setup(tmp_path)
-    manager.observe_session(session)
-    args = {"content": "书柜净宽是182厘米。", "kind": "fact"}
-    call = ToolCall("memory_write", args, "call-1")
-    result = tools["memory_write"].call(args)
-    assert result.ok
-    session.tool_executions[call.id] = ToolExecutionRecord(call, result, 1, "succeeded")
-    prompt = AgentPromptManager(session, schema_tools=list(tools.values()))
-    assert "wright-memory-write" not in str(prompt.ephemeral_reminders())
 
 
 @pytest.mark.parametrize("markers", [[], ["默认交流语言", "中文"]])

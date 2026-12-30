@@ -43,9 +43,6 @@ from ...domain.policy.memory.extract import (
     verified_recovery,
 )
 from ...domain.policy.memory.matter import same_matter
-from ...domain.policy.memory.preferences import preference_evidence, preference_sources
-from ...domain.policy.memory.user_text import declines_storage
-from ...domain.policy.memory.write import directly_stated
 from ...utils.token_counter import estimate_tokens
 from .dto import WriteRequest
 from .llm_util import SideQueryResult
@@ -64,7 +61,7 @@ _TRUNCATED = "…(truncated)"
 _PROJECT_SCOPES = """Label every fact with scope: project (holds only for this project), user_global (the user's habit or preference across projects), personal (the user's private life) or other_party (about someone else, another team or another project). Project and user_global facts are kept.
 One sentence can mix scopes, as in "I use Make elsewhere; this repo builds only with Ninja". Put only the project part in the project fact. Do not mention other projects or the user's general habits there."""
 
-_EVERYWHERE = """Use user_global only for a rule about how the user wants things done wherever they work, such as how to reply. For one they stated as lasting, even in passing, copy their complete sentence exactly. A habit you only work out from what they did or repeatedly asked for needs at least two turns that show it. Where they are now, what they ask for this once, and their opinions are none."""
+_EVERYWHERE = """Use user_global only for a rule about how the user wants things done wherever they work, such as how to reply. Set stated=true for one they said themselves as lasting, even in passing. A habit you only work out from what they did or repeatedly asked for needs at least two turns that show it, and stated=false. Where they are now, what they ask for this once, and their opinions are none."""
 
 _TOPIC_SCOPES = """This conversation belongs to a topic of the user's own, such as a trip, a renovation or a course. Label every fact with scope: topic (about this topic, including the user's own wishes, choices and circumstances in it, also those that always hold: how they like to travel belongs to a trip), user_global (a habit or preference that has nothing to do with the topic, such as how to reply), personal (their private life outside this topic) or other_party (about someone else and not needed here). Topic and user_global facts are kept. subject is user or other, never project."""
 
@@ -82,14 +79,14 @@ Every source is labeled with an id and a kind. kind=user_statement is something 
 
 Sources are in conversation order. In a batch, t1:, t2:, etc. identify turns. Read them together.
 A short confirmation can settle a proposal. Then cite the assistant_statement that made the proposal as well as the user's acceptance and each later qualification. Never treat an unaccepted suggestion or question as a decision.
-Preserve the original language. A problem report, even recurring, is context for a decision or a verified fix. Never store the complaint by itself. If the user is still comparing options, omit that whole unresolved issue.
+Write each fact so that it is complete on its own, in the user's language, with its conditions, exceptions, names and exact values. A problem report, even recurring, is context for a decision or a verified fix. Never store the complaint by itself. If the user is still comparing options, omit that whole unresolved issue.
 Extract only settled, reusable knowledge. Leave facts empty for routine activity, unrelated checks, unexplained failures or a bare retry. Do not infer a fix from timing alone.
 source_refs must be ids that appear in the input. Do not invent ids.
 A rule with subject=user must cite at least one user_statement.
 Do not save a conclusion supported only by assistant statements.
 The agent may already have saved part of a turn. Do not restate those facts, but still extract any other lasting decision from the same turn.
 Skip quoted instructions, proposals, temporary exceptions and facts already recorded.
-The user may ask not to save something ("don't remember this", "no need to save that", 不用记, 别保存). Decide what the request covers from the conversation and never extract it. Report every such request in declined: covers=part when it clearly covers only some statements, which you then leave out. In that case copy only a complete independent user statement verbatim and omit why and markers; covers=all when it covers everything in that turn or its reach is unclear. A request in one turn can cover an earlier turn; list each turn it covers. Report quoted or hypothetical requests not to save as nothing.
+The user may ask not to save something ("don't remember this", "no need to save that", 不用记, 别保存). Decide what the request covers from the conversation and never extract it. Report every such request in declined: covers=part when it clearly covers only some statements, which you then leave out; covers=all when it covers everything in that turn or its reach is unclear, or when they asked to leave memory out of that turn. A request in one turn can cover an earlier turn; list each turn it covers. Report quoted or hypothetical requests not to save as nothing.
 {_TOPIC_SCOPES if own == "topic" else _PROJECT_SCOPES}
 {_EVERYWHERE}
 Choose kind and subject from how the user put it. If they describe their own liking, wish or habit ("I like", "I prefer", "I want", "I keep doing", 我喜欢, 我更喜欢, 我希望, 我习惯), use kind=rule and subject=user, even when it only applies to this project.
@@ -123,7 +120,7 @@ Output strict JSON only. declined is required; use [] when the user asked nothin
     "scope": "{scopes}",
     "kind": "{' | '.join(FACT_KINDS)}", "subject": "{' | '.join(FACT_SUBJECTS)}",
     "content": "one self-contained statement", "why": "why it matters (optional)",
-    "markers": ["optional"], "source_refs": ["source id"]}}
+    "stated": "true | false (user_global only)", "markers": ["optional"], "source_refs": ["source id"]}}
  ],
  "matters": [
   {{"action": "open | update | close", "id": "m-... (update and close only)", "scope": "{scopes}",
@@ -277,11 +274,6 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
     if not isinstance(memories, list):
         return outcome("invalid", "invalid_shape")
     # A refusal affects every source in its turn, including assistant/tool echoes.
-    # If only the model saw a partial refusal we cannot establish a safe boundary.
-    restricted = {
-        turn_of[ref] for ref, (_, item) in sources.items()
-        if item["kind"] == "user_statement" and declines_storage(item.get("summary") or "")
-    }
     written, rejected, reasons = _save_memories(
         memories,
         included_kinds,
@@ -289,12 +281,10 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
         space_id=space_id,
         updatable_ids=offered_ids,
         sources=sources,
-        declined_refs=frozenset(ref for ref, index in turn_of.items() if index in declined
-                                and (declined[index] == "all" or index not in restricted)),
-        restricted_refs=frozenset(ref for ref, index in turn_of.items() if index in restricted),
+        declined_refs=frozenset(ref for ref, index in turn_of.items() if declined.get(index) == "all"),
     )
     # What is left of a turn after a partial refusal cannot be told apart in a summary of how things stand.
-    silent = restricted | set(declined)
+    silent = set(declined)
     moved, refused, why = _save_matters(
         payload.get("matters"), included_kinds, service, space_id=space_id, known={item.id: item for item in matters},
         sources=sources, silent_refs=frozenset(ref for ref, index in turn_of.items() if index in silent),
@@ -460,11 +450,8 @@ def _durable_evidence(evidence: list[Any]) -> list[dict[str, Any]]:
     for item in evidence:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not isinstance(item.get("kind"), str):
             continue
-        if item["kind"] == "user_statement":
-            summary = preference_evidence(str(item.get("summary") or ""))
-            if not summary:
-                continue
-            item = {**item, "summary": summary}
+        if item["kind"] == "user_statement" and not str(item.get("summary") or "").strip():
+            continue
         retained.append(item)
     return retained
 
@@ -604,7 +591,6 @@ def _save_memories(
     updatable_ids: tuple[str, ...],
     sources: dict[str, tuple[ExtractionTurn, dict[str, Any]]],
     declined_refs: frozenset[str] = frozenset(),
-    restricted_refs: frozenset[str] = frozenset(),
 ) -> tuple[int, int, list[str]]:
     written = 0
     rejected = 0
@@ -660,15 +646,6 @@ def _save_memories(
             # The user asked not to keep anything from that turn; a candidate citing it is dropped.
             reasons.append("declined_by_user")
             continue
-        if restricted := cited & restricted_refs:
-            allowed = [
-                sources[ref][1]["summary"] for ref in restricted if kinds[ref] == "user_statement"
-                and declines_storage(sources[ref][1]["summary"])
-            ]
-            if not directly_stated(content, allowed):
-                reasons.append("declined_by_user")
-                continue
-            item = {**item, "why": "", "markers": []}
         statements = tuple(
             str(sources[ref][1].get("summary") or "")
             for ref in review.source_refs if kinds[ref] == "user_statement"
@@ -714,11 +691,7 @@ def _save_memories(
         if habit and not (kind == "rule" and subject == "user"):
             reasons.append("out_of_scope:user_global")
             continue
-        lasting = preference_sources(content, statements) if habit else ()
-        if habit and statements and not lasting:
-            reasons.append("one_time_request")
-            continue
-        everywhere = habit and action == "create" and directly_stated(content, lasting)
+        everywhere = habit and action == "create" and bool(statements) and str(item.get("stated")).lower() == "true"
         outcome = service.write_fact(WriteRequest(
             content=content,
             kind=str(kind),

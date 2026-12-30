@@ -114,7 +114,6 @@ def test_an_unsupported_or_private_matter_is_dropped_alone(tmp_path, change):
 
 
 @pytest.mark.parametrize("text,declined", [
-    ("酒店订好了，这个不用记。", []),
     ("酒店订好了。", [{"turn": 1, "covers": "all"}]),
     ("酒店订好了。", [{"turn": 1, "covers": "part"}]),
 ])
@@ -352,18 +351,6 @@ def test_the_user_can_ask_to_note_something_and_later_to_close_it(tmp_path):
     assert not tools["memory_update"].call({"id": item_id, "pin": True}).ok
     assert tools["memory_update"].call({"id": item_id, "status": "done"}).ok
     assert tools["memory_forget"].call({"id": item_id}).data["removed"] == [item_id]
-
-
-def test_progress_told_in_passing_is_left_to_the_background(tmp_path):
-    manager, tools = _setup(tmp_path)
-    text = "机票买了，还差签证。"
-    manager.observe_session(_session(text))
-    args = {"content": text, "kind": "matter", "subject": "user", "space": "repo"}
-    result = tools["memory_write"].call(args)
-    assert result.ok and result.data == {"status": "later"} and manager.service.list_matters() == []
-    session = _finished_turn(tmp_path, [(ToolCall("memory_write", args, "w"), result)])
-    told(manager, session, 1, text, trip(scope="personal"))
-    assert [item.title for item in manager.service.list_matters()] == ["东京旅行"]
 
 
 def test_text_from_a_tool_is_not_noted_as_the_users_matter(tmp_path):
