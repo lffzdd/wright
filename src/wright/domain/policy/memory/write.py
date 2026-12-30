@@ -1,6 +1,6 @@
 """Pure rules for the fact write pipeline: origin, sensitivity, markers, duplicates.
 
-The model never sets ``origin`` and can only raise ``sensitivity``. These
+The model never sets ``origin``. ``sensitive`` is the model's own label. These
 functions take plain text and return decisions; the application layer runs
 them in order and stores the result.
 """
@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
-from typing import Literal
 
 from ...model.memory import (
     MAX_MARKER_CHARS,
@@ -28,10 +27,10 @@ from .lexical import tokenize
 from .user_text import user_statements
 
 # A preference or decision can support a fact, but only a request to keep
-# something can authorize adoption of external or sensitive details.
+# something can authorize adoption of what a tool returned.
 REMEMBER_INTENT = re.compile(
-    r"记住|记一下|记下来|帮我记|记到|记在|保存到记忆|别忘了|"
-    r"\bremember\b|\bkeep in mind\b|\b(?:save|store)\b.{0,80}\b(?:memory|for later)\b",
+    r"(?<!不要)(?<!不用)(?<!别)记住|记一下|记下来|帮我记|记到|记在|保存到记忆|别忘了|"
+    r"(?<!not )(?<!n't )\bremember\b|\bkeep in mind\b|\b(?:save|store)\b.{0,80}\b(?:memory|for later)\b",
     re.IGNORECASE,
 )
 _REFERENCE = re.compile(
@@ -66,7 +65,7 @@ _SENSITIVE_GROUPS = (
         r"\blawsuit\b|\barrest|\bcriminal record\b|\bpassport (?:number|no)\b|\bssn\b|\bsocial security\b"
     ),
 )
-# P2 categories. A keyword match is enough to treat a fact as sensitive.
+# Only for what would be sent to an embedding model: nobody labels a question or an episode.
 _SENSITIVE = re.compile("|".join(_SENSITIVE_GROUPS), re.IGNORECASE)
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
@@ -90,10 +89,6 @@ TERM_COVERAGE = 1 / 3
 EXTERNAL_COVERAGE = 0.5
 
 
-def has_remember_intent(texts: Iterable[str], *, sensitive_only: bool = False) -> bool:
-    return any(not sensitive_only or looks_sensitive(request) for request in _save_requests(texts))
-
-
 def _save_requests(texts: Iterable[str]) -> Iterable[str]:
     for text in texts:
         if not isinstance(text, str):
@@ -110,23 +105,10 @@ def looks_sensitive(text: str) -> bool:
     return bool(text) and _SENSITIVE.search(text) is not None
 
 
-def classify_sensitivity(
-    content: str,
-    *,
-    subject: FactSubject,
-    space_type: SpaceType,
-    hint: Sensitivity | None = None,
-) -> Sensitivity:
-    """Rules first, then the hint. The hint can raise the level, never lower it."""
-    if looks_sensitive(content):
-        level: Sensitivity = "sensitive"
-    elif space_type in {"personal", "global"} or subject == "user":
-        level = "personal"
-    else:
-        level = "none"
-    if hint and SENSITIVITY_RANK.get(hint, 0) > SENSITIVITY_RANK[level]:
-        return hint
-    return level
+def classify_sensitivity(*, subject: FactSubject, space_type: SpaceType, hint: Sensitivity | None = None) -> Sensitivity:
+    """The hint can raise the level, never lower it."""
+    level: Sensitivity = "personal" if space_type in {"personal", "global"} or subject == "user" else "none"
+    return hint if hint and SENSITIVITY_RANK.get(hint, 0) > SENSITIVITY_RANK[level] else level
 
 
 def normalize_for_match(text: str) -> str:
@@ -160,42 +142,6 @@ def coverage(content: str, texts: Sequence[str]) -> float:
 def _terms(texts: Iterable[str]) -> set[str]:
     """Keep whole words and CJK pairs so short names survive rephrasing."""
     return {token for text in texts for token in tokenize(text) if len(token) >= 2}
-
-
-def review_sensitive_write(
-    content: str,
-    *,
-    why: str,
-    markers: Sequence[str],
-    origin: Origin,
-    actor: str,
-    user_texts: Sequence[str],
-) -> Literal["save", "omit_reason", "needs_user"]:
-    """Never relax the checks on the body and markers to keep a generated explanation."""
-    if actor == "user":
-        return "save"
-    if actor != "agent" or origin not in USER_ORIGINS:
-        return "needs_user"
-    required = [content, *(marker for marker in markers if looks_sensitive(marker))]
-    decision: Literal["omit_reason", "needs_user"] = "needs_user"
-    for request in _save_requests(user_texts):
-        if not all(_sensitive_detail_matches(detail, request) for detail in required):
-            continue
-        if not looks_sensitive(why) or _sensitive_detail_matches(why, request):
-            return "save"
-        if looks_sensitive(content):
-            decision = "omit_reason"
-    return decision
-
-
-def _sensitive_detail_matches(detail: str, request: str) -> bool:
-    # A short marker can be smaller than a shingle.
-    if normalize_for_match(detail) in normalize_for_match(request):
-        return True
-    if any(hit.group().casefold() not in request.casefold() for hit in _SENSITIVE.finditer(detail)):
-        return False
-    overlap = coverage(detail, (request,))
-    return overlap > 0 and (overlap >= USER_COVERAGE or _terms_supported(_terms([detail]), _terms([request])))
 
 
 def _terms_supported(terms: set[str], evidence: set[str]) -> bool:
@@ -243,32 +189,6 @@ def can_agent_supersede(current: Fact, space_id: str, origin: Origin) -> bool:
     return current.space_id == space_id and (
         origin in USER_ORIGINS or (origin == "agent_inferred" and current.origin == "agent_inferred")
     )
-
-
-# Keep values like 18.0, -25, AB180, 32GB and Fly.io whole. A sentence-final period is not part of the value.
-_PIECE = re.compile(r"[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*|[^\s]")
-
-
-def _pieces(text: str) -> list[str]:
-    return _PIECE.findall(unicodedata.normalize("NFKC", text).lower().rstrip(" 。.!"))
-
-
-def states_value(content: str, values: Sequence[str]) -> bool:
-    pieces = set(_pieces(content))
-    return any(value in pieces for value in values)
-
-
-def correction_values(texts: Sequence[str]) -> tuple[str, str] | None:
-    """Only carry a single pair of complete values from one direct statement."""
-    if len(texts) != 1:
-        return None
-    statements = list(user_statements(texts[0]))
-    if len(statements) != 1:
-        return None
-    values = [token for token in _pieces(statements[0]) if any(c.isdigit() for c in token)]
-    if len(values) == 2 and values[0] != values[1]:
-        return values[0], values[1]
-    return None
 
 
 def default_tier(origin: Origin, *, pin: bool) -> Tier:
@@ -361,19 +281,15 @@ __all__ = [
     "USER_COVERAGE",
     "can_agent_supersede",
     "classify_sensitivity",
-    "correction_values",
     "coverage",
     "decision_similarity",
     "default_tier",
     "extract_markers",
-    "has_remember_intent",
     "infer_origin",
     "looks_sensitive",
     "marker_is_distinctive",
     "normalize_for_match",
     "normalize_markers",
-    "review_sensitive_write",
     "shingles",
     "similarity",
-    "states_value",
 ]

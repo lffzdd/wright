@@ -106,17 +106,6 @@ def append_allow_rule(rule: str | dict, path: Path | None = None) -> None:
     _update_settings(update, path)
 
 
-def remove_allow_rule(rule: dict, path: Path | None = None) -> None:
-    """Remove one persisted allow rule. Other rules stay in place."""
-
-    def update(data: dict) -> None:
-        permissions = data.setdefault("permissions", {})
-        allow = permissions.setdefault("allow", [])
-        permissions["allow"] = [item for item in allow if item != rule]
-
-    _update_settings(update, path)
-
-
 def _update_settings(update: Callable[[dict], None], path: Path | None) -> None:
     """Merge settings under the common recovery and transaction lock."""
     target = path or default_settings_path()

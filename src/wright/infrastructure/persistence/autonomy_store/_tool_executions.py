@@ -114,19 +114,6 @@ class _ToolExecutionsMixin(_StoreBase):
             if cursor.rowcount != 1:
                 raise AutonomyStoreError("tool result has no started intent")
 
-    def recover_tool_executions(self, run_id: str, *, now: float | None = None) -> int:
-        """Mark started effects unknown; recovery never repeats them implicitly."""
-        now = time.time() if now is None else float(now)
-        with self._write():
-            cursor = self._conn.execute(
-                """UPDATE durable_tool_executions
-                   SET status = 'unknown', ended_at = ?,
-                       result_json = ?
-                   WHERE run_id = ? AND status = 'started'""",
-                (now, _dump({"error": "host stopped after tool start; outcome unknown"}), run_id),
-            )
-        return cursor.rowcount
-
     def list_tool_executions(self, run_id: str) -> list[dict[str, Any]]:
         with self._read():
             rows = self._conn.execute(

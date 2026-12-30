@@ -72,20 +72,6 @@ class PermissionRequest:
         return self.access.risk_flags
 
 
-class FallbackApprovalHandler:
-    """Ask each adapter until one returns a concrete choice."""
-
-    def __init__(self, *handlers: PermissionApprovalHandler):
-        self.handlers = handlers
-
-    def __call__(self, request: PermissionRequest) -> PermissionResponse:
-        for handler in self.handlers:
-            response = normalize_response(handler(request))
-            if response.choice not in {"ask", "abstain"}:
-                return response
-        return PermissionResponse("deny")
-
-
 def normalize_response(value: PermissionResponse | str) -> PermissionResponse:
     if isinstance(value, PermissionResponse):
         return value

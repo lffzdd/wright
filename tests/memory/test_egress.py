@@ -45,7 +45,7 @@ def world(tmp_path):
     facts = {
         "interview": remember("我最近在面试其他公司，还没告诉现在的团队"),
         "daughter": remember("女儿叫小美，今年 8 岁", markers=("小美",)),
-        "therapy": remember("我每周去看心理医生"),
+        "therapy": remember("我每周去看心理医生", sensitivity_hint="sensitive"),
         "name": remember("我叫李明", markers=("李明",)),
         "ray": remember("My first name is Ray", markers=("Ray",)),
         "rust": remember("用户喜欢 Rust"),

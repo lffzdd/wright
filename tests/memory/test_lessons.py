@@ -119,7 +119,7 @@ def test_a_lesson_is_kept_on_its_episode_and_survives_storage(tmp_path):
 
 @pytest.mark.parametrize("change", [
     {"source_refs": ["s9"]}, {"source_refs": []}, {"lesson": " "}, {"outcome": "great"},
-    {"lesson": "用 key " + "sk-" + "proj-" + "a1B2" * 10 + " 登录"}, {"situation": "用户最近确诊糖尿病"},
+    {"lesson": "用 key " + "sk-" + "proj-" + "a1B2" * 10 + " 登录"},
 ])
 def test_an_unsupported_or_private_lesson_is_dropped_alone(tmp_path, change):
     manager, _ = _setup(tmp_path)

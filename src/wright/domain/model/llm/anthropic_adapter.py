@@ -278,11 +278,6 @@ class MessagesAdapter:
         )
 
 
-def has_anthropic_state(message: dict[str, Any]) -> bool:
-    state = message.get("provider_state")
-    return isinstance(state, dict) and "anthropic_content" in state
-
-
 def _text(value: Any) -> str:
     if isinstance(value, str):
         return value
@@ -335,7 +330,6 @@ __all__ = [
     "CACHE_CONTROL",
     "MessagesAdapter",
     "checks_thinking_binding",
-    "has_anthropic_state",
     "stop_reason_to_finish",
     "supports_adaptive_thinking",
     "takes_lookup",

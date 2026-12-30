@@ -55,7 +55,6 @@ from ...domain.policy.memory import (
     extract_markers,
     fact_lifecycle,
     find_secrets,
-    has_remember_intent,
     infer_origin,
     normalize_markers,
     similarity,
@@ -64,7 +63,7 @@ from ...domain.policy.memory import (
 from ...domain.policy.memory.duplicates import duplicate_pairs, find_duplicate
 from ...domain.policy.memory.extract import can_extractor_supersede
 from ...domain.policy.memory.forget import forget_targets, source_id
-from ...domain.policy.memory.matter import same_matter, should_put_away
+from ...domain.policy.memory.matter import should_put_away
 from ...domain.policy.memory.preferences import (
     can_replace_preference,
     is_global_reply_default,
@@ -74,14 +73,11 @@ from ...domain.policy.memory.write import (
     MAX_DECISION_CANDIDATES,
     can_agent_supersede,
     decision_similarity,
-    looks_sensitive,
-    review_sensitive_write,
 )
 from .dto import SearchHit, WriteOutcome, WriteRequest
 from .vectors import MemoryVectors, embedded_texts, fuse
 
 # A one-time reminder at most a year out.
-MAX_DUE_MINUTES = 366 * 24 * 60
 logger = get_logger(__name__)
 
 # Space names a model tends to write, besides the documented ones.
@@ -293,29 +289,14 @@ class MemoryService:
 
         # 4. how private it is
         sensitivity = classify_sensitivity(
-            "\n".join(fields),
             subject=subject,  # type: ignore[arg-type]
             space_type=space_type,
             hint=request.sensitivity_hint or None,  # type: ignore[arg-type]
         )
-        omitted_reason = ""
-        if sensitivity == "sensitive":
-            decision = review_sensitive_write(
-                content, why=why, markers=request.markers, origin=origin,
-                actor=request.actor, user_texts=request.user_texts,
-            )
-            if decision == "omit_reason":
-                why = ""
-                omitted_reason = "omitted the optional sensitive reason because it was not verified against the request"
-            if decision == "needs_user":
-                message = "This sensitive information was not saved. Ask the user before saving this detail."
-                if request.actor == "agent" and has_remember_intent(request.user_texts, sensitive_only=True):
-                    message = (
-                        "This sensitive information was not saved. If the user explicitly asked to keep this exact detail, "
-                        "retry once with only what they asked to keep, without additions, examples, why or markers. "
-                        "Keep sensitive=true. Otherwise or if that fails, ask the user."
-                    )
-                return WriteOutcome("needs_user", message=message)
+        if sensitivity == "sensitive" and origin not in USER_ORIGINS:
+            return WriteOutcome("needs_user", message=(
+                "This sensitive information was not saved: the user did not say it. Ask the user before saving this detail."
+            ))
 
         moved_to = ""
         if sensitivity == "sensitive" and space_type == "repo":
@@ -493,8 +474,6 @@ class MemoryService:
             )
             return WriteOutcome("quarantined", fact=fact, message=message, related=related)
         notes = [f"saved {fact.id} ({fact.tier}, {fact.origin}, sensitivity={fact.sensitivity})"]
-        if omitted_reason:
-            notes.append(omitted_reason)
         if request.pin and tier != "pinned":
             notes.append("not pinned: only what the user said can be pinned; do not claim it was pinned or create a duplicate")
         if moved_to:
@@ -557,14 +536,6 @@ class MemoryService:
             metadata = "\n".join([changes.get("why", ""), *(markers or ())])
             if find_secrets(metadata):
                 raise MemoryServiceError("looks like a credential; credentials are never stored")
-            if actor != "user" and looks_sensitive(metadata):
-                raise MemoryServiceError("use memory_write with supersedes for sensitive details")
-        if actor == "user" and (content is not None or why is not None or markers is not None):
-            changes["sensitivity"] = classify_sensitivity(
-                "\n".join([changes.get("content", current.content), changes.get("why", current.why),
-                           *(markers if markers is not None else current.markers)]),
-                subject=current.subject, space_type=space_type_of(current.space_id), hint=current.sensitivity,
-            )
         if kind is not None:
             kind = fact_kind(kind)
             if kind not in FACT_KINDS:
@@ -628,9 +599,8 @@ class MemoryService:
     def open_matter(
         self, *, space_id: str, title: str, progress: str = "", next_step: str = "", actor: str = "agent",
         sources: Sequence[str] = (), user_texts: Sequence[str] = (), external_texts: Sequence[str] = (),
-        separate: bool = False,
     ) -> Matter:
-        """Note something the user has under way. Refuses a second record of one that is open already."""
+        """Note something the user has under way."""
         if self.store.get_space(space_id) is None:
             raise MemoryServiceError(f"unknown space: {space_id}")
         now = self._stamp()
@@ -640,20 +610,7 @@ class MemoryService:
         })
         if actor == "agent" and infer_origin(title, user_texts=user_texts, external_texts=external_texts) == "external":
             raise MemoryServiceError("Not saved: this text comes from a tool result, not from the user.")
-        sensitive = looks_sensitive(matter.text)
-        if sensitive and actor != "user" and not (
-            actor == "agent" and has_remember_intent(tuple(user_texts), sensitive_only=True)
-        ):
-            raise MemoryServiceError("This sensitive information was not saved. Ask the user before saving this detail.")
         with self.store.transaction():
-            if sensitive and space_id.startswith("repo:"):
-                matter = matter.evolve(space_id=GLOBAL_SPACE_ID)
-            known = None if separate else same_matter(title, self.store.list_matters(space_ids=[matter.space_id]))
-            if known is not None:
-                raise MemoryServiceError(
-                    f"Not saved: [{known.id}] {known.title} is open already. Use memory_update on it, "
-                    "or save again with separate=true if this is another matter."
-                )
             self.store.insert_matter(matter)
             self._log(actor, "create", matter.id, None, matter.to_dict())
         self._bump()
@@ -677,8 +634,6 @@ class MemoryService:
                 **current.to_dict(), **values, "sources": [*current.sources, *sources],
                 "updated_at": self._stamp(), "revision": current.revision + 1,
             })
-            if actor == "extractor" and looks_sensitive(changed.text) and not looks_sensitive(current.text):
-                raise MemoryServiceError("sensitive information is not saved without being asked to")
             if all(getattr(current, name) == getattr(changed, name) for name in given) and changed.sources == current.sources:
                 return current
             try:

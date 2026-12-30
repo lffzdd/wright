@@ -128,7 +128,7 @@ def embedded_texts(facts: Sequence[Fact], episodes: Sequence[EpisodeRecord]) -> 
     """What is embedded of each memory. One with sensitive text is left out and never sent."""
     texts = {
         fact.id: f"{fact.content} {fact.why}".strip() for fact in facts
-        if fact.sensitivity != "sensitive"
+        if fact.sensitivity != "sensitive" and not looks_sensitive(f"{fact.content} {fact.why}")
     }
     for episode in episodes:
         parts = [episode.goal, *(item.text for item in episode.lessons), episode.outcome]

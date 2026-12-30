@@ -94,23 +94,6 @@ def test_tool_search_defaults_to_five_results():
     assert len(result.data["tools"]) == 5
 
 
-def test_search_supports_common_chinese_capability_terms():
-    tools = [
-        _tool("http_request", "Send an HTTP request", deferred=True),
-        _tool("create_schedule", "Schedule a recurring task", deferred=True),
-    ]
-
-    network = _search(tools).call(
-        {"query": "发送网络请求"}, ToolRuntime(tool_name="tool_search")
-    )
-    schedule = _search(tools).call(
-        {"query": "创建定时任务"}, ToolRuntime(tool_name="tool_search")
-    )
-
-    assert _found(network)[0] == "http_request"
-    assert _found(schedule)[0] == "create_schedule"
-
-
 def test_search_drops_stop_word_only_false_positives():
     tools = [
         _tool("write", "Create or overwrite a file", deferred=True),

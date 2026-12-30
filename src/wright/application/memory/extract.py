@@ -42,7 +42,6 @@ from ...domain.policy.memory.extract import (
     storable_scope,
     verified_recovery,
 )
-from ...domain.policy.memory.matter import same_matter
 from ...utils.token_counter import estimate_tokens
 from .dto import WriteRequest
 from .llm_util import SideQueryResult
@@ -104,7 +103,7 @@ A matter is something the user has under way: they have started it, or clearly s
 - One matter per undertaking, not per step: a trip with its hotel and flights is one. If a listed matter is about it, even in other words, use action=update with its id. Use open only when none is.
 - progress is how far it is now, as a whole, in one or two sentences: what is done and decided, including what still holds of the old text. next is what the user has left to do, only as far as they said or clearly implied. Never invent steps.
 - Use action=close when the user says it is done or given up; say how it ended in progress.
-- Write dates as calendar dates. Use the user's language and exact names and values.
+- Write dates as calendar dates. Use the user's language and exact names and values. Leave out what is never extracted as a fact.
 - Of work on code, keep only what the files and git do not show: what was tried and dropped, what was chosen but not begun, what waits on someone.
 - scope works as for facts, but a matter of the user's own life (scope=personal) is kept too, outside this space.
 - Cite the sources that show it, including at least one user_statement or tool_observation. What the user declined to save is never a matter.
@@ -383,13 +382,6 @@ def _save_matter(
             target = matter_space(item.get("scope"), space_id)
             if not target:
                 return "invalid_scope" if target is None else "out_of_scope"
-            again = same_matter(texts["title"] or "", [one for one in known.values() if one.space_id == target])
-            if again is not None:
-                service.change_matter(
-                    again.id, actor="extractor", sources=learned, status="open",
-                    progress=texts["progress"] or None, next_step=texts["next_step"] or "",
-                )
-                return ""
             service.open_matter(
                 space_id=target, actor="extractor", sources=learned,
                 **{name: value or "" for name, value in texts.items()},

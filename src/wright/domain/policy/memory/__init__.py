@@ -21,7 +21,6 @@ from .egress import (
 from .episode import (
     EpisodeAdmission,
     EpisodePolicy,
-    has_result_or_verification,
     is_delivered_answer,
     tool_failure_text,
     tool_target,
@@ -48,7 +47,6 @@ from .secrets import (
     mask_secrets,
 )
 from .user_text import (
-    is_substantive_user_text,
     is_trivial_user_text,
     normalize_user_text,
 )
@@ -58,7 +56,6 @@ from .write import (
     coverage,
     default_tier,
     extract_markers,
-    has_remember_intent,
     infer_origin,
     looks_sensitive,
     normalize_for_match,
@@ -92,12 +89,9 @@ __all__ = [
     "extract_markers",
     "fact_lifecycle",
     "find_secrets",
-    "has_remember_intent",
-    "has_result_or_verification",
     "infer_origin",
     "is_delivered_answer",
     "is_safe_memory",
-    "is_substantive_user_text",
     "is_trivial_user_text",
     "looks_sensitive",
     "mask_secrets",

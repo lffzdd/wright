@@ -50,22 +50,6 @@ CHECK_TOOLS = ASK_TOOLS | frozenset({"load_skill"})
 CHECK_COPY_TOOLS = CHECK_TOOLS | frozenset({"edit", "write", "notebook_edit", "shell_kill", "update_plan"})
 
 
-def interaction_mode_of(session: object | None) -> InteractionMode:
-    value = session.authorization.interaction_mode if session is not None else "agent"
-    if value in {"agent", "plan", "ask"}:
-        return value
-    return "agent"
-
-
-def permission_mode_of(session: object | None) -> str | None:
-    if session is None:
-        return None
-    value = session.authorization.permission_mode
-    if value in {"default", "acceptEdits", "auto", "bypass", "plan"}:
-        return value
-    return None
-
-
 def ceiling_for(session: object | None) -> InteractionMode:
     """The stricter of the interaction mode and a plan-only permission mode."""
 
@@ -160,27 +144,14 @@ def mode_blocked_message(name: str, session: object | None) -> str:
     )
 
 
-def operations_allowed(operations: frozenset[str] | set[str], session: object | None) -> bool:
-    ceiling = ceiling_for(session)
-    if ceiling == "agent":
-        return True
-    allowed = ASK_OPERATIONS if ceiling == "ask" else PLAN_OPERATIONS
-    if "unknown" in operations:
-        return False
-    return set(operations) <= allowed
-
-
 __all__ = [
     "ASK_OPERATIONS",
     "ASK_TOOLS",
     "PLAN_OPERATIONS",
     "PLAN_TOOLS",
     "ceiling_for",
-    "interaction_mode_of",
     "mode_blocked_message",
     "mode_notice",
-    "operations_allowed",
-    "permission_mode_of",
     "plan_ready",
     "tool_visible",
 ]

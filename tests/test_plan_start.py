@@ -39,9 +39,8 @@ def test_a_plan_with_open_steps_is_a_finished_answer_in_plan_mode(tmp_path, mode
     assert plan_ready(session)
 
 
-def test_the_same_plan_is_unfinished_work_in_agent_mode(tmp_path):
+def test_the_same_plan_is_nothing_to_start_in_agent_mode(tmp_path):
     session = _planned(tmp_path, interaction="agent")
-    assert not Verifier().verify(session, "done").approved
     assert not plan_ready(session)
 
 

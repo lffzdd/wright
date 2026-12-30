@@ -7,7 +7,6 @@ the values and the decisions made from them.
 from __future__ import annotations
 
 from .approval import (
-    FallbackApprovalHandler,
     PermissionApprovalHandler,
     PermissionRequest,
     ResolvedTarget,
@@ -38,7 +37,6 @@ __all__ = [
     "AccessTarget",
     "AuthorizationChange",
     "CallWouldFail",
-    "FallbackApprovalHandler",
     "GrantTarget",
     "InvocationGrant",
     "InvocationIdentity",

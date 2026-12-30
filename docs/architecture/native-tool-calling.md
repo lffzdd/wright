@@ -171,11 +171,11 @@ Ask/Plan 模式不再从 `tools` 里隐藏工具，关掉的 MCP server 的占�
 - 请求里的临时提醒，不写入 transcript：Ask/Plan 下有 `<interaction-mode>`
   （`workspace/modes.py` 的 `mode_notice`），有 server 被关掉时有 `<mcp-servers-off>`。
   摆放位置见[临时提醒的位置](#临时提醒的位置)。
-- 执行层照旧拦截：分发层的 `tool_visible` 检查、MCP 开关检查，以及权限层的
-  `operations_allowed`。被拦下的调用返回失败结果，说明当前模式或哪个 server 已关闭，
+- 执行层照旧拦截：分发层的 `tool_visible` 检查、MCP 开关检查，以及权限层
+  按模式限制的操作（`domain/policy/permission/limits.py`）。被拦下的调用返回失败结果，说明当前模式或哪个 server 已关闭，
   以及替代做法。`tool_search` 不返回已关闭 server 的工具。
 
-Plan 模式下，计划里留着没做的步骤就可以结束回合，完成检查（`domain/policy/verifier.py`）不会要求做完。
+计划里留着没打勾的步骤不影响结束回合，完成检查（`domain/policy/verifier.py`）不看计划。
 用户批准后调用 `SessionService.start_plan`：切回 Agent 模式，再发送一条开始执行的消息。
 网页的按钮、终端和编辑器的 `/start` 都走这个入口。不用工具来请求批准，所以计划可以隔天再开始，
 也可以在另一个界面里开始。

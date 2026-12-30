@@ -153,13 +153,10 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         if args.get("kind") == MATTER_KIND:
             if args.get("supersedes"):
                 return _fail("To say how far a matter is or that it is done, use memory_update with its id.")
-            closed = space_id not in manager.readable_space_ids
             try:
                 matter = manager.service.open_matter(
                     space_id=space_id, title=str(args.get("content") or ""), user_texts=user_texts,
                     external_texts=tool_texts,
-                    # What a topic that is not open holds is not for telling.
-                    separate=closed or bool(args.get("separate", False)),
                 )
             except MemoryServiceError as exc:
                 return _fail(str(exc))
@@ -350,7 +347,10 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                         "type": "boolean",
                         "description": "It holds beside the related facts, such as an exception: only the new clause in content.",
                     },
-                    "sensitive": {"type": "boolean"},
+                    "sensitive": {
+                        "type": "boolean",
+                        "description": "True for health, money, relationships, beliefs, legal or identity details of a person.",
+                    },
                 },
                 # Left out, a preference for everywhere ended up in the project.
                 "required": ["content", "kind", "subject", "space"],

@@ -83,22 +83,6 @@ class EpisodePolicy:
             return EpisodeAdmission(False, "no_answer")
         return EpisodeAdmission(False, "conversation", extract=True)
 
-    def should_persist(
-        self,
-        *,
-        tool_count: int,
-        agent_count: int,
-        user_texts: Sequence[str] = (),
-        has_delivered_answer: bool,
-    ) -> bool:
-        """Compatibility wrapper around :meth:`admission`."""
-        return self.admission(
-            tool_count=tool_count,
-            agent_count=agent_count,
-            user_texts=user_texts,
-            has_delivered_answer=has_delivered_answer,
-        ).keep
-
     def merge_candidates(
         self,
         ranked: Sequence[EpisodeSearchHit],
@@ -230,25 +214,6 @@ def is_delivered_answer(final_answer: str | None) -> bool:
     return isinstance(final_answer, str) and bool(final_answer.strip())
 
 
-def has_result_or_verification(episode: EpisodeRecord) -> bool:
-    """Tie-break signal: the record has an outcome, an error, or a verification.
-
-    Failure is not a penalty. A failed turn with an error excerpt still counts
-    as having something later tasks can reuse. ``ok`` alone does not.
-    """
-    if episode.outcome.strip():
-        return True
-    if episode.verification:
-        return True
-    for tool in episode.tools:
-        if str(tool.get("error") or "").strip():
-            return True
-    for agent in episode.agents:
-        if str(agent.get("error") or "").strip():
-            return True
-    return any(item.error_excerpt.strip() for item in episode.evidence)
-
-
 __all__ = [
     "DEFAULT_EPISODE_TOKEN_BUDGET",
     "DEFAULT_LEXICAL_CANDIDATES",
@@ -259,7 +224,6 @@ __all__ = [
     "DEFAULT_SINGLE_EPISODE_TOKENS",
     "EpisodeAdmission",
     "EpisodePolicy",
-    "has_result_or_verification",
     "is_delivered_answer",
     "tool_failure_text",
     "tool_target",

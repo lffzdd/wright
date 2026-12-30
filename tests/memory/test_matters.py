@@ -69,16 +69,6 @@ def test_a_matter_is_noted_moves_on_and_is_closed_as_one_record(tmp_path):
     assert [hit.id for hit in manager.service.search("签证 东京", space_ids=["personal:旅行"], types=("matter",))] == [matter.id]
 
 
-def test_the_same_matter_opened_again_is_an_update(tmp_path):
-    manager, _ = _setup(tmp_path)
-    session = _finished_turn(tmp_path)
-    manager.enter_space("旅行")
-    told(manager, session, 1, "酒店订好了。", trip())
-    told(manager, session, 2, "机票买了。", trip(progress="酒店和机票都订了", next=""))
-    [matter] = manager.service.list_matters()
-    assert matter.progress == "酒店和机票都订了" and matter.next_step == ""
-
-
 @pytest.mark.parametrize("scope,space", [("project", "repo"), ("personal", "global"), ("other_party", None), ("topic", None)])
 def test_a_matter_of_the_users_own_life_does_not_land_in_the_project(tmp_path, scope, space):
     manager, _ = _setup(tmp_path)
@@ -342,9 +332,6 @@ def test_the_user_can_ask_to_note_something_and_later_to_close_it(tmp_path):
     args = {"content": "有空的时候看看那篇讲向量索引的论文", "kind": "matter", "subject": "user", "space": "global"}
     saved = tools["memory_write"].call(args)
     assert saved.ok and saved.data["matter"]["space_id"] == "global"
-    again = tools["memory_write"].call(args)
-    assert not again.ok and saved.data["matter"]["id"] in again.err
-    assert tools["memory_write"].call({**args, "separate": True}).ok
 
     item_id = saved.data["matter"]["id"]
     assert tools["memory_read"].call({"id": item_id}).data["matter"]["title"] == args["content"]
@@ -380,3 +367,11 @@ def test_another_topics_matter_cannot_be_reached(tmp_path):
     for name, args in (("memory_read", {}), ("memory_update", {"status": "done"}), ("memory_forget", {})):
         result = tools[name].call({"id": matter.id, **args})
         assert not result.ok and "东京" not in str(result)
+
+
+def test_two_matters_with_much_the_same_title_stay_two(tmp_path):
+    manager, _ = _setup(tmp_path)
+    session = _finished_turn(tmp_path)
+    for index, title in enumerate(("升级 React 18", "升级 React 19"), 1):
+        told(manager, session, index, f"我在{title}，刚开始。", trip(title=title, scope="project"))
+    assert {item.title for item in manager.service.list_matters()} == {"升级 React 18", "升级 React 19"}

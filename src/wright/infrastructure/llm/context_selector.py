@@ -54,14 +54,6 @@ There are also matters: things the user has under way, with how far they were on
 when the message is about it, goes on with it, reports news on it, or asks what is open or how far
 things are. Not merely because it is unfinished. Put its exact ids in "selected_matters" in the JSON."""
 
-_HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
-_TRANSLATION_PROMPT = """
-
-The archive contains Chinese text. For any missing historical context, return
-"translated_terms" FIRST with up to three short Simplified Chinese search terms
-for the task concepts. Then use "search_terms" for English alternatives.
-Use only task information. If no lookup is needed omit both fields."""
-
 _FACT_ROW = re.compile(r"^- (f-[0-9a-f]{16}) \| ", re.MULTILINE)
 
 
@@ -108,12 +100,6 @@ class LlmContextSelector(IContextSelector):
                 SELECT_SYSTEM_PROMPT + (_MATTERS_PROMPT if matter_manifest else "")
                 + (_EXPANSION_PROMPT if allow_expansion else "")
             )
-            translate = (
-                allow_expansion and re.search("[A-Za-z]", task) and not _HAN.search(task)
-                and (_HAN.search(fact_manifest) or _HAN.search(episode_manifest))
-            )
-            if translate:
-                system += _TRANSLATION_PROMPT
             raw = _final_content(self._llm, system, user_message)
             selected = json.loads(raw)
         except Exception as exc:
@@ -139,9 +125,6 @@ class LlmContextSelector(IContextSelector):
         terms = selected.get("search_terms")
         expand = allow_expansion and memories is not None and episodes is not None
         keywords = tuple(term for term in terms[:6] if isinstance(term, str)) if isinstance(terms, list) else ()
-        if translate:
-            translated = _string_ids(selected.get("translated_terms")) or ()
-            keywords = tuple(item for item in translated if _HAN.search(item))[:3] + keywords
         return SelectorChoice(
             fact_ids=tuple(ids[label] for label in memories or () if label in ids),
             episode_ids=episodes or (),

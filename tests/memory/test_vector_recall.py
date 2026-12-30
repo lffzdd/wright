@@ -99,7 +99,6 @@ def test_new_memories_go_along_with_the_question_and_only_once(memory):
 def test_a_sensitive_fact_or_question_is_never_sent(memory):
     memory.write("上线前要两个人批准")
     memory.write_fact(WriteRequest(content="用户对花生过敏", kind="fact", subject="user", space_id="global", actor="user"))
-    assert [item for item in memory.list_facts() if item.sensitivity == "sensitive"]
     recall(memory, "deploy")
     assert "过敏" not in str(memory.embedder.sent)
     memory.embedder.sent.clear()

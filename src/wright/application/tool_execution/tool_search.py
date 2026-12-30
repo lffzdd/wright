@@ -55,66 +55,17 @@ _STOP_WORDS = frozenset({
     "using",
     "with",
 })
-_TOKEN_ALIASES = {
-    "delegate": ("spawn",),
-    "delegation": ("spawn",),
-    "internet": ("web", "http"),
-    "recall": ("memory",),
-    "remember": ("memory",),
-    "recurring": ("schedule",),
-    "shell": ("command",),
-    "automation": ("schedule",),
-    "cron": ("schedule",),
-    "remind": ("schedule",),
-    "reminder": ("schedule",),
-    "loop": ("schedule",),
-}
-_QUERY_ALIASES = {
-    "文件": ("file",),
-    "读取": ("read",),
-    "读文件": ("read", "file"),
-    "写入": ("write",),
-    "写文件": ("write", "file"),
-    "新建": ("create",),
-    "网络": ("web", "http"),
-    "网页": ("web",),
-    "请求": ("request",),
-    "搜索": ("search",),
-    "计划": ("plan",),
-    "任务": ("task",),
-    "子代理": ("subagent",),
-    "代理": ("agent",),
-    "委派": ("spawn", "subagent"),
-    "记忆": ("memory",),
-    "历史": ("episode", "history"),
-    "定时": ("schedule",),
-    "命令": ("command",),
-    "后台": ("command",),
-    "周期": ("recurring", "schedule"),
-    "循环": ("schedule",),
-    "提醒": ("schedule",),
-    "技能": ("skill",),
-    "工具": ("tool",),
-}
-
 
 def _normalize(value: str) -> str:
     return unicodedata.normalize("NFKC", value).casefold().strip()
 
 
 def _search_tokens(query: str) -> set[str]:
-    normalized = _normalize(query)
-    tokens = {
+    return {
         token
-        for token in re.findall(r"[a-z0-9_]+", normalized)
+        for token in re.findall(r"[a-z0-9_]+", _normalize(query))
         if len(token.replace("_", "")) > 1 and token not in _STOP_WORDS
     }
-    for token in tuple(tokens):
-        tokens.update(_TOKEN_ALIASES.get(token, ()))
-    for phrase, aliases in _QUERY_ALIASES.items():
-        if phrase in normalized:
-            tokens.update(aliases)
-    return tokens
 
 
 def _schema_text(value: Any) -> str:

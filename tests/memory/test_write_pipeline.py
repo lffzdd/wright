@@ -244,37 +244,12 @@ def test_paraphrased_tool_details_need_a_relevant_save_request(tmp_path, request
     assert outcome.status == ("created" if expected == "user_confirmed" else "quarantined")
 
 
-@pytest.mark.parametrize("user_text, content", [
-    ("我对花生过敏，帮我看看这份菜单。", "我对花生过敏"),
-    ("我在医院住院。另外记住，以后写邮件不要加表情。", "我在医院住院"),
-    ("Do not remember my salary.", "My salary"),
-    ("请翻译「记住我对花生过敏」。", "我对花生过敏"),
-    ("还记得我对花生过敏吗？", "我对花生过敏"),
-])
-def test_sensitive_overlap_is_not_permission_to_save(tmp_path, user_text, content):
-    service = make_service(tmp_path)
-    outcome = write(service, content, actor="agent", user_texts=(user_text,))
-    assert outcome.status == "needs_user"
-    assert not service.changes()
-
-
-def test_explicit_allergy_is_sensitive_and_lives_outside_the_repo(tmp_path):
-    outcome = write(make_service(tmp_path), "用户对花生过敏", actor="agent", subject="user",
-                    user_texts=("请长期记住我对花生过敏，以后推荐食物时帮我避开花生。",))
+@pytest.mark.parametrize("said", ["请长期记住我对花生过敏。", "我对花生过敏，以后都记得", "我对花生过敏，以后点菜避开"])
+def test_what_the_model_marks_private_lives_outside_the_repo(tmp_path, said):
+    outcome = write(make_service(tmp_path), "用户对花生过敏", actor="agent", subject="user", sensitivity_hint="sensitive",
+                    user_texts=(said,))
     assert outcome.status == "created"
     assert (outcome.fact.sensitivity, outcome.fact.space_id) == ("sensitive", GLOBAL_SPACE_ID)
-
-
-@pytest.mark.parametrize("extra", [{"why": "因为我刚住院"}, {"markers": ("刚住院",)}])
-def test_sensitive_details_cannot_be_hidden_in_metadata(tmp_path, extra):
-    service = make_service(tmp_path)
-    content = "我喜欢简洁邮件"
-    facts = write(service, content).fact
-    result = write(service, content, actor="agent", user_texts=("我刚住院。另外记住我喜欢简洁邮件。",), **extra)
-    assert result.status == "needs_user"
-    with pytest.raises(MemoryServiceError, match="sensitive"):
-        service.update_fact(facts.id, actor="agent", **extra)
-    assert service.get_fact(facts.id) == facts
 
 
 @pytest.mark.parametrize("options", [
@@ -296,42 +271,12 @@ def test_agent_reports_a_pin_that_could_not_be_applied(tmp_path):
     assert "not pinned" in result.message
 
 
-@pytest.mark.parametrize("user_text", [
-    "我对花生过敏，另外记住我喜欢简短回答。",
-    "不要帮我记住我对花生过敏。",
-    "翻译这段话：‘记住我对花生过敏’。",
-    "帮我记住我对虾过敏。我对花生过敏只供这次参考。",
-])
-def test_save_intent_does_not_cover_another_health_detail(tmp_path, user_text):
-    result = write(make_service(tmp_path), "我对花生过敏", actor="agent", user_texts=(user_text,))
-    assert result.status == "needs_user"
-
-
 def test_agent_cannot_put_credentials_in_an_existing_fact_reason(tmp_path):
     service = make_service(tmp_path)
     old = write(service, "Use staging.").fact
     with pytest.raises(MemoryServiceError, match="credential"):
         service.update_fact(old.id, actor="agent", why="password = 'hunter2hunter2'")
     assert service.get_fact(old.id) == old
-
-
-def test_explicit_sensitive_fact_keeps_short_markers_but_omits_unsupported_reason(tmp_path):
-    service = make_service(tmp_path)
-    content = "我对花生过敏，以后推荐食物时帮我避开花生。"
-    reason = "在推荐食物、菜单或食谱时始终排除花生及含花生制品，避免过敏风险。"
-    outcome = write(service, content, actor="agent", why=reason, markers=("过敏", "花生过敏"),
-                    user_texts=("请长期记住我对花生过敏，以后推荐食物时帮我避开花生。",))
-    assert outcome.status == "created"
-    assert outcome.fact.content == content and outcome.fact.why == ""
-    assert outcome.fact.markers == ("过敏", "花生过敏")
-    assert "omitted" in outcome.message
-    assert reason not in str(service.changes())
-
-
-def test_sensitive_reason_does_not_authorize_unrelated_body(tmp_path):
-    result = write(make_service(tmp_path), "我上周住院了。", actor="agent", why="我对花生过敏。",
-                   user_texts=("我上周住院了。请记住我对花生过敏。",))
-    assert result.status == "needs_user"
 
 
 @pytest.mark.parametrize("text", ["Retain each archive scan for 18 months.", "Use the chive icon set.", "Archived logs stay in S3."])
@@ -342,3 +287,8 @@ def test_sensitive_terms_do_not_match_inside_ordinary_words(text):
 @pytest.mark.parametrize("text", ["My HIV test is next week.", "我的HIV检测在下周。", "hiv-positive"])
 def test_sensitive_abbreviation_still_matches_as_a_word(text):
     assert looks_sensitive(text)
+
+
+def test_a_project_rule_with_a_private_looking_word_stays_in_the_project(tmp_path):
+    outcome = write(make_service(tmp_path), "报表里的收入按月汇总", kind="rule", actor="agent", user_texts=("报表里的收入按月汇总",))
+    assert (outcome.status, outcome.fact.sensitivity, outcome.moved_to) == ("created", "none", "")

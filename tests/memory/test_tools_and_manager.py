@@ -100,7 +100,8 @@ def test_personal_space_isolates_reads_and_takes_writes(tmp_path):
 def test_sensitive_inference_is_refused_with_a_reason(tmp_path):
     manager, tools = _setup(tmp_path)
     manager.observe_session(_session("帮我写封邮件"))
-    result = tools["memory_write"].call({"content": "用户可能在看心理医生", "kind": "fact", "subject": "user", "space": GLOBAL_SPACE_ID}, None)
+    result = tools["memory_write"].call({"content": "用户可能在看心理医生", "kind": "fact", "subject": "user", "space": GLOBAL_SPACE_ID,
+                                          "sensitive": True}, None)
     assert not result.ok and "sensitive" in result.err
 
 

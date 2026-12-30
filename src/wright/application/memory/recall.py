@@ -32,8 +32,7 @@ from ...domain.policy.memory import (
 )
 from ...domain.policy.memory.lexical import expansion_tokens
 from ...domain.policy.memory.preferences import archived_override, preference_in_scope
-from ...domain.policy.memory.user_text import should_skip_turn_recall
-from ...domain.policy.memory.write import correction_values, states_value
+from ...domain.policy.memory.user_text import is_trivial_user_text
 from ...utils.token_counter import estimate_tokens
 from .dto import MemoryContextDTO, ResidentView
 from .projection import (
@@ -397,7 +396,7 @@ def prepare_turn_context(
     policy = policy or service.episode_policy
     under_way = service.list_matters(space_ids=[current_space])[:MAX_SELECTED_MATTERS] if topic_opened else []
     last_time = last_episode(service, current_space, session_id) if topic_opened else []
-    skip = should_skip_turn_recall(task)
+    skip = is_trivial_user_text(task)
     if skip or selector is None:
         return replace(
             _where_it_stands(under_way, last_time, policy),
@@ -440,9 +439,6 @@ def prepare_turn_context(
             space_ids=tuple(space_ids), project_id=project_id, generation=service.generation,
         )
     chosen_facts: list[Fact] = []
-    # "Not 16GB, it's 32GB" does not say of what: what states the old value has to be there to be corrected.
-    values = correction_values((task,))
-    corrected = [item for item in facts if values and states_value(item.content, values[:1])][:MAX_SELECTED_FACTS]
     chosen_episodes = {item.id: item for item in last_time}
     # Only the first pass may suggest terms. Validate ids against each pass
     # separately, always using the original task to judge the candidates.
@@ -463,7 +459,6 @@ def prepare_turn_context(
         service.refresh_forgets()
         if before_selection != service.resident_generation:
             chosen_facts.clear()
-            corrected = []
             chosen_episodes.clear()
             under_way = []
             break
@@ -490,7 +485,7 @@ def prepare_turn_context(
             break
 
     matter_text, shown_matters = render_matters(under_way)
-    chosen_facts = [*corrected, *(item for item in chosen_facts if item not in corrected)][:MAX_SELECTED_FACTS]
+    chosen_facts = chosen_facts[:MAX_SELECTED_FACTS]
     fact_text, fact_tokens, rendered_facts = render_facts(chosen_facts)
     if rendered_facts:
         service.touch([item.id for item in rendered_facts])

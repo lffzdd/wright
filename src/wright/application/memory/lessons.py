@@ -18,7 +18,7 @@ from ...domain.model.memory import (
     Lesson,
     LessonError,
 )
-from ...domain.policy.memory import find_secrets, looks_sensitive
+from ...domain.policy.memory import find_secrets
 from ...domain.policy.memory.lesson import may_teach, supported_outcome
 from .extract import ExtractionTurn, ExtractOutcome, locator_token
 from .llm_util import SideQueryResult
@@ -124,8 +124,6 @@ def _lesson(value: Any, sources: dict[str, tuple[ExtractionTurn, dict[str, Any]]
     })
     if find_secrets(lesson.text):
         raise LessonError("credential")
-    if looks_sensitive(lesson.text):
-        raise LessonError("sensitive")
     return cited[-1][0].episode_id, lesson
 
 

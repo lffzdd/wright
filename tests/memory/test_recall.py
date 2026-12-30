@@ -92,16 +92,6 @@ def test_turn_context_injects_only_what_the_selector_picked(tmp_path):
     assert service.get_fact(chosen.id).use_count == 1
 
 
-def test_a_correction_that_names_only_the_values_brings_the_fact_along(tmp_path):
-    service = make_service(tmp_path, selector=ScriptedSelector())
-    memory = write(service, "The staging host has 16GB of memory.").fact
-    write(service, "The build host has 8GB of memory.")
-    context = prepare_turn_context(service, "不是 16GB，是 32GB。", space_ids=[REPO], project_id="proj-a")
-    assert context.selected_fact_ids == (memory.id,)
-    context = prepare_turn_context(service, "How much memory is 16GB in bytes?", space_ids=[REPO], project_id="proj-a")
-    assert context.selected_fact_ids == ()
-
-
 def test_selector_failure_injects_nothing(tmp_path):
     service = make_service(tmp_path, selector=ScriptedSelector(failed=True))
     write(service, "Orders API pagination uses cursors.")
@@ -127,10 +117,7 @@ def test_pinned_preference_is_labeled_with_scope_and_kind(tmp_path):
     assert f"[{fact.id}] (global, rule)" in view.text
 
 
-@pytest.mark.parametrize("task", [
-    "", "hi", "谢谢！", "好", "可以", "好的，继续。", "好的继续", "下一步", "请继续", "好，跑一下测试", "跑下测试",
-    "运行测试", "OK, go ahead!", "Sure!", "Continue.", "Please run the tests.", "run tests", "Next step",
-])
+@pytest.mark.parametrize("task", ["", "hi", "谢谢！", "好的"])
 def test_routine_turn_skips_selection_even_with_candidates(tmp_path, task):
     selector = ScriptedSelector(episodes=("ep-test",))
     service = make_service(tmp_path, selector=selector)
@@ -147,7 +134,7 @@ def test_routine_turn_skips_selection_even_with_candidates(tmp_path, task):
 
 
 @pytest.mark.parametrize("task", [
-    "测试", "出差安排", "我的偏好？", "上次怎么跑测试？", "继续上次的部署", "按之前的约定跑测试",
+    "跑测试", "继续", "run tests", "测试", "出差安排", "我的偏好？", "上次怎么跑测试？", "继续上次的部署", "按之前的约定跑测试",
     "跑一下测试，然后发版", "好的，继续，别忘了之前的要求", "跑一下测试？", "Run the orders tests",
     "Continue from last time", "Run tests as usual", "Next steps for travel?",
 ])
@@ -169,7 +156,7 @@ def test_skipped_turn_avoids_candidate_reads_and_does_not_suppress_the_next_turn
     selector = ScriptedSelector(facts=(rule.id,))
     service.selector = selector
     session = SimpleNamespace(
-        workspace_dir=tmp_path / "proj", agent_root_turn_id="first", current_goal=lambda: "跑一下测试",
+        workspace_dir=tmp_path / "proj", agent_root_turn_id="first", current_goal=lambda: "谢谢",
     )
     with monkeypatch.context() as patch:
         reads = Mock()

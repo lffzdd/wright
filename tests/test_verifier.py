@@ -1,12 +1,10 @@
 from tests.responses import event, response
 from wright.application.composition.agent_factory import create_agent
-from wright.application.lifecycle import HookRegistration, LifecycleManager
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolResult
 from wright.domain.model.tool_definition import Tool
 from wright.domain.policy.verifier import Verifier
 from wright.infrastructure.tools.plan_tools import update_plan_tool
-from wright.interfaces.i18n import format_issues
 
 
 def _final(answer):
@@ -29,35 +27,6 @@ class ScriptLLM:
         yield event(self.responses.pop(0))
 
 
-def test_incomplete_plan_blocks_final_and_returns_to_agent_loop(tmp_path):
-    session = Session.create("goal", tmp_path)
-    session.plan_manager.apply_steps([{"title": "implement", "status": "pending"}])
-    llm = ScriptLLM([
-        _final("done too early"),
-        _tool("update_plan", {"steps": [{"title": "implement", "status": "completed"}]}),
-        _final("really done"),
-    ])
-    agent = create_agent(
-        llm,
-        [update_plan_tool],
-        session,
-        verifier=Verifier(),
-    )
-
-    result = agent.run("finish it", max_steps=4)
-
-    assert result == "really done"
-    assert session.plan_manager.status == "completed"
-    final_turns = [turn for turn in session.turns if turn.route == "final"]
-    assert final_turns[0].verification.approved is False
-    assert final_turns[0].verification.issues[0]["code"] == "plan_incomplete"
-    assert final_turns[1].verification.approved is True
-    assert any(
-        "verification_feedback" in str(message.get("content", ""))
-        for message in llm.messages[1]
-    )
-
-
 def test_a_step_at_work_is_done_when_the_answer_is_given(tmp_path):
     """Sending it back only made the model tick the step and say the same answer again."""
     session = Session.create("goal", tmp_path)
@@ -73,18 +42,6 @@ def test_a_step_at_work_is_done_when_the_answer_is_given(tmp_path):
     assert len(llm.messages) == 2
     assert [step.status for step in session.plan_manager.steps] == ["completed", "completed"]
     assert session.plan_manager.steps[1].ended_at is not None
-
-
-def test_a_step_at_work_beside_one_never_started_is_sent_back(tmp_path):
-    session = Session.create("goal", tmp_path)
-    session.plan_manager.apply_steps(
-        [{"title": "implement", "status": "in_progress"}, {"title": "test", "status": "pending"}],
-    )
-
-    found = Verifier().verify(session, "done")
-
-    assert not found.approved and found.issues[0].params == {"steps": "test"}
-    assert "test" in format_issues(found.issues)
 
 
 def test_a_step_that_waits_for_a_subagent_stays_open(tmp_path):
@@ -132,70 +89,15 @@ def test_a_scratch_file_the_agent_removed_again_does_not_hold_back_the_answer(tm
     assert [item.status for item in session.tool_executions.values()] == ["succeeded", "succeeded"]
 
 
-def test_verifier_and_stop_hook_retries_are_independent(tmp_path):
+def test_a_step_left_unticked_does_not_hold_the_answer_back(tmp_path):
     session = Session.create("goal", tmp_path)
-    session.plan_manager.apply_steps([{"title": "implement", "status": "pending"}])
-    main_llm = ScriptLLM([
-        _final("too early"),
-        _tool("update_plan", {"steps": [{"title": "implement", "status": "completed"}]}),
-        _final("second"),
-        _final("third"),
+    llm = ScriptLLM([
+        _tool("update_plan", {"steps": [
+            {"title": "implement", "status": "completed"}, {"title": "test", "status": "pending"},
+        ]}),
+        _final("all done"),
     ])
+    agent = create_agent(llm, [update_plan_tool], session, verifier=Verifier())
 
-    def stop_hook(event):
-        payload = event.payload
-        if payload.get("status") != "completed":
-            return None
-        if payload.get("final_answer") == "second":
-            return {"decision": "deny", "reason": "hook wants more"}
-        return None
-
-    lifecycle = LifecycleManager("session")
-    lifecycle.register(HookRegistration(
-        event="agent_stop", name="completion-gate", callback=stop_hook
-    ))
-    agent = create_agent(
-        main_llm,
-        [update_plan_tool],
-        session,
-        verifier=Verifier(),
-        lifecycle=lifecycle,
-        max_verification_retries=2,
-    )
-
-    result = agent.run("verify the project", max_steps=5)
-
-    assert result == "third"
-    assert session.current_run_status() == "completed"
-    finals = [turn for turn in session.turns if turn.route == "final"]
-    assert finals[0].verification.approved is False
-    assert finals[0].verification.issues[0]["code"] == "plan_incomplete"
-    assert finals[1].verification.approved is True
-    assert finals[2].verification.approved is True
-
-
-def test_blocked_plan_may_end_the_turn(tmp_path):
-    from wright.domain.policy.verifier import Verifier
-
-    session = Session.create("goal", tmp_path)
-    session.plan_manager.apply_steps(
-        [{"title": "deploy", "status": "blocked", "note": "needs credentials"},
-         {"title": "verify", "status": "pending"}],
-    )
-
-    assert Verifier().verify(session, "blocked on credentials").approved
-
-
-def test_plan_carried_from_an_earlier_turn_does_not_block_until_updated(tmp_path):
-    from wright.domain.policy.verifier import Verifier
-
-    session = Session.create("goal", tmp_path)
-    session.plan_manager.apply_steps(
-        [{"title": "implement", "status": "in_progress"}, {"title": "test", "status": "pending"}],
-    )
-    session.plan_manager.begin_turn()
-
-    assert Verifier().verify(session, "answered a side question").approved
-
-    session.plan_manager.apply_steps([{"title": "implement", "status": "in_progress"}, {"title": "test", "status": "pending"}])
-    assert not Verifier().verify(session, "too early").approved
+    assert agent.run("finish it", max_steps=4) == "all done"
+    assert len(llm.messages) == 2
