@@ -3,16 +3,28 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
 
 import pytest
+from PIL import Image
 
+from tests.responses import response
 from tests.test_compaction import ScriptLLM, _final
 from wright.application.agent import ContextBuilder, ContextCompactor
+from wright.application.agent.kept_requests import saved_context
 from wright.application.agent.long_pause import LONG_PAUSE_SECONDS, results_to_leave_out
+from wright.application.agent.prompt import AgentPromptManager
 from wright.application.composition.agent_factory import create_agent
+from wright.application.tool_execution.read_result import read_result, read_result_tool
+from wright.domain.gateway.tool_capabilities import RunScope, ToolCapabilities
+from wright.domain.model.llm.model_adapters import _with_tool_images
 from wright.domain.model.session import Session
-from wright.domain.model.tool import ToolResult
+from wright.domain.model.tool import ArtifactRef, ToolResult
+from wright.domain.model.tool_runtime import LastRequest, ToolRuntime
+from wright.infrastructure.persistence.request_log import FileRequestLog
 from wright.infrastructure.persistence.session import FileSessionRepository
+from wright.infrastructure.storage.artifacts import ArtifactStore
+from wright.utils.token_counter import estimate_message_tokens, estimate_tokens
 
 BIG = "row of a large file\n" * 1_500
 
@@ -175,3 +187,110 @@ def test_what_another_conversation_folded_is_not_taken_for_this_one(tmp_path):
     assert [r.id for r in other.message_records] == [r.id for r in session.message_records]
     assert results_to_leave_out(other, compactor) == results_to_leave_out(other, ContextCompactor())
     assert folded
+
+
+def _reading(call_id: str, **arguments):
+    return response(calls=[{"id": call_id, "name": "read_result", "arguments": arguments}])
+
+
+def test_what_was_left_out_can_be_read_as_it_was(tmp_path):
+    session = _worked(tmp_path)
+    asked = next(record.id for record in session.message_records if "FILE-3\\n" in str(record.message.get("content")))
+    session.talked_at -= 5 * 3600
+    llm = ScriptLLM([_reading("r1", id=asked), _reading("r2", id="msg_1"), _final("ok")], context_limit=400_000)
+    create_agent(llm, [read_result_tool], session, summary_at=0.9).run("What did the fourth file say?")
+
+    assert f"read_result with id {asked}" in _sent(llm, 0) and "FILE-3" not in _sent(llm, 0)
+    results = {message["tool_call_id"]: message["content"] for message in llm.seen_messages[-1] if message["role"] == "tool"}
+    assert "FILE-3" in results["r1"] and "row of a large file" in results["r1"]
+    # What people said is no tool result.
+    assert '"ok": false' in results["r2"] and "legacy" not in results["r2"]
+
+
+def test_a_long_result_is_read_in_parts(tmp_path):
+    session = Session.create("parts", tmp_path)
+    text = "".join(f"line {number}\n" for number in range(9_000))
+    record = _call(session, "c", {"output": text})
+    runtime = ToolRuntime(capabilities=ToolCapabilities(RunScope("parts"), recorded_result=session.recorded_result))
+    whole, offset = "", 0
+    while offset is not None:
+        part = read_result(record, offset, runtime=runtime).data
+        whole, offset = whole + part["content"], part.get("next_offset")
+    assert text in whole
+
+
+def test_a_part_keeps_to_its_room_in_any_language(tmp_path):
+    session = Session.create("parts", tmp_path)
+    text = "".join(f"第{number}行：测试通过\n" for number in range(3_000))
+    record = _call(session, "c", {"output": text})
+    runtime = ToolRuntime(
+        capabilities=ToolCapabilities(RunScope("parts"), recorded_result=session.recorded_result),
+        last_request=LastRequest(result_tokens=1_000),
+    )
+    whole, offset = "", 0
+    while offset is not None:
+        part = read_result(record, offset, runtime=runtime).data
+        assert 0 < estimate_tokens(part["content"]) <= 1_000
+        whole, offset = whole + part["content"], part.get("next_offset")
+    assert text in whole
+
+
+def test_a_picture_comes_back_with_its_result(tmp_path):
+    store = ArtifactStore(tmp_path / "artifacts")
+    picture = BytesIO()
+    Image.new("RGB", (8, 8), "red").save(picture, "PNG")
+    ref = store.register_bytes(picture.getvalue(), name="page.png", media_type="image/png", run_id="r", call_id="shot")
+    session = Session.create("picture", tmp_path)
+    record = _call(session, "shot", {"url": "http://localhost"}, artifacts=(ref,))
+    runtime = ToolRuntime(
+        tool_call_id="again", capabilities=ToolCapabilities(RunScope("picture"), recorded_result=session.recorded_result))
+
+    message = {"role": "tool", "tool_call_id": "again", "content": json.dumps(read_result(record, runtime=runtime).to_dict())}
+    sent = list(_with_tool_images([message], lambda found: store.image_data_url(ArtifactRef(**found))))
+    assert [part["type"] for part in sent[-1]["parts"]] == ["text", "image"]
+
+
+def test_many_pictures_come_in_parts_and_never_those_of_another_call(tmp_path):
+    def picture(number, call_id="shots"):
+        return ArtifactRef(f"artifact_{number}", "image/png", "page.png", 10, "r", call_id, f"artifact_{number}")
+
+    session = Session.create("pictures", tmp_path)
+    record = _call(session, "shots", {"pages": 8}, artifacts=(*map(picture, range(8)), picture(99, "somebody")))
+    runtime = ToolRuntime(
+        tool_call_id="again", last_request=LastRequest(result_tokens=2_000),
+        capabilities=ToolCapabilities(RunScope("pictures"), recorded_result=session.recorded_result),
+    )
+    seen, offset = [], 0
+    while offset is not None:
+        result = read_result(record, offset, runtime=runtime)
+        assert estimate_message_tokens({"role": "tool", "content": json.dumps(result.to_dict())}) <= 2_000
+        assert all(shown.call_id == "again" for shown in result.artifacts)
+        seen += [shown.id for shown in result.artifacts]
+        offset = result.data.get("next_offset")
+    assert seen == [f"artifact_{number}" for number in range(8)]
+
+
+def test_a_closed_session_shows_the_note_only_when_the_model_had_the_tool(tmp_path):
+    def shown(tools):
+        session = _worked(tmp_path)
+        session.talked_at -= 5 * 3600
+        log = FileRequestLog(tmp_path / f"requests-{len(tools)}")
+        llm = ScriptLLM([_final("ok")], context_limit=400_000)
+        create_agent(llm, tools, session, summary_at=0.9, request_log=log).run("Go on.")
+        kept = saved_context(session, log)
+        assert kept["kept"] and session.left_out_results
+        return "read_result with id" in json.dumps(kept["messages"])
+
+    assert shown([read_result_tool])
+    assert not shown([])
+
+
+def test_the_tool_for_it_is_only_there_once_something_is_left_out(tmp_path):
+    def offered(session):
+        prompt = AgentPromptManager(session, schema_tools=[read_result_tool])
+        return [tool.name for tool in prompt.visible_schema_tools()]
+
+    session = _worked(tmp_path)
+    assert offered(session) == []
+    session.left_out_results = ["msg_3"]
+    assert offered(session) == ["read_result"]

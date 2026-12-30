@@ -39,6 +39,7 @@ SUGGEST_BLOCKS = "suggest_blocks"
 SUGGEST_INSTRUCTIONS = "suggest_instructions"
 GENERATE_IMAGE = "generate_image"
 KNOWLEDGE_SEARCH = "knowledge_search"
+READ_RESULT = "read_result"
 
 LEGACY_TOOL_NAMES: dict[str, str] = {
     "read_file": READ,
@@ -65,7 +66,7 @@ BUILTIN_TOOL_NAMES = frozenset({
     "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "code_lookup", "cancel_agent", "cancel_schedule",
     "create_pull_request", "create_schedule", "edit", "generate_image", "git_push", "glob", "grep", "knowledge_search",
     "list_schedules", "load_skill", "memory_forget",
-    "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "merge_agent", "message_agent", "notebook_edit", "read",
+    "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "merge_agent", "message_agent", "notebook_edit", "read", "read_result",
     "report_findings", "shell", "shell_kill", "shell_output", "spawn_agent", "submit_result", "suggest_blocks", "suggest_instructions", "tool_search", "update_plan", "update_schedule",
     "wait_agent", "web_fetch", "web_search", "write",
 })
@@ -99,7 +100,7 @@ FILE_SAFE_TOOLS = frozenset({
     "ask_user", "browser_act", "browser_eval", BROWSER_OPEN, "browser_read", "browser_screenshot", CALL_TOOL,
     CODE_LOOKUP, GENERATE_IMAGE, "glob", "grep",
     KNOWLEDGE_SEARCH, "load_skill", "memory_forget", "memory_read", "memory_search", "memory_space",
-    "memory_update", "memory_write", READ, REPORT_FINDINGS, SUGGEST_BLOCKS, SUGGEST_INSTRUCTIONS, TOOL_SEARCH,
+    "memory_update", "memory_write", READ, READ_RESULT, REPORT_FINDINGS, SUGGEST_BLOCKS, SUGGEST_INSTRUCTIONS, TOOL_SEARCH,
     UPDATE_PLAN, WEB_FETCH, "web_search",
     # They only plan work. What is planned waits for the directory itself, as far as it needs it.
     "cancel_schedule", "create_schedule", "list_schedules", "update_schedule",
@@ -151,6 +152,7 @@ __all__ = [
     "LEGACY_TOOL_NAMES",
     "NOTEBOOK_EDIT",
     "READ",
+    "READ_RESULT",
     "REPORT_FINDINGS",
     "RETIRED_TOOL_NAMES",
     "SEARCH_TOOLS",

@@ -27,7 +27,7 @@ export function toolLabel(name: string): string {
 export const shownTool = (name: string) => name.startsWith("mcp__") ? name : toolLabel(name);
 
 const BUILTIN_TOOL_KEYS: Record<string, string> = {
-  read: "read", read_file: "read",
+  read: "read", read_file: "read", read_result: "read_result",
   edit: "edit", edit_file: "edit", apply_patch: "edit", search_replace: "edit", strreplace: "edit",
   write: "write", write_file: "write",
   shell: "shell", bash: "shell", run_command: "shell", execute_command: "shell",

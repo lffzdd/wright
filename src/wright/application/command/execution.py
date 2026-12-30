@@ -635,12 +635,15 @@ class CommandExecution:
             body["note"] = (
                 "Status cannot be confirmed. This is not a successful completion."
             )
+        if not whole:
+            follow_up = "Part of the output is left out. Find lines in it with shell_output and this command_id."
+        elif view["output"].strip():
+            follow_up = "This is all it printed; there is nothing more to read with shell_output."
+        else:
+            follow_up = "It printed nothing. If the command sent its output to a file, read that file."
         return {
             "type": "task_notification",
-            "follow_up": (
-                "This is all of its output; there is nothing more to read."
-                if whole else "Part of the output is left out. Find lines in it with shell_output and this command_id."
-            ),
+            "follow_up": follow_up,
             "task": body,
         }
 

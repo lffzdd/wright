@@ -162,6 +162,7 @@ def assemble_tool_capabilities(
                 if services is not None and services.artifact_store is not None
                 else None
             ),
+            recorded_result=session.recorded_result,
         ),
         runtime_resources,
         backend,

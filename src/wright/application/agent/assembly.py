@@ -16,7 +16,7 @@ from ...domain.model.agent import AgentProfile, CapabilityCatalog, CapabilitySna
 from ...domain.model.mcp import mcp_tool_enabled
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import SEARCH_TOOLS, SHELL
+from ...domain.model.tool_names import READ_RESULT, SEARCH_TOOLS, SHELL
 from ...domain.protocol import call_tool_only, encode_tools
 from ..memory import MemoryManager
 from ..permission.service import PermissionService
@@ -117,7 +117,10 @@ def prepare_model_tools(
         if call_tool_only(runtime_tools):
             runtime_tools.append(make_call_tool())
     capabilities = CapabilitySnapshot(resolved, tuple(runtime_tools))
-    schemas, names = encode_tools(runtime_tools)
+    offered = runtime_tools if getattr(session, "left_out_results", ()) else [
+        tool for tool in runtime_tools if tool.name != READ_RESULT  # there is nothing to read yet
+    ]
+    schemas, names = encode_tools(offered)
     return PreparedTools(resolved, capabilities, runtime_tools, schemas, names)
 
 

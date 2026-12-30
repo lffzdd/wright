@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from ...domain.gateway.request_log import RequestLog
-from ...domain.model.llm.tool_changes import is_tool_change
+from ...domain.model.llm.tool_changes import is_tool_change, tools_after
 from ...domain.model.session import Session
+from ...domain.model.tool_names import READ_RESULT
 from ..workspace.context_usage import classify_context
 from ..workspace.sent_request import SentRequest
 from .context import ContextBuilder, ContextCompactor, view_from_request
@@ -45,11 +46,12 @@ def saved_context(session: Session, log: RequestLog | None) -> dict[str, Any]:
     limit = (stored or {}).get("context_limit") or before.get("limit")
     reserve = int(((stored or {}).get("numbers") or {}).get("output_reserve_tokens") or 0)
     compactor = ContextCompactor(watermark) if watermark is not None else ContextCompactor(float("inf"))
+    tools = (stored or {}).get("tools") or ()
     view = ContextBuilder(compactor).build(
-        session.message_records, tools=(stored or {}).get("tools") or (), reminders=reminders,
+        session.message_records, tools=tools, reminders=reminders,
         tool_changes=changes, system_prompt=system,
         context_limit=limit, output_reserve_tokens=reserve, left_out=session.left_out_results,
-        unseen=session.unseen_results,
+        unseen=session.unseen_results, readable=READ_RESULT in tools_after(tools, [change.message for change in changes]),
     )
     sent = _as_sent(stored or {})
     report = classify_context(view, watermark=watermark, limit=limit, detail=True, sent=sent)

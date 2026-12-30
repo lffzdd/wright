@@ -44,7 +44,7 @@ _MARK = "◆"
 _MARK_COLORS = {"done": GRAY, "running": VIOLET, "awaiting": YELLOW, "error": RED}
 _VERBS = frozenset((
     "shell", "read", "edit", "write", "ls", "glob", "grep", "web_fetch", "web_search", "ask_user",
-    "shell_output", "shell_kill",
+    "shell_output", "shell_kill", "read_result",
 ))
 
 def _json_text(value: Any) -> str:

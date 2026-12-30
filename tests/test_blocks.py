@@ -40,7 +40,7 @@ from wright.interfaces.rendering.tool import outcome
 
 # Commands do the searching, but not on Windows.
 BASIC = {"read", "write", "edit", "shell", *({"grep"} if sys.platform == "win32" else ())}
-ALWAYS = {"tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions"}
+ALWAYS = {"read_result", "tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions"}
 
 
 def test_every_tool_is_in_one_block_or_always_there():

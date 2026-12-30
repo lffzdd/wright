@@ -16,7 +16,7 @@ from typing import Any
 
 from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord
 from ...domain.model.session.quotes import for_model
-from ...domain.model.tool_names import CALL_TOOL, called_tool
+from ...domain.model.tool_names import CALL_TOOL, READ_RESULT, called_tool
 from ...utils import estimate_message_tokens, estimate_tools_tokens
 from .reminders import PlacedReminder
 from .tool_changes import ToolChange
@@ -202,7 +202,14 @@ _SEEN_NOTE = (
 )
 
 
-def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = False) -> str | None:
+def _left_out_note(record_id: str) -> str:
+    return (
+        f"you have seen this result; it was left out after a long pause. {READ_RESULT} with id {record_id} gives it as "
+        "it was. Call the tool again only for how things are now"
+    )
+
+
+def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = False, note: str = "") -> str | None:
     """The placeholder for one tool result, or None when it cannot or need not shrink."""
     if not isinstance(content, str):
         return None
@@ -226,7 +233,7 @@ def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = Fal
     else:
         data = raw.get("data")
         files = data.get("saved_files") if isinstance(data, dict) else None
-        note = _UNREAD_NOTE if unread else _SEEN_NOTE
+        note = note or (_UNREAD_NOTE if unread else _SEEN_NOTE)
         body = {
             "ok": raw.get("ok", True),
             "err": raw.get("err", ""),
@@ -482,8 +489,12 @@ class ContextBuilder:
         conversation_key: str | None = None,
         left_out: Collection[str] = (),
         unseen: Collection[str] = (),
+        readable: bool = True,
     ) -> ContextView:
-        """``left_out`` are the results a long pause left behind; see ``long_pause``. ``unseen``: see ``project``."""
+        """``left_out`` are the results a long pause left behind; see ``long_pause``. ``unseen``: see ``project``.
+
+        ``readable``: the agent has the tool that reads those left out.
+        """
         view = self._assemble(
             records,
             tools=tools,
@@ -496,6 +507,7 @@ class ContextBuilder:
             conversation_key=conversation_key,
             left_out=left_out,
             unseen=unseen,
+            readable=readable,
         )
         if view.over_budget and optional_reminders:
             # Episode recall is optional. User text and execution evidence stay.
@@ -511,6 +523,7 @@ class ContextBuilder:
                 conversation_key=conversation_key,
                 left_out=left_out,
                 unseen=unseen,
+                readable=readable,
             )
         return view
 
@@ -528,6 +541,7 @@ class ContextBuilder:
         conversation_key: str | None,
         left_out: Collection[str],
         unseen: Collection[str],
+        readable: bool,
     ) -> ContextView:
         history: list[ContextEntry] = []
         left: list[str] = []
@@ -535,7 +549,9 @@ class ContextBuilder:
         for record in since_last_summary(records):
             if not _is_persisted_memory_recall(record.message) and not _is_persisted_skill_catalog(record.message):
                 message = deepcopy(for_model(record.message))
-                text = _folded_content(message, message.get("content")) if record.id in left_out else None
+                text = _folded_content(
+                    message, message.get("content"), note=_left_out_note(record.id) if readable else "",
+                ) if record.id in left_out else None
                 if text is not None:
                     saved += estimate_message_tokens(message)
                     message["content"] = text

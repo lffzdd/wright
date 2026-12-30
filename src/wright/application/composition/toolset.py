@@ -26,6 +26,7 @@ from ...infrastructure.tools.human_input import ask_user_tool
 from ...infrastructure.tools.publish_tools import publish_tools
 from ...infrastructure.tools.review_tools import report_findings_tool
 from ...infrastructure.tools.skill_tools import resident_skill_tools
+from ..tool_execution.read_result import read_result_tool
 from .capabilities import optional_code_lookup
 from .memory_assembly import memory_tools
 from .web_search import web_search_tools
@@ -64,6 +65,7 @@ def main_agent_tools(
         *delegating,
         ask_user_tool,
         report_findings_tool,
+        read_result_tool,
         # 推送和拉取请求每次都要问人，所以也只给主 Agent。
         *(publish_tools if mode != GENERAL else ()),
         # Without the one that opens a page the others have nothing to work on.

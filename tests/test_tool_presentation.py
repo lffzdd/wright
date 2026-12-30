@@ -232,3 +232,8 @@ def test_a_long_command_is_named_in_the_agents_words():
     title, body = _tui("shell", arguments, _ran(0, "1\n"))
     assert title.startswith("◆ Run Revenue by city") and "import sqlite3" in body
     assert "shell · Revenue by city · $ python3 - <<'PY' import sqlite3" in _console("shell", arguments, _ran(0, "1\n"))
+
+
+def test_looking_back_is_said_in_words():
+    title, _ = _tui("read_result", {"id": "msg_7"}, ToolResult.success({"content": "212 passed"}))
+    assert "Look back at" in title and "read_result" not in title
