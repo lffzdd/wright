@@ -39,7 +39,7 @@ To change one, put your own skill of the same name in the project or in `~/.wrig
 
 ## Manage skills in the browser
 
-**Skills** in the sidebar of the web console lists every skill the project can use, those of [plugins](plugins.md) included. The switch beside a skill turns it off for this project. Click a name to read its `SKILL.md`, and edit it if it is yours. **Copy and customize** puts one of Wright's own skills in `~/.wright/skills`, where you can change it. A skill that does not load is listed with the reason, so you can repair it there. Deleting a skill removes its whole folder.
+**Skills** in the sidebar of the web console lists every skill the project can use, those of [plugins](plugins.md) included. To turn a skill off for this project, use its switch in **Settings › Tools › Skills**. Click a name to read its `SKILL.md`, and edit it if it is yours. **Copy and customize** puts one of Wright's own skills in `~/.wright/skills`, where you can change it. A skill that does not load is listed with the reason, so you can repair it there. Deleting a skill removes its whole folder.
 
 ## Search documents
 

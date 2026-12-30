@@ -4,6 +4,8 @@
 .work-icon[data-color="green"] { --tone: var(--tint-green); --wash: var(--wash-green); }
 .work-icon[data-color="orange"] { --tone: var(--tint-orange); --wash: var(--wash-orange); }
 .work-icon[data-color="violet"] { --tone: var(--tint-violet); --wash: var(--wash-violet); }
+.env-pill .work-icon { width: auto; height: auto; background: none; }
+.menu-item > .menu-icon:has(> .work-icon) { flex-basis: 22px; width: 22px; }
 .work-icon.medium { width: 34px; height: 34px; border-radius: 9px; }
 .work-icon.large { width: 52px; height: 52px; border-radius: 14px; }
 

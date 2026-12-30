@@ -7,7 +7,7 @@ Wright can draw an image for your project, or change one that is there, with an 
 ## Choose an image model
 
 1. In **Settings → Models → Providers**, connect a provider that has image models and enter its key. OpenAI and servers that speak its format, Google, Alibaba and SiliconFlow work.
-2. Under **Assignment**, choose the **Image model**. If yours is not listed, choose **Enter a model name…**.
+2. In the **Models** tab, choose the **Image model**. If yours is not listed, choose **Enter a model name…**.
 3. Some models offer an **Image quality**. Higher is slower and costs more.
 
 A ChatGPT plan covers chat only. Images need an OpenAI key, or a key of another provider.

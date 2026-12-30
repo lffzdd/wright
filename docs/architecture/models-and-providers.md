@@ -136,7 +136,7 @@ are left out. SiliconFlow is asked for each kind, since its names do not tell.
 `manual_models` are sorted by name too; one that cannot be placed counts as chat.
 
 In the web console every setting that takes a model uses `ModelRolePicker`, whatever
-the kind; `kindModels.tsx` holds which settings take which kind. The Assignment tab
+the kind; `kindModels.tsx` holds which settings take which kind. The Models tab
 of the Models section lists all of them, and the Knowledge and Memory sections show
 their own as a card with a switch and that picker (`FeatureModel.tsx`): off is no model. A provider's list offers the same choice from the
 model's side (`UseFor.tsx`).

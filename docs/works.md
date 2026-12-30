@@ -2,11 +2,13 @@
 
 [User guide](README.md) · [简体中文](zh-CN/works.md)
 
-A preset is an agent put together from blocks, with a name, that you can use again and again. Wright comes with a few, for coding, asking, reviewing and writing, and you can make your own. They are under **Presets** in the sidebar, with the **Default** first: what new conversations use. **Start using it** begins a conversation with one. You need none of them: in a new conversation Wright decides by itself what to carry.
+A preset is an agent put together from blocks, with a name, that you can use again and again. Wright comes with a few, for coding, asking, reviewing and writing, and you can make your own. They are under **Presets** in the sidebar, with the **Default** first: what new conversations use. To use one, pick it below the message box of a new conversation. You need none of them: a new conversation starts with **Default**, and Wright decides by itself what to carry.
 
 ## Put one together
 
-Under **Presets**, click **Put together a new one**. This opens the workbench: build on the left, try it on the right. Changes count from the next message. The conversation you try it in is not kept.
+Under **Presets**, click **New preset**. This opens the workbench: build on the left, try it on the right. What you try goes by the changes at once, from the next message, saved or not. The conversation you try it in is not kept.
+
+Nothing is saved until you click **Create**, or **Save** for one that exists. If you leave with changes, Wright asks what to do with them; a new preset you did not touch leaves nothing behind. Conversations that use the preset follow it from their next message after you save.
 
 If you do not know where to begin, say in **Instructions** what it should do and click **Put it together**. The model of new conversations gives it a name, writes the instructions and chooses the few blocks it needs, each with the reason. A block that is not set up yet is not added, and you get a button to set it up. You can change everything afterwards, and your changes are not touched again. If your sentence names a time, **Add a time** opens a schedule that is already filled in. **Say it differently** goes back to your sentence. The button is there as long as the preset has no blocks.
 

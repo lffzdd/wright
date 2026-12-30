@@ -286,9 +286,12 @@ value.
 
 ## Editing settings
 
-**Web console:** Settings has eight sections: General, Models, Context & cost,
-Permissions, Tools, Memory, Knowledge and Advanced, and a search across
-all of them.
+**Web console:** Settings has ten pages in three groups, and a search across
+all of them: General and Appearance; Models, Tools, Plugins, Permissions, and
+Memory & knowledge; Usage, Advanced and About. Pages that hold several kinds
+of things have tabs. `PAGE_GROUPS` and `PAGES` in `entries.tsx` say what is where.
+Changes are saved as they are made; only presets are saved by hand
+([works.md](works.md)).
 
 - Each row edits the user file. For a project-safe key, the row's menu offers
   "Set for this project only", which switches that row to the project file;

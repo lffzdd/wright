@@ -117,7 +117,7 @@ def test_bricks_are_dragged_on_and_off(page):
     _save(page)
 
 
-def test_nothing_is_kept_of_a_preset_unless_it_is_saved(page):
+def test_nothing_is_kept_of_a_preset_unless_it_is_saved(page, stack):
     presets = page.get_by_role("navigation", name="Capabilities").get_by_role("button", name="Presets")
     rows = page.locator(".work-list > li")
     presets.click()
@@ -135,6 +135,15 @@ def test_nothing_is_kept_of_a_preset_unless_it_is_saved(page):
     presets.click()
     page.get_by_role("button", name="Keep editing").click()
     expect(page.locator("#block-card-plan").get_by_role("switch")).to_be_checked()
+    # What is tried goes by the changes, though none of them is saved.
+    stack.script([{"content": "Bonjour", "finish_reason": "stop"}, {"content": "Hola", "finish_reason": "stop"}])
+    trial, instructions = page.locator(".work-try"), page.get_by_role("textbox", name="Instructions")
+    for language, said in (("French", "Bonjour"), ("Spanish", "Hola")):
+        instructions.fill(f"Answer in {language}.")
+        trial.get_by_role("textbox").fill("Hello")
+        trial.get_by_role("textbox").press("Enter")
+        expect(trial).to_contain_text(said)
+        assert f"Answer in {language}." in (stack.root / "requests.jsonl").read_text()
     presets.click()
     page.get_by_role("button", name="Don’t save").click()
     expect(rows).to_have_count(before)
@@ -167,6 +176,7 @@ def test_the_bar_the_brick_and_the_card_open_the_details(page):
     page.keyboard.press("Escape")
     # Off, it is still there.
     expect(card.get_by_role("switch")).not_to_be_checked()
+    _save(page)
 
 
 def test_the_settings_lead_to_the_presets(page):

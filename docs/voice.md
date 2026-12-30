@@ -7,7 +7,7 @@ Hold a key, talk, and let go. The words appear at the cursor, for you to change 
 ## Choose a speech model
 
 1. In **Settings → Models → Providers**, connect a provider that has speech recognition and enter its key. SiliconFlow, OpenAI and servers that speak its format, Google and Alibaba work. A ChatGPT plan covers chat only.
-2. Under **Assignment**, choose the **Speech model**. If yours is not listed, choose **Enter a model name…**.
+2. In the **Models** tab, choose the **Speech model**. If yours is not listed, choose **Enter a model name…**.
 
 `Qwen/Qwen3-ASR-1.7B` on SiliconFlow handles Chinese and English in one sentence well.
 

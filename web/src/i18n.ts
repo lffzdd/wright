@@ -5976,7 +5976,7 @@ const ZH: Record<string, string> = {
   "web.blocks.files_none": "这里没有说明文件",
   "web.blocks.in_prompt": "提示词里的说明",
   "web.blocks.on_demand": "用到时才占",
-  "web.blocks.open_settings": "打开{name}设置",
+  "web.blocks.open_settings": "打开“{name}”设置",
   "web.blocks.missing": "这块积木没有装上，Agent 现在用不到。",
   "web.blocks.put_on": "装上",
   "web.works": "预设",

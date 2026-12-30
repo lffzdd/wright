@@ -18,7 +18,7 @@ Open **Presets** in the sidebar, then **Default**: new conversations use it. Eve
 
 The brick with a lock is always there: the ground rules, such as how it answers and when it asks you first. Permissions, the sandbox and the check that keeps secrets from leaving are not blocks and cannot be taken off.
 
-By default everything is on. For another set, copy a preset or put together a new one. In the **…** menu of **Default** you can put everything on again, or use its blocks only for this project. Named sets from an earlier version are among the presets.
+By default everything is on. For another set, copy a preset or make a new one. In the **…** menu of **Default** you can put everything on again, or use its blocks only for this project. Named sets from an earlier version are among the presets.
 
 A block that needs something first, such as an image model or an MCP server, shows **Set up**. A server or skill that is off in Settings is in no preset.
 

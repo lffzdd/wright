@@ -4,11 +4,13 @@
 
 ## Connect a provider
 
-In **Settings → Models → Providers**, enable the provider and supply its key. Then choose a default model under **Assignment**. For Qwen, enter the endpoint for your own workspace. If a model is missing, add its exact ID under the provider. Start a new session and send a short question to check the connection. The provider may charge for this request.
+In **Settings → Models → Providers**, enable the provider and supply its key. Then choose the main model in the **Models** tab. For Qwen, enter the endpoint for your own workspace. If a model is missing, add its exact ID under the provider. Start a new session and send a short question to check the connection. The provider may charge for this request.
 
 ### Choose what each model is for
 
-**Settings → Models → Assignment** has every use of a model in one place: the main model, the ones for quick tasks, planning, fallback, memory and review, and those for images, speech, the knowledge base and memory search. Image, speech, embedding and rerank models are not used until you choose one.
+**Settings → Models → Models** has every use of a model in one place: the main model, the ones for quick tasks, planning, fallback, memory and review, and those for images, speech, the knowledge base and memory search. Image, speech, embedding and rerank models are not used until you choose one.
+
+Thinking and **Context length** are right below the main model. The slider goes up to what that model can take.
 
 Open a provider under **Providers** to see its models by kind. The **…** menu of a model assigns it from there. A name you add yourself is listed under the kind its name suggests, or as a chat model.
 
