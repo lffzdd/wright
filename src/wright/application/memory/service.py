@@ -34,6 +34,9 @@ from ...domain.model.memory import (
     EpisodeRecord,
     Fact,
     Lesson,
+    Matter,
+    MatterError,
+    MemoryConflictError,
     Space,
     SpaceError,
     episode_fact_pieces,
@@ -60,6 +63,7 @@ from ...domain.policy.memory import (
 from ...domain.policy.memory.duplicates import duplicate_pairs, find_duplicate
 from ...domain.policy.memory.extract import can_extractor_supersede
 from ...domain.policy.memory.forget import forget_targets, source_id
+from ...domain.policy.memory.matter import same_matter, should_put_away
 from ...domain.policy.memory.preferences import (
     can_replace_preference,
     complete_preference_group,
@@ -328,8 +332,8 @@ class MemoryService:
         if self.store.get_space(space_id) is None:
             return WriteOutcome("rejected", message=f"unknown space: {space_id}")
 
-        if request.actor == "extractor" and space_type != "repo":
-            return WriteOutcome("rejected", message="automatic extraction requires a project space")
+        if request.actor == "extractor" and space_type == "global":
+            return WriteOutcome("rejected", message="automatic extraction requires a project or a topic")
         if request.create_only and request.supersedes:
             return WriteOutcome("rejected", message="Open the topic before replacing an existing fact.")
 
@@ -592,7 +596,7 @@ class MemoryService:
                         "duplicate", fact=existing,
                         message="The match is still awaiting user confirmation in the memory console. It cannot be recalled.",
                     )
-                merged = self._merge_markers(existing, fact.markers, request.actor)
+                merged = self._merge_repeat(existing, fact, request.actor)
                 return WriteOutcome(
                     "duplicate", fact=merged or existing, merged_markers=merged is not None,
                     message=f"{existing.id} already says this; nothing new was saved. If this applies only under "
@@ -684,12 +688,13 @@ class MemoryService:
             superseded=superseded.id if superseded else "", moved_to=moved_to,
         )
 
-    def _merge_markers(self, existing: Fact, markers: Sequence[str], actor: str) -> Fact | None:
-        """A repeat may name more things to protect; never fewer."""
-        merged = tuple(normalize_markers([*existing.markers, *markers]))
-        if merged == existing.markers:
+    def _merge_repeat(self, existing: Fact, repeat: Fact, actor: str) -> Fact | None:
+        """A repeat may name more things to protect, never fewer, and is one more place it was learned in."""
+        merged = tuple(normalize_markers([*existing.markers, *repeat.markers]))
+        sources = tuple(dict.fromkeys([*existing.sources, *repeat.sources]))
+        if merged == existing.markers and sources == existing.sources:
             return None
-        updated = existing.evolve(markers=merged, updated_at=self._stamp(), revision=existing.revision + 1)
+        updated = existing.evolve(markers=merged, sources=sources, updated_at=self._stamp(), revision=existing.revision + 1)
         self.store.replace_fact(updated, expected_revision=existing.revision)
         self._log(actor, "update", existing.id, existing.to_dict(), updated.to_dict())
         return updated
@@ -799,6 +804,89 @@ class MemoryService:
         except Exception:
             logger.debug("memory touch failed", exc_info=True)
 
+    # matters -----------------------------------------------------------
+
+    def open_matter(
+        self, *, space_id: str, title: str, progress: str = "", next_step: str = "", actor: str = "agent",
+        sources: Sequence[str] = (), user_texts: Sequence[str] = (), external_texts: Sequence[str] = (),
+        separate: bool = False,
+    ) -> Matter:
+        """Note something the user has under way. Refuses a second record of one that is open already."""
+        if self.store.get_space(space_id) is None:
+            raise MemoryServiceError(f"unknown space: {space_id}")
+        now = self._stamp()
+        matter = self._checked_matter({
+            "id": f"m-{uuid.uuid4().hex[:16]}", "space_id": space_id, "title": title, "progress": progress,
+            "next_step": next_step, "created_at": now, "updated_at": now, "sources": list(sources),
+        })
+        if actor == "agent" and infer_origin(title, user_texts=user_texts, external_texts=external_texts) == "external":
+            raise MemoryServiceError("Not saved: this text comes from a tool result, not from the user.")
+        sensitive = looks_sensitive(matter.text)
+        if sensitive and actor != "user" and not (
+            actor == "agent" and has_remember_intent(tuple(user_texts), sensitive_only=True)
+        ):
+            raise MemoryServiceError("This sensitive information was not saved. Ask the user before saving this detail.")
+        with self.store.transaction():
+            if sensitive and space_id.startswith("repo:"):
+                matter = matter.evolve(space_id=GLOBAL_SPACE_ID)
+            known = None if separate else same_matter(title, self.store.list_matters(space_ids=[matter.space_id]))
+            if known is not None:
+                raise MemoryServiceError(
+                    f"Not saved: [{known.id}] {known.title} is open already. Use memory_update on it, "
+                    "or save again with separate=true if this is another matter."
+                )
+            self.store.insert_matter(matter)
+            self._log(actor, "create", matter.id, None, matter.to_dict())
+        self._bump()
+        return matter
+
+    def change_matter(
+        self, matter_id: str, *, actor: str = "agent", title: str | None = None, progress: str | None = None,
+        next_step: str | None = None, status: str | None = None, sources: Sequence[str] = (),
+        expected_revision: int | None = None,
+    ) -> Matter:
+        """Say how far it is now. One that was put away opens again when it moves."""
+        with self.store.transaction():
+            current = self.store.get_matter(matter_id)
+            if current is None:
+                raise MemoryServiceError(f"no such matter: {matter_id}")
+            given = {"title": title, "progress": progress, "next_step": next_step, "status": status}
+            values = {name: value for name, value in given.items() if value is not None}
+            if status is None and current.status == "put_away" and values:
+                values["status"] = "open"
+            changed = self._checked_matter({
+                **current.to_dict(), **values, "sources": [*current.sources, *sources],
+                "updated_at": self._stamp(), "revision": current.revision + 1,
+            })
+            if actor == "extractor" and looks_sensitive(changed.text) and not looks_sensitive(current.text):
+                raise MemoryServiceError("sensitive information is not saved without being asked to")
+            if all(getattr(current, name) == getattr(changed, name) for name in given) and changed.sources == current.sources:
+                return current
+            try:
+                self.store.replace_matter(changed, expected_revision=expected_revision)
+            except MemoryConflictError as exc:
+                raise MemoryServiceError(str(exc)) from exc
+            self._log(actor, "update", matter_id, current.to_dict(), changed.to_dict())
+        self._bump()
+        return changed
+
+    def _checked_matter(self, value: dict[str, Any]) -> Matter:
+        try:
+            matter = Matter.from_dict(value)
+        except MatterError as exc:
+            raise MemoryServiceError(str(exc)) from exc
+        if secrets := find_secrets(matter.text):
+            raise MemoryServiceError(f"looks like a credential ({secrets[0][0]}); credentials are never stored")
+        return matter
+
+    def get_matter(self, matter_id: str) -> Matter | None:
+        return self.store.get_matter(matter_id)
+
+    def list_matters(
+        self, *, space_ids: Sequence[str] | None = None, statuses: Sequence[str] | None = ("open",),
+    ) -> list[Matter]:
+        return self.store.list_matters(space_ids=space_ids, statuses=statuses)
+
     # forgetting --------------------------------------------------------
 
     def forget(self, target_id: str, *, actor: str = "agent", reason: str = "") -> list[str]:
@@ -816,23 +904,30 @@ class MemoryService:
                 if episode is None:
                     raise MemoryServiceError(f"no such episode: {target_id}")
                 scope = episode.space_id
+            elif target_id.startswith("m-"):
+                matter = self.store.get_matter(target_id)
+                if matter is None:
+                    raise MemoryServiceError(f"no such matter: {target_id}")
+                scope = matter.space_id
             else:
                 raise MemoryServiceError(f"unknown memory id: {target_id}")
 
             facts = self.store.list_facts(space_ids=[scope], statuses=["active", "superseded", "quarantined"])
-            episodes = (
-                self.store.list_episodes(project_ids=[scope.removeprefix("repo:")])
-                if scope.startswith("repo:") else []
-            )
-            removed = forget_targets(target_id, facts, episodes)
+            episodes = self.store.list_episodes(space_ids=[scope])
+            # What the user has under way outside the project is kept in the global space.
+            matters = self.store.list_matters(space_ids=list(dict.fromkeys([scope, GLOBAL_SPACE_ID])), statuses=None)
+            spaces = {item.id: item.space_id for item in matters}
+            removed = forget_targets(target_id, facts, episodes, matters)
             for item in removed:
                 if item.startswith("ep-"):
                     if not self.store.delete_episode(item):
                         raise MemoryServiceError(f"no such episode: {item}")
+                elif item.startswith("m-"):
+                    self.store.purge_matter(item)
                 else:
                     self.store.purge_fact(item)
                 self.store.scrub_changes(item)
-                self._log(actor, "forget", item, None, None, scope=scope)
+                self._log(actor, "forget", item, None, None, scope=spaces.get(item, scope))
             self._drop_lessons_from(removed, episodes)
             revision = uuid.uuid4().hex
             self.store.set_meta("last_forget", revision)
@@ -867,7 +962,9 @@ class MemoryService:
     # episodes ----------------------------------------------------------
 
     def save_episode(self, episode: EpisodeRecord) -> EpisodeRecord:
-        if episode.project_id:
+        if episode.topic:
+            self.ensure_personal_space(episode.topic.removeprefix("personal:"))
+        elif episode.project_id:
             self.ensure_repo_space(episode.project_id, episode.project_root)
         with self.store.transaction():
             if self.was_forgotten(episode.id) or self.was_forgotten(episode.memory_fact_id):
@@ -911,7 +1008,7 @@ class MemoryService:
         forget marker moves so other sessions drop recall they cached.
         """
         removed: list[str] = []
-        projects: set[str] = set()
+        spaces: set[str] = set()
         with self.store.transaction():
             for episode_id in dict.fromkeys(episode_ids):
                 episode = self.store.get_episode(episode_id)
@@ -919,9 +1016,9 @@ class MemoryService:
                     # Compaction logged a full snapshot that a revert could restore.
                     self.store.scrub_changes(episode_id)
                     removed.append(episode_id)
-                    projects.add(episode.project_id)
+                    spaces.add(episode.space_id)
             if removed:
-                self._drop_lessons_from(removed, self.store.list_episodes(project_ids=sorted(projects)))
+                self._drop_lessons_from(removed, self.store.list_episodes(space_ids=sorted(spaces)))
                 revision = uuid.uuid4().hex
                 self.store.set_meta("last_forget", revision)
         if removed:
@@ -933,8 +1030,8 @@ class MemoryService:
     def get_episode(self, episode_id: str) -> EpisodeRecord | None:
         return self.store.get_episode(episode_id)
 
-    def list_episodes(self, *, project_ids: Sequence[str] | None = None, limit: int | None = None) -> list[EpisodeRecord]:
-        return self.store.list_episodes(project_ids=project_ids, limit=limit)
+    def list_episodes(self, *, space_ids: Sequence[str] | None = None, limit: int | None = None) -> list[EpisodeRecord]:
+        return self.store.list_episodes(space_ids=space_ids, limit=limit)
 
     def read_evidence(self, episode: EpisodeRecord) -> list[Any]:
         if self.evidence_source is None or not episode.evidence:
@@ -952,7 +1049,7 @@ class MemoryService:
         query: str,
         *,
         space_ids: Sequence[str],
-        types: Sequence[str] = ("fact", "episode"),
+        types: Sequence[str] = ("fact", "matter", "episode"),
         limit: int = 10,
         include_inactive: bool = False,
     ) -> list[SearchHit]:
@@ -965,9 +1062,14 @@ class MemoryService:
                 hit = SearchHit(fact.id, "fact", fact.space_id, fact.summary, 0.0, fact.created_at, fact.status)
                 documents.append((hit, " ".join([fact.content, fact.why, *fact.markers, fact.kind])))
                 texts.update(embedded_texts([fact], ()) if fact.is_active else {})
+        if "matter" in types:
+            # Also those that are done or put away: only here can they still be found.
+            for matter in self.store.list_matters(space_ids=space_set, statuses=None):
+                summary = f"{matter.updated_at[:10]} {matter.status}: {matter.title}"
+                hit = SearchHit(matter.id, "matter", matter.space_id, summary, 0.0, matter.updated_at, matter.status)
+                documents.append((hit, matter.text))
         if "episode" in types:
-            project_ids = [item.split(":", 1)[1] for item in space_set if item.startswith("repo:")]
-            for episode in self.store.list_episodes(project_ids=project_ids):
+            for episode in self.store.list_episodes(space_ids=space_set):
                 pieces = episode_fact_pieces(episode)
                 summary = f"{episode.created_at[:10]} {episode.status}: {' '.join(episode.goal.split())[:110]}"
                 text = " ".join([episode.goal, episode.goal, episode.outcome, pieces["errors"], pieces["objects"], pieces["names"], pieces["lessons"]])
@@ -1026,6 +1128,16 @@ class MemoryService:
                         self.store.insert_fact(restored.evolve(revision=restored.revision + 1))
                     else:
                         self.store.replace_fact(restored.evolve(revision=current.revision + 1))
+            elif target.startswith("m-"):
+                matter = self.store.get_matter(target)
+                if change.before is None:
+                    self.store.purge_matter(target)
+                else:
+                    earlier = Matter.from_dict(change.before)
+                    if matter is None:
+                        self.store.insert_matter(earlier.evolve(revision=earlier.revision + 1))
+                    else:
+                        self.store.replace_matter(earlier.evolve(revision=matter.revision + 1))
             elif target.startswith("ep-") and change.before is not None:
                 restored_episode = EpisodeRecord.from_dict(change.before)
                 if self.was_forgotten(restored_episode.memory_fact_id):
@@ -1075,6 +1187,12 @@ class MemoryService:
                 self.store.replace_fact(updated)
                 changes.append(self._log("consolidation", action.action, fact.id, fact.to_dict(), updated.to_dict(), action.reason))
             changes.extend(self._merge_duplicates(stamp))
+            for matter in self.store.list_matters():
+                if should_put_away(matter, now):
+                    # Its date stays: it says how old the news is.
+                    away = matter.evolve(status="put_away", revision=matter.revision + 1)
+                    self.store.replace_matter(away)
+                    changes.append(self._log("consolidation", "put_away", matter.id, matter.to_dict(), away.to_dict(), "idle"))
             for episode in self.store.list_episodes():
                 if not episode_should_compact(episode, now):
                     continue
@@ -1115,10 +1233,10 @@ def _decision_candidates(proposal: Fact, candidates: Sequence[Fact]) -> tuple[Fa
 
 
 def _scope_of(snapshot: dict[str, Any] | None) -> str:
-    """The space a fact or episode snapshot belongs to."""
+    """The space a fact, matter or episode snapshot belongs to."""
     if not snapshot:
         return ""
-    space = snapshot.get("space_id")
+    space = snapshot.get("space_id") or snapshot.get("topic")
     if isinstance(space, str) and space:
         return space
     project = snapshot.get("project_id")

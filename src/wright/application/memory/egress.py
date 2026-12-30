@@ -36,6 +36,7 @@ from ...domain.policy.memory import (
     decide,
     outbound_text,
     protected_items,
+    protected_matters,
     pushes_of,
     rules_file_requested,
     scan,
@@ -120,7 +121,10 @@ class EgressGuard:
             # Nothing leaves yet. A credential has no place in a file or a commit either way.
             return decide(EgressRequest(tool_name, sink.sink, text), scan(text, ()))
         request = EgressRequest(tool_name, sink.sink, text, current_space, user_texts, sink.detail)
-        items = protected_items(self.service.protected_facts(), current_space_id=current_space)
+        items = [
+            *protected_items(self.service.protected_facts(), current_space_id=current_space),
+            *protected_matters(self.service.list_matters(statuses=None), current_space_id=current_space),
+        ]
         if sink.sink == "E2":
             items = without_foreign_wording(items)
         hits = scan(text, items, user_texts=user_texts)

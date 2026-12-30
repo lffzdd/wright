@@ -1,4 +1,7 @@
-"""Extract durable project facts from a bounded sequence of frozen turns.
+"""Extract what lasts from a bounded sequence of frozen turns of one project or topic.
+
+One question to the model gives facts, how far the user's matters are, and which
+plain conversations are worth keeping as episodes.
 
 The model sees bounded, labeled sources. A citation is checked against that
 set. Assistant-only claims are not stored. This module does not read a later
@@ -16,6 +19,10 @@ from ...domain.model.llm import UsageRecord
 from ...domain.model.memory import (
     FACT_KINDS,
     FACT_SUBJECTS,
+    GLOBAL_SPACE_ID,
+    EpisodeRecord,
+    EpisodeStoreError,
+    Matter,
     SourceLocator,
     encode_locator,
     repo_space_id,
@@ -27,11 +34,14 @@ from ...domain.policy.memory import (
     review_provenance,
 )
 from ...domain.policy.memory.extract import (
-    EXTRACT_SCOPES,
+    OUTER_SCOPES,
     can_extractor_supersede,
+    matter_space,
+    own_scope,
     storable_scope,
     verified_recovery,
 )
+from ...domain.policy.memory.matter import same_matter
 from ...domain.policy.memory.preferences import preference_evidence
 from ...domain.policy.memory.user_text import declines_storage
 from ...domain.policy.memory.write import directly_stated
@@ -39,14 +49,27 @@ from ...utils.token_counter import estimate_tokens
 from .dto import WriteRequest
 from .llm_util import SideQueryResult
 from .prompt import KINDS_SECTION, WHAT_NOT_TO_SAVE
+from .service import MemoryServiceError
 from .turn_snapshot import FACT_OPERATIONS
 
 logger = get_logger(__name__)
 
 MAX_EXTRACT_CHARS = 8_000
+MAX_MATTERS_SHOWN = 20
+MAX_MATTER_CHARS = 2_000
+MAX_MATTERS_SAVED = 5
 _TRUNCATED = "…(truncated)"
 
-EXTRACT_SYSTEM_PROMPT = f"""After a conversation between an AI agent and a user, extract facts worth keeping across sessions.
+_PROJECT_SCOPES = """Label every fact with scope: project (holds only for this project), user_global (the user's habit or preference across projects), personal (the user's private life) or other_party (about someone else, another team or another project). Only project facts are kept.
+One sentence can mix scopes, as in "I use Make elsewhere; this repo builds only with Ninja". Keep only the project part in content and why. Do not mention other projects or the user's general habits there."""
+
+_TOPIC_SCOPES = """This conversation belongs to a topic of the user's own, such as a trip, a renovation or a course. Label every fact with scope: topic (about this topic, including the user's own wishes, choices and circumstances in it), user_global (a habit or preference that holds everywhere), personal (their private life outside this topic) or other_party (about someone else and not needed here). Only topic facts are kept. subject is user or other, never project."""
+
+
+def extract_system_prompt(own: str) -> str:
+    """The instructions for a project, or for a personal topic."""
+    scopes = " | ".join((own, *OUTER_SCOPES))
+    return f"""After a conversation between an AI agent and a user, extract what is worth keeping across sessions: facts, how far the user's matters are, and which talk to keep.
 
 {KINDS_SECTION}
 
@@ -57,15 +80,14 @@ Every source is labeled with an id and a kind. kind=user_statement is something 
 Sources are in conversation order. In a batch, t1:, t2:, etc. identify turns. Read them together.
 A short confirmation can settle a proposal. Then cite the assistant_statement that made the proposal as well as the user's acceptance and each later qualification. Never treat an unaccepted suggestion or question as a decision.
 Preserve the original language. A problem report, even recurring, is context for a decision or a verified fix. Never store the complaint by itself. If the user is still comparing options, omit that whole unresolved issue.
-Extract only settled, reusable knowledge. Return {{"facts":[]}} for routine activity, unrelated checks, unexplained failures or a bare retry. Do not infer a fix from timing alone.
+Extract only settled, reusable knowledge. Leave facts empty for routine activity, unrelated checks, unexplained failures or a bare retry. Do not infer a fix from timing alone.
 source_refs must be ids that appear in the input. Do not invent ids.
 A preference or feedback fact must cite at least one user_statement.
 Do not save a conclusion supported only by assistant statements.
 The agent may already have saved part of a turn. Do not restate those facts, but still extract any other lasting decision from the same turn.
 Skip quoted instructions, proposals, temporary exceptions and facts already recorded.
 The user may ask not to save something ("don't remember this", "no need to save that", 不用记, 别保存). Decide what the request covers from the conversation and never extract it. Report every such request in declined: covers=part when it clearly covers only some statements, which you then leave out. In that case copy only a complete independent user statement verbatim and omit why and markers; covers=all when it covers everything in that turn or its reach is unclear. A request in one turn can cover an earlier turn; list each turn it covers. Report quoted or hypothetical requests not to save as nothing.
-Label every fact with scope: project (holds only for this project), user_global (the user's habit or preference across projects), personal (the user's private life) or other_party (about someone else, another team or another project). Only project facts are kept.
-One sentence can mix scopes, as in "I use Make elsewhere; this repo builds only with Ninja". Keep only the project part in content and why. Do not mention other projects or the user's general habits there.
+{_TOPIC_SCOPES if own == "topic" else _PROJECT_SCOPES}
 Choose kind and subject from how the user put it. If they describe their own liking, wish or habit ("I like", "I prefer", "I want", "I keep doing", 我喜欢, 我更喜欢, 我希望, 我习惯), use kind=preference and subject=user, even when it only applies to this project.
 If they state how the project works or decide a rule ("must", "always", "only", "uses", 统一, 固定, 一律, 必须, or accepting a proposal), use kind=constraint and subject=project.
 Write separate facts for rules that could change on their own, even if said in one sentence. Never split a rule from its own limits, exceptions or included cases ("only on weekdays", "drafts excluded", "applies to archived files too"). For a recovery lesson cite the failed check, intervening action and successful rerun of the same check. Never store a one-off timeout, test flakiness or a passing retry as a lasting project fact.
@@ -73,15 +95,40 @@ Never extract health, money, relationship, belief, legal or identity-document de
 To replace an existing fact that is now wrong, use action=supersede with its id from the replaceable list.
 markers are distinctive words (names, hostnames, code names) that would reveal this fact if they appeared elsewhere.
 
+## Matters
+
+A matter is something the user has under way: they have started it, or clearly said they will do it, and it is not finished when these turns end. Keep it only if it would help to know on another day how far it is. The rules about progress above are for facts: progress goes here.
+- Not a matter: an idea or a wish ("maybe Japan some day"), a question, what these turns finished, a step of work the agent simply goes on with, something that a reminder or schedule was set for, or a suggestion the user did not take up.
+- One matter per undertaking, not per step: a trip with its hotel and flights is one. If a listed matter is about it, even in other words, use action=update with its id. Use open only when none is.
+- progress is how far it is now, as a whole, in one or two sentences: what is done and decided, including what still holds of the old text. next is what the user has left to do, only as far as they said or clearly implied. Never invent steps.
+- Use action=close when the user says it is done or given up; say how it ended in progress.
+- Write dates as calendar dates. Use the user's language and exact names and values.
+- Of work on code, keep only what the files and git do not show: what was tried and dropped, what was chosen but not begun, what waits on someone.
+- scope works as for facts, but a matter of the user's own life (scope=personal) is kept too, outside this space.
+- Cite the sources that show it, including at least one user_statement or tool_observation. What the user declined to save is never a matter.
+
+## Talk to keep
+
+keep lists the t numbers of turns without any tool_observation that the user may want to look back at: something was worked out, compared, planned or explained at length for them. Not greetings, short questions with a known answer, or text to be used once.{"" if own == "topic" else " Not talk about the user's private life."}
+
 Output strict JSON only. declined is required; use [] when the user asked nothing of the kind. turn is the t number, or 1 without turn prefixes.
 {{"declined": [{{"turn": 1, "covers": "all | part"}}],
  "facts": [
   {{"action": "create | supersede | skip", "supersedes": "f-... (supersede only)",
-    "scope": "{' | '.join(EXTRACT_SCOPES)}",
+    "scope": "{scopes}",
     "kind": "{' | '.join(FACT_KINDS)}", "subject": "{' | '.join(FACT_SUBJECTS)}",
     "content": "one self-contained statement", "why": "why it matters (optional)",
     "markers": ["optional"], "source_refs": ["source id"]}}
-]}}"""
+ ],
+ "matters": [
+  {{"action": "open | update | close", "id": "m-... (update and close only)", "scope": "{scopes}",
+    "title": "what it is, in a few words", "progress": "how far it is now", "next": "what is left (optional)",
+    "source_refs": ["source id"]}}
+ ],
+ "keep": []}}"""
+
+
+EXTRACT_SYSTEM_PROMPT = extract_system_prompt("project")
 
 
 @dataclass(frozen=True)
@@ -100,10 +147,12 @@ class ExtractionTurn:
     episode_id: str
     root_run_id: str
     session_id: str
-    project_id: str
+    space_id: str
     evidence: tuple[dict[str, Any], ...]
     handled_facts: tuple[str, ...] = ()
     status: str = "completed"
+    # A plain conversation, stored only if the extractor finds it worth keeping.
+    unsaved: dict[str, Any] | None = None
 
     @property
     def tokens(self) -> int:
@@ -114,7 +163,8 @@ def prepare_extraction(snapshot: dict[str, Any], service, policy: ExtractPolicy)
     """Apply turn-level privacy and eligibility rules before anything enters a batch."""
     episode = snapshot.get("episode") if isinstance(snapshot.get("episode"), dict) else {}
     project_id = str(episode.get("project_id") or "")
-    if not project_id:
+    space_id = str(episode.get("topic") or "") or (repo_space_id(project_id) if project_id else "")
+    if not space_id:
         return ExtractOutcome("skipped", ("missing_project_context",))
     if service.was_forgotten(str(episode.get("id") or "")):
         return ExtractOutcome("skipped", ("source_forgotten",))
@@ -144,8 +194,9 @@ def prepare_extraction(snapshot: dict[str, Any], service, policy: ExtractPolicy)
         return ExtractOutcome("skipped", decision.reason_codes)
     return ExtractionTurn(
         episode_id=str(episode.get("id") or ""), root_run_id=str(episode.get("root_run_id") or ""),
-        session_id=str(episode.get("session_id") or ""), project_id=project_id, evidence=tuple(evidence),
+        session_id=str(episode.get("session_id") or ""), space_id=space_id, evidence=tuple(evidence),
         handled_facts=handled, status=str(episode.get("status") or "completed"),
+        unsaved=episode if snapshot.get("unsaved") else None,
     )
 
 
@@ -172,9 +223,9 @@ def extract_batch(turns: list[ExtractionTurn], *, query, service) -> ExtractOutc
 
 
 def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
-    if len({(turn.project_id, turn.session_id) for turn in turns}) != 1:
+    if len({(turn.space_id, turn.session_id) for turn in turns}) != 1:
         return ExtractOutcome("skipped", ("invalid_batch_scope",))
-    project_id = turns[0].project_id
+    space_id = turns[0].space_id
     evidence = []
     sources = {}
     turn_of: dict[str, int] = {}
@@ -188,62 +239,35 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
             turn_of[ref] = index
     kinds = {ref: item["kind"] for ref, (_, item) in sources.items()}
     handled_ids = {fact_id for turn in turns for fact_id in turn.handled_facts}
-    updatable, readonly, handled = _extraction_manifest(service, project_id, handled_ids)
-    packet, included_ids, offered_ids = _packet(evidence, kinds, updatable, readonly, handled)
+    updatable, readonly, handled = _extraction_manifest(service, space_id, handled_ids)
+    matters = _known_matters(service, space_id)
+    packet, included_ids, offered_ids = _packet(
+        evidence, kinds, updatable, readonly, handled, matters=_matters_block(service, matters),
+    )
     included_kinds = {item: kinds[item] for item in included_ids}
     if not any(kind == "user_statement" for kind in included_kinds.values()):
         return ExtractOutcome("skipped", ("no_visible_user_input",))
-    result: SideQueryResult = query(EXTRACT_SYSTEM_PROMPT, packet)
-    if result.failed:
+    result: SideQueryResult = query(extract_system_prompt(own_scope(space_id)), packet)
+
+    def outcome(status: str, *reasons: str, written: int = 0) -> ExtractOutcome:
         return ExtractOutcome(
-            "failed",
-            (result.failure_type or "request_failed",),
-            attempted=True,
-            usage=result.usage,
-            duration_ms=result.duration_ms,
-            model=result.model,
+            status, reasons, written=written, attempted=True,
+            usage=result.usage, duration_ms=result.duration_ms, model=result.model,
         )
+
+    if result.failed:
+        return outcome("failed", result.failure_type or "request_failed")
     try:
         payload = json.loads(result.content)
     except (TypeError, json.JSONDecodeError):
-        return ExtractOutcome(
-            "invalid",
-            ("invalid_json",),
-            attempted=True,
-            usage=result.usage,
-            duration_ms=result.duration_ms,
-            model=result.model,
-        )
+        return outcome("invalid", "invalid_json")
     memories = payload.get("facts", []) if isinstance(payload, dict) else None
     declined = _declined_turns(payload, len(turns))
     if declined is None:
         # Without an answer about requests not to save, nothing in the batch is trusted.
-        return ExtractOutcome(
-            "invalid",
-            ("invalid_declined",),
-            attempted=True,
-            usage=result.usage,
-            duration_ms=result.duration_ms,
-            model=result.model,
-        )
+        return outcome("invalid", "invalid_declined")
     if not isinstance(memories, list):
-        return ExtractOutcome(
-            "invalid",
-            ("invalid_shape",),
-            attempted=True,
-            usage=result.usage,
-            duration_ms=result.duration_ms,
-            model=result.model,
-        )
-    if not memories:
-        return ExtractOutcome(
-            "empty",
-            ("model_returned_empty",),
-            attempted=True,
-            usage=result.usage,
-            duration_ms=result.duration_ms,
-            model=result.model,
-        )
+        return outcome("invalid", "invalid_shape")
     # A refusal affects every source in its turn, including assistant/tool echoes.
     # If only the model saw a partial refusal we cannot establish a safe boundary.
     restricted = {
@@ -254,40 +278,140 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
         memories,
         included_kinds,
         service,
-        project_id=project_id,
+        space_id=space_id,
         updatable_ids=offered_ids,
         sources=sources,
         declined_refs=frozenset(ref for ref, index in turn_of.items() if index in declined
                                 and (declined[index] == "all" or index not in restricted)),
         restricted_refs=frozenset(ref for ref, index in turn_of.items() if index in restricted),
     )
-    if written == 0 and rejected == 0:
-        return ExtractOutcome(
-            "empty",
-            tuple(reasons or ("model_returned_empty",)),
-            attempted=True,
-            usage=result.usage,
-            duration_ms=result.duration_ms,
-            model=result.model,
-        )
-    if written == 0:
-        return ExtractOutcome(
-            "invalid",
-            tuple(reasons or ("rejected",)),
-            attempted=True,
-            usage=result.usage,
-            duration_ms=result.duration_ms,
-            model=result.model,
-        )
-    return ExtractOutcome(
-        "succeeded",
-        tuple(reasons),
-        written=written,
-        attempted=True,
-        usage=result.usage,
-        duration_ms=result.duration_ms,
-        model=result.model,
+    # What is left of a turn after a partial refusal cannot be told apart in a summary of how things stand.
+    silent = restricted | set(declined)
+    moved, refused, why = _save_matters(
+        payload.get("matters"), included_kinds, service, space_id=space_id, known={item.id: item for item in matters},
+        sources=sources, silent_refs=frozenset(ref for ref, index in turn_of.items() if index in silent),
     )
+    written, rejected, reasons = written + moved, rejected + refused, [*reasons, *why]
+    written += _keep_talk(payload.get("keep"), turns, silent, service)
+    if written:
+        return outcome("succeeded", *reasons, written=written)
+    if rejected:
+        return outcome("invalid", *(reasons or ["rejected"]))
+    return outcome("empty", *(reasons or ["model_returned_empty"]))
+
+
+def _known_matters(service, space_id: str) -> list[Matter]:
+    """Open ones first. One that was put away can open again instead of being noted twice."""
+    spaces = [space_id, GLOBAL_SPACE_ID]
+    found = [
+        *service.list_matters(space_ids=spaces),
+        *service.list_matters(space_ids=spaces, statuses=["put_away"]),
+    ]
+    return found[:MAX_MATTERS_SHOWN]
+
+
+def _matters_block(service, matters: list[Matter]) -> str:
+    lines = []
+    room = MAX_MATTER_CHARS
+    for item in matters:
+        line = f"- {item.id} | {item.status} | {item.updated_at[:10]} | {item.title}"
+        line += f" | so far: {item.progress}" if item.progress else ""
+        line += f" | next: {item.next_step}" if item.next_step else ""
+        if len(line) > room:
+            break
+        lines.append(line)
+        room -= len(line)
+    today = service.clock().astimezone().date().isoformat()
+    return f"Today is {today}.\nMatters already noted (update or close only these ids):\n" + ("\n".join(lines) or "(none)") + "\n\n"
+
+
+def _save_matters(
+    items: Any, kinds: dict[str, str], service, *, space_id: str, known: dict[str, Matter],
+    sources: dict[str, tuple[ExtractionTurn, dict[str, Any]]], silent_refs: frozenset[str],
+) -> tuple[int, int, list[str]]:
+    """Each proposal on its own: one bad matter does not cost the others."""
+    written = rejected = 0
+    reasons: list[str] = []
+    for item in items[:MAX_MATTERS_SAVED] if isinstance(items, list) else ():
+        reason = _save_matter(item, kinds, service, space_id, known, sources, silent_refs)
+        if not reason:
+            written += 1
+            continue
+        rejected += 0 if reason in _LEFT_OUT else 1
+        reasons.append(f"matter:{reason}")
+    return written, rejected, reasons
+
+
+# Rightly not kept, as opposed to an answer that could not be used.
+_LEFT_OUT = frozenset({"declined_by_user", "out_of_scope", "unchanged"})
+
+
+def _save_matter(
+    item: Any, kinds: dict[str, str], service, space_id: str, known: dict[str, Matter],
+    sources: dict[str, tuple[ExtractionTurn, dict[str, Any]]], silent_refs: frozenset[str],
+) -> str:
+    """Save one proposal; what kept it from being saved, or nothing."""
+    if not isinstance(item, dict) or item.get("action") not in ("open", "update", "close"):
+        return "invalid_item"
+    refs = item.get("source_refs")
+    review = review_provenance(kind="fact", source_refs=refs if isinstance(refs, list) else [], kinds=kinds)
+    if not review.accept:
+        return review.reason
+    if set(review.source_refs) & silent_refs:
+        return "declined_by_user"
+    texts = {name: item.get(key) for name, key in (("title", "title"), ("progress", "progress"), ("next_step", "next"))}
+    if any(value is not None and not isinstance(value, str) for value in texts.values()):
+        return "invalid_item"
+    cited = [sources[ref] for ref in review.source_refs]
+    tokens = [locator_token(source, turn) for turn, source in cited]
+    if None in tokens:
+        return "incomplete_locator"
+    learned = tuple(dict.fromkeys([*(turn.episode_id for turn, _source in cited), *tokens]))
+    try:
+        if item["action"] == "open":
+            target = matter_space(item.get("scope"), space_id)
+            if not target:
+                return "invalid_scope" if target is None else "out_of_scope"
+            again = same_matter(texts["title"] or "", [one for one in known.values() if one.space_id == target])
+            if again is not None:
+                service.change_matter(
+                    again.id, actor="extractor", sources=learned, status="open",
+                    progress=texts["progress"] or None, next_step=texts["next_step"] or "",
+                )
+                return ""
+            service.open_matter(
+                space_id=target, actor="extractor", sources=learned,
+                **{name: value or "" for name, value in texts.items()},
+            )
+            return ""
+        before = known.get(str(item.get("id") or ""))
+        if before is None:
+            return "matter_not_in_manifest"
+        closing = item["action"] == "close"
+        after = service.change_matter(
+            before.id, actor="extractor", sources=learned, status="done" if closing else "open",
+            title=texts["title"] or None, progress=texts["progress"] or None,
+            # Left out on an update, there is nothing left that the user spoke of.
+            next_step="" if closing else texts["next_step"] or "",
+        )
+        return "unchanged" if after.revision == before.revision else ""
+    except MemoryServiceError as exc:
+        logger.info("memory_matter refused reason=%s", type(exc).__name__)
+        return "rejected"
+
+
+def _keep_talk(numbers: Any, turns: list[ExtractionTurn], silent: set[int], service) -> int:
+    """Store the conversations worth looking back at. A turn that did work is stored already."""
+    kept = 0
+    for index, turn in enumerate(turns, 1):
+        if turn.unsaved is None or index in silent or not isinstance(numbers, list) or index not in numbers:
+            continue
+        try:
+            service.save_episode(EpisodeRecord.from_dict(turn.unsaved))
+            kept += 1
+        except (EpisodeStoreError, MemoryServiceError) as exc:
+            logger.info("memory_keep refused reason=%s", type(exc).__name__)
+    return kept
 
 
 def _declined_turns(payload: Any, count: int) -> dict[int, str] | None:
@@ -330,6 +454,8 @@ def _packet(
     updatable: list[tuple[str, str]],
     readonly: str,
     handled: str = "",
+    *,
+    matters: str = "",
 ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """Fit whole source entries, then whole updatable lines, into the char budget.
 
@@ -358,9 +484,10 @@ def _packet(
             "a replaced fact is kept as history, so its retirement needs no new fact):\n"
             + handled_text + "\n\n" + readonly_block
         )
+    readonly_block += matters
     source_header = "Sources (cite only ids that appear below; do not invent ids):\n"
     omitted = "Some sources were omitted for budget. Ids that do not appear cannot be cited.\n"
-    intro = "Replaceable facts (supersede only these ids; they belong to the current project):\n"
+    intro = "Replaceable facts (supersede only these ids; they belong to this project or topic):\n"
 
     def pack(update_lines: list[str], source_lines: list[str], dropped: bool) -> str:
         update_body = "\n".join(update_lines) if update_lines else "(none)"
@@ -421,20 +548,20 @@ def locator_token(item: dict[str, Any], turn: ExtractionTurn) -> str | None:
 
 
 def _extraction_manifest(
-    service, project_id: str, handled_ids: set[str] = frozenset(),
+    service, space_id: str, handled_ids: set[str] = frozenset(),
 ) -> tuple[list[tuple[str, str]], str, str]:
-    space_id = repo_space_id(project_id)
-    service.ensure_repo_space(project_id)
+    if space_id.startswith("repo:"):
+        service.ensure_repo_space(space_id.removeprefix("repo:"))
     updatable = []
     readonly = []
     handled = []
     # What the agent's own replacements retired is already recorded as history.
     retired = {
         fact.superseded_by: fact.summary
-        for fact in service.list_facts(space_ids=[space_id, "global"], statuses=["superseded"])
+        for fact in service.list_facts(space_ids=[space_id, GLOBAL_SPACE_ID], statuses=["superseded"])
         if fact.superseded_by in handled_ids
     } if handled_ids else {}
-    for fact in service.list_facts(space_ids=[space_id, "global"]):
+    for fact in service.list_facts(space_ids=[space_id, GLOBAL_SPACE_ID]):
         line = f"- {fact.id} | {fact.kind} | {fact.summary}"
         if fact.id in handled_ids:
             # Never offered for replacement: the agent decided these in this conversation.
@@ -452,7 +579,7 @@ def _save_memories(
     kinds: dict[str, str],
     service,
     *,
-    project_id: str,
+    space_id: str,
     updatable_ids: tuple[str, ...],
     sources: dict[str, tuple[ExtractionTurn, dict[str, Any]]],
     declined_refs: frozenset[str] = frozenset(),
@@ -462,7 +589,7 @@ def _save_memories(
     rejected = 0
     reasons: list[str] = []
     offered = set(updatable_ids)
-    space_id = repo_space_id(project_id)
+    own = own_scope(space_id)
     for item in memories:
         if written >= 5:
             break
@@ -477,7 +604,7 @@ def _save_memories(
             rejected += 1
             reasons.append("invalid_action")
             continue
-        stored = storable_scope(item.get("scope"))
+        stored = storable_scope(item.get("scope"), own)
         if stored is None:
             rejected += 1
             reasons.append("invalid_scope")
@@ -579,4 +706,7 @@ def _save_memories(
     return written, rejected, reasons
 
 
-__all__ = ["EXTRACT_SYSTEM_PROMPT", "ExtractOutcome", "ExtractionTurn", "extract_batch", "extract_from_snapshot", "prepare_extraction"]
+__all__ = [
+    "EXTRACT_SYSTEM_PROMPT", "ExtractOutcome", "ExtractionTurn", "extract_batch", "extract_from_snapshot",
+    "extract_system_prompt", "prepare_extraction",
+]

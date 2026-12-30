@@ -25,6 +25,7 @@ from ....domain.model.memory import (
     ChangeRecord,
     EpisodeRecord,
     Fact,
+    Matter,
     MemoryConflictError,
     MemoryStoreError,
     Space,
@@ -56,6 +57,15 @@ CREATE TABLE IF NOT EXISTS facts (
     body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS facts_by_space ON facts(space_id, status);
+CREATE TABLE IF NOT EXISTS matters (
+    id TEXT PRIMARY KEY,
+    space_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS matters_by_space ON matters(space_id, status);
+-- project_id says whose it is: a project's id, or the whole space id of a personal topic.
 CREATE TABLE IF NOT EXISTS episodes (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL,
@@ -263,20 +273,10 @@ class SqliteMemoryStore(IMemoryStore):
         tiers: Sequence[str] | None = None,
         limit: int | None = None,
     ) -> list[Fact]:
-        clauses: list[str] = []
-        params: list[Any] = []
-        for column, values in (("space_id", space_ids), ("status", statuses), ("tier", tiers)):
-            if values is None:
-                continue
-            values = list(values)
-            if not values:
-                return []
-            clauses.append(f"{column} IN ({', '.join('?' for _ in values)})")
-            params.extend(values)
-        sql = "SELECT body FROM facts"
-        if clauses:
-            sql += " WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY updated_at DESC"
+        clauses, params = _filters((("space_id", space_ids), ("status", statuses), ("tier", tiers)))
+        if clauses is None:
+            return []
+        sql = f"SELECT body FROM facts{clauses} ORDER BY updated_at DESC"
         if limit is not None:
             sql += " LIMIT ?"
             params.append(int(limit))
@@ -302,6 +302,49 @@ class SqliteMemoryStore(IMemoryStore):
     def purge_fact(self, fact_id: str) -> None:
         self._execute("DELETE FROM facts WHERE id = ?", (fact_id,))
 
+    # matters -----------------------------------------------------------
+
+    def insert_matter(self, matter: Matter) -> Matter:
+        self._execute(
+            "INSERT INTO matters(id, space_id, status, updated_at, body) VALUES (?, ?, ?, ?, ?)",
+            (matter.id, matter.space_id, matter.status, matter.updated_at, _dump(matter.to_dict())),
+        )
+        return matter
+
+    def replace_matter(self, matter: Matter, *, expected_revision: int | None = None) -> Matter:
+        with self.transaction():
+            current = self.get_matter(matter.id)
+            if current is None:
+                raise MemoryStoreError(f"matter not found: {matter.id}")
+            if expected_revision is not None and current.revision != expected_revision:
+                raise MemoryConflictError(f"matter {matter.id} is at revision {current.revision}, not {expected_revision}")
+            self._execute(
+                "UPDATE matters SET space_id = ?, status = ?, updated_at = ?, body = ? WHERE id = ?",
+                (matter.space_id, matter.status, matter.updated_at, _dump(matter.to_dict()), matter.id),
+            )
+        return matter
+
+    def get_matter(self, matter_id: str) -> Matter | None:
+        row = self._execute("SELECT body FROM matters WHERE id = ?", (matter_id,)).fetchone()
+        return Matter.from_dict(json.loads(row["body"])) if row is not None else None
+
+    def list_matters(
+        self, *, space_ids: Sequence[str] | None = None, statuses: Sequence[str] | None = ("open",),
+    ) -> list[Matter]:
+        clauses, params = _filters((("space_id", space_ids), ("status", statuses)))
+        if clauses is None:
+            return []
+        matters: list[Matter] = []
+        for row in self._execute(f"SELECT body FROM matters{clauses} ORDER BY updated_at DESC, id", params).fetchall():
+            try:
+                matters.append(Matter.from_dict(json.loads(row["body"])))
+            except Exception:
+                continue
+        return matters
+
+    def purge_matter(self, matter_id: str) -> None:
+        self._execute("DELETE FROM matters WHERE id = ?", (matter_id,))
+
     # episodes ----------------------------------------------------------
 
     def save_episode(self, episode: EpisodeRecord) -> EpisodeRecord:
@@ -311,19 +354,19 @@ class SqliteMemoryStore(IMemoryStore):
                 return existing
             self._execute(
                 "INSERT INTO episodes(id, project_id, created_at, body) VALUES (?, ?, ?, ?)",
-                (episode.id, episode.project_id, episode.created_at, _dump(episode.to_dict())),
+                (episode.id, _owner(episode.space_id), episode.created_at, _dump(episode.to_dict())),
             )
             self._execute(
                 "DELETE FROM episodes WHERE project_id = ? AND id NOT IN ("
                 "SELECT id FROM episodes WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT ?)",
-                (episode.project_id, episode.project_id, MAX_EPISODES_PER_PROJECT),
+                (_owner(episode.space_id), _owner(episode.space_id), MAX_EPISODES_PER_PROJECT),
             )
         return episode
 
     def replace_episode(self, episode: EpisodeRecord) -> EpisodeRecord:
         self._execute(
             "UPDATE episodes SET project_id = ?, created_at = ?, body = ? WHERE id = ?",
-            (episode.project_id, episode.created_at, _dump(episode.to_dict()), episode.id),
+            (_owner(episode.space_id), episode.created_at, _dump(episode.to_dict()), episode.id),
         )
         return episode
 
@@ -337,12 +380,12 @@ class SqliteMemoryStore(IMemoryStore):
             return None
 
     def list_episodes(
-        self, *, project_ids: Sequence[str] | None = None, limit: int | None = None
+        self, *, space_ids: Sequence[str] | None = None, limit: int | None = None
     ) -> list[EpisodeRecord]:
         sql = "SELECT body FROM episodes"
         params: list[Any] = []
-        if project_ids is not None:
-            ids = list(project_ids)
+        if space_ids is not None:
+            ids = [_owner(item) for item in space_ids]
             if not ids:
                 return []
             sql += f" WHERE project_id IN ({', '.join('?' for _ in ids)})"
@@ -451,6 +494,25 @@ class SqliteMemoryStore(IMemoryStore):
             "INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, value),
         )
+
+
+def _owner(space_id: str) -> str:
+    return space_id.removeprefix("repo:")
+
+
+def _filters(columns: Sequence[tuple[str, Sequence[str] | None]]) -> tuple[str | None, list[Any]]:
+    """A WHERE clause for the columns that are limited, or None when one of them allows nothing."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    for column, values in columns:
+        if values is None:
+            continue
+        values = list(values)
+        if not values:
+            return None, []
+        clauses.append(f"{column} IN ({', '.join('?' for _ in values)})")
+        params.extend(values)
+    return " WHERE " + " AND ".join(clauses) if clauses else "", params
 
 
 def _dump(value: dict[str, Any]) -> str:

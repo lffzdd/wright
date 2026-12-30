@@ -130,7 +130,7 @@ def test_foreign_results_never_become_local_episodes(projects, tmp_path, action)
     assert result.ok and "蓝鲸" in str(result.data)
     session = _finished_turn(tmp_path, [(ToolCall(name, args, "a"), result)])
     manager.finalize_turn(session, "其他仓库叫蓝鲸", extract_semantic=True)
-    assert not manager.service.list_episodes(project_ids=[manager.current_project_id])
+    assert not manager.service.list_episodes(space_ids=[manager.repo_space_id])
     manager._side_query.assert_not_called()
 
 
@@ -143,6 +143,6 @@ def test_current_project_search_still_records_an_episode(projects, tmp_path):
     session = _finished_turn(tmp_path, [(ToolCall("memory_search", args, "a"), result)])
     manager.finalize_turn(session, "当前项目没有发布记录。", extract_semantic=False)
     assert (
-        len(manager.service.list_episodes(project_ids=[manager.current_project_id]))
+        len(manager.service.list_episodes(space_ids=[manager.repo_space_id]))
         == 1
     )

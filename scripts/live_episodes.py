@@ -161,7 +161,7 @@ def run_case(case: dict, live: bool, model: str = f"deepseek/{FLASH}") -> dict:
         finally:
             if patcher:
                 patcher.stop()
-        episodes = [e.to_dict() for e in manager.service.list_episodes(project_ids=[manager.current_project_id])]
+        episodes = [e.to_dict() for e in manager.service.list_episodes(space_ids=[manager.repo_space_id])]
         extraction = [e.to_dict() for e in manager.meter.extractions]
     finally:
         shutdown_runtime(runtime)

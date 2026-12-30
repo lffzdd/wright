@@ -93,7 +93,7 @@ def project_memory(service: MemoryService | None, *, bound_project_id: str) -> d
     service = _require(service)
     spaces = visible_spaces(service, bound_project_id)
     facts = service.list_facts(space_ids=spaces, statuses=["active", "quarantined", "superseded"])
-    episodes = service.list_episodes(project_ids=[bound_project_id]) if bound_project_id else []
+    episodes = service.list_episodes(space_ids=spaces)
     sessions = {item.id: item.session_id for item in episodes}
     return {
         "project_id": bound_project_id,

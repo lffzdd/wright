@@ -18,6 +18,7 @@ from ...domain.model.memory import (
     MAX_EPISODE_TOOLS,
     MAX_EVIDENCE_TEXT,
 )
+from ...domain.model.memory.space import SpaceError, personal_space_id
 from ...domain.model.session import USER_AUTHORED_SOURCES
 from ...domain.policy.memory import (
     bounded_masked_text,
@@ -425,7 +426,7 @@ def turn_write_results(session_state: Any) -> list[dict[str, Any]]:
 def _written_facts(data: Any) -> tuple[dict, ...]:
     if not isinstance(data, dict):
         return ()
-    items = data.get("facts", [data.get("fact")])
+    items = data.get("facts", [data.get("fact") or data.get("matter")])
     return tuple(item for item in items if isinstance(item, dict)) if isinstance(items, list) else ()
 
 
@@ -466,7 +467,7 @@ def memory_only_writes(session_state: Any) -> MemoryWrites | None:
 
 
 def turn_handled_facts(session_state: Any) -> tuple[str, ...]:
-    """Facts the agent wrote or updated this turn, from tool results only."""
+    """Facts and matters the agent wrote or updated this turn, from tool results only."""
     start = int(getattr(session_state, "active_turn_start_step", 0))
     ids: list[str] = []
     executions = sorted(getattr(session_state, "tool_executions", {}).values(), key=lambda item: item.step)
@@ -492,12 +493,29 @@ def turn_forgot_memory(session_state: Any) -> bool:
     )
 
 
-def turn_memory_activity(session_state: Any) -> str:
-    """Freeze memory operations independently of the bounded episode tool list."""
+def _names_topic(value: str, topic: str) -> bool:
+    try:
+        return bool(topic) and personal_space_id(value.removeprefix("personal:")) == topic
+    except SpaceError:
+        return False
+
+
+def turn_memory_activity(session_state: Any, topic: str = "") -> str:
+    """Freeze memory operations independently of the bounded episode tool list.
+
+    "personal_space" means the turn touched a personal topic other than ``topic``,
+    the one it belongs to, so it cannot be kept as part of where it took place.
+    """
     # A direct switch or lookup may need no tool call, including on exit.
     request = turn_topic_request(session_state)
-    if request and request.action in ("enter", "leave", "save", "restricted"):
+    if request and request.action in ("enter", "leave", "save", "restricted") and (
+        request.action in ("leave", "restricted") or request.space_id != topic
+    ):
         return "personal_space"
+
+    def foreign(space_id: Any) -> bool:
+        return str(space_id).startswith("personal:") and space_id != topic
+
     reason = ""
     start = int(getattr(session_state, "active_turn_start_step", 0))
     for execution in getattr(session_state, "tool_executions", {}).values():
@@ -506,11 +524,15 @@ def turn_memory_activity(session_state: Any) -> str:
         name, args = _tool_invocation(execution.call)
         if not name.startswith("memory_"):
             continue
-        if name == "memory_space" and args.get("action") in ("enter", "leave"):
+        if name == "memory_space" and args.get("action") in ("enter", "leave") and not (
+            args["action"] == "enter" and _names_topic(str(args.get("name") or ""), topic)
+        ):
             return "personal_space"
         if name == "memory_write":
             space = str(args.get("space") or "").strip()
-            if space not in ("", "current", "default", "repo", "project", "global") and not space.startswith("repo:"):
+            if space not in ("", "current", "default", "repo", "project", "global") and not (
+                space.startswith("repo:") or _names_topic(space, topic)
+            ):
                 return "personal_space"
         if name in FACT_OPERATIONS and execution.result is not None and execution.result.ok:
             if name == "memory_forget":
@@ -519,12 +541,12 @@ def turn_memory_activity(session_state: Any) -> str:
         data = getattr(execution.result, "data", None)
         if not isinstance(data, dict):
             continue
-        if name == "memory_search" and any(str(s).startswith("personal:") for s in data.get("spaces", ())):
+        if name == "memory_search" and any(foreign(s) for s in data.get("spaces", ())):
             return "personal_space"
         if data.get("other_projects"):
             return "other_projects"
-        items = [data.get("fact"), *(data.get("results") or [])]
-        if any(isinstance(item, dict) and str(item.get("space_id")).startswith("personal:") for item in items):
+        items = [data.get("fact"), data.get("matter"), data.get("episode"), *(data.get("results") or [])]
+        if any(isinstance(item, dict) and foreign(item.get("space_id") or item.get("topic")) for item in items):
             return "personal_space"
     return reason
 

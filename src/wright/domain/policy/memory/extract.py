@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ...model.memory import Fact
+from ...model.memory import GLOBAL_SPACE_ID, Fact
 
 # These observations alone cannot substantiate a repair between two checks.
 _INSPECTIONS = frozenset({"pwd", "ls", "dir", "whoami", "date", "echo", "which", "uname", "hostname", "tree"})
@@ -25,16 +25,36 @@ _JUSTIFYING_ORIGINS = frozenset({
 })
 
 
-# Where a candidate belongs, as labelled by the extractor. Only ``project``
-# may be stored: background extraction never writes outside the repository.
-EXTRACT_SCOPES = ("project", "user_global", "personal", "other_party")
+# Where a candidate belongs, as labelled by the extractor. The first is the
+# space of the conversation: ``topic`` in a personal topic, else ``project``.
+OUTER_SCOPES = ("user_global", "personal", "other_party")
 
 
-def storable_scope(scope: object) -> bool | None:
-    """True to store, False to drop as out of scope, None for a malformed label."""
-    if scope not in EXTRACT_SCOPES:
+def own_scope(space_id: str) -> str:
+    return "topic" if space_id.startswith("personal:") else "project"
+
+
+def storable_scope(scope: object, own: str = "project") -> bool | None:
+    """True to store a fact, False to drop it as out of scope, None for a malformed label.
+
+    Background extraction never writes a fact outside the space of the conversation.
+    """
+    if scope != own and scope not in OUTER_SCOPES:
         return None
-    return scope == "project"
+    return scope == own
+
+
+def matter_space(scope: object, space_id: str) -> str | None:
+    """Where something under way is kept, "" to drop it, None for a malformed label.
+
+    What the user has going on in their own life does not belong to the project
+    it came up in, so it goes to the global space, which is where it is looked for.
+    """
+    if scope == own_scope(space_id):
+        return space_id
+    if scope in ("personal", "user_global"):
+        return GLOBAL_SPACE_ID
+    return "" if scope == "other_party" else None
 
 
 @dataclass(frozen=True)
@@ -78,9 +98,9 @@ class ProvenanceReview:
 
 
 def can_extractor_supersede(fact: Fact, space_id: str) -> bool:
-    """Automatic corrections are confined to unpinned inferences in this project."""
+    """Automatic corrections are confined to unpinned inferences in the same project or topic."""
     return (
-        space_id.startswith("repo:")
+        space_id != GLOBAL_SPACE_ID
         and fact.space_id == space_id
         and fact.is_active
         and fact.origin == "agent_inferred"
@@ -183,12 +203,14 @@ def review_provenance(
 
 
 __all__ = [
-    "EXTRACT_SCOPES",
+    "OUTER_SCOPES",
     "ExtractDecision",
     "ExtractPolicy",
     "ExtractSignal",
     "ProvenanceReview",
     "can_extractor_supersede",
+    "matter_space",
+    "own_scope",
     "review_provenance",
     "storable_scope",
     "verified_recovery",

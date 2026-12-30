@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 
-from ...model.memory import EpisodeRecord, Fact, is_locator, parse_locator
+from ...model.memory import EpisodeRecord, Fact, Matter, is_locator, parse_locator
 
 
 def source_id(source: str) -> str:
@@ -21,6 +21,7 @@ def forget_targets(
     target_id: str,
     facts: Sequence[Fact],
     episodes: Sequence[EpisodeRecord],
+    matters: Sequence[Matter] = (),
 ) -> list[str]:
     """Follow history backwards only. Never expand from a value or a topic name."""
     prior: dict[str, list[str]] = defaultdict(list)
@@ -33,6 +34,11 @@ def forget_targets(
             remaining[fact.id] = {source_id(source) for source in fact.sources}
             for source in remaining[fact.id]:
                 dependents[source].append(fact.id)
+    for matter in matters:
+        if matter.sources:
+            remaining[matter.id] = {source_id(source) for source in matter.sources}
+            for source in remaining[matter.id]:
+                dependents[source].append(matter.id)
     for episode in episodes:
         if episode.memory_fact_id:
             dependents[episode.memory_fact_id].append(episode.id)

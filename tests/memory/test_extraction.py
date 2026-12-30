@@ -64,14 +64,11 @@ def _finished_turn(tmp_path, executions=()):
     return session
 
 
-@pytest.mark.parametrize("scenario", ["entered", "left", "explicit", "read"])
+@pytest.mark.parametrize("scenario", ["left", "explicit", "read"])
 def test_personal_turn_never_becomes_project_episode_or_fact(tmp_path, scenario):
     manager, tools = _setup(tmp_path)
     manager._side_query = Mock()
-    if scenario == "entered":
-        manager.enter_space("装修")
-        actions = []
-    elif scenario == "left":
+    if scenario == "left":
         manager.enter_space("装修")
         manager.observe_session(_session("退出当前话题。"))
         args = {"action": "leave"}

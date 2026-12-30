@@ -1,6 +1,6 @@
 """One store for every kind of memory record.
 
-Spaces, facts, episodes and the change log share one database so
+Spaces, facts, matters, episodes and the change log share one database so
 a consolidation pass can change several records atomically.
 """
 
@@ -11,7 +11,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
-from ...model.memory import ChangeRecord, EpisodeRecord, Fact, Space
+from ...model.memory import ChangeRecord, EpisodeRecord, Fact, Matter, Space
 
 
 class IMemoryStore(ABC):
@@ -58,6 +58,26 @@ class IMemoryStore(ABC):
     @abstractmethod
     def purge_fact(self, fact_id: str) -> None: ...
 
+    # matters
+    @abstractmethod
+    def insert_matter(self, matter: Matter) -> Matter: ...
+
+    @abstractmethod
+    def replace_matter(self, matter: Matter, *, expected_revision: int | None = None) -> Matter:
+        """Write ``matter`` over the stored row. Raises MemoryConflictError on a stale revision."""
+
+    @abstractmethod
+    def get_matter(self, matter_id: str) -> Matter | None: ...
+
+    @abstractmethod
+    def list_matters(
+        self, *, space_ids: Sequence[str] | None = None, statuses: Sequence[str] | None = ("open",),
+    ) -> list[Matter]:
+        """Last changed first."""
+
+    @abstractmethod
+    def purge_matter(self, matter_id: str) -> None: ...
+
     # episodes
     @abstractmethod
     def save_episode(self, episode: EpisodeRecord) -> EpisodeRecord:
@@ -71,7 +91,7 @@ class IMemoryStore(ABC):
 
     @abstractmethod
     def list_episodes(
-        self, *, project_ids: Sequence[str] | None = None, limit: int | None = None
+        self, *, space_ids: Sequence[str] | None = None, limit: int | None = None
     ) -> list[EpisodeRecord]:
         """Newest first."""
 

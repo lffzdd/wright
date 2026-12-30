@@ -22,6 +22,7 @@ from ...domain.model.memory import (
     EpisodeRecord,
     EpisodeStoreError,
     Fact,
+    Matter,
     Space,
     personal_space_id,
     repo_space_id,
@@ -31,6 +32,7 @@ from ...domain.policy.memory import (
     ExtractPolicy,
     is_delivered_answer,
 )
+from ...domain.policy.memory.matter import asks_to_go_on
 from ...domain.policy.memory.project_scope import requested_repo_spaces
 from ...domain.policy.memory.write import (
     PendingCorrection,
@@ -111,6 +113,9 @@ class MemoryManager:
         self._consolidated = False
         self._batch: dict[str, ExtractionTurn] = {}
         self._extract_at: float | None = None
+        # The spaces the running turn took place in; more than one, and it belongs to none of them.
+        self._turn_spaces: set[str] = set()
+        self._topic_opened = False
 
     @property
     def current_project_id(self) -> str:
@@ -163,7 +168,9 @@ class MemoryManager:
     def enter_space(self, name: str) -> str:
         space = self._service.ensure_personal_space(name)
         self._clear_correction()
+        self._topic_opened = self._topic_opened or space.id != self._personal_space
         self._personal_space = space.id
+        self._turn_spaces.add(space.id)
         self._recall_by_turn.clear()
         return space.id
 
@@ -171,6 +178,7 @@ class MemoryManager:
         self._clear_correction()
         left = self._personal_space
         self._personal_space = ""
+        self._turn_spaces.add(self.current_space_id)
         self._recall_by_turn.clear()
         return left
 
@@ -240,15 +248,17 @@ class MemoryManager:
                 return self._personal_space
         raise MemoryServiceError("Only switch topics on a direct user request. Ask the user to name the topic.")
 
-    def tool_item(self, item_id: str, *, write: bool) -> Fact | EpisodeRecord:
+    def tool_item(self, item_id: str, *, write: bool) -> Fact | Matter | EpisodeRecord:
         """Check the owning space before exposing content, loading evidence or touching usage."""
-        item: Fact | EpisodeRecord | None
+        item: Fact | Matter | EpisodeRecord | None
         if item_id.startswith("f-"):
             item = self.service.get_fact(item_id)
+        elif item_id.startswith("m-"):
+            item = self.service.get_matter(item_id)
         elif item_id.startswith("ep-"):
             item = self.service.get_episode(item_id)
         else:
-            raise MemoryServiceError("id must start with f- or ep-")
+            raise MemoryServiceError("id must start with f-, m- or ep-")
         if item is None:
             raise self._unavailable()
         self.require_space_access(item.space_id, write=write)
@@ -320,6 +330,7 @@ class MemoryManager:
             self._pending_edit = PendingCorrection.capture(pair, matches)
 
     def observe_session(self, session_state: Any) -> None:
+        previous = (self._session_state, self._observed_turn)
         turn = getattr(session_state, "agent_root_turn_id", "") or getattr(session_state, "active_turn_start_message_index", 0)
         if session_state is not self._session_state:
             self._clear_correction()
@@ -327,9 +338,18 @@ class MemoryManager:
             self._confirmation, self._pending_edit = self._pending_edit, None
         self._observed_turn = turn
         self._session_state = session_state
+        new_turn = previous[0] is not session_state or previous[1] != turn
+        if new_turn:
+            self._turn_spaces, self._topic_opened = set(), False
         if self.memory_paused:
             self._clear_correction()
             return
+        self._follow_topic(session_state)
+        if new_turn:
+            # Where the turn begins: a switch asked for at its start comes first.
+            self._turn_spaces = {self.current_space_id}
+
+    def _follow_topic(self, session_state: Any) -> None:
         request = turn_topic_request(session_state)
         if not request:
             return
@@ -476,13 +496,19 @@ class MemoryManager:
     def extract(self, session_state: Any) -> int:
         """Extract from the active turn snapshot. Does not read a later turn."""
         try:
-            snapshot = snapshot_from_session(session_state, None, in_personal_space=bool(self._personal_space))
+            snapshot = self._snapshot(session_state, None)
             if snapshot is None:
                 return 0
         except Exception as exc:
             logger.info("memory_extract failure_type=%s", type(exc).__name__)
             return 0
         return self._extract_snapshot(session_state, snapshot, immediate=True)
+
+    def _snapshot(self, session_state: Any, final_answer: str | None, **options: Any) -> dict[str, Any] | None:
+        if session_state is self._session_state and len(self._turn_spaces) > 1:
+            # Begun in one space and finished in another: neither may show the whole of it.
+            return None
+        return snapshot_from_session(session_state, final_answer, topic=self._personal_space, **options)
 
     def record_episode(
         self, session_state: Any, final_answer: str | None
@@ -624,7 +650,7 @@ class MemoryManager:
         try:
             context = prepare_turn_context(
                 self.service, task, space_ids=self.readable_space_ids, project_id=project_id,
-                current_space=self.current_space_id,
+                current_space=self.current_space_id, going_on=self._topic_opened or (include_recent and asks_to_go_on(task)),
                 include_recent=include_recent, session_id=session_id, policy=self.episode_policy,
                 project_name=self._project_root.name if self._project_root else "",
             )
@@ -716,7 +742,7 @@ class MemoryManager:
         if isinstance(turn, ExtractOutcome):
             self._record_extraction(session_state, [root], turn)
             return 0
-        if turn.project_id != self.current_project_id or turn.session_id != session_state.session_id:
+        if not self._may_extract(turn, session_state):
             self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("invalid_batch_scope",)))
             return 0
         self._batch[root] = turn
@@ -733,6 +759,13 @@ class MemoryManager:
             return self.flush_extraction(session_state)
         return 0
 
+    def _own_space(self, space_id: str) -> bool:
+        """The project of this session, or a topic of the user's, which is theirs in every project."""
+        return space_id.startswith("personal:") or space_id == self.repo_space_id != ""
+
+    def _may_extract(self, turn: ExtractionTurn, session_state: Any) -> bool:
+        return turn.session_id == session_state.session_id and self._own_space(turn.space_id)
+
     def _restore_batch(self, session_state: Any) -> None:
         """Checkpoints contain only receipts. Recover evidence from its original episode."""
         receipts = getattr(session_state, "semantic_extract_receipts", {})
@@ -747,7 +780,7 @@ class MemoryManager:
                 self._record_extraction(session_state, [root], ExtractOutcome("failed", (type(exc).__name__,)))
                 continue
             if (not episode or episode.session_id != session_state.session_id
-                    or episode.project_id != self.current_project_id or episode.root_run_id != root):
+                    or not self._own_space(episode.space_id) or episode.root_run_id != root):
                 self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("source_unavailable",)))
                 continue
             snapshot: dict[str, Any] = {"episode": episode.to_dict()}
@@ -783,8 +816,7 @@ class MemoryManager:
             try:
                 available = (
                     self.auto_extract
-                    and turn.session_id == session_state.session_id
-                    and turn.project_id == self.current_project_id
+                    and self._may_extract(turn, session_state)
                     and not self.service.was_forgotten(turn.episode_id)
                 )
             except Exception as exc:
@@ -794,8 +826,13 @@ class MemoryManager:
                 self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("source_unavailable",)))
             else:
                 turns.append(turn)
-        if not turns:
-            return 0
+        # What was said in a topic is only read together with the rest of that topic.
+        return sum(
+            self._extract_turns(session_state, [turn for turn in turns if turn.space_id == space_id])
+            for space_id in dict.fromkeys(turn.space_id for turn in turns)
+        )
+
+    def _extract_turns(self, session_state: Any, turns: list[ExtractionTurn]) -> int:
         # Asked at the same time, so that a session closing on its last batch waits once.
         with ThreadPoolExecutor(1, thread_name_prefix="wright-lessons") as pool:
             packet, sources = lesson_packet(turns) if worth_asking(turns) else ("", {})
@@ -868,12 +905,8 @@ class MemoryManager:
             prior_outcome = ""
             if prior is not None:
                 prior_outcome = str(prior.get("episode", {}).get("outcome") or "")
-            snapshot = snapshot_from_session(
-                session_state,
-                final_answer,
-                termination_reason=termination_reason,
-                prior_outcome=prior_outcome,
-                in_personal_space=bool(self._personal_space),
+            snapshot = self._snapshot(
+                session_state, final_answer, termination_reason=termination_reason, prior_outcome=prior_outcome,
             )
             if snapshot is None:
                 self._drop_pending(session_state, root_run_id)

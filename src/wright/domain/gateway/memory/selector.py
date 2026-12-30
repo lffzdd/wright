@@ -17,6 +17,7 @@ class SelectorChoice:
 
     fact_ids: tuple[str, ...] = ()
     episode_ids: tuple[str, ...] = ()
+    matter_ids: tuple[str, ...] = ()
     failed: bool = False
     episodes_usable: bool = True
     failure_type: str = ""
@@ -24,7 +25,7 @@ class SelectorChoice:
 
 
 class IContextSelector(ABC):
-    """One shared selection request over fact and episode candidates."""
+    """One shared selection request over fact, matter and episode candidates."""
 
     @abstractmethod
     def select(
@@ -35,10 +36,12 @@ class IContextSelector(ABC):
         episode_manifest: str,
         allow_expansion: bool = False,
         chosen: str = "",
+        matter_manifest: str = "",
     ) -> SelectorChoice:
         """Propose candidate ids and, if requested, alternative local search terms.
 
         ``chosen`` lists what an earlier pass already selected, as context only.
+        ``matter_manifest`` is passed only when the user has something under way.
         """
         ...
 

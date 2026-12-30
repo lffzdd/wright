@@ -1,4 +1,4 @@
-"""Domain models for agent memory: spaces, facts and episodes."""
+"""Domain models for agent memory: spaces, facts, matters and episodes."""
 
 from __future__ import annotations
 
@@ -67,6 +67,15 @@ from .lesson import (
     Lesson,
     LessonError,
 )
+from .matter import (
+    MATTER_ID_RE,
+    MATTER_STATUSES,
+    MAX_MATTER_TEXT_CHARS,
+    MAX_MATTER_TITLE_CHARS,
+    Matter,
+    MatterError,
+    MatterStatus,
+)
 from .source import (
     LocatorError,
     SourceLocator,
@@ -115,6 +124,8 @@ __all__ = [
     "LESSON_LIMITS",
     "LESSON_OUTCOMES",
     "LINK_KINDS",
+    "MATTER_ID_RE",
+    "MATTER_STATUSES",
     "MAX_EPISODE_AGENTS",
     "MAX_EPISODE_EVIDENCE",
     "MAX_EPISODE_GOAL_CHARS",
@@ -127,6 +138,8 @@ __all__ = [
     "MAX_FACT_CHARS",
     "MAX_MARKERS",
     "MAX_MARKER_CHARS",
+    "MAX_MATTER_TEXT_CHARS",
+    "MAX_MATTER_TITLE_CHARS",
     "MAX_WHY_CHARS",
     "ORIGINS",
     "PROJECT_ID_RE",
@@ -157,6 +170,9 @@ __all__ = [
     "Lesson",
     "LessonError",
     "LocatorError",
+    "Matter",
+    "MatterError",
+    "MatterStatus",
     "MemoryConflictError",
     "MemoryNotFoundError",
     "MemoryStoreError",

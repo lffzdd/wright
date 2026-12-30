@@ -580,6 +580,8 @@ class ModelTurnRunner:
             reminders = list(reminders)
             if recall.fact_text:
                 reminders.append({"role": "user", "content": recall.fact_text})
+            if recall.matter_text:
+                reminders.append({"role": "user", "content": recall.matter_text})
             if recall.episode_text:
                 optional.append(recall.episode_text)
         if goal := goal_reminder(self.session_state):
