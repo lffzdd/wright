@@ -15,7 +15,7 @@ export function BoardFrame({ place, bench }: { place: BlockPlace; bench: Bench }
     <header className={disabled ? undefined : "loose"} onPointerDown={(event) => {
       if (!disabled && event.pointerType !== "touch") bench.grab({ kind: "group", ids: place.blocks, from: "board" }, event);
     }}>
-      <span className="group-name">{name}</span>
+      <span className="group-name" data-tip={name}>{name}</span>
       <span className="block-cost">{shortTokens(running.reduce((sum, { tokens }) => sum + tokens, 0))}</span>
     </header>
     {rows.map((block) => <BlockRow key={block.id} block={block} bench={bench}

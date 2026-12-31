@@ -12,7 +12,7 @@ import { costText } from "./cost";
 import { filesText } from "./InstructionFiles";
 import type { Hand } from "./layout";
 
-/** One block, on or off: with its number on the board and its switch in the tray, so that the name has the room.
+/** One block, on or off: with its number, and its switch in the tray. A long name is cut, and whole in the tip.
     A mouse takes it along; a finger scrolls past it. */
 export function BlockRow({ block, hand, bench }: {
   block: BlockView; bench: Bench;
@@ -35,12 +35,12 @@ export function BlockRow({ block, hand, bench }: {
   ].filter(Boolean).join(" ");
   const grab = (event: PointerEvent) => { if (loose && event.pointerType !== "touch") bench.grab(hand, event); };
   return <div className={`block-card ${state}`.trim()} data-group={block.group} data-brick={id} data-holds={id}
-    data-tip={[says, costText(block, tr)].filter(Boolean).join(" · ")} onPointerDown={grab}
+    data-tip={[name, says, costText(block, tr)].filter(Boolean).join(" · ")} onPointerDown={grab}
     onPointerEnter={() => bench.point(id)} onPointerLeave={() => bench.point("")}>
     {fitted ? <WorkIcon work={fitted.work} />
       : <span className="block-tile"><BlockIcon id={id} size={15} /></span>}
     <button type="button" className="block-name" onClick={() => bench.open(id)}>{name}</button>
-    {!inTray && !needs && !block.unmeasured && <span className="block-cost">{shortTokens(block.tokens)}</span>}
+    {!needs && !block.unmeasured && <span className="block-cost">{shortTokens(block.tokens)}</span>}
     {inTray && <div className="block-side" onPointerDown={(event) => event.stopPropagation()}>
       <BlockSwitch block={block} on={on} blocks={bench.blocks} onToggle={(one, add) => bench.toggle([one], add)}
         openSection={bench.openSection} /></div>}

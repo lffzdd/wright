@@ -148,16 +148,10 @@
 .shared-work pre { max-height: 220px; margin: 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-main); color: var(--text); font: 400 13px/1.6 var(--font-sans); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Four columns of blocks need the width. */
-@media (max-width: 1200px) {
+@media (max-width: 1360px) {
   .workbench-body { flex-direction: column; overflow: auto; }
   .work-build { flex: none; overflow: visible; }
   .work-try { flex: none; height: 70vh; border-top: 1px solid var(--border); border-left: 0; }
-}
-/* English names are longer. */
-@media (max-width: 1360px) {
-  :lang(en) .workbench-body { flex-direction: column; overflow: auto; }
-  :lang(en) .work-build { flex: none; overflow: visible; }
-  :lang(en) .work-try { flex: none; height: 70vh; border-top: 1px solid var(--border); border-left: 0; }
 }
 
 /* The title has the room first; the icon still leads to the workbench. */

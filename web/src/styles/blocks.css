@@ -67,7 +67,7 @@
 .group-frame > .block-card.loose:hover { z-index: 1; box-shadow: var(--shadow-md); }
 .group-frame > .brick-slot { --between: 0px; position: relative; z-index: 1; }
 .group-frame > header.loose { cursor: grab; }
-.group-name { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text); font: 600 12.5px/15px var(--font-sans); text-align: left; cursor: inherit; }
+.group-name { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text); font: 600 12.5px/1.5 var(--font-sans); text-align: left; cursor: inherit; }
 .group-edit { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
 .group-edit > input { flex: 1; width: 0; min-width: 0; height: 24px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 5px; outline: none; background: var(--bg-card); color: var(--text); font: 500 12px var(--font-sans); }
 .brick-ghost {
@@ -85,9 +85,9 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 
 .block-cost { flex: none; margin-left: auto; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 /* What it lays over the card makes all of it the target, so nothing here may give it a position of its own. */
-.block-name { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text); font: 400 12.5px/15px var(--font-sans); text-align: left; }
-/* A long name takes a second line, for which every block has the height. */
-.block-name, .group-name { max-height: 30px; overflow-wrap: anywhere; text-wrap: balance; }
+.block-name { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text); font: 400 12.5px/1.5 var(--font-sans); text-align: left; }
+/* The tip has all of a name that is cut. */
+.block-name, .group-name { text-overflow: ellipsis; white-space: nowrap; }
 .block-name::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
 .block-name:focus-visible { outline: none; }
 .block-name:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -1px; }
