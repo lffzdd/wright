@@ -6,6 +6,7 @@ background. What no block claims is always there: only the few tools Wright adds
 
 Reading, editing, commands and the project's instructions became blocks later than the others. A stored set from
 before does not name them and still means to have them, so sets are stored with ``bare`` in front where one is missing.
+The habits for writing code came later still: a set that can change files and lacks them says so with ``no-habits``.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ READING = "read"
 EDITING = "edit"
 COMMANDS = "shell"
 PROJECT = "project"
+HABITS = "habits"
 MEMORY = "memory"
 SKILLS = "skills"
 KNOWLEDGE = "knowledge"
@@ -48,6 +50,8 @@ BLOCKS: tuple[Block, ...] = (
     _block(EDITING, "code", "edit", "write"),
     _block(COMMANDS, "code", "shell"),
     _block(PROJECT, "knowledge"),
+    # Only words: how to go about changing code. Without tools that change files they are not said.
+    _block(HABITS, "code"),
     _block(MEMORY, "knowledge", "memory_write", "memory_search", "memory_read", "memory_update", "memory_forget",
            "memory_space", switch="memory.enabled"),
     _block(AGENTS, "teamwork", "spawn_agent", "message_agent", "merge_agent", "wait_agent", "cancel_agent"),
@@ -71,13 +75,15 @@ _BY_TOOL: Mapping[str, str] = {tool: block.id for block in BLOCKS for tool in bl
 
 # Sets with a name. ``all`` also takes in the blocks of later versions.
 BARE = "bare"
+# Stands in a stored set only.
+NO_HABITS = "no-habits"
 BASICS = (READING, EDITING, COMMANDS)
 # What a stored set has without saying so.
 IMPLIED = (*BASICS, PROJECT)
 PRESETS: Mapping[str, tuple[str, ...]] = {
     BARE: (),
-    "minimal": IMPLIED,
-    "coding": (*IMPLIED, AGENTS, BACKGROUND, PLAN, "files", SKILLS, "web", "git", "ask", MCP),
+    "minimal": (*IMPLIED, HABITS),
+    "coding": (*IMPLIED, HABITS, AGENTS, BACKGROUND, PLAN, "files", SKILLS, "web", "git", "ask", MCP),
     "all": BLOCK_IDS,
 }
 
@@ -114,13 +120,32 @@ def expand(values: Iterable[str]) -> tuple[str, ...]:
 def from_stored(values: Iterable[str]) -> tuple[str, ...]:
     """The blocks of a set from a file or typed by hand, which has the ``IMPLIED`` ones unless it starts from ``bare``."""
     given = tuple(values)
+    if BARE in given:
+        return from_named(given)
     chosen = expand(given)
-    return chosen if BARE in given else (*(name for name in IMPLIED if name not in chosen), *chosen)
+    usual = IMPLIED if NO_HABITS in given else (*IMPLIED, HABITS)
+    return (*(name for name in usual if name not in chosen), *chosen)
+
+
+def from_named(values: Iterable[str]) -> tuple[str, ...]:
+    """The blocks of a set that names each one, such as that of a work. One from before the habits has them too."""
+    given = tuple(values)
+    chosen = expand(given)
+    if HABITS in chosen or EDITING not in chosen or NO_HABITS in given:
+        return chosen
+    place = chosen.index(EDITING) + 1
+    return (*chosen[:place], HABITS, *chosen[place:])
+
+
+def named(chosen: Iterable[str]) -> tuple[str, ...]:
+    """The other way round: ``from_named`` gives exactly these blocks again."""
+    ids = expand(chosen)
+    return (*ids, NO_HABITS) if EDITING in ids and HABITS not in ids else ids
 
 
 def stored(chosen: Iterable[str]) -> tuple[str, ...]:
     """The other way round: ``from_stored`` gives exactly these blocks again."""
-    ids = expand(chosen)
+    ids = named(chosen)
     return ids if set(IMPLIED) <= set(ids) else (BARE, *ids)
 
 
@@ -157,7 +182,7 @@ def saved_sets(values: Iterable[str]) -> dict[str, tuple[str, ...]]:
 
 
 __all__ = [
-    "AGENTS", "BACKGROUND", "BARE", "BASICS", "BLOCKS", "BLOCK_IDS", "COMMANDS", "EDITING", "IMAGES", "IMPLIED", "KNOWLEDGE",
-    "MCP", "MEMORY", "PLAN", "PRESETS", "PROJECT", "READING", "SKILLS", "Block", "block", "block_of", "compact", "expand", "from_stored",
-    "preset_of", "saved_sets", "stored", "working",
+    "AGENTS", "BACKGROUND", "BARE", "BASICS", "BLOCKS", "BLOCK_IDS", "COMMANDS", "EDITING", "HABITS", "IMAGES", "IMPLIED", "KNOWLEDGE",
+    "MCP", "MEMORY", "PLAN", "PRESETS", "PROJECT", "READING", "SKILLS", "Block", "block", "block_of", "compact", "expand", "from_named",
+    "from_stored", "named", "preset_of", "saved_sets", "stored", "working",
 ]

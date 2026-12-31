@@ -14,6 +14,7 @@ from ...domain.model.blocks import (
     BACKGROUND,
     BLOCK_IDS,
     EDITING,
+    HABITS,
     KNOWLEDGE,
     MCP,
     MEMORY,
@@ -112,7 +113,7 @@ def prepare_blocks(
         work_instructions=instructions_with(work, fitted if AGENTS in blocks else ()),
     )
     prepared = prepare_model_tools(session, tools_of(tools, blocks, work), profile)
-    return replace(prepared, memory=MEMORY in blocks, project=PROJECT in blocks)
+    return replace(prepared, memory=MEMORY in blocks, project=PROJECT in blocks, habits=HABITS in blocks)
 
 
 # What the servers of a project offered last in this process, to weigh them without a session.
@@ -171,9 +172,12 @@ class SessionTools:
 
     @property
     def blocks(self) -> tuple[str, ...]:
-        """The session's own set, that of its work, or the one from the settings it was opened with."""
-        if self._session.blocks is not None:
-            return expand(self._session.blocks)
+        """The session's own set, or what it has without one."""
+        return self._usual if self._session.blocks is None else expand(self._session.blocks)
+
+    @property
+    def _usual(self) -> tuple[str, ...]:
+        """The set of its work, or the one from the settings it was opened with."""
         work = self._work
         return self._default if work is None or work.blocks is None else work.blocks
 
@@ -289,7 +293,11 @@ class SessionTools:
             lookup=self._lookup(),
         )
         name_instructions(view, self._session.workspace_dir)
-        return {**view, "own": self._session.blocks is not None}
+        return {
+            **view, "own": self._session.blocks is not None,
+            # With those that are not set up yet, which ``on`` leaves out.
+            "chosen": list(self.blocks), "usual": list(self._usual),
+        }
 
     def unavailable(self) -> list[tuple[str, str]]:
         if MCP not in self._active:

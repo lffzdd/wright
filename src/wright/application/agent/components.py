@@ -28,6 +28,8 @@ class PreparedTools:
     memory: bool = True
     # Whether it is told the instructions of the project.
     project: bool = True
+    # Whether it is told how to go about changing code.
+    habits: bool = True
 
 
 class ToolSource(Protocol):

@@ -51,6 +51,7 @@ def render_system_prompt(
         environment=_environment_for(environment, {tool.name for tool in prompt_tools}),
         skill_catalog=skill_catalog,
         lookup=lookup,
+        habits=prepared.habits,
     )
 
 

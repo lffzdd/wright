@@ -20,7 +20,7 @@ from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.gateway.scheduling import RunExecution
 from ...domain.model.agent import AgentProfile
 from ...domain.model.agent.control import AgentControlError, AgentControlPlane
-from ...domain.model.blocks import PROJECT, from_stored
+from ...domain.model.blocks import HABITS, PROJECT, from_stored
 from ...domain.model.llm import UsageRecord
 from ...domain.model.llm.catalog import choose_protocol
 from ...domain.model.llm.model_errors import resolve_transport
@@ -495,6 +495,7 @@ def launch_job_run(
     )
     durable_prepared = replace(
         prepare_model_tools(child_session, child_tools, durable_profile), project=child_session.project_instructions,
+        habits=work is None or work.blocks is None or HABITS in work.blocks,
     )
     ensure_system_prompt(
         child_session, durable_prepared, None, project_instructions=instructions, permissions=child_assembly.permissions,

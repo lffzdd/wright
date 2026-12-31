@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .blocks import expand
+from .blocks import from_named, named
 
 # The work that follows the settings: what Wright is without any other.
 DEFAULT_WORK = "wright"
@@ -69,7 +69,7 @@ class Work:
         """What a conversation keeps of it, to go on once the work is gone."""
         return {
             "id": self.id, "name": self.name, "icon": self.icon, "color": self.color, "instructions": self.instructions,
-            "blocks": None if self.blocks is None else list(self.blocks), "works": list(self.works),
+            "blocks": None if self.blocks is None else list(named(self.blocks)), "works": list(self.works),
             "knowledge": list(self.knowledge), "servers": list(self.servers), "skills": list(self.skills),
         }
 
@@ -84,7 +84,7 @@ def from_snapshot(value: Mapping[str, Any]) -> Work:
     return Work(
         id=str(value.get("id") or DEFAULT_WORK), name=str(value.get("name") or ""), icon=str(value.get("icon") or "cube"),
         color=str(value.get("color") or "gray"), instructions=str(value.get("instructions") or ""),
-        blocks=None if blocks is None else expand(str(name) for name in blocks),
+        blocks=None if blocks is None else from_named(str(name) for name in blocks),
         works=tuple(str(name) for name in value.get("works") or ()),
         **{key: tuple(str(name) for name in value.get(key) or ()) for key in WORK_CHOICES},
     )

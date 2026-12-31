@@ -24,7 +24,9 @@ from wright.domain.model.blocks import (
     block_of,
     compact,
     expand,
+    from_named,
     from_stored,
+    named,
     preset_of,
     saved_sets,
     stored,
@@ -39,6 +41,8 @@ from wright.interfaces.rendering.tool import outcome
 
 # Commands do the searching, but not on Windows.
 BASIC = {"read", "write", "edit", "shell", *({"grep"} if sys.platform == "win32" else ())}
+# What a set has that does not say otherwise.
+FILES = (*IMPLIED, "habits")
 ALWAYS = {"read_result", "tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions"}
 
 
@@ -50,23 +54,30 @@ def test_every_tool_is_in_one_block_or_always_there():
 
 
 def test_a_set_is_stored_by_its_preset_and_keeps_an_order_of_its_own():
-    assert expand(["bare"]) == () and expand(["minimal"]) == IMPLIED and expand(["all"]) == BLOCK_IDS
+    assert expand(["bare"]) == () and expand(["minimal"]) == FILES and expand(["all"]) == BLOCK_IDS
     assert expand(["web", "coding", "from-a-later-version"])[0] == "web"
     assert compact(BLOCK_IDS) == ("all",)
-    assert compact(()) == ("bare",) and compact(IMPLIED) == ("minimal",)
+    assert compact(()) == ("bare",) and compact(FILES) == ("minimal",)
     turned = tuple(reversed(PRESETS["coding"]))
     assert compact(turned) == (*turned, "coding") and expand(compact(turned)) == turned
-    assert compact((*IMPLIED, "memory", "web")) == (*IMPLIED, "memory", "web")
+    assert compact((*FILES, "memory", "web")) == (*FILES, "memory", "web")
     # What cannot be on now does not make a set another one.
     assert preset_of([name for name in BLOCK_IDS if name != "images"], unusable={"images"}) == "all"
     assert saved_sets(["Look things up: bare web browser", "Bare: bare"]) == {"Look things up": ("web", "browser"), "Bare": ()}
 
 
 def test_a_set_from_before_they_were_blocks_keeps_files_commands_and_instructions():
-    assert from_stored(["web", "memory"]) == (*IMPLIED, "web", "memory") and from_stored([]) == IMPLIED
-    assert saved_sets(["Look things up: web browser"]) == {"Look things up": (*IMPLIED, "web", "browser")}
+    assert from_stored(["web", "memory"]) == (*FILES, "web", "memory") and from_stored([]) == FILES
+    assert saved_sets(["Look things up: web browser"]) == {"Look things up": (*FILES, "web", "browser")}
     for chosen in ((), ("web",), ("web", "read"), (*BASICS, "web"), (*IMPLIED, "web"), PRESETS["coding"]):
         assert from_stored(stored(chosen)) == chosen == from_stored(compact(chosen))
+
+
+def test_a_set_from_before_the_coding_habits_has_them_where_it_changes_files():
+    assert from_stored(["bare", "read", "edit"]) == ("read", "edit", "habits") == from_named(["read", "edit"])
+    assert from_stored(["bare", "read"]) == ("read",) == from_named(["read"])
+    for chosen in (("read", "edit"), ("edit", "habits", "web"), ("web",), (*IMPLIED, "web")):
+        assert from_named(named(chosen)) == chosen == from_stored(stored(chosen))
 
 
 @pytest.fixture
@@ -170,7 +181,7 @@ def test_an_agent_without_files_and_commands_says_nothing_of_them(project, opene
     assert not {"notebook_edit", "edit", "shell", "shell_output"} & _names(runtime)
     assert "path:line" in _prompt(runtime) and "You cannot open files" not in _prompt(runtime)
     # Typed by hand a set has them, as in the settings file.
-    assert apply_control(service, ControlAction("blocks", "plan"))["on"] == [*IMPLIED, "plan"]
+    assert apply_control(service, ControlAction("blocks", "plan"))["on"] == [*FILES, "plan"]
     assert apply_control(service, ControlAction("blocks", "bare plan"))["on"] == ["plan"]
     assert _deserialize_session(_serialize_session(runtime.session_state)).blocks == ["plan"]
 

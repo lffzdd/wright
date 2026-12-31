@@ -3,7 +3,7 @@ name: 写代码
 description: 改代码、跑测试、提 PR
 icon: code
 color: blue
-blocks: [project, read, edit, shell, agents, background, plan, files, skills, web, git, ask, mcp]
+blocks: [project, read, edit, habits, shell, agents, background, plan, files, skills, web, git, ask, mcp]
 starters:
   - title: "修一个失败的测试"
     prompt: "运行测试，找出失败的原因并修好。"
