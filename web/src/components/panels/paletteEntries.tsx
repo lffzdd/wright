@@ -3,7 +3,7 @@ import { useT } from "../../i18n";
 import type { SessionSummary } from "../../types";
 import { rowTime, sessionTitle } from "../session/session";
 import { Icon, type IconName } from "../ui/Icon";
-import { SECTIONS, type SectionId } from "./settings/entries";
+import { SECTIONS, TOOL_TABS, type Place } from "./settings/entries";
 
 /** One thing the palette can do; ``run`` is what a click or Enter does. */
 export type PaletteEntry = { key: string; icon: ReactNode; label: string; detail?: string; run: () => void };
@@ -31,7 +31,7 @@ export function useOwnEntries({ query, sessions, current, openSession, openSetti
   sessions: SessionSummary[];
   current: string | null;
   openSession?: (sessionId: string) => void;
-  openSettings?: (section?: SectionId) => void;
+  openSettings?: (section?: Place) => void;
   newSession?: () => void;
 }): PaletteGroup[] {
   const tr = useT();
@@ -48,7 +48,7 @@ export function useOwnEntries({ query, sessions, current, openSession, openSetti
   offer("new", "plus", tr("web.new_task"), newSession);
   offer("settings", "sliders", tr("web.settings"), openSettings && (() => openSettings()));
   if (wanted && openSettings) {
-    for (const section of SECTIONS) {
+    for (const section of [...SECTIONS, ...TOOL_TABS]) {
       const label = tr(`web.settings.section.${section}`);
       if (matches(`${tr("web.settings")} ${label}`)) {
         actions.push({ key: section, icon: icon("sliders"), label, run: () => openSettings(section) });

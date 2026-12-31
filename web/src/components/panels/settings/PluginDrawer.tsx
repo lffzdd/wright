@@ -12,15 +12,14 @@ import type { PluginInstall, PluginWindow } from "./usePluginInstall";
 export function PluginDrawer({ shown, install }: { shown: PluginWindow; install: PluginInstall }) {
   const tr = useT();
   const facts = useListingFacts();
-  const { listing, market, parts, plugin, programs, update, installed } = shown;
+  const { listing, market, parts, plugin, programs, update } = shown;
   const { busy, error, close } = install;
   const problem = error || shown.failed;
   const title = listing?.title ?? plugin?.name ?? "";
-  const limits = plugin ? limitsOf(plugin, tr) : [];
   const trust = programs.length > 0;
   // An update asks only about the programs that are new.
   const runs = trust ? programs : plugin?.programs ?? [];
-  const offered = !installed && !listing?.installed;
+  const offered = !listing?.installed;
   const action = () => {
     if (busy && plugin) return tr("web.plugins.installing");
     if (trust) return tr(`web.plugins.trust_${update ? "update" : "install"}`);
@@ -32,14 +31,23 @@ export function PluginDrawer({ shown, install }: { shown: PluginWindow; install:
   return <ListingDrawer name={title} by={by ?? ""} about={listing?.description || (plugin && aboutInstalled(plugin, tr))}
     code={listing?.code} website={listing?.homepage} problem={problem} onClose={close} footer={footer}>
     {!plugin && !problem && <PluginOutline parts={parts} />}
+    {plugin && <PluginDetails plugin={plugin} runs={runs} />}
+  </ListingDrawer>;
+}
+
+/** What it starts by itself, everything it brings, and what will not work here. */
+export function PluginDetails({ plugin, runs }: { plugin: PluginRow; runs: string[] }) {
+  const tr = useT();
+  const limits = limitsOf(plugin, tr);
+  return <>
     {runs.length > 0 && <Programs hint={tr("web.plugins.trust_hint")}
       programs={runs.map((line) => ({ short: programSummary(line, tr), whole: programText(line, tr) }))} />}
-    {plugin && <PluginContents plugin={plugin} />}
+    <PluginContents plugin={plugin} />
     {limits.length > 0 && <div className="plugin-limits">
       <b><Icon name="info" size={14} />{tr("web.plugins.limits")}</b>
       <ul>{limits.map((line) => <li key={line}>{line}</li>)}</ul>
     </div>}
-  </ListingDrawer>;
+  </>;
 }
 
 const Unknown = () => <div className="plugin-outline"><span className="listing-tag waiting" aria-hidden="true" /></div>;

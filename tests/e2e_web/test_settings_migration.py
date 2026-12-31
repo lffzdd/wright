@@ -33,21 +33,25 @@ def test_settings_reopening_and_failed_save(page):
     expect(dialog).not_to_be_visible()
     expect(open_settings(page).get_by_role("switch", name="Name sessions automatically")).not_to_be_checked()
 
-    dialog.get_by_role("tab", name="Tools", exact=True).click()
-    dialog.get_by_role("button", name="Tools of Run commands").click()
-    timeout = dialog.get_by_role("textbox", name="Command time limit")
-    timeout.fill("-1")
-    timeout.press("Enter")
-    expect(dialog.get_by_role("alert")).to_contain_text("at least 0")
-    expect(dialog.locator(".set-head .set-saved.show")).to_have_count(0)
-    for page_name, tabs in (("Models", ("Providers", "Context & cost")), ("Tools", ("MCP", "Skills")),
-                            ("Memory & knowledge", ("Knowledge", "Memory")), ("Advanced", ())):
+    for page_name, tabs in (("Models", ("Providers", "Context & cost")), ("Memory", ()),
+                            ("Knowledge base", ()), ("Advanced", ())):
         dialog.get_by_role("tab", name=page_name, exact=True).click()
         expect(dialog.get_by_role("tabpanel", name=page_name, exact=True)).to_be_visible()
         for tab in tabs:
             dialog.locator(".set-part-tabs").get_by_role("tab", name=tab, exact=True).click()
             expect(dialog.locator(".set-part-tabs").get_by_role("tab", name=tab, exact=True)).to_have_attribute("aria-selected", "true")
     dialog.get_by_role("button", name="Close settings").click()
+
+    page.get_by_role("navigation", name="Capabilities").get_by_role("button", name="Tools").click()
+    tools = page.get_by_role("region", name="Tools", exact=True)
+    tools.get_by_role("button", name="Tools of Run commands").click()
+    timeout = tools.get_by_role("textbox", name="Command time limit")
+    timeout.fill("-1")
+    timeout.press("Enter")
+    expect(tools.get_by_role("alert")).to_contain_text("at least 0")
+    for tab in ("MCP", "Skills", "Plugins", "Built-in"):
+        tools.get_by_role("tab", name=tab, exact=True).click()
+        expect(tools.get_by_role("tab", name=tab, exact=True)).to_have_attribute("aria-selected", "true")
 
 
 def test_host_network_and_http_approval_stay_independent(stack, console):

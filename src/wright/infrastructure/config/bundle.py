@@ -28,8 +28,8 @@ from .provider_store import JsonProviderConfigStore
 
 CATEGORIES = ("preferences", "settings", "permissions", "providers", "mcp", "hooks")
 _PREFS = {
-    "interface_language", "theme", "inspector_open", "inspector_width", "sidebar_open", "sidebar_width", "thought_style",
-    "turn_steps",
+    "interface_language", "theme", "inspector_open", "inspector_width", "sidebar_open", "sidebar_width", "sidebar_rows",
+    "thought_style", "turn_steps",
 }
 _MCP_FIELDS = {"type", "command", "args", "url", "enabled", "timeout", "startup_timeout"}
 _MISSING = object()
@@ -236,6 +236,10 @@ class ConfigBundle:
                 raise ValueError("Unknown interface preference")
             if "theme" in value and value["theme"] not in {"light", "dark", "system"}:
                 raise ValueError("Unknown theme")
+            if "sidebar_rows" in value and not (
+                isinstance(value["sidebar_rows"], list) and all(isinstance(row, str) for row in value["sidebar_rows"])
+            ):
+                raise ValueError("Unknown sidebar rows")
             if "thought_style" in value and value["thought_style"] not in {"quiet", "lead"}:
                 raise ValueError("Unknown thought style")
             if "turn_steps" in value and value["turn_steps"] not in {"fold", "expand"}:

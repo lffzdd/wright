@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Inspector } from "../inspector/Inspector";
 import type { ViewState } from "../../types";
-import { SkillsPage } from "./SkillsPage";
 import { SchedulesPage } from "./SchedulesPage";
 import { SearchDialog } from "./SearchDialog";
 import { SettingsPage } from "./SettingsPage";
@@ -122,22 +121,6 @@ describe("workspace panels", () => {
     expect(await screen.findByText("1 result")).toBeTruthy();
     expect(screen.getByText("return a")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledOnce();
-  });
-
-  it("requires a skill id and instructions before saving", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, statusText: "OK", json: async () => ({ skills: [] }) })));
-    render(<SkillsPage projectId="ws" />);
-    expect(await screen.findByText("No skills.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "New skill" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save skill" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Name, when to use it and instructions are required.");
-  });
-
-  it("hides the skill form until a workspace is selected", () => {
-    render(<SkillsPage projectId={null} />);
-    expect(screen.getByText("No project is selected.")).toBeTruthy();
-    expect(screen.queryByLabelText(/^Name/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "New skill" })).toBeNull();
   });
 
   it("describes schedule intervals in words and pauses with the switch", async () => {

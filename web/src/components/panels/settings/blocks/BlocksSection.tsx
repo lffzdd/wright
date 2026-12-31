@@ -4,7 +4,7 @@ import { fixedTokens, LOOKUP, shares } from "../../../../blocks";
 import { useT } from "../../../../i18n";
 import type { BlocksView } from "../../../../types";
 import { isWork } from "../../../works/workBricks";
-import type { SectionId } from "../entries";
+import type { Place } from "../entries";
 import { BlockBoard } from "./BlockBoard";
 import { BlockCards } from "./BlockCards";
 import { BlockDrawer } from "./BlockDrawer";
@@ -12,7 +12,7 @@ import { UsageBar } from "./UsageBar";
 import type { BlocksState } from "./useBlocks";
 import { dropped, useBrickDrag, type Drag } from "./useBrickDrag";
 
-type SectionProps = { blocks: BlocksState; openSection: (section: SectionId) => void };
+type SectionProps = { blocks: BlocksState; openSection: (section: Place) => void };
 
 /** How long the drop of a brick shows. */
 const LANDING_MS = 260;

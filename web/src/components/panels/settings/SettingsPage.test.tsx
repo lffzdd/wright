@@ -99,7 +99,7 @@ const permissions = (mode = "default"): PermissionDefaultsView => ({
 });
 
 const skills = (enabled = true): SkillSwitchesView => ({
-  skills: [{ id: "lint", name: "lint", description: "Run lint", enabled }], errors: [], locked: false,
+  skills: [{ id: "lint", name: "lint", description: "Run lint", enabled, off_here: false }], errors: [], locked: false,
 });
 
 const mcp = (servers: McpConfigView["servers"] = []): McpConfigView => ({
@@ -263,26 +263,22 @@ describe("SettingsPage rows", () => {
     expect(settingWrites(calls)).toEqual([{ scope: "project", key: "llm.model", value: selected }]);
   });
 
-  it("writes booleans and choices, and resets a key to null", async () => {
+  it("writes booleans, and resets a key to null", async () => {
     const limit = { user_value: 64000, value: 64000, source: "user" as const };
     const calls = stubServer({ settings: [view({ "llm.context_limit": limit })] });
     page();
-    openSection("Tools");
-    await screen.findByRole("button", { name: "Search provider" });
+    await screen.findByRole("switch", { name: "Name sessions automatically" });
     expect(calls.find((call) => call.url.endsWith("/settings"))?.url).toBe("/api/v1/settings");
     // Without a project nothing can be set for one.
     expect(screen.queryByRole("menuitem", { name: /this project only/ })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Search provider" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Brave" }));
     openSection("Models", "Models");
     fireEvent.click(await screen.findByRole("button", { name: "More for Context length" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Reset" }));
     openSection("General");
     fireEvent.click(screen.getByRole("switch", { name: "Name sessions automatically" }));
-    await vi.waitFor(() => expect(settingWrites(calls)).toHaveLength(3));
+    await vi.waitFor(() => expect(settingWrites(calls)).toHaveLength(2));
     expect(settingWrites(calls)).toEqual([
-      { scope: "user", key: "tools.web_search", value: "brave" },
       { scope: "user", key: "llm.context_limit", value: null },
       { scope: "user", key: "session.auto_title", value: false },
     ]);
@@ -326,34 +322,15 @@ describe("SettingsPage rows", () => {
     expect(languageMenu.style.minWidth).toBe("220px");
     expect(languageMenu.style.left).toBe("460px");
     fireEvent.keyDown(languageMenu, { key: "Escape" });
-
-    openSection("Tools");
-    fireEvent.click(await screen.findByRole("button", { name: "Search provider" }));
-    const searchMenu = screen.getByRole("menu", { name: "Search provider" });
-    expect(searchMenu.style.minWidth).toBe("220px");
-    expect(searchMenu.style.left).toBe("460px");
   });
 
-  it("keeps user-only rows menu-free, resets on default choice, and places project menus left", async () => {
+  it("places project menus left", async () => {
     const custom = view({
       "tools.web_search": { user_value: "brave", value: "brave", source: "user" },
       "llm.context_limit": { user_value: 64000, value: 64000, source: "user" },
     });
-    const calls = stubServer({ settings: [custom] });
+    stubServer({ settings: [custom] });
     page("ws");
-    openSection("Tools");
-    const search = await screen.findByRole("button", { name: "Search provider" });
-    expect(search.textContent).toBe("Brave");
-    expect(screen.queryByRole("button", { name: "More for Search provider" })).toBeNull();
-
-    fireEvent.click(search);
-    const items = within(screen.getByRole("menu", { name: "Search provider" })).getAllByRole("menuitemradio");
-    expect(items.map((item) => item.textContent)).toEqual(["Automatic", "Tavily", "Brave", "Off"]);
-    fireEvent.click(items[0]);
-    await vi.waitFor(() => expect(settingWrites(calls)).toEqual([
-      { scope: "user", key: "tools.web_search", value: null },
-    ]));
-
     openSection("Models", "Models");
     const more = await screen.findByRole("button", { name: "More for Context length" });
     const limit = screen.getByRole("slider", { name: "Context length" });
@@ -745,110 +722,6 @@ describe("SettingsPage permissions", () => {
     expect(await screen.findByRole("radiogroup", { name: "Sandbox network mode" })).toBeTruthy();
     expect(container.querySelector('[data-setting="sandbox.egress"]')?.className).toContain("dim");
     expect(screen.getByRole("switch", { name: "Start every project's MCP servers" })).toBeTruthy();
-
-    openSection("Tools", "MCP");
-    expect(screen.queryByRole("switch", { name: "Start every project's MCP servers" })).toBeNull();
-  });
-});
-
-describe("SettingsPage tools", () => {
-  it("turns a skill off and adds an MCP server without echoing its values", async () => {
-    const saved = mcp([{
-      name: "docs", scope: "user", transport: "stdio", command: "npx", args: ["docs"], url: "", env: ["TOKEN"], headers: [],
-      problem: null, shadowed: false, active: true,
-    }]);
-    const calls = stubServer({ skills: [skills(), skills(false)], mcp: [mcp(), saved] });
-    page();
-    openSection("Tools", "Skills");
-    fireEvent.click(await screen.findByRole("switch", { name: "Turn lint on or off" }));
-    openSection("Tools", "MCP");
-    fireEvent.click(await screen.findByRole("button", { name: "Add manually" }));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "docs" } });
-    fireEvent.change(screen.getByLabelText("Command and arguments, one per line"), { target: { value: "npx\ndocs" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    const pairName = screen.getAllByRole("textbox", { name: "Name" }).at(-1) as HTMLElement;
-    fireEvent.change(pairName, { target: { value: "TOKEN" } });
-    fireEvent.change(screen.getByLabelText("Value for TOKEN"), { target: { value: "t0ken" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save server" }));
-    expect(await screen.findByText("Stored values: TOKEN")).toBeTruthy();
-    expect(await screen.findByText("Connected · 3 tools")).toBeTruthy();
-    expect(document.body.textContent).not.toContain("t0ken");
-    expect(writes(calls)).toEqual([
-      { url: "/api/v1/settings/skills/lint", method: "PUT", body: { enabled: false } },
-      { url: "/api/v1/settings/mcp/docs", method: "PUT", body: { scope: "user", transport: "stdio", command: "npx", args: ["docs"], env: { TOKEN: "t0ken" } } },
-      { url: "/api/v1/settings/mcp/user/docs/check?authenticate=false", method: "POST", body: undefined },
-    ]);
-  });
-
-  it("keeps unchecked MCP cards calm and reveals Retry or Authorize only when needed", async () => {
-    const servers = mcp([
-      {
-        name: "linear", scope: "user", transport: "sse", command: "", args: [], url: "https://mcp.linear.app/sse",
-        env: [], headers: [], enabled: true, problem: null, shadowed: false, active: true,
-      },
-      {
-        name: "sentry", scope: "user", transport: "http", command: "", args: [], url: "https://mcp.sentry.dev/mcp",
-        env: [], headers: [], enabled: true, problem: null, shadowed: false, active: true,
-      },
-    ]);
-    stubServer({
-      mcp: [servers],
-      mcpCheck: [
-        { status: "failed", tool_count: 0, log: ["failed"], error: "Connection timed out (15s)" },
-        { status: "auth_required", tool_count: 0, log: ["auth_required"], error: "HTTP 401" },
-      ],
-    });
-    page();
-    openSection("Tools", "MCP");
-    expect(await screen.findAllByText("Enabled · connects in new sessions")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "Check connection" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Actions for linear" }));
-    const menu = screen.getByRole("menu");
-    expect(within(menu).getByText("linear")).toBeTruthy();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Check connection" }));
-    expect(await screen.findByText("Connection failed · Connection timed out (15s)")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Actions for sentry" }));
-    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Check connection" }));
-    expect(await screen.findByText("Authorization required · Sign in to use")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Authorize" })).toBeTruthy();
-  });
-
-  it("connects the open session again once a failed server passes its check", async () => {
-    const row = {
-      name: "docs", scope: "user" as const, transport: "stdio" as const, command: "npx", args: [], url: "",
-      env: [], headers: [], enabled: true, problem: null, shadowed: false, active: true,
-    };
-    const calls = stubServer({ mcp: [mcp([row])], mcpCheck: [
-      { status: "failed", tool_count: 0, log: [], error: "exited with code 1" },
-      { status: "connected", tool_count: 3, log: [] },
-    ] });
-    render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId={null}
-      liveMcp={{ id: "live", servers: [{ name: "docs", status: "failed", tool_count: 0, error: "exited with code 1" }] }} />);
-    openSection("Tools", "MCP");
-    const reconnects = () => writes(calls).filter((item) => item.url.includes("/sessions/")).map((item) => item.url);
-    const retry = await screen.findByRole("button", { name: "Retry" });
-    fireEvent.click(retry);
-    await waitFor(() => expect(writes(calls)).toHaveLength(1));
-    await screen.findByRole("button", { name: "Retry" });
-    expect(reconnects()).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(reconnects()).toEqual(["/api/v1/sessions/live/mcp/docs/reconnect"]));
-  });
-
-  it("asks about a server the repository brings along and keeps the answer", async () => {
-    const waiting = mcp([{
-      name: "repo", scope: "project", transport: "http", command: "", args: [], url: "https://mcp.test/",
-      env: [], headers: [], enabled: true, problem: null, shadowed: false, active: false, approval: "unasked",
-    }]);
-    const calls = stubServer({ mcp: [waiting] });
-    page("ws");
-    openSection("Tools", "MCP");
-    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
-    await vi.waitFor(() => expect(calls.filter((call) => call.url.endsWith("/mcp/repo/trust")).map((call) => call.body))
-      .toEqual([{ approved: true }]));
   });
 });
 
@@ -866,9 +739,6 @@ describe("SettingsPage navigation", () => {
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "theme" } });
     expect(screen.getByRole("radio", { name: "Dark" })).toBeTruthy();
-
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "TAVILY" } });
-    expect(document.querySelector('[data-secret="TAVILY_API_KEY"]')).toBeTruthy();
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "zzz" } });
     expect(screen.getByText(/No setting matches/)).toBeTruthy();
@@ -972,34 +842,15 @@ it("shows no amount when none of the month's requests has a price", async () => 
   expect(container.querySelector(".ustat-v")?.textContent).toBe("—");
 });
 
-it("toggles an MCP server persistently without a live session and renders model capability icons", async () => {
-  const on = mcp([{
-    name: "docs", scope: "user", transport: "stdio", command: "npx", args: ["docs"], url: "",
-    env: [], headers: [], enabled: true, problem: null, shadowed: false, active: true,
-  }]);
-  const off = mcp([{
-    name: "docs", scope: "user", transport: "stdio", command: "npx", args: ["docs"], url: "",
-    env: [], headers: [], enabled: false, problem: null, shadowed: false, active: true,
-  }]);
-  const calls = stubServer({ mcp: [on, off] });
-  const { container } = page();
-
+it("shows what a model can do", async () => {
+  stubServer();
+  page();
   openSection("Models");
   fireEvent.click(await screen.findByRole("tab", { name: "Providers" }));
   fireEvent.click(await screen.findByRole("button", { name: /Anthropic/ }));
   expect(screen.getByLabelText("Vision")).toBeTruthy();
   expect(screen.getByLabelText("Tool use")).toBeTruthy();
   expect(screen.getByLabelText("Reasoning")).toBeTruthy();
-
-  openSection("Tools", "MCP");
-  const toggle = await screen.findByRole("switch", { name: "Enable docs" });
-  expect(toggle.getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(toggle);
-  expect(await screen.findByText("Disabled")).toBeTruthy();
-  expect(container.querySelector(".mcp-server.off")).toBeTruthy();
-  expect(writes(calls)).toEqual([
-    { url: "/api/v1/settings/mcp/user/docs/enabled", method: "PUT", body: { enabled: false } },
-  ]);
 });
 
 it("charts tokens when no day has a price", async () => {

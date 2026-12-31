@@ -89,7 +89,7 @@ export function PluginMarket({ install, plugins, servers }: {
     {kind === "mcp_servers" && listings()}
     {!home && markets && <section>
       {withServers && <div className="plugin-market-title"><h3>
-        {tr(kind ? "web.plugins.with_servers" : "web.settings.page.plugins")}</h3></div>}
+        {tr(kind ? "web.plugins.with_servers" : "web.tools.tab.plugins")}</h3></div>}
       {matching.length > 0 && <p className="hint plugin-market-state" role="status">
         {counted(tr, "web.plugins.market.count", matching.length)}</p>}
       {cards(shown)}

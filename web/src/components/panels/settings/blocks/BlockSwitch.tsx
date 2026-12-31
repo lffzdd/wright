@@ -2,14 +2,14 @@ import { useT } from "../../../../i18n";
 import type { BlockView } from "../../../../types";
 import { useBrickWords } from "../../../works/workBricks";
 import { Switch } from "../../capability";
-import type { SectionId } from "../entries";
+import type { Place } from "../entries";
 import { setupOf } from "./setup";
 import type { BlocksState } from "./useBlocks";
 
 /** Puts a block on and takes it off, or leads to what has to be set up first. */
 export function BlockSwitch({ block, on, blocks, onToggle, openSection }: {
   block: BlockView; on: boolean; blocks: BlocksState; onToggle: (id: string, on: boolean) => void;
-  openSection: (section: SectionId) => void;
+  openSection: (section: Place) => void;
 }) {
   const tr = useT();
   const { id, needs } = block;

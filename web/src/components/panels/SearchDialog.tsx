@@ -6,7 +6,7 @@ import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { SessionSummary } from "../../types";
 import { resultEntry, useOwnEntries } from "./paletteEntries";
-import type { SectionId } from "./settings/entries";
+import type { Place } from "./settings/entries";
 import { PanelNotice, noteOf, type Notice } from "./shared";
 
 const NO_SESSIONS: SessionSummary[] = [];
@@ -21,7 +21,7 @@ export function SearchDialog({
   close: () => void;
   openFile: (path: string) => void;
   openSession?: (sessionId: string) => void | Promise<void>;
-  openSettings?: (section?: SectionId) => void;
+  openSettings?: (section?: Place) => void;
   newSession?: () => void;
   /** The sessions of the list, offered before anything is typed. */
   sessions?: SessionSummary[];

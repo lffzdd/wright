@@ -111,8 +111,8 @@
 /* ── A search field, and the way back from an item of a list ── */
 .search-box { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; width: 320px; max-width: 100%; padding: 0 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-main); color: var(--text-muted); transition: border-color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out); }
 .search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
-.set-body .search-box input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: var(--text-sm); }
-.set-body .search-box input:focus { outline: 0; box-shadow: none; }
+:is(.set-body, .tools-page) .search-box input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: var(--text-sm); }
+:is(.set-body, .tools-page) .search-box input:focus { outline: 0; box-shadow: none; }
 .search-box input::-webkit-search-cancel-button { display: none; }
 .search-box-clear { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-full); background: var(--bg-card-secondary); color: var(--text-secondary); cursor: pointer; }
 @media (max-width: 640px) { .search-box { width: auto; flex: 1; } }
@@ -143,8 +143,6 @@
 .cap-row-head { display: flex; align-items: flex-start; gap: 12px; }
 .cap-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .cap-row-title { color: var(--text-primary); font-size: var(--text-md); font-weight: 500; overflow-wrap: anywhere; }
-.cap-row-open { align-self: flex-start; padding: 0; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
-.cap-row-open:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .cap-page textarea.skill-text { min-height: min(56vh, 620px); resize: vertical; line-height: 1.55; }
 .skill-path { overflow-wrap: anywhere; font: var(--text-xs) var(--font-mono); color: var(--text-muted); }
 .skill-editor-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -282,3 +280,36 @@ p.run-outcome { white-space: pre-wrap; }
 .palette-preview h3 { margin: 0 0 8px; font: 500 var(--text-xs) var(--font-mono); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-preview .term-body { margin: 0; max-height: 240px; overflow: auto; font: var(--text-xs)/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (hover: none), (max-width: 600px) { .palette .pal-foot { display: none; } }
+
+/* ── The page of the tools ── */
+.tools-page { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.tools-head { position: sticky; z-index: 2; top: 0; background: var(--bg); }
+.tools-head > div { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border-subtle); }
+:is(.tools-head > div, .tools-body) { width: calc(100% - 64px); max-width: 860px; margin: 0 auto; }
+.tools-head .cap-tabs { gap: 22px; margin: 0; border: 0; white-space: nowrap; }
+.tools-head .cap-tabs button { padding: 20px 0 12px; color: var(--text-3); font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
+.tools-head .cap-tabs button:is(:hover, [aria-selected="true"]) { color: var(--text); }
+.tools-head .cap-tabs button[aria-selected="true"] { border-bottom-color: var(--text); }
+.tools-head .button { flex: none; margin-left: auto; }
+.tools-head .set-saved { flex: none; }
+.tools-body { padding: 12px 0 56px; }
+.tools-body > p { margin: 0 0 10px; }
+.tools-section + .tools-section { margin-top: 22px; }
+.tools-section > h2 { margin: 6px 0 2px; color: var(--text-3); font-size: 12px; font-weight: 600; }
+.tools-page .tool-group + .tool-group { border-top: 1px solid var(--border-subtle); }
+.tools-page .tool-group.off :is(.block-tile, .tool-group-text) { opacity: .55; }
+.tool-group-head > .mcp-actions { position: relative; z-index: 1; flex: none; }
+.tools-page .mcp-card > .segmented-control { width: fit-content; margin: 4px 0 14px; }
+.tools-page .cap-form { padding: 0; border: 0; background: none; }
+.tools-page textarea.skill-text { max-height: none; min-height: calc(100dvh - 300px); line-height: 1.55; }
+h1.cap-topbar-session { margin: 0; color: var(--text); font-size: 13px; font-weight: 500; }
+.plugin-page { display: grid; gap: 16px; }
+.plugin-page > header { display: flex; align-items: center; gap: 8px; }
+.plugin-page > header > .listing-head { flex: 1; }
+.plugin-page h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.plugin-page > p { margin: 0; line-height: 1.55; }
+@media (max-width: 700px) {
+  :is(.tools-head > div, .tools-body) { width: calc(100% - 32px); }
+  .tools-head .cap-tabs { gap: 14px; }
+  .tools-head .cap-tabs button { font-size: 16px; }
+}

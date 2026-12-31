@@ -3,7 +3,7 @@ import { api } from "../../../api";
 import type {
   BackgroundView, RemoteView,
   HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, PluginRow, ProjectHooksView, SecretPlace,
-  SettingScope,
+  SettingScope, SkillFileRow,
   SkillSwitchesView, UserBrowserView,
 } from "../../../types";
 import type { Run } from "./useRuntimeSettings";
@@ -97,10 +97,19 @@ export function useSkillSwitches(projectId: string | null, run: Run) {
   const resource = useResource<SkillSwitchesView>(() => api.skillSwitches(projectId), `skills:${projectId}`, run);
   return {
     ...resource,
-    toggle: (id: string, enabled: boolean) => resource.apply(() => api.setSkillSwitch(projectId, id, enabled)),
+    /** ``here`` turns it off in this project only. */
+    toggle: (id: string, enabled: boolean, here = false) =>
+      resource.apply(() => api.setSkillSwitch(projectId, id, enabled, here)),
   };
 }
 export type SkillSwitchesState = ReturnType<typeof useSkillSwitches>;
+
+const NO_SKILL_FILES: { skills: SkillFileRow[]; errors: string[] } = { skills: [], errors: [] };
+
+export function useSkillFiles(projectId: string | null, run: Run) {
+  return useResource(async () => projectId ? api.skillFiles(projectId) : NO_SKILL_FILES, `skill-files:${projectId}`, run);
+}
+export type SkillFilesState = ReturnType<typeof useSkillFiles>;
 
 export function usePlugins(run: Run) {
   const resource = useResource<{ plugins: PluginRow[] }>(() => api.plugins(), "plugins", run);

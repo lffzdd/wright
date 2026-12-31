@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api } from "../../../api";
 import { setLocale } from "../../../i18n";
 import type {
+  BlocksView,
   KnowledgeStatusView,
   McpConfigView,
   PermissionDefaultsView,
@@ -171,14 +173,15 @@ it("offers recall by meaning off, and says who gets the memories before it is tu
   ))).toBe(true));
 });
 
-it("jumps from the Skills switches to the skill files page", async () => {
+it("finds a tool by a setting of its group, and leads to the page of the tools", async () => {
   stubApi();
-  const openSkills = vi.fn();
-  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" onOpenSkills={openSkills} />);
-  openSection("Tools", "Skills");
-
-  fireEvent.click(await screen.findByRole("button", { name: "View and edit skills" }));
-  expect(openSkills).toHaveBeenCalledTimes(1);
+  const web = { id: "web", group: "online", tokens: 0, needs: "", tools: [{ name: "web_search", tokens: 9, off: "" }] };
+  vi.spyOn(api, "blocks").mockResolvedValue({ blocks: [web], on: [] } as unknown as BlocksView);
+  const openTools = vi.fn();
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" onOpenTools={openTools} />);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "brave" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Web/ }));
+  expect(openTools).toHaveBeenCalledExactlyOnceWith("tools", "web");
 });
 
 it("groups compaction into Context & cost, and moves refresh to Advanced", async () => {

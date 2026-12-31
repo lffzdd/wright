@@ -930,6 +930,20 @@ def test_workspace_http_isolates_projects_and_preferences(tmp_path: Path, monkey
         assert rail.status_code == 200
         assert rail.json()["sidebar_open"] is False
         assert rail.json()["sidebar_width"] == 300
+        # Until the user chose, the page decides which rows the sidebar has.
+        assert rail.json()["sidebar_rows"] is None
+        chosen = client.put(
+            "/api/v1/preferences",
+            json={"sidebar_rows": ["tools", "memory"]},
+            headers={"origin": "http://testserver"},
+        )
+        assert chosen.json()["sidebar_rows"] == ["tools", "memory"]
+        unknown = client.put(
+            "/api/v1/preferences",
+            json={"sidebar_rows": ["elsewhere"]},
+            headers={"origin": "http://testserver"},
+        )
+        assert unknown.status_code == 422
         narrow = client.put(
             "/api/v1/preferences",
             json={"sidebar_width": 100},

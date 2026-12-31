@@ -20,16 +20,6 @@ const MCP_STATUS_TONE: Record<string, string> = {
 
 const MCP_DOWN = new Set(["failed", "auth_required", "disconnected"]);
 
-/** Shorten standalone absolute paths for the card preview only. */
-function shortCommandPart(value: string, index: number): string {
-  if (!/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value)) return value;
-  const parts = value.split(/[\\/]/).filter(Boolean);
-  if (index === 0) return parts.at(-1) ?? value;
-  if (parts.length <= 2) return value;
-  const separator = value.includes("\\") ? "\\" : "/";
-  return ["…", ...parts.slice(-2)].join(separator);
-}
-
 export function McpServerCard({
   server, live, check, setEnabled, autoCheckNonce, configPath, approve, onEdit, onRemove, onCopyPath,
 }: {
@@ -113,9 +103,6 @@ export function McpServerCard({
   if (state === "failed") reason = rawError || undefined;
   else if (state === "auth_required") reason = tr("web.mcp.connection.auth_hint");
   const statusTitle = rawError || reason || undefined;
-  const command = [server.command, ...server.args];
-  const target = server.url || command.join(" ");
-  const targetLabel = server.url || command.map(shortCommandPart).join(" ");
   const stored = [...server.env, ...server.headers];
   const items: MenuEntry[] = [];
   if (eligible && configEnabled) {
@@ -149,7 +136,7 @@ export function McpServerCard({
       <span className="mcp-server-icon" aria-hidden="true"><Icon name="plug" size={15} /></span>
       <div className="mcp-server-main">
         <div className="mcp-server-title">
-          <code className="mcp-server-name">{server.name}</code>
+          <button type="button" className="mcp-server-name" onClick={onEdit}>{server.name}</button>
           <Tag>{server.transport}</Tag>
           {server.scope === "project" && <Tag tone="accent">{tr("web.permissions.scope.project")}</Tag>}
         </div>
@@ -159,7 +146,6 @@ export function McpServerCard({
             {tr(`web.mcp.connection.${state}`, { count })}{reason && ` · ${reason}`}
           </span>
         </div>
-        <code className="mcp-server-target" title={target}>{targetLabel}</code>
       </div>
       <div className="mcp-server-actions">
         {state === "untrusted" && <button type="button" className="button sbtn" disabled={busy}
@@ -171,13 +157,14 @@ export function McpServerCard({
         {showRetry && <button type="button" className="button sbtn" disabled={busy} onClick={() => connect(false)}>
           <Icon name="retry" size={12} />{tr("web.retry")}
         </button>}
-        {eligible && <Switch label={tr("web.mcp.toggle", { name: server.name })}
+        {eligible && <Switch compact label={tr("web.mcp.toggle", { name: server.name })}
           checked={checked} disabled={busy} onChange={toggleEnabled} />}
         <MenuButton className="icon-button mcp-actions" header={server.name}
           label={tr("web.panel.actions_for", { name: server.name })} items={items}>
           <Icon name="dots" size={16} />
         </MenuButton>
       </div>
+      <Icon name="chevron" size={13} />
     </div>
     {(stored.length > 0 || extraError) && <div className="mcp-server-details">
       {stored.length > 0 && <span className="hint">{tr("web.mcp.stored_values", { names: stored.join(", ") })}</span>}

@@ -21,8 +21,6 @@ export type PluginWindow = {
   update: boolean;
   /** Why it could not be looked at. */
   failed?: string;
-  /** It is installed already, and only looked at. */
-  installed?: boolean;
 };
 
 /** Installs, updates and looks at plugins, one at a time. */
@@ -92,9 +90,6 @@ export function usePluginInstall(onChanged: () => void) {
         setShown((now) => (now?.origin === origin && !now.plugin ? { ...now, failed: messageOf(reason) } : now));
       }
     },
-    open: (plugin: PluginRow) => setShown({
-      origin: { source: plugin.source, name: plugin.name }, plugin, programs: [], update: false, installed: true,
-    }),
     /** Goes on with what the window shows. */
     confirm: (current: PluginWindow) => attempt(current.origin.name || current.origin.source, async () => {
       const { origin, programs, update } = current;

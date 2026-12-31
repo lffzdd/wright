@@ -13,7 +13,6 @@ import { useAppearance } from "./app/useAppearance";
 import { useDefaultModel } from "./app/useDefaultModel";
 import { useConsoleBoot } from "./app/useConsoleBoot";
 import { useConsolePreferences } from "./app/useConsolePreferences";
-import { useCapabilityCounts } from "./app/useCapabilityCounts";
 import { LOCAL_DRAFT, useDrafts } from "./app/useDrafts";
 import { useFolders } from "./app/useFolders";
 import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
@@ -45,9 +44,11 @@ import { MainPage, type Page } from "./app/MainPage";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { SidebarResizeHandle } from "./components/session/SidebarResizeHandle";
 import type { SectionId } from "./components/panels/settings/entries";
+import { useToolsPlace } from "./app/useToolsPlace";
 import { RailFooter } from "./components/session/RailFooter";
 import { ConversationHeader, RailToggle } from "./components/session/ConversationHeader";
-import { RailNav, type RailTarget } from "./components/session/RailNav";
+import { RailNav } from "./components/session/RailNav";
+import { useRailRows } from "./app/useRailRows";
 import { SessionBranch } from "./components/session/SessionBranch";
 import { WelcomePane } from "./components/session/WelcomePane";
 import { SessionTerminal } from "./components/terminal/SessionTerminal";
@@ -92,6 +93,8 @@ export default function App() {
     setRailOpen(false);
     settings.open(section, trigger);
   };
+  const showPage = (next: Page) => { setPanel(null); setRailOpen(false); settings.close(); setPage(next); };
+  const { tools, openPlace } = useToolsPlace(openSettings, () => showPage("tools"));
   const [renaming, setRenaming] = useState<string | null>(null);
   const [addingWorkspace, setAddingWorkspace] = useState(false);
   const [submitSeq, setSubmitSeq] = useState(0);
@@ -115,8 +118,7 @@ export default function App() {
   useDocumentStyle(ui);
   const serverLatency = useServerLatency(booted);
   const selectedProjectId = String(workspaceId.current || project?.project_id || "");
-  const { counts: capabilityCounts, refresh: refreshCounts } = useCapabilityCounts(
-    selectedProjectId, page !== null || settings.shown);
+  const rail = useRailRows({ layout, settingsView, phone, selectedProjectId, away: Boolean(page) || settings.shown });
   const focus = useFocusRequests(selected);
 
   const { state, setState, epoch, sendCommand, submitTurn, cancelQueued, respondToInteraction } = useSessionStream({
@@ -130,9 +132,8 @@ export default function App() {
   const shellsBusy = useShellsBusy(phone ? null : selectedProjectId || null, Boolean(state) && !terminal.open);
   const git = useGitStatus({ state, projectId: booted ? selectedProjectId || null : null, shellsBusy,
     launch: workspaces.projectKey() === workspaces.launchId.current ? project : null });
-  const review = useReviewLayout(
-    layout, Boolean(!page && state && selected), selected, hasReviewableChanges(git, state),
-  );
+  const review = useReviewLayout(layout, Boolean(!page && state && selected), selected,
+    hasReviewableChanges(git, state));
   const { sidebarOpen, toggleRail, inspectorWidth, inspectorMax, setInspectorWidth, commitInspectorWidth } = review;
   const actions = useSessionActions({
     list, workspaces, state, setState, epoch, drafts: works.asDraft(drafts), setFatal, onRewound: markSubmitted,
@@ -143,7 +144,7 @@ export default function App() {
   const showDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
   const workActions = useWorkActions({ works, page, clearChoices: drafts.chooseDraftPolicy,
     start: () => { settings.close(); showDraft(); list.remember(null); setRailOpen(false); },
-    show: (next) => { settings.close(); setPage(next); setRailOpen(false); }, onError: fail });
+    show: showPage, onError: fail });
   const startDraft = () => { workActions.reset(); showDraft(); };
   const newDraft = () => { startDraft(); list.remember(null); };
 
@@ -222,10 +223,6 @@ export default function App() {
       repo={project?.git} git={git} move={actions.move} onError={fail} /></>;
   const inspectorToggle = selected
     ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) } : undefined;
-  // Memory is a part of the settings; the others take the place of the conversation.
-  const openRow = (target: RailTarget) => {
-    if (target === "memory") openSettings(target); else { setPage(target); setRailOpen(false); }
-  };
   // On narrow screens the inspector covers the conversation.
   const uncover = () => { if (inspectorCompact) closeInspector(); };
   const { toComposer, appendPrompt, setDraftCommand } = composerText(selected, updateDraft, uncover);
@@ -271,7 +268,7 @@ export default function App() {
           settingsShortcut={resolvedShortcut("settings", ui.shortcuts)} onSettings={(trigger) => openSettings(undefined, trigger)}
           onTheme={() => savePreference({ theme: appearance.theme === "dark" ? "light" : "dark" }).catch(fail)}
           onUpdate={() => openSettings("about")} />}
-        news={<WorkNews runs={runs} onMore={() => { setPage("schedules"); setRailOpen(false); }} />}
+        news={<WorkNews runs={runs} onMore={() => showPage("schedules")} />}
         workOf={(session) => works.find(session.work)} sessions={sessions}
         selected={page ? null : selected} onSelect={selectSession}
         onCreate={newDraft}
@@ -292,14 +289,16 @@ export default function App() {
         archived={<ArchivedSessions
           projectId={selectedProjectId || undefined} changed={sessions} actions={actions} onError={fail} />}
         onClose={(session) => actions.closeSession(session).catch(fail)}
-        nav={<RailNav page={page} counts={capabilityCounts} phone={phone} onOpen={openRow} />}
+        onContextMenu={rail.onContextMenu}
+        nav={<RailNav page={page} counts={rail.counts} rows={rail.rows} onSettings={openSettings} onPage={showPage} />}
       >{!workspaces.workspaces.length && <p className="empty-small">{tr("web.launch_project")}</p>}</SessionRail>
       {sidebarOpen && !compactViewport && <SidebarResizeHandle
         width={sidebarWidth} onWidthChange={setSidebarWidth} onCommit={commitSidebarWidth} />}
       {page ? <MainPage page={page} railToggle={railToggle} sessionTitle={state ? headerTitle : undefined}
-        projectId={selectedProjectId || null} onBack={() => setPage(null)} onChanged={refreshCounts}
+        projectId={selectedProjectId || null} onBack={() => setPage(null)} onChanged={rail.refresh}
         openSession={openSession} bench={{ works, drafts, settings: sideSettings, defaultModel,
-          settingsShown: settings.shown, openSection: openSettings, onError: fail }} actions={workActions} /> : <main className="conversation">
+          settingsShown: settings.shown, openSection: openPlace, onError: fail }} actions={workActions}
+        tools={{ ...tools, liveMcp, settingsShown: settings.shown, onRuntimeSaved: runtimeSaved }} /> : <main className="conversation">
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}
@@ -394,10 +393,10 @@ export default function App() {
     <Notices ready={booted} ui={ui} project={selectedProjectId} {...{ sessions, openSession }} onError={fail} />
     <Toasts error={project ? fatal : ""} done={toast} onDismiss={() => setFatal("")} />
     {panel === "search" && <SearchDialog sessionId={selected} projectId={state?.session.project_id || workspaceId.current || String(project?.project_id ?? "") || null} previewFiles={!selected} close={() => setPanel(null)}
-      openFile={(path) => { setPanel(null); openFileAt(path); }} openSession={openSession} openSettings={openSettings}
+      openFile={(path) => { setPanel(null); openFileAt(path); }} openSession={openSession} openSettings={openPlace}
       sessions={sessions} newSession={() => { setPanel(null); newDraft(); }} />}
     {settings.mounted && <SettingsPage key={settings.generation} theme={appearance.themeChoice} shown={settings.shown}
-      onRuntimeSaved={runtimeSaved} onPermissionDefault={drafts.setDefaultPermission} liveMcp={liveMcp}
+      onRuntimeSaved={runtimeSaved} onPermissionDefault={drafts.setDefaultPermission}
       save={savePreference} onConfigurationApplied={() => {
         preferences.refreshConfiguration(selectedProjectId || null);
         workspaces.reload().then(refreshSessions, fail);
@@ -405,9 +404,9 @@ export default function App() {
       thoughtStyle={appearance.thoughtStyle} turnSteps={appearance.turnSteps} inspectorOpen={inspectorOpen}
       works={{ works: works.works, ...workActions }} section={settings.section} onSection={settings.setSection}
       projectId={selectedProjectId || null} openSession={(id) => { settings.close(); void openSession(id); }}
-      onOpenSkills={() => { settings.close(); setPage("skills"); setRailOpen(false); }} onClose={settings.close} />}
+      onOpenTools={openPlace} onClose={settings.close} />}
     {addingWorkspace && <AddWorkspaceDialog close={() => setAddingWorkspace(false)}
       register={async (path, url) => { await folders.register(path, url); await refreshSessions(); }} />}
-    <DialogHost /><TooltipHost />
+    {rail.menu}<DialogHost /><TooltipHost />
   </WorksContext></CodeWrapContext></div>;
 }

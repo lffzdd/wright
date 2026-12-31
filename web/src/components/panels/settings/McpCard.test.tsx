@@ -5,6 +5,7 @@ import type { McpConfigView, McpListing, McpServerRow, PluginRow } from "../../.
 import { McpCard } from "./McpCard";
 import { PluginMarket } from "./PluginMarket";
 import { formFor, nameFor, whereItIs } from "./mcpListing";
+import type { BlocksState } from "./blocks/useBlocks";
 import type { McpConfigState } from "./resources";
 import type { PluginInstall } from "./usePluginInstall";
 
@@ -66,8 +67,12 @@ describe("the MCP page", () => {
 
   it("shows what plugins bring, and does not offer it again", () => {
     const plugins = [plugin({ name: "context7", mcp_servers: ["context7"], programs: ["MCP server context7: https://mcp.context7.com/mcp"] })];
-    render(<McpCard mcp={mcpState([]).mcp} hasProject={false} plugins={plugins} openPlugins={vi.fn()} />);
+    const open = vi.fn();
+    render(<McpCard mcp={mcpState([]).mcp} plugins={plugins} blocks={{ view: { blocks: [] } } as unknown as BlocksState}
+      onOpen={vi.fn()} onOpenPlugin={open} />);
     screen.getByText("From the plugin context7");
+    fireEvent.click(screen.getByRole("button", { name: "context7" }));
+    expect(open).toHaveBeenCalledExactlyOnceWith("context7");
     market([], plugins);
     expect(screen.getByText("From a plugin")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add Context7" })).toBeNull();

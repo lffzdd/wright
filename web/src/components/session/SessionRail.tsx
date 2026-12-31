@@ -1,6 +1,6 @@
 import { Plus, Trash } from "@phosphor-icons/react";
 import { ChevronsIcon } from "../ui/chromeIcons";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { resolvedShortcut } from "../../app/shortcuts";
 import { useT } from "../../i18n";
 import type { SessionSummary, Work } from "../../types";
@@ -99,7 +99,8 @@ function ProjectSwitcher({
 }
 
 export function SessionRail({
-  sessions, selected, onSelect, onCreate, open, collapsed = false, children, nav, projectName, projectRoot, search,
+  sessions, selected, onSelect, onCreate, open, collapsed = false, children, nav, onContextMenu,
+  projectName, projectRoot, search,
   newSessionShortcut, news, workOf,
   footer, connectionLatency = null, workspaces = [], onSelectWorkspace, onRegisterWorkspace, onUnregisterWorkspace,
   renaming = null, onRenameStart, onRenameSubmit, onRenameCancel, onCopyId, onArchive, onDelete, onClose, archived,
@@ -116,6 +117,7 @@ export function SessionRail({
   /** What the schedules did, above the conversations. */
   news?: ReactNode;
   workOf?: (session: SessionSummary) => Work | undefined;
+  onContextMenu?: (event: MouseEvent) => void;
   /** Fixed navigation pinned below the scrolling session list. */
   nav?: ReactNode;
   /** Shown in the switcher when no workspace registry is available. */
@@ -178,7 +180,8 @@ export function SessionRail({
     onRenameSubmit={(title) => onRenameSubmit?.(session, title)}
     onRenameCancel={onRenameCancel}
   />;
-  return <aside className={`sidebar${open ? " responsive-open sb-open" : ""}${collapsed ? " is-closed" : ""}`} inert={collapsed} aria-hidden={collapsed || undefined}>
+  return <aside className={`sidebar${open ? " responsive-open sb-open" : ""}${collapsed ? " is-closed" : ""}`} inert={collapsed} aria-hidden={collapsed || undefined}
+    onContextMenu={onContextMenu}>
     <div className="sidebar-inner sb-inner">
     <div className="sidebar-head sb-top">
       <ProjectSwitcher

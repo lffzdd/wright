@@ -94,7 +94,7 @@ export function SettingsFrame({
   </div>;
 }
 
-function Saved({ notice }: { notice: Notice }) {
+export function Saved({ notice }: { notice: Notice }) {
   const visible = notice.tone === "ok" || notice.tone === "busy";
   return <span className={`set-saved${visible ? " show" : ""}`} role="status">
     {notice.tone === "ok" && <Icon name="check" strokeWidth={2.2} size={13} />}

@@ -215,7 +215,11 @@ it("folds the desktop session list from the top bar and with the shortcut, and r
 it("opens memory in the settings for a history task's workspace, over the task", async () => {
   const calls = boot(false);
   await screen.findByRole("heading", { name: "Review task" });
-  fireEvent.click(screen.getByRole("button", { name: "Memory" }));
+  // The sidebar has it once it is ticked there.
+  expect(screen.queryByRole("button", { name: "Memory" })).toBeNull();
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Tools" }));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Memory" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Memory" }));
   expect(await screen.findByRole("tab", { name: "Memory", selected: true })).toBeTruthy();
   await waitFor(() => expect(calls.some((call) => call.path === "/api/v1/workspaces/p/memory")).toBe(true));
   expect(calls.some((call) => /\/sessions\/[^/]+\/memory/.test(call.path))).toBe(false);

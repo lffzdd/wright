@@ -1,76 +1,51 @@
 import { useState, type FormEvent } from "react";
 import { useT } from "../../../i18n";
 import type { PluginRow } from "../../../types";
-import { confirmDialog } from "../../ui/dialogs";
 import { Icon } from "../../ui/Icon";
 import { isImeComposing } from "../../ui/keyboard";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
-import { Switch, Tabs } from "../capability";
+import { Segmented, Switch } from "../capability";
 import { Field } from "../shared";
-import type { Entry, SectionContext } from "./entries";
 import { aboutInstalled, versionAndSource } from "./knownMarkets";
-import { PluginDrawer } from "./PluginDrawer";
 import { PluginMarket, type McpHost } from "./PluginMarket";
 import { ListingCard, PartTags } from "./ListingCard";
 import { limitsOf, partsOfRow } from "./pluginText";
 import type { PluginsState } from "./resources";
-import { usePluginInstall, type PluginInstall } from "./usePluginInstall";
-
-export function pluginEntries(ctx: SectionContext): Entry[] {
-  const { tr } = ctx;
-  const terms = [
-    tr("web.settings.page.plugins"), "plugin",
-    ...(ctx.plugins.data?.plugins ?? []).map((plugin) => `${plugin.name} ${plugin.description}`),
-  ].join(" ");
-  const changed = () => { ctx.plugins.reload(); ctx.skills.reload(); };
-  return [{ id: "plugins", terms, node: <PluginsCard plugins={ctx.plugins} onChanged={changed}
-    servers={{ mcp: ctx.mcp, keysGoTo: ctx.secrets.data?.storage, onAdded: ctx.onMcpAdded }} /> }];
-}
+import type { PluginInstall } from "./usePluginInstall";
 
 type View = "installed" | "market";
 
-export function PluginsCard({ plugins, onChanged, servers }: {
-  plugins: PluginsState; onChanged: () => void; servers: McpHost;
+/** The installed plugins, and where more are found. */
+export function PluginsCard({ plugins, install, servers, adding, onAdded, onOpen, onToggle, onRemove }: {
+  plugins: PluginsState; install: PluginInstall; servers: McpHost;
+  /** The form for an address is open. */
+  adding: boolean; onAdded: () => void;
+  onOpen: (name: string) => void; onRemove: (plugin: PluginRow) => void;
+  onToggle: (plugin: PluginRow, enabled: boolean) => void;
 }) {
   const tr = useT();
-  const install = usePluginInstall(onChanged);
-  const [adding, setAdding] = useState(false);
   const [chosen, setChosen] = useState<View | null>(null);
   const rows = plugins.data?.plugins;
   if (!rows) return plugins.error ? <p className="settings-problem settings-gated" role="alert">{plugins.error}</p> : null;
 
   // Someone without plugins came to find one.
   const view = chosen ?? (rows.length ? "installed" : "market");
-  const remove = async (plugin: PluginRow) => {
-    const message = plugin.commit ? undefined : tr("web.plugins.remove_folder", { path: plugin.source });
-    if (!await confirmDialog({ title: tr("web.plugins.remove_confirm", { name: plugin.name }), message, danger: true })) return;
-    install.say("");
-    if (await plugins.remove(plugin.name)) onChanged();
-  };
-
   return <div className="mcp-card">
-    <div className="mcp-toolbar tabbed">
-      <Tabs<View> label={tr("web.settings.page.plugins")} value={view} onChange={setChosen} tabs={[
-        { value: "installed", label: tr("web.plugins.tab_installed"), count: rows.length },
-        { value: "market", label: tr("web.plugins.tab_market") },
-      ]} />
-      <button type="button" className="button sbtn" disabled={adding} onClick={() => { install.say(""); setAdding(true); }}>
-        <Icon name="plus" size={14} />{tr("web.plugins.add")}
-      </button>
-    </div>
-    {adding && <AddForm install={install} close={() => { install.say(""); setAdding(false); }} done={() => setAdding(false)} />}
+    <Segmented<View> label={tr("web.tools.tab.plugins")} value={view} onChange={setChosen} options={[
+      { value: "installed", label: `${tr("web.plugins.tab_installed")} ${rows.length}` },
+      { value: "market", label: tr("web.plugins.tab_market") },
+    ]} />
+    {adding && <AddForm install={install} close={() => { install.say(""); onAdded(); }} done={onAdded} />}
     <div className="mcp-copy-status" role="status">{install.notice}</div>
     {install.error && !install.shown && <p className="settings-problem" role="alert">{install.error}</p>}
     {view === "market" && <PluginMarket install={install} plugins={rows} servers={servers} />}
     {view === "installed" && rows.length > 0 && <ul className="listing-grid">
       {rows.map((plugin) => <PluginItem key={plugin.name} plugin={plugin} busy={install.busy === plugin.name}
-        onOpen={() => install.open(plugin)}
-        onToggle={(enabled) => { void plugins.toggle(plugin.name, enabled).then((ok) => { if (ok) onChanged(); }); }}
-        onUpdate={() => { void install.update(plugin); }} onRemove={() => { void remove(plugin); }} />)}
+        onOpen={() => onOpen(plugin.name)} onToggle={(enabled) => onToggle(plugin, enabled)}
+        onUpdate={() => { void install.update(plugin); }} onRemove={() => onRemove(plugin)} />)}
     </ul>}
     {view === "installed" && !rows.length && <p className="rule-empty">{tr("web.plugins.none")}</p>}
-    {install.shown && <PluginDrawer shown={install.shown} install={install} />}
   </div>;
 }
 

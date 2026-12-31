@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../../api";
 import { together, withTools } from "../../../../blocks";
-import type { BlocksView, SettingScope } from "../../../../types";
+import type { BlocksView, RuntimeSettingsView, SettingScope } from "../../../../types";
 import { messageOf } from "../resources";
 import type { Run } from "../useRuntimeSettings";
 
@@ -50,3 +50,10 @@ export function useBlocks(projectId: string | null, run: Run, onSaved: () => voi
   };
 }
 export type BlocksState = ReturnType<typeof useBlocks>;
+
+/** The settings that change which blocks are on, or what they cost. */
+export function weighsOnBlocks(view: RuntimeSettingsView | null): string | undefined {
+  const keys = ["memory.enabled", "knowledge.enabled", "images.model", "tools.disabled", "tools.web_search"];
+  if (!view) return undefined;
+  return JSON.stringify(view.settings.filter(({ key }) => keys.includes(key)).map(({ value }) => value));
+}

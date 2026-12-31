@@ -6,10 +6,10 @@ import type { ThoughtStyle } from "../../thoughtStyle";
 import type { TurnSteps } from "../../turnSteps";
 import { Tabs } from "./capability";
 import {
-  grouped, PAGE_GROUPS, pageOf, PAGES, SECTIONS, settingTerms,
-  type Entry, type PreferencePatch, type SectionContext, type SectionId, type SettingsPageOf,
+  grouped, isToolsTab, PAGE_GROUPS, pageOf, PAGES, SECTIONS, settingRows,
+  type Entry, type PreferencePatch, type SectionContext, type SectionId, type SettingsPageOf, type ToolsTab,
 } from "./settings/entries";
-import { RowTip, SettingRow, useSettingText } from "./settings/fields";
+import { RowTip, useSettingText } from "./settings/fields";
 import { assignmentEntries, contextEntries, providerEntries } from "./settings/ModelsSection";
 import {
   advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries, sectionHelp, sectionSwitch,
@@ -19,17 +19,16 @@ import {
   useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useReloadOnChange, useSecrets, useSkillSwitches,
 } from "./settings/resources";
 import { worksEntries, type WorksHost } from "../works/worksEntries";
-import { useBlocks } from "./settings/blocks/useBlocks";
-import { pluginEntries } from "./settings/PluginsCard";
-import type { SavedServer } from "./settings/McpForm";
-import { mcpEntries, skillsEntries, toolsEntries } from "./settings/ToolsSection";
+import { useBlocks, weighsOnBlocks } from "./settings/blocks/useBlocks";
+import { readShowKeys, writeShowKeys } from "./settings/showKeys";
+import { toolsFound } from "./tools/toolsFound";
 import { useProvidersFirst, useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
 import { usageEntries, aboutEntries } from "./settings/ManagementSections";
 import { shortcutEntries } from "./settings/ShortcutSection";
 import { SettingsFrame } from "./settings/SettingsFrame";
 
-/** Found by a search only, and changed on a page of their own beside the conversations. */
-type Found = SectionId | "works";
+/** The last two are found by a search only, and changed on pages of their own beside the conversations. */
+type Found = SectionId | "tools" | "works";
 
 const BUILDERS: Record<Found, (ctx: SectionContext) => Entry[]> = {
   general: generalEntries,
@@ -38,34 +37,23 @@ const BUILDERS: Record<Found, (ctx: SectionContext) => Entry[]> = {
   models: assignmentEntries,
   providers: providerEntries,
   context: contextEntries,
-  tools: toolsEntries,
-  mcp: mcpEntries,
-  skills: skillsEntries,
-  plugins: pluginEntries,
   permissions: permissionsEntries,
   memory: memoryEntries,
   knowledge: knowledgeEntries,
   usage: usageEntries,
   advanced: advancedEntries,
   about: aboutEntries,
+  tools: toolsFound,
   works: worksEntries,
 };
 
 /** Sections whose rows need the typed settings to have loaded. */
 const NEEDS_SETTINGS = new Set<Found>(["models", "providers", "context", "memory", "knowledge"]);
 
-const SHOW_KEYS = "wright.settings.showKeys";
-function readShowKeys(): boolean {
-  try { return localStorage.getItem(SHOW_KEYS) === "1"; } catch { return false; }
-}
-function writeShowKeys(value: boolean) {
-  try { localStorage.setItem(SHOW_KEYS, value ? "1" : "0"); } catch { /* per-viewer convenience only */ }
-}
-
 export function SettingsPage({
   theme, thoughtStyle = "quiet", turnSteps = "fold", inspectorOpen, save, projectId = null,
-  section: requestedSection, onSection, onClose, openSession, onOpenSkills, onRuntimeSaved, onPermissionDefault,
-  onConfigurationApplied, liveMcp, works, shown = true,
+  section: requestedSection, onSection, onClose, openSession, onOpenTools, onRuntimeSaved, onPermissionDefault,
+  onConfigurationApplied, works, shown = true,
 }: {
   theme: "dark" | "light" | "system";
   thoughtStyle?: ThoughtStyle;
@@ -77,8 +65,7 @@ export function SettingsPage({
   onSection?: (section: SectionId) => void;
   onClose?: () => void;
   openSession?: (id: string) => void;
-  onOpenSkills?: () => void;
-  liveMcp?: SectionContext["liveMcp"];
+  onOpenTools?: (tab: ToolsTab, group?: string) => void;
   works?: WorksHost;
   shown?: boolean;
   onPermissionDefault?: (mode: string) => void;
@@ -112,16 +99,14 @@ export function SettingsPage({
     if (body.current) body.current.scrollTop = 0;
   }, [section]);
   const [query, setQuery] = useState("");
-  const [addedMcp, setAddedMcp] = useState<SavedServer>();
   const [showKeys, setShowKeysState] = useState(readShowKeys);
 
   const needle = query.trim().toLowerCase();
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
     tr, projectId, searching: Boolean(needle), runtime, run: status.run, field,
-    secrets, permissions, skills, mcp, plugins, blocks, works, hooks, showKeys, liveMcp, openSession, onOpenSkills,
-    openSection: (id) => go(id), addedMcp,
-    onMcpAdded: (server) => { go("mcp"); setAddedMcp(server); },
+    secrets, permissions, skills, mcp, plugins, blocks, works, hooks, showKeys, openSession,
+    openSection: (id, group) => { if (isToolsTab(id)) onOpenTools?.(id, group); else go(id); },
     configurationApplied: () => {
       runtime.reload();
       permissions.reload();
@@ -134,22 +119,16 @@ export function SettingsPage({
       theme, thoughtStyle, turnSteps, inspectorOpen,
       apply: (patch) => { status.run(() => save(patch)).catch(() => undefined); },
     },
-    row: (key, extra = {}, group) => {
-      const item = runtime.item(key);
-      if (!item) return null;
-      // Keyed by project so each row picks its file again when the project changes.
-      return { id: key, group, terms: settingTerms(tr, item), node: <SettingRow key={projectId ?? ""} item={item} ctx={field} {...extra} /> };
-    },
+    row: settingRows({ tr, projectId, runtime, field }),
   };
 
-  const sectionsShown: readonly Found[] = needle ? [...SECTIONS, "works"] : [section];
+  const sectionsShown: readonly Found[] = needle ? [...SECTIONS, "tools", "works"] : [section];
   const visible = sectionsShown
     .map((id) => ({ id, items: sectionItems(id, ctx, needle) }))
     .filter((group) => !needle || group.items.length);
 
   const go = (id: SectionId) => {
     setQuery("");
-    setAddedMcp(undefined);
     setSection(id);
     onSection?.(id);
     if (body.current) body.current.scrollTop = 0;
@@ -229,7 +208,7 @@ export function SettingsPage({
       {visible.map((group) => <section key={group.id} className="settings-section pane"
         id={`settings-section-${group.id}`} {...(needle ? { "aria-label": foundIn(group.id, tr) }
           : { role: "tabpanel", "aria-labelledby": `settings-tab-${page.parts[0]}` })}>
-        <h2 className="pane-title"><Icon name={group.id === "works" ? "box" : pageOf(group.id).icon} size={14} />
+        <h2 className="pane-title"><Icon name={foundIcon(group.id)} size={14} />
           {foundIn(group.id, tr)}</h2>
         {grouped(group.items).map((card) =>
           <SettingsCard key={`${card.group}-${card.items[0].id}`} group={card.group} items={card.items} />)}
@@ -240,18 +219,16 @@ export function SettingsPage({
 
 const pageName = ({ parts: [first] }: SettingsPageOf, tr: ReturnType<typeof useT>) => tr(`web.settings.page.${first}`);
 
-/** The page, and the tab of it, that a search found something in. */
-function foundIn(id: Found, tr: ReturnType<typeof useT>): string {
-  if (id === "works") return tr("web.works");
-  const page = pageOf(id);
-  return page.parts.length > 1 ? `${pageName(page, tr)} › ${tr(`web.settings.tab.${id}`)}` : pageName(page, tr);
+function foundIcon(id: Found) {
+  if (id === "works") return "box";
+  return id === "tools" ? "terminal" : pageOf(id).icon;
 }
 
-/** The settings that change which blocks are on, or what they cost. */
-function weighsOnBlocks(view: RuntimeSettingsView | null): string | undefined {
-  const keys = ["memory.enabled", "knowledge.enabled", "images.model", "tools.disabled", "tools.web_search"];
-  if (!view) return undefined;
-  return JSON.stringify(view.settings.filter(({ key }) => keys.includes(key)).map(({ value }) => value));
+/** The page, and the tab of it, that a search found something in. */
+function foundIn(id: Found, tr: ReturnType<typeof useT>): string {
+  if (id === "works" || id === "tools") return tr(`web.${id}`);
+  const page = pageOf(id);
+  return page.parts.length > 1 ? `${pageName(page, tr)} › ${tr(`web.settings.tab.${id}`)}` : pageName(page, tr);
 }
 
 function sectionItems(id: Found, ctx: SectionContext, needle: string): Entry[] {

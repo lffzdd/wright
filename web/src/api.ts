@@ -84,12 +84,14 @@ export const api = {
     inspector_width: number | null;
     sidebar_open?: boolean;
     sidebar_width?: number | null;
+    sidebar_rows?: string[] | null;
     thought_style?: ThoughtStyle;
     turn_steps?: TurnSteps;
   }>("/api/v1/preferences"),
   setPreference: (body: {
     interface_language?: string; theme?: "dark" | "light" | "system"; inspector_open?: boolean; inspector_width?: number;
-    sidebar_open?: boolean; sidebar_width?: number; thought_style?: ThoughtStyle; turn_steps?: TurnSteps;
+    sidebar_open?: boolean; sidebar_width?: number; sidebar_rows?: string[];
+    thought_style?: ThoughtStyle; turn_steps?: TurnSteps;
   }) => json<{
     interface_language: string;
     theme: "dark" | "light";
@@ -97,6 +99,7 @@ export const api = {
     inspector_width: number | null;
     sidebar_open?: boolean;
     sidebar_width?: number | null;
+    sidebar_rows?: string[] | null;
     thought_style?: ThoughtStyle;
     turn_steps?: TurnSteps;
   }>("/api/v1/preferences", { method: "PUT", body: JSON.stringify(body) }),
@@ -131,7 +134,7 @@ export const api = {
     }),
   removePermissionRule: (projectId: string | null, scope: string, id: string) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions/rules/${encodeURIComponent(scope)}/${encodeURIComponent(id)}`, { method: "DELETE" }),
   skillSwitches: (projectId: string | null) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills`),
-  setSkillSwitch: (projectId: string | null, id: string, enabled: boolean) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
+  setSkillSwitch: (projectId: string | null, id: string, enabled: boolean, here = false) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ enabled, here }) }),
   remote: () => json<RemoteView>("/api/v1/settings/remote"),
   changeRemote: (body: { enabled?: boolean; relay?: string; password?: string }) =>
     json<RemoteView>("/api/v1/settings/remote", { method: "PUT", body: JSON.stringify(body) }),

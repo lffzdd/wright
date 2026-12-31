@@ -2,7 +2,6 @@ import { useState, type KeyboardEvent } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { SkillFileView } from "../../types";
-import { confirmDialog } from "../ui/dialogs";
 import { isImeComposing } from "../ui/keyboard";
 import { Segmented, Tag } from "./capability";
 import { Field, noteOf, PageNotice, type Notice } from "./shared";
@@ -64,10 +63,12 @@ export function NewSkill({ projectId, onSaved, onCancel }: {
 }
 
 /** The SKILL.md of one skill. Wright's own and those of plugins can be read, and Wright's own copied. */
-export function SkillEditor({ projectId, skill, onSaved, onClose }: {
+export function SkillEditor({ projectId, skill, onSaved, onUnsaved, onClose }: {
   projectId: string; skill: SkillFileView;
   /** With the skill as it is on disk now. */
   onSaved: (skill: SkillFileView) => void;
+  /** Whether closing now would lose something; whoever closes it asks. */
+  onUnsaved: (unsaved: boolean) => void;
   onClose: () => void;
 }) {
   const tr = useT();
@@ -82,29 +83,28 @@ export function SkillEditor({ projectId, skill, onSaved, onClose }: {
       setNotice(QUIET);
     } catch (error) { setNotice(noteOf(error)); }
   };
-  const close = async () => {
-    if (changed && !await confirmDialog({ title: tr("web.panel.skill_discard", { name: skill.id }), danger: true })) return;
-    onClose();
-  };
   const more = skill.file_count - skill.files.length;
   const onKeyDown = (event: KeyboardEvent) => {
     if (isImeComposing(event) || event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
-    close().catch(() => undefined);
+    onClose();
   };
   return <div className="cap-form" onKeyDown={onKeyDown}>
     <div className="skill-editor-head"><h3>{skill.id}</h3>
-      <Tag tone="accent">{tr(`web.panel.scope_tag_${skill.scope}`)}</Tag></div>
+      <Tag>{tr(`web.panel.scope_tag_${skill.scope}`)}</Tag></div>
     <span className="skill-path">{skill.path}</span>
     {!editable && <p className="hint">{tr(`web.panel.skill_readonly_${skill.scope}`)}</p>}
     <PageNotice notice={notice} />
     <textarea className="mono skill-text" aria-label={tr("web.panel.skill_file", { name: skill.id })} value={text}
-      readOnly={!editable} spellCheck={false} onChange={(event) => setText(event.target.value)} />
+      readOnly={!editable} spellCheck={false} onChange={(event) => {
+        setText(event.target.value);
+        onUnsaved(event.target.value !== skill.text);
+      }} />
     {skill.files.length > 0 && <p className="skill-path">{tr("web.panel.skill_files")} {skill.files.join(" · ")}
       {more > 0 && ` · +${more}`}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button" onClick={() => { close().catch(() => undefined); }}>
+      <button type="button" className="button" onClick={onClose}>
         {tr(changed ? "web.cancel" : "web.panel.back")}</button>
       {editable && <button type="button" className="button primary" disabled={!changed || notice.tone === "busy"}
         onClick={() => { write(skill.scope, skill.revision).catch(() => undefined); }}>{tr("web.panel.save_skill")}</button>}

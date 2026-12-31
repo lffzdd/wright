@@ -43,12 +43,12 @@ export function ToolRow({ tool, blocks, fixed = false, sole = false }: {
   </li>;
 }
 
-/** What it adds to every request; a ring for one that adds nothing before it is used. */
+/** What it adds to every request; in words for one that adds nothing before it is used. */
 function ToolCost({ tokens }: { tokens: number }) {
   const tr = useT();
-  if (tokens) return <span className="tool-cost">{tokens.toLocaleString()}</span>;
-  return <span className="tool-cost"><span className="tool-later" role="img" aria-label={tr("web.blocks.on_demand")}
-    data-tip={tr("web.blocks.on_demand")} /></span>;
+  const count = tokens.toLocaleString();
+  return <span className="tool-cost" data-tip={tokens ? tr("web.tools.tokens_tip", { count }) : tr("web.blocks.on_demand_tip")}>
+    {tokens ? count : tr("web.blocks.on_demand")}</span>;
 }
 
 function Told({ name, projectId }: { name: string; projectId: string | null }) {

@@ -131,6 +131,11 @@ class AgentMessageRequest(BaseModel):
     text: str = Field(min_length=1, max_length=20_000)
 
 
+# Kept in step with web/src/app/useRailRows.ts.
+RAIL_ROWS = ("tools", "works", "schedules", "memory", "knowledge")
+RailRow = Literal["tools", "works", "schedules", "memory", "knowledge"]
+
+
 class PreferenceRequest(BaseModel):
     interface_language: str | None = None
     theme: Literal["dark", "light", "system"] | None = None
@@ -138,6 +143,8 @@ class PreferenceRequest(BaseModel):
     inspector_width: int | None = None
     sidebar_open: bool | None = None
     sidebar_width: int | None = None
+    # The pages the sidebar leads to.
+    sidebar_rows: list[RailRow] | None = None
     # How folded reasoning sits among tool calls: a quiet aside, or the lead line.
     thought_style: Literal["quiet", "lead"] | None = None
     # A finished turn's work before its answer: folded into one line, or left expanded.
@@ -204,6 +211,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
             and body.inspector_width is None
             and body.sidebar_open is None
             and body.sidebar_width is None
+            and body.sidebar_rows is None
             and body.thought_style is None
             and body.turn_steps is None
         ):
@@ -224,6 +232,8 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
             if _width_or_none(body.sidebar_width, SIDEBAR_WIDTH_RANGE) is None:
                 raise HTTPException(status_code=400, detail="sidebar_width out of range")
             save_preference("sidebar_width", body.sidebar_width)
+        if body.sidebar_rows is not None:
+            save_preference("sidebar_rows", body.sidebar_rows)
         if body.thought_style is not None:
             save_preference("thought_style", body.thought_style)
         if body.turn_steps is not None:
@@ -789,6 +799,7 @@ def _preference_view() -> dict[str, Any]:
     sidebar = stored.get("sidebar_open")
     if not isinstance(sidebar, bool):
         sidebar = True
+    rows = stored.get("sidebar_rows")
     thought_style = stored.get("thought_style")
     if thought_style not in {"quiet", "lead"}:
         thought_style = "quiet"
@@ -809,6 +820,8 @@ def _preference_view() -> dict[str, Any]:
         "inspector_width": _width_or_none(stored.get("inspector_width"), INSPECTOR_WIDTH_RANGE),
         "sidebar_open": sidebar,
         "sidebar_width": _width_or_none(stored.get("sidebar_width"), SIDEBAR_WIDTH_RANGE),
+        # None until the user chose.
+        "sidebar_rows": [row for row in rows if row in RAIL_ROWS] if isinstance(rows, list) else None,
         "thought_style": thought_style,
         "turn_steps": turn_steps,
     }

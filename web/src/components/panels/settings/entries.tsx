@@ -1,22 +1,27 @@
 import type { IconName } from "../../ui/Icon";
 import type { ReactNode } from "react";
 import type { useT } from "../../../i18n";
-import type { McpServerView, RuntimeSetting } from "../../../types";
+import type { RuntimeSetting } from "../../../types";
 import type { ThoughtStyle } from "../../../thoughtStyle";
 import type { TurnSteps } from "../../../turnSteps";
 import { SettingRow, type FieldContext } from "./fields";
 import type { WorksHost } from "../../works/worksEntries";
 import type { BlocksState } from "./blocks/useBlocks";
-import type { SavedServer } from "./McpForm";
 import type { HooksState, McpConfigState, PermissionDefaultsState, PluginsState, SecretsState, SkillSwitchesState } from "./resources";
 import type { Run, RuntimeSettingsState } from "./useRuntimeSettings";
 
 /** The parts of the settings: each is a page, or a tab of one. */
 export const SECTIONS = [
-  "general", "shortcuts", "appearance", "models", "providers", "context", "tools", "mcp", "skills", "plugins",
-  "permissions", "memory", "knowledge", "usage", "advanced", "about",
+  "general", "shortcuts", "appearance", "models", "providers", "context", "permissions", "memory", "knowledge", "usage", "advanced", "about",
 ] as const;
 export type SectionId = typeof SECTIONS[number];
+
+/** The tabs of the page of the tools, which stands beside the conversations. */
+export const TOOL_TABS = ["tools", "mcp", "skills", "plugins"] as const;
+export type ToolsTab = typeof TOOL_TABS[number];
+/** Where something is set: in the settings, or among the tools. */
+export type Place = SectionId | ToolsTab;
+export const isToolsTab = (place: Place): place is ToolsTab => (TOOL_TABS as readonly Place[]).includes(place);
 
 type Page = { icon: IconName; parts: readonly [SectionId, ...SectionId[]] };
 
@@ -28,8 +33,6 @@ export const PAGE_GROUPS: ReadonlyArray<{ id: string; pages: readonly Page[] }> 
   ] },
   { id: "agent", pages: [
     { icon: "cpu", parts: ["models", "providers", "context"] },
-    { icon: "terminal", parts: ["tools", "mcp", "skills"] },
-    { icon: "puzzle", parts: ["plugins"] },
     { icon: "shield", parts: ["permissions"] },
     { icon: "brain", parts: ["memory"] },
     { icon: "book", parts: ["knowledge"] },
@@ -60,8 +63,8 @@ export type SectionContext = {
   projectId: string | null;
   configurationApplied: () => void;
   openSession?: (id: string) => void;
-  onOpenSkills?: () => void;
-  openSection: (section: SectionId) => void;
+  /** ``group`` is a group of tools to unfold there. */
+  openSection: (section: Place, group?: string) => void;
   searching: boolean;
   runtime: RuntimeSettingsState;
   /** Runs one write and reports it in the page header. */
@@ -71,13 +74,9 @@ export type SectionContext = {
   permissions: PermissionDefaultsState;
   skills: SkillSwitchesState;
   mcp: McpConfigState;
-  /** The server that was just added from the plugins page; it is tried out where it is listed. */
-  addedMcp?: SavedServer;
-  onMcpAdded: (server: SavedServer) => void;
   plugins: PluginsState;
   blocks: BlocksState;
   works?: WorksHost;
-  liveMcp?: { id: string; servers: McpServerView[] };
   hooks: HooksState;
   /** Appearance preferences live in preferences.json, not in settings. */
   appearance: {
@@ -89,6 +88,18 @@ export type SectionContext = {
   /** A row for a typed setting, or null when the server does not know the key. */
   row: (key: string, extra?: Omit<Parameters<typeof SettingRow>[0], "item" | "ctx">, group?: string) => Entry | null;
 };
+
+/** Makes the rows for typed settings; keyed by project so each picks its file again when the project changes. */
+export function settingRows(
+  { tr, projectId, runtime, field }: Pick<SectionContext, "tr" | "projectId" | "runtime" | "field">,
+): SectionContext["row"] {
+  return (key, extra = {}, group) => {
+    const item = runtime.item(key);
+    if (!item) return null;
+    return { id: key, group, terms: settingTerms(tr, item),
+      node: <SettingRow key={projectId ?? ""} item={item} ctx={field} {...extra} /> };
+  };
+}
 
 /** Search text for one key: its label, hint, dotted name and variables. */
 export function settingTerms(tr: ReturnType<typeof useT>, item: RuntimeSetting): string {

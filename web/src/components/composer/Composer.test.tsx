@@ -247,9 +247,9 @@ describe("composer input", () => {
       { name: "/status", description: "Show usage", usage: "/status" },
     ]);
     vi.spyOn(api, "skillSwitches").mockResolvedValue({ errors: [], locked: false, skills: [
-      { id: "review", name: "review", description: "Review changes", enabled: true },
-      { id: "hidden", name: "hidden", description: "Turned off", enabled: false },
-      { id: "status", name: "status", description: "Same name as a command", enabled: true },
+      { id: "review", name: "review", description: "Review changes", enabled: true, off_here: false },
+      { id: "hidden", name: "hidden", description: "Turned off", enabled: false, off_here: false },
+      { id: "status", name: "status", description: "Same name as a command", enabled: true, off_here: false },
     ] });
     const { box } = mount("");
     fireEvent.change(box, { target: { value: "/", selectionStart: 1 } });

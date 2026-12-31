@@ -10,7 +10,7 @@ import { BlocksSection } from "../panels/settings/blocks/BlocksSection";
 import type { ScheduleStart } from "../panels/ScheduleForm";
 import { useBlocks, type BlocksState } from "../panels/settings/blocks/useBlocks";
 import { useReloadOnChange } from "../panels/settings/resources";
-import type { SectionId } from "../panels/settings/entries";
+import type { Place } from "../panels/settings/entries";
 import type { Run } from "../panels/settings/useRuntimeSettings";
 import type { SideSettings } from "../side/sideContext";
 import { together } from "../../blocks";
@@ -37,7 +37,7 @@ export type WorkbenchHost = {
   settingsShown: boolean;
   /** Back to all of them. */
   onManage: () => void;
-  openSection: (section: SectionId) => void;
+  openSection: (section: Place) => void;
   onStart: (id: string) => void;
   onEdit?: (id: string) => void;
   openSession: (sessionId: string) => Promise<void>;

@@ -3,7 +3,7 @@ import { toolsOff } from "../../../../blocks";
 import { Switch } from "../../capability";
 import { Drawer } from "../../../ui/Drawer";
 import { Icon } from "../../../ui/Icon";
-import type { SectionId } from "../entries";
+import type { Place } from "../entries";
 import { useBrickWords, useBrickWork } from "../../../works/workBricks";
 import { WorkPicks } from "../../../works/WorkPicks";
 import { WorkSources } from "../../../works/WorkSources";
@@ -16,7 +16,7 @@ import type { BlocksState } from "./useBlocks";
 /** One block up close: its tools, and what each part of it costs. */
 export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openSection }: {
   id: string; blocks: BlocksState; on: boolean; disabled: boolean; onToggle: (id: string, on: boolean) => void;
-  onClose: () => void; openSection: (section: SectionId) => void;
+  onClose: () => void; openSection: (section: Place) => void;
 }) {
   const tr = useT();
   const words = useBrickWords();
@@ -28,7 +28,7 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
   const { name, hint, about } = words(id);
   const off = toolsOff(tools);
   const section = SETUP_SECTION[id];
-  const leave = (to: SectionId) => { onClose(); openSection(to); };
+  const leave = (to: Place) => { onClose(); openSection(to); };
   const head = <div className="listing-head block-head" data-group={block?.group ?? "basic"}>
     <span className="block-tile"><BlockIcon id={id} size={18} /></span>
     <div className="listing-who"><h2>{name}</h2>

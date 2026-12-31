@@ -113,10 +113,6 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .tool-group > .tool-rows { padding: 0 0 8px 38px; }
 .tool-settings { margin: 0 0 12px 38px; border-top: 1px solid var(--border-subtle); }
 .tool-settings > .settings-entry:empty { display: none; }
-.tool-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 6px; color: var(--text-3); font-size: var(--text-xs); }
-.tool-legend > span { display: inline-flex; align-items: center; gap: 6px; }
-.tool-legend b { font-weight: 400; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.tool-later { display: inline-block; width: 8px; height: 8px; border: 1.5px solid var(--text-3); border-radius: 50%; }
 .tool-group-head > .switch { position: relative; z-index: 1; }
 .tool-group > .skill-about { margin: 0 0 10px 38px; line-height: 1.55; }
 .block-inside { display: flex; align-items: center; justify-content: space-between; }

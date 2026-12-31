@@ -4,11 +4,11 @@ import { useT } from "../../i18n";
 import type { Work } from "../../types";
 import { BlockIcon } from "../panels/settings/blocks/BlockIcon";
 import { SETUP_SECTION } from "../panels/settings/blocks/setup";
-import type { SectionId } from "../panels/settings/entries";
+import type { Place } from "../panels/settings/entries";
 
 /** Why a drafted work is as it is, and what is left for the user to do. */
 export function DraftNotes({ work, drafts, openSection, onSchedule }: {
-  work: Work; drafts: WorkDrafts; openSection: (section: SectionId) => void;
+  work: Work; drafts: WorkDrafts; openSection: (section: Place) => void;
   /** Opens the form for a time; missing without a project. */
   onSchedule?: () => void;
 }) {

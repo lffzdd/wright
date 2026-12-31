@@ -16,6 +16,7 @@ export type LayoutPreferences = {
   inspector_open: boolean;
   inspector_width: number | null;
   sidebar_open?: boolean;
+  sidebar_rows?: string[] | null;
   sidebar_width?: number | null;
 };
 
@@ -36,6 +37,7 @@ export function useWorkspaceLayout() {
   const [inspectorWidth, setInspectorWidth] = useState(() => defaultInspectorWidth());
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_WIDTH_DEFAULT);
+  const [sidebarRows, setSidebarRows] = useState<string[] | null>(null);
   const sidebarOpenRef = useRef(sidebarOpen);
   sidebarOpenRef.current = sidebarOpen;
   const [narrowInspector, setNarrowInspector] = useState(false);
@@ -91,6 +93,10 @@ export function useWorkspaceLayout() {
     setSidebarOpen(next);
     api.setPreference({ sidebar_open: next }).catch(() => undefined);
   }, []);
+  const chooseSidebarRows = useCallback((rows: string[]) => {
+    setSidebarRows(rows);
+    api.setPreference({ sidebar_rows: rows }).catch(() => undefined);
+  }, []);
   const commitSidebarWidth = useCallback((width: number) => {
     const next = clampSidebarWidth(width);
     setSidebarWidth(next);
@@ -106,6 +112,7 @@ export function useWorkspaceLayout() {
     setInspectorOpen(prefs.inspector_open);
     setInspectorWidth(parseInspectorWidth(prefs.inspector_width) ?? defaultInspectorWidth());
     setSidebarOpen(prefs.sidebar_open ?? true);
+    setSidebarRows(prefs.sidebar_rows ?? null);
     setSidebarWidth(parseSidebarWidth(prefs.sidebar_width) ?? SIDEBAR_WIDTH_DEFAULT);
   }, []);
 
@@ -120,7 +127,8 @@ export function useWorkspaceLayout() {
 
   return {
     railOpen, setRailOpen,
-    sidebarOpen, setSidebarOpen, sidebarWidth: shownSidebar, setSidebarWidth, commitSidebarWidth, toggleRail,
+    sidebarOpen, setSidebarOpen, sidebarRows, chooseSidebarRows,
+    sidebarWidth: shownSidebar, setSidebarWidth, commitSidebarWidth, toggleRail,
     inspectorOpen, setInspectorOpen, inspectorWidth: shownInspector, setInspectorWidth, commitInspectorWidth,
     inspectorView,
     narrowInspector, setNarrowInspector, compactViewport, inspectorCompact, visibility,

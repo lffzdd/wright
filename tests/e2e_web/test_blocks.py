@@ -36,6 +36,11 @@ def _settings(page):
     return page.get_by_role("dialog", name="Settings", exact=True)
 
 
+def _tools(page):
+    page.get_by_role("navigation", name="Capabilities").get_by_role("button", name="Tools").click()
+    return page.get_by_role("region", name="Tools", exact=True)
+
+
 def _drag(page, source, x: float, y: float, *, drop: bool = True) -> None:
     box = source.bounding_box()
     page.mouse.move(box["x"] + 60, box["y"] + 20)
@@ -183,7 +188,9 @@ def test_the_settings_lead_to_the_presets(page):
     dialog = _settings(page)
     expect(dialog.get_by_role("tab", name="Blocks", exact=True)).to_have_count(0)
     dialog.get_by_role("searchbox").fill("browser")
-    dialog.locator(".work-found").first.click()
+    # The tools of it are found too, on a page of their own.
+    presets = dialog.locator("section").filter(has=page.get_by_role("heading", name="Presets", exact=True)).last
+    presets.locator(".work-found").first.click()
     expect(dialog).to_have_count(0)
     expect(page.get_by_role("group", name="What the agent is put together from")).to_be_visible()
 
@@ -193,16 +200,14 @@ def test_single_tools_are_switched_on_the_tools_page_for_every_preset(page):
     _everything(page)
     board.locator("[data-brick=background]").wait_for()
     card = page.locator("#block-card-background")
-    dialog = _settings(page)
-    dialog.get_by_role("tab", name="Tools", exact=True).click()
-    group = dialog.locator(".tool-group[data-block=background]")
+    group = _tools(page).locator(".tool-group[data-block=background]")
     group.get_by_role("button", name="Tools of Background commands").click()
     # Which blocks an agent has is for its preset to say.
     expect(group.get_by_role("switch", name="Background commands", exact=True)).to_have_count(0)
     group.get_by_role("switch", name="Enable Stop a command").click()
     expect(group).to_contain_text("1 of 2 off")
     page.wait_for_timeout(500)
-    page.get_by_role("button", name="Close settings").click()
+    _board(page)
     expect(card).to_contain_text("1 off")
 
     card.get_by_role("button", name="Background commands").click()
@@ -212,12 +217,10 @@ def test_single_tools_are_switched_on_the_tools_page_for_every_preset(page):
     expect(drawer.locator(".tool-told")).to_contain_text("Terminate a shell command")
     page.keyboard.press("Escape")
 
-    dialog = _settings(page)
-    dialog.get_by_role("tab", name="Tools", exact=True).click()
-    group = dialog.locator(".tool-group[data-block=background]")
+    group = _tools(page).locator(".tool-group[data-block=background]")
     if not group.get_by_role("switch", name="Enable Stop a command").is_visible():
         group.get_by_role("button", name="Tools of Background commands").click()
     group.get_by_role("switch", name="Enable Stop a command").click()
     page.wait_for_timeout(500)
-    page.get_by_role("button", name="Close settings").click()
+    _board(page)
     expect(card).not_to_contain_text("1 off")

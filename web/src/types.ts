@@ -1045,6 +1045,8 @@ export type KnowledgeSearchView = { mode: "keyword" | "hybrid"; reranked: boolea
 export type SkillScope = "project" | "shared" | "user" | "plugin" | "builtin";
 export type SkillFileRow = {
   id: string; scope: SkillScope; description: string; enabled: boolean;
+  /** Off in this project only. */
+  off_here: boolean;
   /** Another skill of the same name is used in its place. */
   shadowed: boolean;
   /** Why it does not load, or "". */
@@ -1056,7 +1058,7 @@ export type SkillFileView = {
   files: string[]; file_count: number;
 };
 export type SkillSwitchesView = {
-  skills: Array<{ id: string; name: string; description: string; enabled: boolean }>;
+  skills: Array<{ id: string; name: string; description: string; enabled: boolean; off_here: boolean }>;
   errors: string[];
   /** WRIGHT_DISABLED_SKILLS decides; the switches cannot change it. */
   locked: boolean;

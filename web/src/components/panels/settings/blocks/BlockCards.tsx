@@ -5,7 +5,7 @@ import type { BlocksView, BlockView } from "../../../../types";
 import { useBrickWords, useBrickWork } from "../../../works/workBricks";
 import { WorkIcon } from "../../../works/WorkIcon";
 import { BlockIcon } from "./BlockIcon";
-import type { SectionId } from "../entries";
+import type { Place } from "../entries";
 import { filesText } from "./InstructionFiles";
 import { BlockSwitch } from "./BlockSwitch";
 import { setupOf } from "./setup";
@@ -17,7 +17,7 @@ type Shared = {
   onToggle: (id: string, on: boolean) => void;
   onOpen: (id: string) => void;
   onGrab: (id: string, event: PointerEvent) => void;
-  openSection: (section: SectionId) => void;
+  openSection: (section: Place) => void;
 };
 
 /** Every block there is, on or off. A mouse takes a card up to the board; a finger scrolls past it. */

@@ -1,11 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../../i18n";
 import type { MarketPlugin, Marketplace, PluginRow } from "../../../types";
 import { KNOWN_MCP } from "./knownMcp";
 import { PluginsCard } from "./PluginsCard";
 import { programName } from "./pluginText";
+import { PluginDrawer } from "./PluginDrawer";
 import { usePlugins, type McpConfigState } from "./resources";
+import { usePluginInstall } from "./usePluginInstall";
 import { useSaveStatus } from "./useRuntimeSettings";
 
 afterEach(() => { cleanup(); setLocale("en"); vi.unstubAllGlobals(); });
@@ -17,8 +20,16 @@ const row = (patch: Partial<PluginRow> = {}): PluginRow => ({
 
 function Page({ changed }: { changed: () => void }) {
   const mcp = { data: null, error: "" } as unknown as McpConfigState;
-  return <PluginsCard plugins={usePlugins(useSaveStatus().run)} onChanged={changed}
-    servers={{ mcp, onAdded: vi.fn() }} />;
+  const plugins = usePlugins(useSaveStatus().run);
+  const install = usePluginInstall(() => { plugins.reload(); changed(); });
+  const [adding, setAdding] = useState(false);
+  return <>
+    <button onClick={() => setAdding(true)}>add</button>
+    <PluginsCard plugins={plugins} install={install} adding={adding} onAdded={() => setAdding(false)}
+      onOpen={vi.fn()} onRemove={vi.fn()} onToggle={({ name }, on) => { void plugins.toggle(name, on); }}
+      servers={{ mcp, onAdded: vi.fn() }} />
+    {install.shown && <PluginDrawer shown={install.shown} install={install} />}
+  </>;
 }
 
 /** Answers reads with `rows` and each write with the next of `answers`. */
@@ -40,7 +51,8 @@ it("asks which plugin and whether its programs may run, then installs exactly th
     { status: "choose", names: ["one", "two"] }, { status: "confirm", plugin: row(), programs },
     { status: "installed", plugin: row(), plugins: [row()] },
   ]);
-  fireEvent.click(await screen.findByText("Install from address"));
+  await screen.findByRole("searchbox");
+  fireEvent.click(screen.getByText("add"));
   fireEvent.change(screen.getByLabelText("Source"), { target: { value: " me/list " } });
   fireEvent.click(screen.getByText("Install"));
   // No plugin is picked in advance, so a second click on Install cannot bring the wrong one.
@@ -60,16 +72,11 @@ it("asks which plugin and whether its programs may run, then installs exactly th
   expect(changed).toHaveBeenCalledOnce();
 });
 
-it("shows what a plugin brings, updates it and switches it off", async () => {
-  const { sent } = show([row({ unsupported_hooks: ["Setup: Wright has no such event"], problems: ["skill x: the text is empty"] })], [
+it("updates a plugin and switches it off", async () => {
+  const { sent } = show([row()], [
     { status: "current" }, { plugins: [row({ enabled: false })] },
   ]);
   expect(await screen.findByText("1 skill")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "release" }));
-  expect(screen.getByText("Write release notes")).toBeTruthy();
-  expect(screen.getByText(/Setup: Wright has no such event/)).toBeTruthy();
-  expect(screen.getByText("Not used: skill x: the text is empty")).toBeTruthy();
-  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   fireEvent.click(screen.getByRole("button", { name: "Actions for release" }));
   fireEvent.click(await screen.findByText("Update"));
   await screen.findByText("release is current");
@@ -93,8 +100,9 @@ it("says what a plugin starts in the page's language, and still agrees to the li
   const { sent } = show([], [
     { status: "confirm", plugin: row(), programs }, { status: "installed", plugin: row(), programs: [] },
   ]);
-  fireEvent.click(await screen.findByRole("button", { name: "从地址安装" }));
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "me/release" } });
+  await screen.findByRole("searchbox");
+  fireEvent.click(screen.getByText("add"));
+  fireEvent.change(screen.getByLabelText("来源"), { target: { value: "me/release" } });
   fireEvent.click(screen.getByRole("button", { name: "安装" }));
   expect(await screen.findByText("MCP 服务器 release-npm：npx npm-mcp")).toBeTruthy();
   expect(screen.getByText("钩子 pre_tool_use：check")).toBeTruthy();

@@ -4,7 +4,7 @@ import { onDemand } from "../components/ui/onDemand";
 // What the first page does not show. Each part is its own file, fetched from the same local server.
 /** Beside a session; the welcome page has none. */
 export const Inspector = onDemand(() => import("../components/inspector/Inspector").then((part) => part.Inspector));
-export const SkillsPage = onDemand(() => import("../components/panels/SkillsPage").then((part) => part.SkillsPage));
+export const ToolsPage = onDemand(() => import("../components/panels/tools/ToolsPage").then((part) => part.ToolsPage));
 export const SchedulesPage = onDemand(
   () => import("../components/panels/SchedulesPage").then((part) => part.SchedulesPage));
 export const SearchDialog = onDemand(() => import("../components/panels/SearchDialog").then((part) => part.SearchDialog));
@@ -14,7 +14,7 @@ export const Workbench = onDemand(() => import("../components/works/Workbench").
 
 export const WorksPage = onDemand(() => import("../components/works/WorksPage").then((part) => part.WorksPage));
 
-const PARTS = [Workbench, WorksPage, Inspector, SettingsPage, SearchDialog, SkillsPage, SchedulesPage];
+const PARTS = [Workbench, WorksPage, Inspector, SettingsPage, SearchDialog, ToolsPage, SchedulesPage];
 
 /**
  * Fetches the parts once the page is usable and idle, so opening one later does
