@@ -13,7 +13,6 @@ const NAME_LENGTH = 40;
 /** A group in the tray, where it is named, put together and switched. */
 export function GroupFrame({ place, bench }: { place: BlockPlace; bench: Bench }) {
   const { view, drag, disabled, columns } = bench;
-  const tr = useT();
   const name = useGroupName()(place);
   const rows = place.blocks.flatMap((id) => view.blocks.find((block) => block.id === id) ?? []);
   const running = rows.filter(({ id }) => view.on.includes(id));
@@ -31,8 +30,6 @@ export function GroupFrame({ place, bench }: { place: BlockPlace; bench: Bench }
         onRename={(next) => bench.arrange(columns.map((places) => places.map(
           (item) => item === place ? { ...item, name: next } : item)))}
         onSplit={() => bench.arrange(place.blocks.slice(1).reverse().reduce(alone, columns))} />
-      <span className="group-count" data-tip={tr("web.blocks.pack.count", { on: running.length, all: rows.length })}>
-        {running.length}/{rows.length}</span>
       <span className="block-cost">{shortTokens((running.length ? running : rows).reduce((sum, { tokens }) => sum + tokens, 0))}</span>
       <div className="block-side" onPointerDown={(event) => event.stopPropagation()}>
         <Switch compact label={name} checked={running.length > 0} disabled={disabled || !ready.length}

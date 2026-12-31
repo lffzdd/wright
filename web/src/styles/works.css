@@ -77,8 +77,8 @@
 
 
 .workbench-body { container: bench / inline-size; display: flex; flex: 1; min-height: 0; }
-.work-build { flex: 1 1 58%; min-width: 0; overflow: auto; padding: 20px 24px 0; }
-.work-try { display: flex; flex: 1 1 42%; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); }
+.work-build { flex: 1 1 62%; min-width: 0; overflow: auto; padding: 20px 24px 0; }
+.work-try { display: flex; flex: 1 1 38%; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); }
 .work-try > header { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 16px; flex: none; }
 .work-try h2, .blocks-loose { margin: 0; color: var(--text-2); font-size: var(--text-sm); font-weight: 500; }
 .work-try > header > .text-button { display: inline-flex; align-items: center; gap: 5px; }

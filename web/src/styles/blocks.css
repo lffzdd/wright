@@ -27,11 +27,17 @@
 .block-area.tray { margin-top: 8px; padding: 0; border: 0; }
 .block-area.over { border-color: var(--accent); }
 .blocks-weight.over { box-shadow: 0 2px 0 var(--accent); }
-.block-columns, .block-fixed { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(184px, 100%), 1fr)); gap: 8px; }
+.block-columns, .block-fixed { display: grid; gap: 7px; }
+.block-fixed { grid-template-columns: repeat(auto-fit, minmax(min(184px, 100%), 1fr)); }
+/* All four beside each other, or else two and two: three would leave the last one a long tail. */
+.block-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container bench (min-width: 1050px) { .block-columns { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container bench (max-width: 1400px) { :lang(en) .block-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container bench (max-width: 420px) { .block-columns, :lang(en) .block-columns { grid-template-columns: minmax(0, 1fr); } }
 .block-area > .block-fixed { margin-bottom: 8px; }
 .block-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 36px; }
 .block-card {
-  position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; height: 36px; padding: 0 8px 0 6px;
+  position: relative; display: flex; align-items: center; gap: 5px; min-width: 0; width: 100%; height: 34px; padding: 0 6px 0 5px;
   border: 1px solid var(--border-subtle); border-radius: 7px; font-size: 13px; user-select: none; transition: border-color .15s, background .15s;
 }
 .block-card.on { border-color: var(--border-strong); background: var(--bg-card); }
@@ -40,7 +46,7 @@
 .block-card.on:is(:hover, .lit) { border-color: var(--tone); }
 .block-card.lit { background: var(--wash); }
 .block-tile { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--wash); color: var(--tone); }
-.block-card > :is(.block-tile, .work-icon) { width: 20px; height: 20px; border-radius: 6px; }
+.block-card > :is(.block-tile, .work-icon) { width: 19px; height: 19px; border-radius: 6px; }
 /* Off, it has no colour. */
 .block-card:not(.on) > :is(.block-tile, .work-icon) { background: var(--bg-hover); color: var(--text-3); }
 .block-card:not(.on) > .block-name { color: var(--text-3); }
@@ -64,14 +70,8 @@
 .group-frame > .brick-slot { --between: 0px; position: relative; z-index: 1; }
 .group-frame > header.loose { cursor: grab; }
 .group-name { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text); font: 600 13px/1.5 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; cursor: inherit; }
-.group-count { flex: none; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .group-edit { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
 .group-edit > input { flex: 1; width: 0; min-width: 0; height: 24px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 5px; outline: none; background: var(--bg-card); color: var(--text); font: 500 12px var(--font-sans); }
-/* On the board it is only a light outline around what belongs together. */
-.block-area.board .block-card { height: 32px; }
-.block-area.board .group-frame { background: var(--bg-card); }
-.block-area.board .group-frame > header { height: 28px; background: none; }
-.block-area.board .group-name { color: var(--text-2); font-weight: 500; font-size: var(--text-xs); }
 .brick-ghost {
   position: fixed; z-index: var(--z-toast); left: var(--drag-x); top: var(--drag-y); width: 170px; pointer-events: none;
   transform: translate(-30px, -18px) rotate(-2deg);
@@ -87,7 +87,7 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 
 .block-cost { flex: none; margin-left: auto; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 /* Words give way to the name; a number does not. */
-.block-cost.reason { flex: 0 50 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.block-cost.reason { flex: 0 9999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* What it lays over the card makes all of it the target, so nothing here may give it a position of its own. */
 .block-name { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text); font: 400 12.5px/1.5 var(--font-sans); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .block-name::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
@@ -96,7 +96,7 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .block-card.loose > .block-name { cursor: grab; }
 .block-side { position: relative; z-index: 1; display: flex; flex: none; }
 .block-name + .block-side { margin-left: auto; }
-.block-side .switch.sm { --switch-width: 26px; }
+.block-side .switch.sm { --switch-width: 24px; }
 .block-side .sbtn { height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
 .block-drawer > .drawer-head > .listing-head { flex: 1; }
 .block-drawer h3 { margin: 4px 0 -12px; font-size: var(--text-sm); font-weight: 600; }
