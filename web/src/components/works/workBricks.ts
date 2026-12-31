@@ -42,6 +42,11 @@ export function useBrickWords(): (id: string) => { name: string; hint: string; a
   };
 }
 
+/** The instructions cost what the text of the work does. */
+export const weighed = (view: BlocksView, { instruction_tokens: tokens }: Work): BlocksView => ({
+  ...view, blocks: view.blocks.map((block) => block.id === "instructions" ? { ...block, tokens, prompt_tokens: tokens } : block),
+});
+
 /** A block without the servers or skills that the work does not have. */
 function partOf(block: BlockView, work: Work): BlockView {
   const chosen = block.id in CHOICE_OF ? work[CHOICE_OF[block.id]] : [];
@@ -61,8 +66,8 @@ export function boardOf(view: BlocksView, work: Work, others: Work[]): BlocksVie
     { id: PREFIX + id, group: "teamwork", tokens, prompt_tokens: tokens, tools: [], switch: "", needs: "" }));
   const fitted = work.works.map((id) => PREFIX + id).filter((id) => bricks.some((brick) => brick.id === id));
   return {
-    ...view, blocks: [...view.blocks.map((block) => partOf(block, work)), ...bricks], on: [...(work.blocks ?? view.on), ...fitted], preset: "",
-    locked: undefined, work_tokens: work.instruction_tokens,
+    ...view, blocks: [...weighed(view, work).blocks.map((block) => partOf(block, work)), ...bricks], on: [...(work.blocks ?? view.on), ...fitted], preset: "",
+    locked: undefined,
   };
 }
 

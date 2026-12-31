@@ -15,6 +15,7 @@ from ...core.preferences import preference_value
 from ...domain.model.blocks import (
     AGENTS,
     BLOCK_IDS,
+    INSTRUCTIONS,
     PRESETS,
     RETIRED,
     expand,
@@ -118,7 +119,7 @@ class WorkSettings:
         try:
             if work_id is None:
                 taken = {work.id for work in self._works.all()} | {DEFAULT_WORK}
-                before = Work(id=_new_id(str(values.get("name") or ""), taken), name="", blocks=())
+                before = Work(id=_new_id(str(values.get("name") or ""), taken), name="", blocks=(INSTRUCTIONS,))
             else:
                 before = self._works.get(work_id)
             if work_id == DEFAULT_WORK:
@@ -134,7 +135,7 @@ class WorkSettings:
             if WORK_ID_RE.fullmatch(work_id):
                 before = self._works.get(work_id)
             else:
-                before = Work(id=work_id, name="", blocks=())
+                before = Work(id=work_id, name="", blocks=(INSTRUCTIONS,))
             return _changed(before, values)
         except WorkError as exc:
             raise coded(exc, "error.work", reason=str(exc)) from exc

@@ -24,7 +24,9 @@ from wright.domain.model.blocks import (
     block_of,
     compact,
     expand,
+    from_named,
     from_stored,
+    named,
     preset_of,
     saved_sets,
     stored,
@@ -41,7 +43,7 @@ from wright.utils.token_counter import estimate_tokens
 # Commands do the searching, but not on Windows.
 BASIC = {"read", "write", "edit", "shell", *({"grep"} if sys.platform == "win32" else ())}
 # What a set has that does not say otherwise.
-FILES = IMPLIED
+FILES = ("instructions", *IMPLIED)
 ALWAYS = {"read_result", "tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions"}
 
 
@@ -53,32 +55,56 @@ def test_every_tool_is_in_one_block_or_always_there():
 
 
 def test_a_set_is_stored_by_its_preset_and_keeps_an_order_of_its_own():
-    assert expand(["bare"]) == () and expand(["minimal"]) == FILES and expand(["all"]) == BLOCK_IDS
+    assert expand(["bare"]) == ("instructions",) and expand(["minimal"]) == FILES and expand(["all"]) == BLOCK_IDS
     assert expand(["web", "coding", "from-a-later-version"])[0] == "web"
     assert compact(BLOCK_IDS) == ("all",)
-    assert compact(()) == ("bare",) and compact(FILES) == ("minimal",)
+    assert compact(["instructions"]) == ("bare",) and compact(FILES) == ("minimal",)
     turned = tuple(reversed(PRESETS["coding"]))
     assert compact(turned) == (*turned, "coding") and expand(compact(turned)) == turned
     assert compact((*FILES, "memory", "web")) == (*FILES, "memory", "web")
     # What cannot be on now does not make a set another one.
     assert preset_of([name for name in BLOCK_IDS if name != "images"], unusable={"images"}) == "all"
-    assert saved_sets(["Look things up: bare web browser", "Bare: bare"]) == {"Look things up": ("web", "browser"), "Bare": ()}
+    assert saved_sets(["Look things up: bare web browser", "Bare: bare"]) == {
+        "Look things up": ("instructions", "web", "browser"), "Bare": ("instructions",),
+    }
 
 
 def test_a_set_from_before_they_were_blocks_keeps_files_commands_and_instructions():
     assert from_stored(["web", "memory"]) == (*FILES, "web", "memory") and from_stored([]) == FILES
     assert saved_sets(["Look things up: web browser"]) == {"Look things up": (*FILES, "web", "browser")}
-    for chosen in ((), ("web",), ("web", "read"), (*BASICS, "web"), (*IMPLIED, "web"), PRESETS["coding"]):
+    for chosen in ((), ("web",), ("web", "instructions", "read"), (*BASICS, "web"), (*IMPLIED, "web"), PRESETS["coding"]):
         assert from_stored(stored(chosen)) == chosen == from_stored(compact(chosen))
 
 
 def test_a_set_that_names_a_block_there_is_no_more_goes_on_without_it(project):
-    assert from_stored(["bare", "read", "edit", "habits"]) == ("read", "edit") == from_stored(["bare", "read", "edit", "no-habits"])
+    assert from_stored(["bare", "read", "edit", "habits"]) == ("instructions", "read", "edit")
+    assert from_stored(["bare", "read", "no-habits"]) == ("instructions", "read")
     root, settings = project
     settings(tools={"blocks": ["bare", "read", "habits"]})
-    assert BlockSettings(root).describe()["on"] == ["read"]
+    assert BlockSettings(root).describe()["on"] == ["instructions", "read"]
     # A page that was opened before may still send it.
     assert BlockSettings(root).choose("user", ["read", "habits", "web"])["on"] == ["read", "web"]
+
+
+def test_the_instructions_are_on_until_they_are_taken_off(project, opened):
+    # Sets from before they were a block do not name them. Taken off, that is written down.
+    assert from_named(["web"]) == ("instructions", "web") and named(["web"]) == ("web", "no-instructions")
+    for chosen in ((), ("web",), ("web", "instructions")):
+        assert from_named(named(chosen)) == chosen
+    root, _ = project
+    board = BlockSettings(root)
+    text = board.prompt("instructions")["text"]
+    assert "Before you change code" in text and text in _prompt(opened())
+    without = [name for name in board.describe()["on"] if name != "instructions"]
+    assert board.choose("user", without)["on"] == without
+    runtime = opened()
+    assert "Before you change code" not in _prompt(runtime) and "What you are for" not in _prompt(runtime)
+    service = SessionService(runtime)
+    # One conversation can have them all the same, and keeps to that.
+    assert "instructions" in apply_control(service, ControlAction("blocks", "+instructions"))["on"]
+    assert text in _prompt(runtime)
+    service.set_blocks(["web"])
+    assert _deserialize_session(_serialize_session(runtime.session_state)).blocks == ["web"]
 
 
 @pytest.fixture
@@ -184,8 +210,8 @@ def test_an_agent_without_files_and_commands_says_nothing_of_them(project, opene
     assert "path:line" in _prompt(runtime) and "You cannot open files" not in _prompt(runtime)
     # Typed by hand a set has them, as in the settings file.
     assert apply_control(service, ControlAction("blocks", "plan"))["on"] == [*FILES, "plan"]
-    assert apply_control(service, ControlAction("blocks", "bare plan"))["on"] == ["plan"]
-    assert _deserialize_session(_serialize_session(runtime.session_state)).blocks == ["plan"]
+    assert apply_control(service, ControlAction("blocks", "bare plan"))["on"] == ["instructions", "plan"]
+    assert _deserialize_session(_serialize_session(runtime.session_state)).blocks == ["instructions", "plan"]
 
 
 def test_an_agent_can_say_which_block_it_lacks(project, opened):

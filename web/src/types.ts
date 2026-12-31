@@ -820,8 +820,6 @@ export type BlocksView = {
   lookup: { tokens: number; blocks: string[] };
   /** The tool that says which block is missing. It is there while one of these is. */
   offer?: { tokens: number; blocks: string[] };
-  /** On the workbench: the instructions of the work. */
-  work_tokens?: number;
   /** In the settings: which file decides, and the variable that does so before any file. */
   source?: string;
   locked?: string;

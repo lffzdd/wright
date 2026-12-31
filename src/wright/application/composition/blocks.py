@@ -11,6 +11,7 @@ from ...common.errors import coded
 from ...domain.model.blocks import (
     BLOCK_IDS,
     BLOCKS,
+    INSTRUCTIONS,
     KNOWLEDGE,
     MCP,
     PRESETS,
@@ -32,6 +33,8 @@ from ...domain.model.settings import (
 )
 from ...domain.model.skills import SKILL_LOADER_NAME, SkillMeta
 from ...domain.model.tool_definition import Tool
+from ...domain.model.work import DEFAULT_WORK, Work
+from ...domain.prompt import work_section
 from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ...infrastructure.tools.knowledge.search import build_knowledge_tools
 from ...utils.token_counter import estimate_tokens
@@ -56,6 +59,8 @@ from .settings import (
     skill_switches,
 )
 from .toolset import has_browser, main_agent_tools, shared_tools, why_off
+from .work_agents import default_instructions, weigh_instructions
+from .works import works_store
 
 _DEFAULT_ON = {spec.key: spec.default for spec in SETTING_SPECS}
 
@@ -108,6 +113,7 @@ class BlockSettings:
         if settings.tools.disabled:
             _add_switched_off(view, weigh(_all_tools(settings)), settings.tools.disabled)
         name_instructions(view, self._root)
+        weigh_instructions(view, _default())
         servers = self._has_servers()
         for row in view["blocks"]:
             if row["id"] == SKILLS:
@@ -149,6 +155,8 @@ class BlockSettings:
         """What the system prompt says because of a block, word for word."""
         if block_id not in {*BLOCK_IDS, "basic"}:
             raise coded(SettingsError(f"unknown block: {block_id}"), "error.block_unknown", name=block_id)
+        if block_id == INSTRUCTIONS:
+            return {"id": block_id, "text": work_section("", _default().instructions)}
         settings = self._service.load()
         skills = skill_switches(self._root)
         render = self._render(list(skills.list_metas()), _tool_lookup(settings))
@@ -231,6 +239,11 @@ class BlockSettings:
         spec = next(spec for spec in SETTING_SPECS if spec.key == key)
         environment = self._service.store.environment()
         return next((name for name in spec.env if (environment.get(name) or "").strip()), "")
+
+
+def _default() -> Work:
+    """What new conversations are told, as a work."""
+    return Work(id=DEFAULT_WORK, name="", instructions=default_instructions(works_store()))
 
 
 def _by_server(rows: Sequence[dict[str, Any]], tools: Sequence[Tool]) -> dict[str, int]:

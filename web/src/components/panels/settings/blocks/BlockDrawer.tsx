@@ -40,10 +40,8 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
   </button>;
   const bench = fitted && <button type="button" className="button" onClick={() => { onClose(); fitted.open(); }}>
     {tr("web.work.open_bench")}<Icon name="chevron" size={13} /></button>;
-  const choice = block && !block.needs && <span className="block-choice">
-    <Switch label={name} checked={on} disabled={disabled || Boolean(block.locked)}
-      onChange={(next) => onToggle(id, next)} />
-    {tr(on ? "web.blocks.on" : "web.blocks.off")}</span>;
+  const choice = block && !block.needs
+    && <BlockChoice id={id} on={on} disabled={disabled || Boolean(block.locked)} onToggle={onToggle} />;
   // One tool alone goes with its block.
   const single = !fitted && block && tools.length > 1 && <button type="button" className="text-button"
     data-tip={tr("web.blocks.change_tools_hint")} onClick={() => leave(toolsSection(id))}>
@@ -62,4 +60,15 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
         : prompt_tokens > 0 && <PromptRow id={block ? id : "basic"} tokens={prompt_tokens} projectId={blocks.projectId} />}
     </ul></>}
   </Drawer>;
+}
+
+/** The switch at the foot of a drawer. */
+export function BlockChoice({ id, on, disabled, onToggle }: {
+  id: string; on: boolean; disabled: boolean; onToggle: (id: string, on: boolean) => void;
+}) {
+  const tr = useT();
+  const { name } = useBrickWords()(id);
+  return <span className="block-choice">
+    <Switch label={name} checked={on} disabled={disabled} onChange={(next) => onToggle(id, next)} />
+    {tr(on ? "web.blocks.on" : "web.blocks.off")}</span>;
 }

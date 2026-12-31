@@ -7,7 +7,7 @@ import { BrickGhost } from "./BrickGhost";
 import type { Drag } from "./useBrickDrag";
 
 /** The base plate. What stands on it is on; those with a lock always are. */
-export function BlockBoard({ view, on, drag, homing, lit, fresh, disabled, head, instructions, ref,
+export function BlockBoard({ view, on, drag, homing, lit, fresh, disabled, head, ref,
   onHome, onGrab, onOpen, onRemove, onPoint,
 }: {
   view: BlocksView;
@@ -21,8 +21,6 @@ export function BlockBoard({ view, on, drag, homing, lit, fresh, disabled, head,
   disabled: boolean;
   /** In front of the bricks. */
   head?: ReactNode;
-  /** What they cost; missing where they have no brick. */
-  instructions?: number;
   ref: Ref<HTMLDivElement>;
   onHome: () => void;
   onGrab: (id: string, event: PointerEvent) => void;
@@ -37,7 +35,7 @@ export function BlockBoard({ view, on, drag, homing, lit, fresh, disabled, head,
   const held = drag ?? homing;
   const others = shown.filter(({ id }) => id !== held?.id);
   const taken = held && byId.get(held.id);
-  const most = Math.max(view.basic.tokens, instructions ?? 0, ...view.blocks.map(({ tokens }) => tokens));
+  const most = Math.max(view.basic.tokens, ...view.blocks.map(({ tokens }) => tokens));
   const keys = (event: KeyboardEvent<HTMLButtonElement>, id: string) => {
     if (disabled || (event.key !== "Delete" && event.key !== "Backspace")) return;
     event.preventDefault();
@@ -58,9 +56,6 @@ export function BlockBoard({ view, on, drag, homing, lit, fresh, disabled, head,
     aria-label={tr("web.blocks.board")}>
     {head}
     <Brick id="basic" group="basic" tokens={view.basic.tokens} most={most} lit={lit === "basic"} locked onClick={() => onOpen("basic")} />
-    {instructions !== undefined && <Brick id="instructions" group="basic" tokens={instructions} most={most}
-      lit={lit === "instructions"} onClick={() => onOpen("instructions")}
-      onPointerEnter={() => onPoint("instructions")} onPointerLeave={() => onPoint("")} />}
     {others.slice(0, place).map(brick)}
     {slot}
     {others.slice(place).map(brick)}

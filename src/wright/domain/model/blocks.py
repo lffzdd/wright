@@ -6,6 +6,7 @@ background. What no block claims is always there: only the few tools Wright adds
 
 Reading, editing, commands and the project's instructions became blocks later than the others. A stored set from
 before does not name them and still means to have them, so sets are stored with ``bare`` in front where one is missing.
+The instructions of a work or of the default became one later still: they are on unless a stored set says ``no-instructions``.
 The names in ``RETIRED`` were blocks once. Sets from then may hold them; they mean nothing now.
 """
 
@@ -16,6 +17,7 @@ from dataclasses import dataclass
 
 from .mcp import MCP_TOOL_PREFIX, mcp_server_of
 
+INSTRUCTIONS = "instructions"
 READING = "read"
 EDITING = "edit"
 COMMANDS = "shell"
@@ -45,6 +47,8 @@ def _block(block_id: str, group: str, *tools: str, switch: str = "") -> Block:
 
 # In the order the board shows them: what most agents have, then what costs most.
 BLOCKS: tuple[Block, ...] = (
+    # Only words: what the agent is for and how it works, which its work or the default says.
+    _block(INSTRUCTIONS, "basic"),
     _block(READING, "code", "read", "grep"),
     _block(EDITING, "code", "edit", "write"),
     _block(COMMANDS, "code", "shell"),
@@ -72,15 +76,17 @@ _BY_TOOL: Mapping[str, str] = {tool: block.id for block in BLOCKS for tool in bl
 
 # Sets with a name. ``all`` also takes in the blocks of later versions.
 BARE = "bare"
+# Stands in a stored set only.
+NO_INSTRUCTIONS = "no-instructions"
 # How to go about changing code, which the instructions of each work say now.
 RETIRED = frozenset({"habits", "no-habits"})
 BASICS = (READING, EDITING, COMMANDS)
 # What a stored set has without saying so.
 IMPLIED = (*BASICS, PROJECT)
 PRESETS: Mapping[str, tuple[str, ...]] = {
-    BARE: (),
-    "minimal": IMPLIED,
-    "coding": (*IMPLIED, AGENTS, BACKGROUND, PLAN, "files", SKILLS, "web", "git", "ask", MCP),
+    BARE: (INSTRUCTIONS,),
+    "minimal": (INSTRUCTIONS, *IMPLIED),
+    "coding": (INSTRUCTIONS, *IMPLIED, AGENTS, BACKGROUND, PLAN, "files", SKILLS, "web", "git", "ask", MCP),
     "all": BLOCK_IDS,
 }
 
@@ -117,13 +123,34 @@ def expand(values: Iterable[str]) -> tuple[str, ...]:
 def from_stored(values: Iterable[str]) -> tuple[str, ...]:
     """The blocks of a set from a file or typed by hand, which has the ``IMPLIED`` ones unless it starts from ``bare``."""
     given = tuple(values)
+    if BARE in given:
+        return from_named(given)
     chosen = expand(given)
-    return chosen if BARE in given else (*(name for name in IMPLIED if name not in chosen), *chosen)
+    if NO_INSTRUCTIONS in given:
+        usual, chosen = IMPLIED, tuple(name for name in chosen if name != INSTRUCTIONS)
+    else:
+        usual = (INSTRUCTIONS, *IMPLIED)
+    return (*(name for name in usual if name not in chosen), *chosen)
+
+
+def from_named(values: Iterable[str]) -> tuple[str, ...]:
+    """The blocks of a set that names each one, such as that of a work. Only the instructions are there without being named."""
+    given = tuple(values)
+    chosen = expand(name for name in given if name != BARE)
+    if NO_INSTRUCTIONS in given:
+        return tuple(name for name in chosen if name != INSTRUCTIONS)
+    return chosen if INSTRUCTIONS in chosen else (INSTRUCTIONS, *chosen)
+
+
+def named(chosen: Iterable[str]) -> tuple[str, ...]:
+    """The other way round: ``from_named`` gives exactly these blocks again."""
+    ids = expand(chosen)
+    return ids if INSTRUCTIONS in ids else (*ids, NO_INSTRUCTIONS)
 
 
 def stored(chosen: Iterable[str]) -> tuple[str, ...]:
     """The other way round: ``from_stored`` gives exactly these blocks again."""
-    ids = expand(chosen)
+    ids = named(chosen)
     return ids if set(IMPLIED) <= set(ids) else (BARE, *ids)
 
 
@@ -160,7 +187,8 @@ def saved_sets(values: Iterable[str]) -> dict[str, tuple[str, ...]]:
 
 
 __all__ = [
-    "AGENTS", "BACKGROUND", "BARE", "BASICS", "BLOCKS", "BLOCK_IDS", "COMMANDS", "EDITING", "IMAGES", "IMPLIED", "KNOWLEDGE",
+    "AGENTS", "BACKGROUND", "BARE", "BASICS", "BLOCKS", "BLOCK_IDS", "COMMANDS", "EDITING", "IMAGES", "IMPLIED", "INSTRUCTIONS",
+    "KNOWLEDGE",
     "MCP", "MEMORY", "PLAN", "PRESETS", "PROJECT", "READING", "RETIRED", "SKILLS", "Block", "block", "block_of", "compact", "expand",
-    "from_stored", "preset_of", "saved_sets", "stored", "working",
+    "from_named", "from_stored", "named", "preset_of", "saved_sets", "stored", "working",
 ]

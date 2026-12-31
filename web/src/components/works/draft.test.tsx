@@ -121,11 +121,11 @@ it("begins the first schedule with what the draft says", async () => {
 it("writes the instructions in their drawer, and offers the text they came with only while they differ from it", () => {
   const save = vi.fn();
   const ready = { ...empty, builtin: true, instructions: "Run the tests.", ready_instructions: "Run the tests.\n" };
-  const { rerender } = render(<InstructionsDrawer work={ready} save={save} onClose={vi.fn()} />);
+  const { rerender } = render(<InstructionsDrawer choice={null} work={ready} save={save} onClose={vi.fn()} />);
   expect(screen.queryByRole("button", { name: "Back to the original" })).toBeNull();
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Rhyme." } });
   expect(save).toHaveBeenLastCalledWith({ instructions: "Rhyme." });
-  rerender(<InstructionsDrawer work={{ ...ready, instructions: "Rhyme." }} save={save} onClose={vi.fn()} />);
+  rerender(<InstructionsDrawer choice={null} work={{ ...ready, instructions: "Rhyme." }} save={save} onClose={vi.fn()} />);
   fireEvent.blur(screen.getByRole("textbox"));
   fireEvent.click(screen.getByRole("button", { name: "Back to the original" }));
   expect(save).toHaveBeenLastCalledWith({ instructions: ready.ready_instructions });

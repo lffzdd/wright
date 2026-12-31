@@ -14,6 +14,7 @@ from ...domain.model.blocks import (
     BACKGROUND,
     BLOCK_IDS,
     EDITING,
+    INSTRUCTIONS,
     KNOWLEDGE,
     MCP,
     MEMORY,
@@ -50,9 +51,9 @@ from .work_agents import (
     WorkAgents,
     default_instructions,
     fitted_works,
-    instruction_tokens,
-    instructions_with,
     name_of,
+    told,
+    weigh_instructions,
 )
 
 
@@ -116,7 +117,8 @@ def prepare_blocks(
     blocks = working(blocks)
     profile = AgentProfile(
         "root", allow_interaction=True, allow_background_tasks=BACKGROUND in blocks, allow_delegation=True,
-        work_name=name_of(work), work_instructions=instructions_with(work, fitted if AGENTS in blocks else ()) if work else instructions,
+        work_name=name_of(work),
+        work_instructions=told(work, fitted if AGENTS in blocks else (), instructions, INSTRUCTIONS in blocks),
     )
     prepared = prepare_model_tools(session, tools_of(tools, blocks, work), profile)
     return replace(prepared, memory=MEMORY in blocks, project=PROJECT in blocks)
@@ -277,7 +279,7 @@ class SessionTools:
         if self._suggests and (offer := suggest_blocks_tool(self._missing())):
             tools = [*tools, offer]
         # What is to hold for the default from now on goes into memory.
-        if self._suggests and name_of(self._work):
+        if self._suggests and name_of(self._work) and INSTRUCTIONS in self._active:
             tools = [*tools, suggest_instructions_tool(self._told)]
         return prepare_blocks(self._session, tools, self._active, self._work, self._fitted, self._instructions)
 
@@ -304,15 +306,12 @@ class SessionTools:
             lookup=self._lookup(),
         )
         name_instructions(view, self._session.workspace_dir)
+        weigh_instructions(view, self._work or Work(id=DEFAULT_WORK, name="", instructions=self._instructions))
         return {
-            **view, "own": self._session.blocks is not None, "work_tokens": self._instruction_tokens(),
+            **view, "own": self._session.blocks is not None,
             # With those that are not set up yet, which ``on`` leaves out.
             "chosen": list(self.blocks), "usual": list(self._usual),
         }
-
-    def _instruction_tokens(self) -> int:
-        work = self._work or Work(id=DEFAULT_WORK, name="", instructions=self._instructions)
-        return instruction_tokens(work)
 
     def unavailable(self) -> list[tuple[str, str]]:
         if MCP not in self._active:

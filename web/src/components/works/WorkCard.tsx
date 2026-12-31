@@ -47,7 +47,7 @@ export function WishBox({ work, save, drafting, onDraft }: Edit & {
   const wish = text.value.trim();
   return <div className="work-instructions">
     <label>
-      <span>{tr("web.block.instructions")}</span>
+      <span>{tr("web.work.wish")}</span>
       <textarea {...text} rows={4} maxLength={20_000} readOnly={drafting} autoFocus={!work.instructions}
         placeholder={tr("web.work.wish_hint")} />
     </label>

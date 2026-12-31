@@ -10,7 +10,13 @@ from typing import Any
 from ...common.errors import coded
 from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
-from ...domain.model.blocks import BACKGROUND, BLOCK_IDS, COMMANDS, KNOWLEDGE
+from ...domain.model.blocks import (
+    BACKGROUND,
+    BLOCK_IDS,
+    COMMANDS,
+    INSTRUCTIONS,
+    KNOWLEDGE,
+)
 from ...domain.model.llm.catalog import ModelRouteError
 from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.scheduling.cron import parse_cron
@@ -44,7 +50,7 @@ _ICONS = (
     "cube", "code", "chat", "review", "pen", "bug", "book", "books", "globe", "chart", "checks", "idea", "search", "compass",
     "translate", "paint", "mail", "flask", "learn", "rocket", "wrench",
 )
-# When each block is worth its place. The model sees nothing else about them.
+# When each block is worth its place. The instructions are always there: they are what the draft is about. The model sees nothing else about them.
 _WORTH = {
     "read": "opens files of the project the user is in and searches their text",
     "edit": "creates and changes files; needs read. Only if the result has to be in files, not when an answer in the chat will do",
@@ -158,7 +164,7 @@ def read_draft(answer: Mapping[str, Any], unusable: set[str]) -> dict[str, Any]:
         raise ValueError("the draft has no name or no instructions")
     reasons: dict[str, str] = {}
     for item in _items(answer.get("blocks")):
-        if isinstance(item, Mapping) and item.get("id") in BLOCK_IDS:
+        if isinstance(item, Mapping) and item.get("id") in _WORTH:
             reasons.setdefault(str(item["id"]), _line(item.get("why"), 200))
     if COMMANDS not in reasons:
         reasons.pop(BACKGROUND, None)
@@ -180,7 +186,7 @@ def read_draft(answer: Mapping[str, Any], unusable: set[str]) -> dict[str, Any]:
         "work": {
             "name": name, "description": _line(answer.get("description"), MAX_WORK_DESCRIPTION_CHARS),
             "icon": icon if icon in _ICONS else "cube", "color": _free_color(),
-            "instructions": instructions, "blocks": [name for name in reasons if name not in unusable],
+            "instructions": instructions, "blocks": [INSTRUCTIONS, *(name for name in reasons if name not in unusable)],
             "starters": starters[:_MAX_STARTERS],
         },
         "reasons": [{"id": name, "why": why, "ready": name not in unusable} for name, why in reasons.items()],
@@ -215,9 +221,10 @@ def draft_work(
     except (ModelRouteError, ProviderConfigError, SettingsError) as exc:
         raise coded(WorkError(str(exc)), "error.work_draft", reason=str(exc)) from exc
     unusable = _unusable(project_root)
-    system = _prompt(BLOCK_IDS, unusable)
+    system = _prompt([name for name in BLOCK_IDS if name in _WORTH], unusable)
     if work is not None:
         known = {key: work[key] for key in ("name", "description", "instructions", "blocks", "starters") if work.get(key)}
+        known["blocks"] = [name for name in known.get("blocks", ()) if name != INSTRUCTIONS]
         system += _CHANGE.format(work=json.dumps(known, ensure_ascii=False))
     problem: Exception | None = None
     for _ in range(_ATTEMPTS):

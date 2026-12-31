@@ -3,7 +3,8 @@ import { useState } from "react";
 /** The blocks of one conversation, as they differ from those of its preset. Nothing of it is saved as a preset. */
 export type Mix = { work: string; blocks: string[]; added: string[]; removed: string[] };
 
-const KEY = "wright:recent-mixes";
+// Those kept under the name before this one do not say whether they have the instructions.
+const KEY = "wright:recent-mixes-2";
 const KEPT = 3;
 const WORDS = ["blocks", "added", "removed"] as const;
 

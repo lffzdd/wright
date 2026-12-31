@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from ...common.errors import coded
 from ...core.paths import user_works_dir
-from ...domain.model.blocks import expand
+from ...domain.model.blocks import expand, from_named, from_stored
 from ...domain.model.settings import SettingsError
 from ...domain.model.work import DEFAULT_WORK, WORK_CHOICES, WorkError
 from ...infrastructure.storage.work_checks import FileWorkChecks
@@ -46,14 +46,14 @@ def made_of(work_id: str, project_root: Path | None = None, seen: Mapping[str, A
         blocks, instructions = (seen or {}).get("blocks"), (seen or {}).get("instructions")
         return {
             "instructions": default_instructions(works_store()) if instructions is None else instructions,
-            "blocks": sorted(expand(settings.tools.blocks if blocks is None else blocks)),
+            "blocks": sorted(from_stored(settings.tools.blocks) if blocks is None else expand(blocks)),
             "works": [],
             **{key: [] for key in WORK_CHOICES},
             "model": settings.llm.model, "effort": "",
         }
     now = {**works_store().get(work_id).__dict__, **(seen or {})}
     made = {name: list(now[name]) if isinstance(now[name], (list, tuple)) else now[name] for name in _PARTS}
-    made["blocks"] = sorted(expand(made["blocks"] or ()))
+    made["blocks"] = sorted(from_named(made["blocks"] or ()))
     return made
 
 

@@ -69,7 +69,7 @@ def test_a_run_is_done_by_its_work(run):
     works = WorkSettings("en")
     helper = works.save(None, {"name": "Reader", "description": "Looks things up", "blocks": ["web"]})
     report = works.save(None, {
-        "name": "Report", "instructions": "Five lines at most.", "blocks": ["files"], "works": [helper["id"]], "model": "slow",
+        "name": "Report", "instructions": "Five lines at most.", "blocks": ["instructions", "files"], "works": [helper["id"]], "model": "slow",
     })
     launch, finished = run(report["id"])
     assert finished.status == "completed", finished.error
@@ -89,6 +89,8 @@ def test_a_run_is_told_the_instructions_of_the_project_only_with_the_block(run, 
         (tmp_path / "AGENTS.md").write_text("Use tabs.", encoding="utf-8")
         run(works.save(None, {"name": "Weekly", "instructions": "Report.", "blocks": blocks})["id"])
         assert ("Use tabs." in _Seen.request[1]) is told
+        # Its own are a block too, which it goes without here.
+        assert "Report." not in _Seen.request[1]
 
 
 def test_a_run_looks_in_the_documents_of_its_work(run):

@@ -27,7 +27,7 @@ export function changedFields(before: Work, now: Work): WorkPatch {
 
 const blank = (name: string): Work => ({
   id: NEW_WORK, name, description: "", icon: "cube", color: "gray", instructions: "", instruction_tokens: 0, model: "",
-  effort: "", blocks: [], works: [], knowledge: [], servers: [], skills: [], mention_tokens: 0, builtin: false,
+  effort: "", blocks: ["instructions"], works: [], knowledge: [], servers: [], skills: [], mention_tokens: 0, builtin: false,
   changed: false, starters: [],
 });
 
@@ -111,7 +111,7 @@ export function useWorkEditor({ find, save, create, onError }: {
           await api.chooseBlocks(asked?.place?.projectId ?? null, asked?.place?.scope ?? "user", asked?.now.blocks ?? null);
         }
       } else if (of === NEW_WORK) {
-        const added = await create({ ...changedFields(blank(""), asked?.now ?? work), blocks: asked?.now.blocks ?? [] });
+        const added = await create({ ...changedFields(blank(""), asked?.now ?? work), blocks: asked?.now.blocks ?? work.blocks });
         if (!added) return null;
         made = added.id;
       } else if (!await save(of, patch)) return null;

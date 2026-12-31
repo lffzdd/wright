@@ -99,10 +99,10 @@ def test_the_first_answer_counts_until_the_user_takes_a_newer_one(web):
     assert check["prompt"] == "Broken pot?" and check["base"]["text"] == "answer 1" and not check["latest"]
     assert check["base"]["made"] == first["made"] and check["base"]["model"] == "offline"
 
-    WorkSettings("en").save(work, {"instructions": "Be brief.", "blocks": []})
+    WorkSettings("en").save(work, {"instructions": "Be brief.", "blocks": ["instructions"]})
     changed = _run(web, work)["checks"][0]
     assert changed["base"]["text"] == "answer 1" and changed["latest"]["text"] == "answer 2"
-    assert changed["latest"]["made"]["instructions"] == "Be brief." and changed["base"]["made"]["blocks"] == ["read"]
+    assert changed["latest"]["made"]["instructions"] == "Be brief." and changed["base"]["made"]["blocks"] == ["instructions", "read"]
     assert "Be brief." in json.dumps(web.model.requests[-1])
 
     taken = web.post(f"/works/{work}/checks/{check['id']}/accept").json()["checks"][0]

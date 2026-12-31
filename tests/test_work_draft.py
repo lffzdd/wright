@@ -41,7 +41,7 @@ def test_a_draft_has_only_blocks_that_work_and_says_why(project):  # noqa: F811
     model = Model("not json", ANSWER)
     draft = draft_work(" answer customers ", root, model)
     # The image model is not chosen, so that block waits; the others are unknown, do nothing alone or are not needed.
-    assert draft["work"]["blocks"] == ["read"]
+    assert draft["work"]["blocks"] == ["instructions", "read"]
     assert [(item["id"], item["ready"]) for item in draft["reasons"]] == [("read", True), ("images", False)]
     assert (draft["when"], draft["cron"]) == ("every Monday", "0 9 * * 1") and draft["questions"] == ["Which tone?"]
     assert len(draft["work"]["starters"]) == 1
@@ -52,7 +52,7 @@ def test_a_draft_has_only_blocks_that_work_and_says_why(project):  # noqa: F811
     assert "- images: makes pictures (not set up yet" in system["content"] and "- knowledge: " in system["content"]
     # Nothing is saved, and what comes back can be.
     before = len(WorkSettings("en").describe()["works"])
-    assert WorkSettings("en").save(None, draft["work"])["blocks"] == ["read"]
+    assert WorkSettings("en").save(None, draft["work"])["blocks"] == ["instructions", "read"]
     assert len(WorkSettings("en").describe()["works"]) == before + 1
 
 
@@ -78,7 +78,7 @@ def test_what_goes_wrong_is_said(project):  # noqa: F811
 
 
 def test_every_block_is_explained_to_the_model():
-    assert set(_WORTH) == set(BLOCK_IDS)
+    assert set(_WORTH) == set(BLOCK_IDS) - {"instructions"}
 
 
 def test_a_time_that_is_no_cron_expression_is_left_out():

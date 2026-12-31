@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { Work, WorkPatch } from "../../types";
 import { BlockIcon } from "../panels/settings/blocks/BlockIcon";
@@ -5,9 +6,11 @@ import { Drawer } from "../ui/Drawer";
 import { useDraftText } from "./useDraftText";
 
 /** The instructions up close, which is where they are written. */
-export function InstructionsDrawer({ work, save, onStore, onClose }: {
+export function InstructionsDrawer({ work, save, choice, onStore, onClose }: {
   work: Work;
   save: (values: WorkPatch) => void;
+  /** The switch of the brick. */
+  choice: ReactNode;
   /** Saves what was changed; missing while there is nothing to save, or a new one is yet to be created. */
   onStore?: () => void;
   onClose: () => void;
@@ -22,14 +25,15 @@ export function InstructionsDrawer({ work, save, onStore, onClose }: {
     <div className="listing-who"><h2>{name}</h2>
       <span className="hint">{tr("web.blocks.tokens", { count: work.instruction_tokens.toLocaleString() })}</span></div>
   </div>;
-  const footer = (changed || onStore) && <>
-    {changed && <button type="button" className="text-button instructions-restore" onClick={() => save({ instructions: ready })}>
+  const footer = <>
+    {choice}
+    {changed && <button type="button" className="text-button" onClick={() => save({ instructions: ready })}>
       {tr("web.block.instructions.restore")}</button>}
     {onStore && <button type="button" className="button primary" onClick={onStore}>{tr("web.work.save")}</button>}
   </>;
-  return <Drawer title={name} head={head} onClose={onClose} className="block-drawer" footer={footer || undefined}>
+  return <Drawer title={name} head={head} onClose={onClose} className="block-drawer" footer={footer}>
     <p>{tr("web.block.instructions.about")}{typeof ready === "string" && ` ${tr("web.block.instructions.ready")}`}</p>
-    <textarea {...text} className="input instructions-text" autoFocus rows={12} maxLength={20_000} aria-label={name}
+    <textarea {...text} className="instructions-text" autoFocus rows={12} maxLength={20_000} aria-label={name}
       placeholder={tr("web.work.instructions_hint")} />
   </Drawer>;
 }

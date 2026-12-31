@@ -20,7 +20,7 @@ from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.gateway.scheduling import RunExecution
 from ...domain.model.agent import AgentProfile
 from ...domain.model.agent.control import AgentControlError, AgentControlPlane
-from ...domain.model.blocks import PROJECT, from_stored
+from ...domain.model.blocks import INSTRUCTIONS, PROJECT, from_stored
 from ...domain.model.llm import UsageRecord
 from ...domain.model.llm.catalog import choose_protocol
 from ...domain.model.llm.model_errors import resolve_transport
@@ -62,8 +62,8 @@ from .work_agents import (
     WorkAgents,
     default_instructions,
     fitted_works,
-    instructions_with,
     name_of,
+    told,
 )
 from .works import works_store
 
@@ -432,6 +432,9 @@ def launch_job_run(
         child_session.project_instructions = root_session.project_instructions
     else:
         child_session.project_instructions = PROJECT in from_stored(load_settings(workspace_dir).tools.blocks)
+    # Those of a run without blocks of its own.
+    usual = root_session.blocks if root_session is not None and root_session.blocks is not None else from_stored(
+        load_settings(child_session.workspace_dir).tools.blocks)
     child_session.reasoning_effort = (work.effort if work else "") or child_session.reasoning_effort
     # Whoever continues the conversation goes on with the model that had it.
     child_session.model_name = getattr(run_llm, "model", None)
@@ -497,7 +500,10 @@ def launch_job_run(
         max_steps=record.step_budget,
         allow_delegation=max_depth > 1,
         work_name=name_of(work),
-        work_instructions=instructions_with(work, fitted if max_depth > 1 else ()) if work else default_instructions(works),
+        work_instructions=told(
+            work, fitted if max_depth > 1 else (), default_instructions(works),
+            None if work is not None and work.blocks is not None else INSTRUCTIONS in usual,
+        ),
     )
     durable_prepared = replace(
         prepare_model_tools(child_session, child_tools, durable_profile), project=child_session.project_instructions,

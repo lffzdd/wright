@@ -11,7 +11,6 @@ export type Share = { id: string; group: string; tokens: number };
 export function shares(view: BlocksView, on: readonly string[] = view.on): Share[] {
   const all: Share[] = [
     { id: "basic", group: "basic", tokens: view.basic.tokens },
-    { id: "instructions", group: "basic", tokens: view.work_tokens ?? 0 },
     { id: LOOKUP, group: "basic", tokens: lookupTokens(view, on) },
     { id: "offer", group: "basic", tokens: offerTokens(view, on) },
     ...view.blocks.filter(({ id }) => on.includes(id)),

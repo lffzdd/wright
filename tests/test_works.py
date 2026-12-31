@@ -56,7 +56,7 @@ def test_named_sets_of_blocks_become_works_once(monkeypatch):
     works = WorkSettings("en")
     works.adopt_block_sets()
     own = {work["name"]: work["blocks"] for work in works.describe()["works"] if not work["builtin"]}
-    assert own == {"Look things up": ["web", "browser"], "Bare": []}
+    assert own == {"Look things up": ["instructions", "web", "browser"], "Bare": ["instructions"]}
     assert not service.load().tools.block_sets
     works.adopt_block_sets()
     # A variable cannot be cleared, so its sets would come back each time.
@@ -114,7 +114,7 @@ def test_a_ready_made_one_can_be_changed_and_come_back():
 
 def test_a_conversation_runs_as_a_work_and_follows_its_changes(opened):  # noqa: F811
     works = WorkSettings("en")
-    made = works.save(None, {"name": "Bare", "instructions": "Answer in one word.", "blocks": []})
+    made = works.save(None, {"name": "Bare", "instructions": "Answer in one word.", "blocks": ["instructions"]})
     runtime = opened()
     service = SessionService(runtime)
     assert "The user set you up as" not in _prompt(runtime)
@@ -124,7 +124,7 @@ def test_a_conversation_runs_as_a_work_and_follows_its_changes(opened):  # noqa:
     assert _names(runtime) == set() and "Answer in one word." in _prompt(runtime) and '"Bare"' in _prompt(runtime)
     assert runtime.session_state.authorization.permission_mode == allowed
 
-    works.save(made["id"], {"instructions": "Answer in two words.", "blocks": ["plan"]})
+    works.save(made["id"], {"instructions": "Answer in two words.", "blocks": ["instructions", "plan"]})
     runtime.agent.refresh_tools()
     assert "two words" in _prompt(runtime) and "update_plan" in _names(runtime)
     # Its own choice of blocks goes before that of the work.
@@ -193,10 +193,10 @@ def test_the_default_has_instructions_that_can_be_changed_and_come_back(opened):
 
 def test_changes_can_be_tried_out_before_they_are_saved(opened):  # noqa: F811
     works = WorkSettings("en")
-    made = works.save(None, {"name": "Bare", "instructions": "Answer in one word.", "blocks": []})
+    made = works.save(None, {"name": "Bare", "instructions": "Answer in one word.", "blocks": ["instructions"]})
     runtime = opened()
     service = SessionService(runtime)
-    service.set_work(works.drafted(made["id"], {"instructions": "Answer in two words.", "blocks": ["plan"]}))
+    service.set_work(works.drafted(made["id"], {"instructions": "Answer in two words.", "blocks": ["instructions", "plan"]}))
     # The next turn looks for the saved one no more than this one.
     for _ in range(2):
         assert "two words" in _prompt(runtime) and "update_plan" in _names(runtime)
@@ -213,9 +213,28 @@ def test_changes_can_be_tried_out_before_they_are_saved(opened):  # noqa: F811
     assert "spawn_agent" in _names(runtime)
 
 
+def test_a_work_goes_without_its_instructions_and_keeps_them(opened):  # noqa: F811
+    works = WorkSettings("en")
+    made = works.save(None, {"name": "Bare", "instructions": "Answer in one word."})
+    assert made["blocks"] == ["instructions"]
+    runtime = opened()
+    service = SessionService(runtime)
+    service.set_work(made["id"])
+    assert "one word" in _prompt(runtime)
+    off = works.save(made["id"], {"blocks": []})
+    assert off["instructions"] == made["instructions"] and off["blocks"] == []
+    assert WorkSettings("en").describe()["works"][-1]["blocks"] == []
+    runtime.agent.refresh_tools()
+    assert "one word" not in _prompt(runtime)
+    # As a subagent it goes without them too.
+    lead = works.save(None, {"name": "Lead", "works": [made["id"]]})
+    service.set_work(lead["id"])
+    assert runtime.session_tools._agents.get("Bare").instructions == ""
+
+
 def test_a_work_fitted_into_another_is_a_subagent_with_its_own_blocks(opened):  # noqa: F811
     works = WorkSettings("en")
-    reader = works.save(None, {"name": "查资料", "description": "Looks things up", "instructions": "Cite.", "blocks": ["web"]})
+    reader = works.save(None, {"name": "查资料", "description": "Looks things up", "instructions": "Cite.", "blocks": ["instructions", "web"]})
     lead = works.save(None, {"name": "Lead", "blocks": [], "works": [reader["id"], "gone"]})
     # It cannot start others without the block for it, so that comes along, and takes them with it when it goes.
     assert lead["blocks"] == ["agents"]
@@ -248,9 +267,9 @@ def _spawn(runtime):
 
 def test_a_shared_work_brings_the_works_fitted_into_it_and_takes_no_place(opened):  # noqa: F811
     works = WorkSettings("en")
-    reader = works.save(None, {"name": "Reader", "instructions": "Cite.", "blocks": ["web"], "model": "slow"})
+    reader = works.save(None, {"name": "Reader", "instructions": "Cite.", "blocks": ["instructions", "web"], "model": "slow"})
     lead = works.save(None, {
-        "name": "Lead", "instructions": "Ask others.\n---\nEnd.", "blocks": ["agents"], "works": [reader["id"], "review"],
+        "name": "Lead", "instructions": "Ask others.\n---\nEnd.", "blocks": ["instructions", "agents"], "works": [reader["id"], "review"],
     })
     file = works.share(lead["id"])
     assert file["file_name"] == "Lead.md" and "slow" not in file["text"]
@@ -369,7 +388,7 @@ async def test_the_full_screen_terminal_offers_the_works_to_choose_from(opened):
 
 def test_a_work_can_propose_a_change_to_its_instructions_and_no_more(opened):  # noqa: F811
     works = WorkSettings("en")
-    made = works.save(None, {"name": "Letters", "instructions": "You answer letters.\n- Under 120 words.", "blocks": []})
+    made = works.save(None, {"name": "Letters", "instructions": "You answer letters.\n- Under 120 words.", "blocks": ["instructions"]})
     runtime = opened()
     # Wright itself has no instructions of its own, so it costs nothing there.
     offered = lambda: {schema["name"] for schema in runtime.agent.tool_schemas}  # noqa: E731
@@ -396,9 +415,9 @@ def test_rules_for_the_work_are_kept_apart_from_memory(opened):  # noqa: F811
     runtime = opened()
     service = SessionService(runtime)
     assert LASTING_RULES not in _prompt(runtime)
-    service.set_work(works.save(None, {"name": "Plain", "blocks": []})["id"])
+    service.set_work(works.save(None, {"name": "Plain", "blocks": ["instructions"]})["id"])
     assert LASTING_RULES + RULES_ALONE in _prompt(runtime) and RULES_AND_MEMORY not in _prompt(runtime)
-    service.set_work(works.save(None, {"name": "Remembers", "blocks": ["memory"]})["id"])
+    service.set_work(works.save(None, {"name": "Remembers", "blocks": ["instructions", "memory"]})["id"])
     assert RULES_AND_MEMORY + LASTING_RULES in _prompt(runtime) and RULES_ALONE not in _prompt(runtime)
 
 

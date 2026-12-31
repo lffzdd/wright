@@ -23,7 +23,7 @@ import { InstructionsDrawer } from "./InstructionsDrawer";
 import { TryPane } from "./TryPane";
 import { WorkIcon } from "./WorkIcon";
 import { WorkMenu } from "./WorkMenu";
-import { boardOf, fromBoard, WorkBricksContext } from "./workBricks";
+import { boardOf, fromBoard, weighed, WorkBricksContext } from "./workBricks";
 import { WorkSchedules } from "./WorkSchedules";
 import { StartersEditor } from "./StartersEditor";
 import { WishBox, WorkCard } from "./WorkCard";
@@ -84,7 +84,7 @@ export function Workbench({
     choose: async (on: string[]) => save(fromBoard(board?.on ?? [], on)),
   } : {
     ...inSettings,
-    view: view && { ...view, on: work.blocks ?? view.on, work_tokens: work.instruction_tokens },
+    view: view && { ...weighed(view, work), on: work.blocks ?? view.on },
     choose: async (wanted: string[]) => {
       const on = together(work.blocks ?? view?.on ?? [], wanted);
       const back = view && [...on].sort().join() === [...view.on].sort().join();
@@ -104,14 +104,12 @@ export function Workbench({
     servers: { chosen: work.servers, choose: (servers: string[]) => save({ servers }) },
     skills: { chosen: work.skills, choose: (skills: string[]) => save({ skills }) },
   };
-  const untouched = !work.builtin && !work.blocks?.length && !work.works.length && !works.drafts.of(work.id);
+  const untouched = !work.builtin && !work.blocks?.some((id) => id !== "instructions") && !work.works.length && !works.drafts.of(work.id);
   // Fields begin anew where a model or giving up changed them, also the one that the cursor is in.
   const version = `${work.id}-${works.drafts.count(work.id)}-${dropped}`;
-  const instructions = untouched ? undefined : {
-    tokens: work.instruction_tokens,
-    details: (onClose: () => void) => <InstructionsDrawer work={work} save={save} onClose={onClose}
-      onStore={editor.dirty && !editor.isNew && !editor.saving ? () => { onClose(); void store(); } : undefined} />,
-  };
+  const instructions = ({ onClose, choice }: { onClose: () => void; choice: ReactNode }) => <InstructionsDrawer
+    work={work} save={save} choice={choice} onClose={onClose}
+    onStore={editor.dirty && !editor.isNew && !editor.saving ? () => { onClose(); void store(); } : undefined} />;
   const head = own && <>
     {untouched && <WishBox key={version} work={work} save={save} drafting={works.drafts.busy(work.id)}
       onDraft={(wish) => { void works.drafts.make(work, wish, settings.projectId); }} />}
@@ -141,7 +139,8 @@ export function Workbench({
       <div className="work-build">
         {own ? <WorkCard work={work} save={save} /> : <DefaultCard work={work} here={view?.source === "project"} />}
         <WorkBricksContext value={{ works: others, open: onEdit, choices: own ? choices : undefined }}>
-          <BlocksSection blocks={blocks} openSection={openSection} head={head} instructions={instructions} />
+          <BlocksSection blocks={blocks} openSection={openSection} head={head}
+            instructions={instructions} />
         </WorkBricksContext>
         {own && <StartersEditor key={version} work={work} save={save} />}
         {own && !editor.isNew && <WorkSchedules key={`${work.id}-${timing.times}`} work={work}

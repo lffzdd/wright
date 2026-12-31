@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from ...core.logger import get_logger
 from ...domain.gateway.agent_definitions import IAgentDefinitions
 from ...domain.gateway.works import IWorks
 from ...domain.model.agent.definition import AgentDefinition, AgentEntry
-from ...domain.model.blocks import PROJECT
+from ...domain.model.blocks import INSTRUCTIONS, PROJECT
 from ...domain.model.tool_definition import Tool
 from ...domain.model.work import DEFAULT_WORK, Work, WorkError
 from ...domain.prompt import work_section
@@ -50,7 +52,7 @@ class WorkAgents:
             return self._files.get(name)
         return AgentDefinition(
             name=work.name, description=_described(work),
-            instructions=work.instructions, path=Path(), offered=tuple(self._tools(work)), model=work.model,
+            instructions=told(work), path=Path(), offered=tuple(self._tools(work)), model=work.model,
             project_instructions=None if work.blocks is None else PROJECT in work.blocks,
         )
 
@@ -111,10 +113,26 @@ def instructions_with(work: Work | None, fitted: Sequence[Work]) -> str:
     return "\n\n".join(filter(None, (work.instructions.strip(), "\n".join(lines))))
 
 
+def told(work: Work | None, fitted: Sequence[Work] = (), default: str = "", on: bool | None = None) -> str:
+    """What an agent is told of its instructions, or without a work of ``default``. ``on``: whether it has that block."""
+    if on is None:
+        on = work is None or work.blocks is None or INSTRUCTIONS in work.blocks
+    if work is None:
+        return default if on else ""
+    return instructions_with(work if on else replace(work, instructions=""), fitted)
+
+
+def weigh_instructions(view: dict[str, Any], work: Work) -> None:
+    """What they cost depends on the work, which the blocks know nothing of."""
+    row = next(row for row in view["blocks"] if row["id"] == INSTRUCTIONS)
+    row["tokens"] = row["prompt_tokens"] = instruction_tokens(work)
+
+
 def _described(work: Work) -> str:
     return work.description or " ".join(work.instructions.split())[:200]
 
 
 __all__ = [
-    "WorkAgents", "default_instructions", "fitted_works", "instruction_tokens", "instructions_with", "mention_tokens", "name_of",
+    "WorkAgents", "default_instructions", "fitted_works", "instruction_tokens", "instructions_with", "mention_tokens", "name_of", "told",
+    "weigh_instructions",
 ]

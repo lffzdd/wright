@@ -7,7 +7,7 @@ import { isWork } from "../../../works/workBricks";
 import type { Place } from "../entries";
 import { BlockBoard } from "./BlockBoard";
 import { BlockCards } from "./BlockCards";
-import { BlockDrawer } from "./BlockDrawer";
+import { BlockChoice, BlockDrawer } from "./BlockDrawer";
 import { UsageBar } from "./UsageBar";
 import type { BlocksState } from "./useBlocks";
 import { dropped, useBrickDrag, type Drag } from "./useBrickDrag";
@@ -21,8 +21,8 @@ const LANDING_MS = 260;
 export function BlocksSection({ blocks, openSection, head, instructions }: SectionProps & {
   /** In front of the bricks. */
   head?: ReactNode;
-  /** The brick beside the built-in rules, and what it opens. */
-  instructions?: { tokens: number; details: (onClose: () => void) => ReactNode };
+  /** What the brick with the instructions opens, where they are written. */
+  instructions?: (drawer: { onClose: () => void; choice: ReactNode }) => ReactNode;
 }) {
   const tr = useT();
   const board = useRef<HTMLDivElement>(null);
@@ -66,11 +66,10 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
     <div className="blocks-top">
       <div className="blocks-weight">
         <BlocksTotal view={view} next={next} />
-        <UsageBar view={view} next={next} lit={lit} instructions={Boolean(instructions)} onOpen={setOpened}
-          onPoint={setPointed} />
+        <UsageBar view={view} next={next} lit={lit} onOpen={setOpened} onPoint={setPointed} />
       </div>
       <BlockBoard ref={board} view={view} on={on} drag={drag} homing={homing} lit={lit} fresh={fresh}
-        disabled={disabled} head={head} instructions={instructions?.tokens} onHome={() => setHoming(null)} onGrab={grab}
+        disabled={disabled} head={head} onHome={() => setHoming(null)} onGrab={grab}
         onOpen={setOpened} onRemove={(id) => toggle(id, false)} onPoint={setPointed} />
     </div>
     {disabled
@@ -82,8 +81,11 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
     {others.length > 0 && <>
       <h2 className="blocks-loose">{tr("web.work.others")}</h2>
       {cards(others)}</>}
-    {opened === "instructions" && instructions?.details(() => setOpened(""))}
-    {opened && opened !== "instructions" && <BlockDrawer id={opened} blocks={blocks} on={on.includes(opened)} disabled={disabled} onToggle={toggle}
+    {opened === "instructions" && instructions?.({
+      onClose: () => setOpened(""),
+      choice: <BlockChoice id={opened} on={on.includes(opened)} disabled={disabled} onToggle={toggle} />,
+    })}
+    {opened && !(opened === "instructions" && instructions) && <BlockDrawer id={opened} blocks={blocks} on={on.includes(opened)} disabled={disabled} onToggle={toggle}
       onClose={() => setOpened("")} openSection={openSection} />}
   </div>;
 }
