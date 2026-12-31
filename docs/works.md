@@ -14,7 +14,7 @@ If you do not know where to begin, say under **What should it do?** what you wan
 
 - **Instructions**: who it is, how it works and how it answers, in your own words. The presets that come with Wright, and **Default**, have them written already: change what you like, and **Back to the original** undoes it. Until you change them, they are updated along with Wright. With them Wright no longer calls itself a coding assistant, and your words decide the length and tone of replies. The rules that keep you safe stay.
 - **Model**: without a choice, it uses the model of new conversations.
-- **Blocks**: drag one onto the board to add it, and off the board to remove it. The switches below do the same. Click **MCP servers**, **Skills** or **Knowledge base** to pick which ones it has. The number above is what every request holds.
+- **Blocks**: drag one to the upper part to add it, and away from there to remove it. The switches below do the same. Click **MCP servers**, **Skills** or **Knowledge base** to pick which ones it has. The number above is what every request holds.
 - **Other presets it can call on**: add other presets, and it hands them the parts that are their kind of work.
 - **Ways to begin**: texts on its front page that one click puts into the message box. Without words of its own, a button shows how its text begins.
 - **Starts by itself**: it begins at a set time, while Wright is open. The menu of each one runs it at once and shows how each run went.

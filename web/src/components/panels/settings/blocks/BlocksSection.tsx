@@ -13,12 +13,19 @@ import { BrickGhost } from "./BrickGhost";
 import { columnsOf, dropped, type Area, type Hand, type Spot } from "./layout";
 import { UsageBar } from "./UsageBar";
 import type { BlocksState } from "./useBlocks";
-import { useBrickDrag } from "./useBrickDrag";
+import { useBrickDrag, type Drag } from "./useBrickDrag";
 
 type SectionProps = { blocks: BlocksState; openSection: (section: Place) => void };
 
 /** How long the drop of a block shows. */
 const LANDING_MS = 260;
+
+/** What the upper part is, or what letting go does while something is in the hand. */
+function boardTitle(drag: Drag | null, on: string[]) {
+  if (drag?.from === "tray" && drag.ids.some((id) => !on.includes(id))) return "web.blocks.drop_on";
+  if (drag?.from === "board" && drag.spot?.area === "tray") return "web.blocks.drop_off";
+  return "web.blocks.board";
+}
 
 /** What is on, to look at, and below it every block, to switch and arrange. There a block never moves by itself. */
 export function BlocksSection({ blocks, openSection, head, instructions }: SectionProps & {
@@ -60,7 +67,8 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
     const rest = on.filter((id) => !ids.includes(id));
     void blocks.choose(add ? [...rest, ...ids] : rest);
   };
-  const lit = pointed || opened;
+  // What the hand only passes over stays as it is.
+  const lit = drag ? "" : pointed || opened;
   const bench: Bench = {
     blocks, view, columns, disabled, lit, fresh, drag, toggle, openSection,
     open: setOpened, point: setPointed, grab: begin, arrange: (next) => { void blocks.arrange(next); },
@@ -81,6 +89,7 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
         <BlocksTotal view={view} next={next} />
         <UsageBar view={view} next={next} lit={lit} onOpen={setOpened} onPoint={setPointed} />
       </div>
+      <h2 className="blocks-loose">{tr(boardTitle(drag, on))}</h2>
       <BlockArea area="board" label={tr("web.blocks.board")} bench={bench}>
         <div className="block-fixed">
           <LockedRow tokens={view.basic.tokens} lit={lit === "basic"} onOpen={() => setOpened("basic")} />

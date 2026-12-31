@@ -21,11 +21,10 @@
 .usage-kinds > li { display: flex; align-items: center; gap: 5px; }
 .usage-kinds > li::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--tone) 58%, var(--bg-elev)); }
 
-/* What is on, on a plate, and below it every block. */
-.block-area { min-height: 64px; padding: 10px; border: 1.5px solid var(--border-subtle); border-radius: 10px; transition: border-color .15s; }
-.block-area.board { margin-top: 10px; background: var(--bg-sub); }
-.block-area.tray { margin-top: 8px; padding: 0; border: 0; }
-.block-area.over { border-color: var(--accent); }
+/* What is on, and below it every block. The upper part has an edge only while something can be put there. */
+.block-area { min-height: 40px; margin-top: 8px; border-radius: 4px; outline: 1.5px dashed transparent; outline-offset: 6px; }
+.block-area.awaits { outline-color: var(--border-strong); }
+.block-area.awaits.over { outline-color: var(--accent); background: var(--bg-hover); box-shadow: 0 0 0 6px var(--bg-hover); }
 .blocks-weight.over { box-shadow: 0 2px 0 var(--accent); }
 .block-columns, .block-fixed { display: grid; gap: 7px; }
 .block-fixed { grid-template-columns: repeat(auto-fit, minmax(min(184px, 100%), 1fr)); }
@@ -60,13 +59,13 @@
    that of a block on its own, so all columns are level; for that the lower rim of the tray lies in the gap below. */
 .group-frame {
   display: flex; flex-direction: column; gap: 6px; margin-bottom: -3px; padding: 0 4px 3px;
-  border-radius: 9px; background: color-mix(in srgb, var(--text) 14%, var(--bg-card));
+  border-radius: 9px; background: color-mix(in srgb, var(--text) 5%, transparent); transition: background .15s;
 }
-/* One that is off is still a block to take: it keeps its edge on the grey. */
-.group-frame > .block-card:not(.on, .lit) { border-color: var(--border-strong); background: color-mix(in srgb, var(--text) 7%, var(--bg-card)); }
+.group-frame.joining { background: color-mix(in srgb, var(--text) 12%, transparent); }
 .group-frame > header { display: flex; align-items: center; gap: 6px; min-width: 0; height: 34px; padding: 0 7px 0 6px; }
 .group-frame > header.loose { cursor: grab; }
-.group-name { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text); font: 600 12.5px/1.5 var(--font-sans); text-align: left; cursor: inherit; }
+.group-name { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text-2); font: 400 12px/1.5 var(--font-sans); text-align: left; cursor: inherit; }
+button.group-name:hover { color: var(--text); }
 .group-edit { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
 .group-edit > input { flex: 1; width: 0; min-width: 0; height: 24px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 5px; outline: none; background: var(--bg-card); color: var(--text); font: 500 12px var(--font-sans); }
 .brick-ghost {
@@ -75,10 +74,12 @@
 }
 .brick-ghost > .block-card { box-shadow: var(--shadow-md); }
 .group-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--text-sm); }
+/* The tip of what the hand passes over would cover the place to drop. */
+body.brick-dragging .ui-tooltip { display: none; }
 body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-select: none; }
 @media (prefers-reduced-motion: no-preference) { .block-card.fresh { animation: brick-land .22s ease-out; } }
 @keyframes brick-land { 0% { transform: translateY(-7px); } 70% { transform: translateY(2px); } 100% { transform: none; } }
-.blocks-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 16px; margin: 8px 0 0; }
+.blocks-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 16px; margin: 14px 0 0; }
 /* A finger scrolls past the blocks, so there it is the switches. */
 @media (pointer: coarse) { .blocks-legend > .for-mouse { display: none; } }
 

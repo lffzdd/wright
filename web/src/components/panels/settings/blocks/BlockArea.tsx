@@ -22,7 +22,9 @@ export function BlockArea({ area, label, bench, children }: {
     const block = view.blocks.find(({ id }) => id === ids[0]);
     return block && <BlockRow block={block} hand={{ kind, ids, from: area }} bench={bench} />;
   };
-  return <div className={`block-area ${area}${spot ? " over" : ""}`} role="group" aria-label={label} data-area={area}>
+  // Only what is off can be turned on there.
+  const awaits = area === "board" && drag?.from === "tray" && drag.ids.some((id) => !view.on.includes(id));
+  return <div className={`block-area ${area}${awaits ? " awaits" : ""}${spot ? " over" : ""}`} role="group" aria-label={label} data-area={area}>
     {children}
     <div className="block-columns">
       {shownIn(area, columns, view.on).map((shown, column) => {
