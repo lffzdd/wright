@@ -29,6 +29,7 @@ from ...domain.model.settings import (
     ToolsSettings,
     WrightSettings,
 )
+from ...domain.model.skills import SkillMeta
 from ...infrastructure.chatgpt import LocalChatGPTAuth
 from ...infrastructure.config.bundle import ConfigBundle
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
@@ -64,7 +65,7 @@ from ..permission.defaults import PermissionDefaults
 from ..settings import SettingsService
 from ..settings.config_files import ConfigFiles
 from ..settings.secrets import SecretsService
-from ..skills.catalog import EnabledSkills
+from ..skills.catalog import EnabledSkills, SkillsOff
 from ..workspace.files import PathRejected, resolve_inside
 from ..workspace.mcp_config import McpConfigService
 from .knowledge import KnowledgeLibrary
@@ -220,7 +221,10 @@ def skill_switches(project_root: Path | None) -> EnabledSkills:
     """The skill catalog with its on/off switches, without a session."""
     directories = skill_directories(project_root) if project_root is not None else [user_skills_dir(), builtin_skills_dir()]
     shared = SharedFolders(project_root) if project_root is not None else None
-    return EnabledSkills(SkillRegistry(directories, PluginLibrary(), shared), disabled_skills(project_root), write_disabled_skills(project_root))
+    return EnabledSkills(
+        SkillRegistry(directories, PluginLibrary(), shared), disabled_skills(project_root), write_disabled_skills(project_root),
+        of_project=skill_of_project(project_root),
+    )
 
 
 def command_limits(tools: ToolsSettings) -> CommandLimits:
@@ -386,17 +390,26 @@ class TemporaryRoots:
         return allowed
 
 
-def disabled_skills(project_root: Path | None, initial: tuple[str, ...] = ()) -> Callable[[], tuple[str, ...]]:
-    """Read ``skills.disabled`` afresh on each call.
+_SKILLS_OFF = "skills.disabled"
+
+
+def disabled_skills(project_root: Path | None, initial: tuple[str, ...] = ()) -> Callable[[], SkillsOff]:
+    """Read ``skills.disabled`` afresh on each call: the user's list, and what the project's adds to it.
 
     A settings file that stops parsing keeps the last good value, so a typo
     does not quietly turn every skill back on.
     """
-    last = [initial]
+    last = [SkillsOff(initial)]
 
-    def read() -> tuple[str, ...]:
+    def read() -> SkillsOff:
         try:
-            last[0] = settings_service(project_root).load().skills.disabled
+            service = settings_service(project_root)
+            settings = service.load()
+            if settings.sources.get(_SKILLS_OFF) == "env":
+                last[0] = SkillsOff(settings.skills.disabled)
+            else:
+                last[0] = SkillsOff(service.stored("user", _SKILLS_OFF),
+                                    service.stored("project", _SKILLS_OFF) if project_root is not None else ())
         except SettingsError:
             pass
         return last[0]
@@ -404,16 +417,36 @@ def disabled_skills(project_root: Path | None, initial: tuple[str, ...] = ()) ->
     return read
 
 
-def write_disabled_skills(project_root: Path | None) -> Callable[[tuple[str, ...]], None]:
-    """Save ``skills.disabled`` to the project file, or the user file without a project."""
+def write_disabled_skills(project_root: Path | None) -> Callable[[SkillsOff, SkillsOff], None]:
+    """Save ``skills.disabled`` to the files whose list changed; without a project there is only the user's."""
 
-    def write(ids: tuple[str, ...]) -> None:
+    def write(before: SkillsOff, after: SkillsOff) -> None:
         service = settings_service(project_root)
-        if service.load().sources.get("skills.disabled") == "env":
+        if service.load().sources.get(_SKILLS_OFF) == "env":
             raise SettingsError("skills.disabled is set by WRIGHT_DISABLED_SKILLS; change it there")
-        service.update("project" if project_root is not None else "user", "skills.disabled", list(ids))
+        if project_root is None:
+            service.update("user", _SKILLS_OFF, sorted(after.ids()) or None)
+            return
+        if after.everywhere != before.everywhere:
+            service.update("user", _SKILLS_OFF, list(after.everywhere) or None)
+        if after.project != before.project:
+            service.update("project", _SKILLS_OFF, list(after.project) or None)
 
     return write
+
+
+def skill_of_project(project_root: Path | None) -> Callable[[SkillMeta], bool]:
+    """Whether a skill is in a folder of this project, so that no other one has it."""
+    root = project_root.expanduser().resolve() if project_root is not None else None
+    elsewhere = (user_skills_dir().resolve(), builtin_skills_dir().resolve())
+
+    def owned(meta: SkillMeta) -> bool:
+        if root is None or ":" in meta.id:
+            return False
+        path = meta.path.resolve()
+        return path.is_relative_to(root) and not any(path.is_relative_to(folder) for folder in elsewhere)
+
+    return owned
 
 
 __all__ = [
@@ -435,6 +468,7 @@ __all__ = [
     "sandbox_shared_tmp",
     "secrets_service",
     "settings_service",
+    "skill_of_project",
     "skill_switches",
     "write_disabled_skills",
 ]

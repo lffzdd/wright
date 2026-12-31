@@ -14,6 +14,7 @@ from ...domain.gateway.settings import SettingsStore
 from ...domain.model.chatgpt import disconnected
 from ...domain.model.settings import (
     SETTING_SPECS,
+    SPECS_BY_KEY,
     SettingScope,
     SettingsError,
     WrightSettings,
@@ -149,6 +150,15 @@ class SettingsService:
                 if name not in _INTERNAL_ENV_ONLY or bool((environ.get(name) or "").strip())
             ],
         }
+
+    def stored(self, scope: SettingScope, key: str) -> Any:
+        """What one file says about a key, whatever the other layers say; its default where the file says nothing usable."""
+        spec = SPECS_BY_KEY[key]
+        raw = flatten(self.store.read(scope)).get(key)
+        try:
+            return spec.default if raw is None else spec.coerce(raw)
+        except SettingsError:
+            return spec.default
 
     def update(self, scope: SettingScope, key: str, value: Any) -> None:
         """Write one key to the user or project file; ``None`` removes it."""

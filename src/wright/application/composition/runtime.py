@@ -135,6 +135,7 @@ from .settings import (
     load_settings,
     model_directory,
     monthly_model_budget,
+    skill_of_project,
     usage_ledger,
     write_disabled_skills,
 )
@@ -946,6 +947,7 @@ def assemble_runtime(
         disabled_skills(project_root, settings.skills.disabled),
         write_disabled_skills(project_root),
         only=lambda: (session_state.work or {}).get("skills") or (),
+        of_project=skill_of_project(project_root),
     )
     request_log = _open_request_log(config, settings, project_root, session_state.session_id)
     work_agents = WorkAgents(FileAgentDefinitions(agent_directories(workspace_dir), plugins, shared_folders))

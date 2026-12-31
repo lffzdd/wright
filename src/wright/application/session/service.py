@@ -1390,7 +1390,7 @@ class SessionService:
         return [] if catalog is None else catalog.rows()
 
     def set_skill(self, skill_id: str, enabled: bool) -> list[dict[str, Any]]:
-        """Turn one skill on or off in settings; it applies from the next request.
+        """Turn one skill on, or off for this project, in settings; it applies from the next request.
 
         Only the catalog reminder at the end of the request changes, so the
         cached prefix stays valid and this works mid-turn too.
@@ -1399,7 +1399,7 @@ class SessionService:
         if catalog is None:
             raise SessionServiceError("this session has no skills")
         try:
-            catalog.set_enabled(skill_id, enabled)
+            catalog.set_enabled(skill_id, enabled, here=True)
         except SkillNotFoundError as exc:
             raise SessionServiceError(str(exc)) from exc
         except SettingsError as exc:

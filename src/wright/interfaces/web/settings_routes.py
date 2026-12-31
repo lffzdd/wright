@@ -110,6 +110,8 @@ class AllowRequest(BaseModel):
 
 class SkillRequest(BaseModel):
     enabled: bool
+    # Off in this project only; otherwise in every one.
+    here: bool = False
 
 
 class McpTrustRequest(BaseModel):
@@ -377,7 +379,7 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
     @router.put(f"{base}/skills/{{skill_id}}")
     def write_skill(skill_id: str, body: SkillRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
         try:
-            skill_switches(root).set_enabled(skill_id, body.enabled)
+            skill_switches(root).set_enabled(skill_id, body.enabled, here=body.here)
         except SkillNotFoundError as exc:
             raise _refused(exc, 404) from exc
         except SettingsError as exc:

@@ -43,7 +43,7 @@ class SkillConflict(SkillFileError):
 
 def list_skills(project_root: Path, store: ISkillStore, switches: EnabledSkills) -> dict[str, Any]:
     """Every skill the project can use, where it comes from and whether the model is offered it."""
-    off = switches.disabled()
+    off, here = switches.disabled(), switches.off_here()
     rows: list[dict[str, Any]] = []
     errors: list[str] = []
     seen: set[str] = set()
@@ -66,6 +66,8 @@ def list_skills(project_root: Path, store: ISkillStore, switches: EnabledSkills)
         _row(meta.id, "plugin", off, set(), description=meta.description)
         for meta in switches.all_metas() if ":" in meta.id
     ]
+    for row in rows:
+        row["off_here"] = row["id"] in here
     rows.sort(key=lambda row: (_ORDER.index(row["scope"]), row["id"]))
     return {"project_id": project_id(project_root), "skills": rows, "errors": errors}
 

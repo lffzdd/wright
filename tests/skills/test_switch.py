@@ -8,9 +8,10 @@ from tests.runtime_helpers import tool_runtime_for_session
 from wright.application.agent.prompt import AgentPromptManager
 from wright.application.composition.settings import (
     disabled_skills,
+    skill_of_project,
     write_disabled_skills,
 )
-from wright.application.skills import EnabledSkills
+from wright.application.skills import EnabledSkills, SkillsOff
 from wright.domain.model.session import Session
 from wright.domain.model.settings import SettingsError
 from wright.domain.model.skills import SkillNotFoundError
@@ -28,7 +29,7 @@ def _skills(tmp_path: Path, *ids: str) -> Path:
 
 def test_disabled_skill_leaves_catalog_and_cannot_be_loaded(tmp_path: Path):
     off: list[str] = ["beta"]
-    catalog = EnabledSkills(SkillRegistry(_skills(tmp_path, "alpha", "beta")), lambda: off)
+    catalog = EnabledSkills(SkillRegistry(_skills(tmp_path, "alpha", "beta")), lambda: SkillsOff(tuple(off)))
     session = Session.create("goal", tmp_path)
     tools = build_skill_tools(catalog)
     manager = AgentPromptManager(session, skills=catalog, schema_tools=tools)
@@ -51,6 +52,42 @@ def test_disabled_skill_leaves_catalog_and_cannot_be_loaded(tmp_path: Path):
     assert AgentPromptManager(session, skills=catalog, schema_tools=tools).skill_catalog_section() == ""
 
 
+def _project_catalog(project: Path, directory: Path) -> EnabledSkills:
+    return EnabledSkills(SkillRegistry(directory), disabled_skills(project), write_disabled_skills(project),
+                         of_project=skill_of_project(project))
+
+
+def test_a_switch_counts_in_every_project_unless_told_otherwise(tmp_path: Path):
+    shared = _skills(tmp_path, "alpha", "beta")
+    one, two = tmp_path / "one", tmp_path / "two"
+    one.mkdir()
+    two.mkdir()
+    here, there = _project_catalog(one, shared), _project_catalog(two, shared)
+
+    here.set_enabled("alpha", False)
+    here.set_enabled("beta", False, here=True)
+    assert here.disabled() == {"alpha", "beta"} and there.disabled() == {"alpha"}
+    # The other project has beta still, which its row has to say.
+    assert here.off_here() == {"beta"}
+    assert {row["id"]: (row["enabled"], row["off_here"]) for row in here.rows()} == {"alpha": (False, False), "beta": (False, True)}
+
+    # On is on, whichever list had it.
+    here.set_enabled("alpha", True)
+    here.set_enabled("beta", True)
+    assert here.disabled() == there.disabled() == frozenset()
+
+
+def test_a_skill_of_the_project_is_switched_there_and_leaves_the_user_file_alone(tmp_path: Path):
+    project = tmp_path / "project"
+    project.mkdir()
+    own = _project_catalog(project, _skills(project, "deploy"))
+    own.set_enabled("deploy", False)
+    assert '"deploy"' in (project / ".wright" / "settings.json").read_text(encoding="utf-8")
+    assert disabled_skills(None)().ids() == frozenset()
+    # No other project has it, so there is nothing to tell apart.
+    assert own.off_here() == frozenset()
+
+
 def test_switch_writes_project_settings_and_applies_on_next_read(tmp_path: Path):
     project = tmp_path / "project"
     project.mkdir()
@@ -60,7 +97,7 @@ def test_switch_writes_project_settings_and_applies_on_next_read(tmp_path: Path)
         write_disabled_skills(project),
     )
 
-    catalog.set_enabled("beta", False)
+    catalog.set_enabled("beta", False, here=True)
     assert catalog.disabled() == {"beta"}
     assert '"beta"' in (project / ".wright" / "settings.json").read_text(encoding="utf-8")
     assert [meta.id for meta in catalog.list_metas()] == ["alpha"]
