@@ -56,10 +56,9 @@ function spotIn(area: HTMLElement, ids: readonly string[], point: Point): Spot {
 /** `now`: at once, not only after a moment. */
 type Partner = { id: string; before?: string; now: boolean };
 
-/** What a single block comes together with under the pointer. On its way up or down to go on or off it passes other
- * groups, so only one in the same area, or its own, takes it at once. */
+/** What a single block of the tray comes together with there: a group at once, another block after a moment. */
 function partnerAt({ kind, ids, from }: Hand, area: string | undefined, { x, y }: Point): Partner | null {
-  if (kind === "group" || kind === "work") return null;
+  if (kind === "group" || kind === "work" || from !== "tray" || area !== "tray") return null;
   const under = document.elementFromPoint(x, y);
   const frame = under?.closest<HTMLElement>("[data-frame]");
   const target = frame ?? under?.closest<HTMLElement>("[data-holds]");
@@ -67,7 +66,7 @@ function partnerAt({ kind, ids, from }: Hand, area: string | undefined, { x, y }
   if (!id) return null;
   if (frame) {
     const before = nextBelow(frame.querySelectorAll<HTMLElement>("[data-brick]"), ids, y);
-    return { id, before, now: area === from || holds(frame).includes(ids[0]) };
+    return { id, before, now: true };
   }
   const box = target.getBoundingClientRect();
   const share = (y - box.top) / box.height;
@@ -121,7 +120,8 @@ export function useBrickDrag(root: RefObject<HTMLElement | null>, onDrop: (hand:
         ?? areas.find((item) => distance(item, point) < MARGIN);
       const partner = area ? partnerAt(hand, area.dataset.area, point) : null;
       restOn(partner && !partner.now ? partner.id : "");
-      if (!area) return null;
+      // Off the board is off, wherever that is.
+      if (!area) return hand.from === "board" ? { area: "tray", column: 0 } : null;
       const spot = spotIn(area, hand.ids, point);
       if (!partner || !(partner.now || rested === partner.id)) return spot;
       return { ...spot, before: partner.before, into: partner.id };

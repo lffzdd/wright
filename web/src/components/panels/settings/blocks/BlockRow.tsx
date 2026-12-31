@@ -12,38 +12,39 @@ import { filesText } from "./InstructionFiles";
 import type { Hand } from "./layout";
 import { setupOf } from "./setup";
 
-/** One block, on or off. A mouse takes it along; a finger scrolls past it. */
-export function BlockRow({ block, on, hand, bench }: {
-  block: BlockView; on: boolean; bench: Bench;
-  /** What taking it means. Without one it is the empty place in its group of a block that is off. */
-  hand?: Hand;
+/** One block, on or off, with its switch in the tray. A mouse takes it along; a finger scrolls past it. */
+export function BlockRow({ block, hand, bench }: {
+  block: BlockView; bench: Bench;
+  /** What taking it means, and from which area. */
+  hand: Hand;
 }) {
   const tr = useT();
   const { name, hint } = useBrickWords()(block.id);
   const fitted = useBrickWork(block.id);
   const { id, needs } = block;
   const { disabled, drag, fresh, lit } = bench;
-  const loose = Boolean(hand) && !disabled && !(needs && !on);
+  const on = bench.view.on.includes(id);
+  const inTray = hand.from === "tray";
+  // On the board one that is off only marks its place in the group.
+  const loose = !disabled && (on || (inTray && !needs));
   const says = block.files?.length ? filesText(block.files, tr) : hint;
   // The button that leads there takes the room of the reason.
-  const toSetUp = Boolean(setupOf(block));
+  const toSetUp = inTray && Boolean(setupOf(block));
   const state = [
     on && "on", loose && "loose", id === lit && "lit", fresh.includes(id) && "fresh",
-    hand && drag?.ids.includes(id) && "away", drag?.spot?.into === id && "joining",
+    drag?.from === hand.from && drag.ids.includes(id) && "away", drag?.spot?.into === id && "joining",
   ].filter(Boolean).join(" ");
-  const grab = (event: PointerEvent) => { if (hand && loose && event.pointerType !== "touch") bench.grab(hand, event); };
-  const putOn = !hand && !needs && !disabled;
+  const grab = (event: PointerEvent) => { if (loose && event.pointerType !== "touch") bench.grab(hand, event); };
   return <div className={`block-card ${state}`.trim()} data-group={block.group} data-brick={id} data-holds={id}
     data-tip={toSetUp ? `${says} · ${tr(`web.blocks.needs.${needs}`)}` : says} onPointerDown={grab}
     onPointerEnter={() => bench.point(id)} onPointerLeave={() => bench.point("")}>
     {fitted ? <WorkIcon work={fitted.work} />
       : <span className="block-tile"><BlockIcon id={id} size={15} /></span>}
-    <button type="button" className="block-name" aria-label={putOn ? tr("web.blocks.put_back", { name }) : undefined}
-      onClick={() => { if (putOn) bench.toggle([id], true); else bench.open(id); }}>{name}</button>
-    {!toSetUp && <span className="block-cost"><BlockCost block={block} /></span>}
-    <div className="block-side" onPointerDown={(event) => event.stopPropagation()}>
+    <button type="button" className="block-name" onClick={() => bench.open(id)}>{name}</button>
+    {!toSetUp && <span className={`block-cost${needs || block.files?.length === 0 ? " reason" : ""}`}><BlockCost block={block} /></span>}
+    {inTray && <div className="block-side" onPointerDown={(event) => event.stopPropagation()}>
       <BlockSwitch block={block} on={on} blocks={bench.blocks} onToggle={(one, add) => bench.toggle([one], add)}
-        openSection={bench.openSection} /></div>
+        openSection={bench.openSection} /></div>}
   </div>;
 }
 

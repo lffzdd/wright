@@ -1,10 +1,11 @@
 import { Fragment, type ReactNode } from "react";
 import type { Bench } from "./bench";
 import { BlockRow } from "./BlockRow";
+import { BoardFrame } from "./BoardFrame";
 import { GroupFrame } from "./GroupFrame";
 import { shownIn, takesPlace, type Area, type Shown } from "./layout";
 
-/** The blocks that are on, or those that are off, column by column. */
+/** The blocks that are on, or all of them, column by column. */
 export function BlockArea({ area, label, bench, children }: {
   area: Area; label: string; bench: Bench;
   /** Above the columns. */
@@ -16,9 +17,10 @@ export function BlockArea({ area, label, bench, children }: {
   const slot = (column: number) => settles && spot.column === column
     && <div className="brick-slot" aria-hidden="true" />;
   const item = ({ kind, ids, place }: Shown) => {
-    if (kind === "group") return <GroupFrame place={place} area={area} bench={bench} />;
+    if (kind === "group" && area === "board") return <BoardFrame place={place} bench={bench} />;
+    if (kind === "group") return <GroupFrame place={place} bench={bench} />;
     const block = view.blocks.find(({ id }) => id === ids[0]);
-    return block && <BlockRow block={block} on={area === "board"} hand={{ kind, ids, from: area }} bench={bench} />;
+    return block && <BlockRow block={block} hand={{ kind, ids, from: area }} bench={bench} />;
   };
   return <div className={`block-area ${area}${spot ? " over" : ""}`} role="group" aria-label={label} data-area={area}>
     {children}

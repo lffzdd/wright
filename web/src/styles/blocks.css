@@ -21,11 +21,12 @@
 .usage-kinds > li { display: flex; align-items: center; gap: 5px; }
 .usage-kinds > li::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--tone) 58%, var(--bg-elev)); }
 
-/* What is on, on a plate, and below it what is off. */
+/* What is on, on a plate, and below it every block. */
 .block-area { min-height: 64px; padding: 10px; border: 1.5px solid var(--border-subtle); border-radius: 10px; transition: border-color .15s; }
 .block-area.board { margin-top: 10px; background: var(--bg-sub); }
-.block-area.tray { margin-top: 8px; border-style: dashed; }
+.block-area.tray { margin-top: 8px; padding: 0; border: 0; }
 .block-area.over { border-color: var(--accent); }
+.blocks-weight.over { box-shadow: 0 2px 0 var(--accent); }
 .block-columns, .block-fixed { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(184px, 100%), 1fr)); gap: 8px; }
 .block-area > .block-fixed { margin-bottom: 8px; }
 .block-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 36px; }
@@ -66,6 +67,11 @@
 .group-count { flex: none; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .group-edit { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
 .group-edit > input { flex: 1; width: 0; min-width: 0; height: 24px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 5px; outline: none; background: var(--bg-card); color: var(--text); font: 500 12px var(--font-sans); }
+/* On the board it is only a light outline around what belongs together. */
+.block-area.board .block-card { height: 32px; }
+.block-area.board .group-frame { background: var(--bg-card); }
+.block-area.board .group-frame > header { height: 28px; background: none; }
+.block-area.board .group-name { color: var(--text-2); font-weight: 500; font-size: var(--text-xs); }
 .brick-ghost {
   position: fixed; z-index: var(--z-toast); left: var(--drag-x); top: var(--drag-y); width: 170px; pointer-events: none;
   transform: translate(-30px, -18px) rotate(-2deg);
@@ -80,6 +86,8 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 @media (pointer: coarse) { .blocks-legend > .for-mouse { display: none; } }
 
 .block-cost { flex: none; margin-left: auto; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+/* Words give way to the name; a number does not. */
+.block-cost.reason { flex: 0 50 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* What it lays over the card makes all of it the target, so nothing here may give it a position of its own. */
 .block-name { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text); font: 400 12.5px/1.5 var(--font-sans); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .block-name::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }

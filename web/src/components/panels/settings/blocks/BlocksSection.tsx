@@ -20,7 +20,7 @@ type SectionProps = { blocks: BlocksState; openSection: (section: Place) => void
 /** How long the drop of a block shows. */
 const LANDING_MS = 260;
 
-/** What is on, and below it what is off. Every block has a place of its own, alone or in the frame of a group. */
+/** What is on, to look at, and below it every block, to switch and arrange. There a block never moves by itself. */
 export function BlocksSection({ blocks, openSection, head, instructions }: SectionProps & {
   /** Beside the built-in rules. */
   head?: ReactNode;
@@ -45,7 +45,7 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
   const after = (hand: Hand, spot: Spot) => dropped({ on, columns }, hand, spot, ready);
   const { drag, begin } = useBrickDrag(root, (hand, spot) => {
     const next = after(hand, spot);
-    setFresh(hand.ids);
+    if (spot.area === "board" || hand.from === "tray") setFresh(hand.ids);
     if (next.on !== on) void blocks.choose(next.on);
     if (JSON.stringify(next.columns) !== JSON.stringify(columns)) void blocks.arrange(next.columns);
   });
@@ -67,16 +67,17 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
   };
   const next = drag?.spot ? after(drag, drag.spot).on : on;
   const works = view.blocks.filter(({ id }) => isWork(id));
-  const work = (from: Area) => (block: BlockView) => <BlockRow key={block.id} block={block} on={from === "board"}
+  const work = (from: Area) => (block: BlockView) => <BlockRow key={block.id} block={block}
     hand={{ kind: "work", ids: [block.id], from }} bench={bench} />;
-  const others = works.filter(({ id }) => !on.includes(id));
   const close = () => setOpened("");
   const single = (id: string, add: boolean) => toggle([id], add);
   // Where the instructions can be written, their block opens that instead of its details.
   const writing = opened === "instructions" && instructions;
   return <div className="blocks" ref={root}>
     <div className="blocks-top">
-      <div className="blocks-weight">
+      {/* It stays in sight, so a block can be taken up from far below. */}
+      <div className={`blocks-weight${drag?.from === "tray" && drag.spot?.area === "board" ? " over" : ""}`}
+        data-area="board">
         <BlocksTotal view={view} next={next} />
         <UsageBar view={view} next={next} lit={lit} onOpen={setOpened} onPoint={setPointed} />
       </div>
@@ -96,9 +97,9 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
     </div>
     <h2 className="blocks-loose">{tr("web.blocks.tray")}</h2>
     <BlockArea area="tray" label={tr("web.blocks.tray")} bench={bench} />
-    {others.length > 0 && <>
+    {works.length > 0 && <>
       <h2 className="blocks-loose">{tr("web.work.others")}</h2>
-      <div className="block-fixed">{others.map(work("tray"))}</div></>}
+      <div className="block-fixed">{works.map(work("tray"))}</div></>}
     {drag && createPortal(<BrickGhost drag={drag} columns={columns}
       kind={view.blocks.find(({ id }) => id === drag.ids[0])?.group} />, document.body)}
     {writing && writing({

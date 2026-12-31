@@ -6,12 +6,12 @@ Everything Wright can do takes room in every request: the descriptions of its to
 
 ## The board
 
-Open **Presets** in the sidebar, then **Default**: new conversations use it. Every other preset is changed in the same way. The board holds what is on, and what is off is below it. Blocks that belong together are in one frame, as a group. Above the board are the total and a bar of what it is made of, kind by kind.
+Open **Presets** in the sidebar, then **Default**: new conversations use it. Every other preset is changed in the same way. The board shows what is on. Below it is every block, always in the same place: in colour when it is on, grey when it is off. Blocks that belong together are in one frame, as a group. Above the board are the total and a bar of what it is made of, kind by kind.
 
-- Drag up to turn on and down to turn off, a single block or a whole group. The switches beside them do the same.
-- When one block of a group is off, the group keeps an empty place for it, and the block is below as well. Drag it up, or click the empty place, and it is back in its group.
-- Dragging within one side only changes places. Dropped into a frame, a block joins that group; dragged out, it is on its own. Hold a block over another one for a moment to make a new group of the two. On its way up or down, a block passes other frames without joining them, unless you hold it there.
-- Click the name of a group to rename or ungroup it. Places and groups are the same for every preset and do not change what is on. **Default arrangement** puts everything back in its place.
+- Use the switch of a block below, or drag it up, to turn it on; drag it off the board to turn it off. A whole group goes the same way. Nothing below changes its place when it is turned on or off.
+- When only part of a group is on, the board still shows all of it, with the rest in grey. A group that is all off is not on the board.
+- Dragging within the lower part only arranges the blocks. Dropped into a frame, a block joins that group; dragged out, it is on its own. Hold a block over another one for a moment to make a new group of the two.
+- Click the name of a group in the lower part to rename or ungroup it; the board follows. Places and groups are the same for every preset. **Default arrangement** puts everything back in its place.
 - Click a part of the bar or a block for its details: its tools and what each one costs. You can also switch it there, or choose another group.
 - In the details of **MCP servers** and **Skills** you can pick which ones a preset has; **Default** always has all of them. With nothing picked it has all that are on in Settings, also those you add later.
 - Single tools are switched under **Tools** in the sidebar, for every preset at once. A number is about how many tokens a tool adds to every request; **On demand** means it is loaded only when needed. Click a tool there to read what is sent to the model: **Parameters** lists them one by one, **Source** is the full JSON. The details of a block show the same, and its instructions in the prompt. A tool that is off is marked in the details of its block.

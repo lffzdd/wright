@@ -1,12 +1,12 @@
 import type { BlockPlace, BlocksView } from "../../../../types";
 
-/** What is on stands above, what is off below. */
+/** The board above shows what is on. The tray below has every block, on or off, always in the same place. */
 export type Area = "board" | "tray";
 
 export type Columns = BlockPlace[][];
 
-/** What stands in a column of one area. A `member` is off, while others of its group are on. */
-export type Shown = { kind: "group" | "single" | "member"; ids: string[]; place: BlockPlace };
+/** What stands in a column of one area. */
+export type Shown = { kind: "group" | "single"; ids: string[]; place: BlockPlace };
 
 /** What is in the hand: a whole place, one block out of the frame of a group, or another preset. */
 export type Hand = { kind: Shown["kind"] | "inside" | "work"; ids: string[]; from: Area };
@@ -28,14 +28,11 @@ export const placeOf = (columns: Columns, id: string) => columns.flat().find(({ 
 
 export const isGroup = ({ blocks }: BlockPlace) => blocks.length > 1;
 
-/** What each column has in an area. A group is where any of it is on, and the rest of it shows below as well. */
+/** What each column has in an area. A group is on the board as soon as any of it is on. */
 export function shownIn(area: Area, columns: Columns, on: readonly string[]): Shown[][] {
-  return columns.map((places) => places.flatMap((place): Shown[] => {
-    const here = place.blocks.some((id) => on.includes(id)) === (area === "board");
-    if (here) return [{ kind: isGroup(place) ? "group" : "single", ids: place.blocks, place }];
-    if (area === "board") return [];
-    return place.blocks.filter((id) => !on.includes(id)).map((id) => ({ kind: "member", ids: [id], place }));
-  }));
+  return columns.map((places) => places
+    .filter(({ blocks }) => area === "tray" || blocks.some((id) => on.includes(id)))
+    .map((place) => ({ kind: isGroup(place) ? "group" : "single", ids: place.blocks, place })));
 }
 
 /** One block is no group, and needs no name. */
@@ -71,10 +68,9 @@ export function alone(columns: Columns, id: string): Columns {
   return moved(columns, { name: "", blocks: [id] }, { column, before: next?.blocks[0] });
 }
 
-/** Whether what is in the hand gets another place there. One of a group only goes on or off, and stays in it. */
-export function takesPlace({ kind, from }: Hand, { area, into }: Spot): boolean {
-  if (kind === "work") return false;
-  return Boolean(into) || (kind !== "member" && !(kind === "inside" && from !== area));
+/** Whether what is in the hand gets another place there. From one area to the other it only goes on or off. */
+export function takesPlace({ kind, from }: Hand, { area }: Spot): boolean {
+  return kind !== "work" && from === "tray" && area === "tray";
 }
 
 /** What is on, and where everything stands, after the drop. `ready` are the blocks that can be on. */
@@ -82,13 +78,13 @@ export function dropped(
   { on, columns }: Arrangement, hand: Hand, spot: Spot, ready: readonly string[],
 ): Arrangement {
   const { ids } = hand;
-  let next = on;
   if (hand.from !== spot.area) {
-    const others = on.filter((id) => !ids.includes(id));
-    next = spot.area === "board" ? [...others, ...ids.filter((id) => ready.includes(id))] : others;
+    if (spot.area === "tray") return { on: on.filter((id) => !ids.includes(id)), columns };
+    const added = ids.filter((id) => ready.includes(id) && !on.includes(id));
+    return { on: added.length ? [...on, ...added] : on, columns };
   }
-  if (!takesPlace(hand, spot)) return { on: next, columns };
-  if (spot.into) return { on: next, columns: joined(columns, ids, spot.into, spot.before) };
+  if (!takesPlace(hand, spot)) return { on, columns };
+  if (spot.into) return { on, columns: joined(columns, ids, spot.into, spot.before) };
   const whole = hand.kind === "group" ? placeOf(columns, ids[0]) : undefined;
-  return { on: next, columns: moved(columns, whole ?? { name: "", blocks: ids }, spot) };
+  return { on, columns: moved(columns, whole ?? { name: "", blocks: ids }, spot) };
 }

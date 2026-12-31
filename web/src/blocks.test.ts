@@ -42,24 +42,26 @@ describe("where blocks stand", () => {
   const on = ["read", "edit", "shell"];
   const names = (some: typeof columns) => some.map((places) => places.map(({ blocks }) => blocks.join(" ")));
 
-  it("keeps an empty place above for one of a group that is off, and shows it below", () => {
+  it("shows a group above as soon as any of it is on, and below everything in its place", () => {
     const shown = (area: "board" | "tray") => shownIn(area, columns, ["read", "web"])
       .map((places) => places.map(({ kind, ids }) => `${kind} ${ids.join(" ")}`));
     expect(shown("board")).toEqual([["group read edit"], ["single web"]]);
-    expect(shown("tray")).toEqual([["member edit", "single shell"], ["single plan"]]);
+    expect(shown("tray")).toEqual([["group read edit", "single shell"], ["single web", "single plan"]]);
   });
 
-  it("turns off what is dragged down, and leaves one of a group in it", () => {
+  it("turns on what is dragged up and off what is dragged down, and moves nothing", () => {
     const down = dropped({ on, columns }, { kind: "inside", ids: ["edit"], from: "board" }, { area: "tray", column: 1 }, ready);
     expect(down).toEqual({ on: ["read", "shell"], columns });
-    const up = dropped({ ...down }, { kind: "member", ids: ["edit"], from: "tray" }, { area: "board", column: 1 }, ready);
+    const up = dropped({ ...down }, { kind: "inside", ids: ["edit"], from: "tray" }, { area: "board", column: 1 }, ready);
     expect(up).toEqual({ on: ["read", "shell", "edit"], columns });
     // A group goes as one, without what has to be set up first.
     const group = { kind: "group", ids: files.blocks, from: "tray" } as const;
-    const set = dropped({ on: [], columns }, group, { area: "board", column: 1, before: "plan" }, ["read"]);
-    expect(set.on).toEqual(["read"]);
-    expect(names(set.columns)).toEqual([["shell"], ["web", "read edit", "plan"]]);
-    expect(set.columns[1][1].name).toBe("@files");
+    const set = dropped({ on: [], columns }, group, { area: "board", column: 1 }, ["read"]);
+    expect(set).toEqual({ on: ["read"], columns });
+    // Taken up again, what is on stays as it is.
+    expect(dropped({ on, columns }, group, { area: "board", column: 0 }, ready).on).toBe(on);
+    const inside: Hand = { kind: "single", ids: ["shell"], from: "board" };
+    expect(dropped({ on, columns }, inside, { area: "board", column: 1 }, ready)).toEqual({ on, columns });
   });
 
   it("changes places and groups without turning anything on or off", () => {
@@ -68,13 +70,18 @@ describe("where blocks stand", () => {
       expect(next.on).toBe(on);
       return next.columns;
     };
-    const edit: Hand = { kind: "inside", ids: ["edit"], from: "board" };
+    const edit: Hand = { kind: "inside", ids: ["edit"], from: "tray" };
+    // Moving a group keeps its name.
+    const group: Hand = { kind: "group", ids: files.blocks, from: "tray" };
+    const beside = at(group, { area: "tray", column: 1, before: "plan" });
+    expect(names(beside)).toEqual([["shell"], ["web", "read edit", "plan"]]);
+    expect(beside[1][1].name).toBe("@files");
     // Out of its frame it is alone, and one that is left is no group.
-    expect(at(edit, { area: "board", column: 1, before: "web" })).toEqual([[one("read"), one("shell")], [one("edit"), one("web"), one("plan")]]);
-    expect(names(at(edit, { area: "board", column: 0, into: "read", before: "read" }))[0]).toEqual(["edit read", "shell"]);
-    const shell: Hand = { kind: "single", ids: ["shell"], from: "board" };
-    expect(names(at(shell, { area: "board", column: 0, into: "read", before: "edit" }))[0]).toEqual(["read shell edit"]);
-    expect(names(at(shell, { area: "board", column: 0, before: "read" }))[0]).toEqual(["shell", "read edit"]);
+    expect(at(edit, { area: "tray", column: 1, before: "web" })).toEqual([[one("read"), one("shell")], [one("edit"), one("web"), one("plan")]]);
+    expect(names(at(edit, { area: "tray", column: 0, into: "read", before: "read" }))[0]).toEqual(["edit read", "shell"]);
+    const shell: Hand = { kind: "single", ids: ["shell"], from: "tray" };
+    expect(names(at(shell, { area: "tray", column: 0, into: "read", before: "edit" }))[0]).toEqual(["read shell edit"]);
+    expect(names(at(shell, { area: "tray", column: 0, before: "read" }))[0]).toEqual(["shell", "read edit"]);
     // Two that were alone are a new group.
     expect(joined(columns, ["shell"], "web")[1][0]).toEqual({ name: "", blocks: ["web", "shell"] });
     expect(names(alone(columns, "read"))[0]).toEqual(["edit", "read", "shell"]);

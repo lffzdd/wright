@@ -39,15 +39,20 @@ def _tools(page):
 
 
 def _tray(page):
-    return page.get_by_role("group", name="Off", exact=True)
+    return page.get_by_role("group", name="All blocks", exact=True)
 
 
 def _files(area):
     return area.get_by_role("region", name="Files")
 
 
+def _show(source) -> None:
+    """In the middle, clear of the sum above and the buttons below, which stay in sight."""
+    source.evaluate("(element) => element.scrollIntoView({ block: 'center' })")
+
+
 def _drag(page, source, x: float, y: float, *, drop: bool = True) -> None:
-    source.scroll_into_view_if_needed()
+    _show(source)
     box = source.bounding_box()
     page.mouse.move(box["x"] + 60, box["y"] + 15)
     page.mouse.down()
@@ -59,7 +64,7 @@ def _drag(page, source, x: float, y: float, *, drop: bool = True) -> None:
 
 def _drag_to(page, source, target, *, share: float = 0.5, drop: bool = True) -> None:
     """To a place in another one, as a share of its height."""
-    source.scroll_into_view_if_needed()
+    _show(source)
     box = target.bounding_box()
     _drag(page, source, box["x"] + box["width"] / 2, box["y"] + box["height"] * share, drop=drop)
 
@@ -73,10 +78,11 @@ def test_blocks_are_dragged_on_and_off(page):
     page.get_by_role("navigation", name="Capabilities").get_by_role("button", name="Presets").click()
     page.get_by_role("button", name="New preset").click()
     board, tray = page.get_by_role("group", name="What is on"), _tray(page)
-    fixed = board.locator(".block-fixed")
+    # The sum stays in sight however far down the block is, and counts as the board.
+    fixed = page.locator(".blocks-weight")
     shell = tray.locator("[data-brick=shell]")
 
-    # Escape puts it back. Its place stands empty meanwhile.
+    # Escape puts it back. Its place looks empty meanwhile.
     _drag_to(page, shell, fixed, drop=False)
     expect(page.locator(".blocks-difference")).to_contain_text("+")
     expect(shell).to_contain_class("away")
@@ -85,67 +91,82 @@ def test_blocks_are_dragged_on_and_off(page):
     expect(shell).not_to_contain_class("away")
     expect(board.locator("[data-brick=shell]")).to_have_count(0)
 
-    # Up is on, and a drag is no click: the details stay closed.
+    # Up is on, and a drag is no click: the details stay closed. Below it stays where it was.
+    before = shell.bounding_box()
     _drag_to(page, shell, fixed)
     expect(board.locator("[data-brick=shell]")).to_be_visible()
-    expect(shell).to_have_count(0)
+    expect(shell).to_contain_class("on")
+    assert shell.bounding_box()["x"] == before["x"]
     expect(page.locator(".block-drawer")).to_have_count(0)
     # A group goes as one.
     _drag_to(page, _files(tray).locator("header"), fixed)
     expect(_files(board).locator(".block-card.on")).to_have_count(3)
-    expect(_files(tray)).to_have_count(0)
-    # One of it alone leaves an empty place, and is below as well.
+    expect(_files(tray).locator(".block-card.on")).to_have_count(3)
+    # One of it alone turns grey in its place, above and below.
     edit = _files(board).locator("[data-brick=edit]")
-    # On its way it is over another group, which does not take it unless it rests there.
     _drag_to(page, edit, tray)
     expect(edit).not_to_contain_class("on")
-    expect(tray.locator("[data-brick=edit]")).to_be_visible()
+    expect(tray.locator("[data-brick=edit]")).not_to_contain_class("on")
+    expect(_files(tray).locator("[data-brick]")).to_have_count(3)
     _save(page, "Create")
     page.reload()
     board, tray = _board(page, "Untitled preset"), _tray(page)
     expect(_files(board).locator(".block-card.on")).to_have_count(2)
-    # Back up it goes to its place, wherever it is let go, and so it does with a click on that.
+    # Back up it goes to its place, wherever it is let go, and so it does with its switch, which is only below.
     _drag_to(page, tray.locator("[data-brick=edit]"), board.locator(".block-fixed"))
     expect(_files(board).locator(".block-card.on")).to_have_count(3)
-    _files(board).get_by_role("switch", name="Change files").click()
-    _files(board).get_by_role("button", name="Turn on Change files").click()
+    expect(board.get_by_role("switch")).to_have_count(0)
+    switch = _files(tray).get_by_role("switch", name="Change files")
+    switch.click()
+    expect(_files(board).locator(".block-card.on")).to_have_count(2)
+    switch.click()
     expect(_files(board).locator(".block-card.on")).to_have_count(3)
     # The group has a switch of its own.
-    _files(board).get_by_role("switch", name="Files", exact=True).click()
-    expect(_files(tray)).to_be_visible()
-    page.get_by_role("button", name="Default arrangement").click()
+    whole = _files(tray).get_by_role("switch", name="Files", exact=True)
+    whole.click()
+    expect(_files(board)).to_have_count(0)
+    expect(_files(tray).locator(".block-card.on")).to_have_count(0)
+    whole.click()
+    # Let go anywhere off the board, a group is off.
+    _drag_to(page, _files(board).locator("header"), page.locator(".blocks-legend"))
+    expect(_files(board)).to_have_count(0)
+    # None of this moved a block.
+    expect(page.get_by_role("button", name="Default arrangement")).to_have_count(0)
     _save(page)
 
 
 def test_blocks_are_put_together_and_taken_apart(page):
     board = _board(page)
     _everything(page)
-    files, shell = _files(board), board.locator("[data-brick=shell]")
+    tray = _tray(page)
+    files, shell = _files(tray), tray.locator("[data-brick=shell]")
     names = files.locator("[data-brick]")
     expect(names).to_have_count(3)
     # Out of the frame it is on its own, and still on.
-    web = board.locator("[data-brick=plan]")
+    web = tray.locator("[data-brick=plan]")
     _drag_to(page, files.locator("[data-brick=edit]"), web, share=0.1)
     expect(names).to_have_count(2)
-    alone = board.locator(".block-column > [data-brick=edit]")
+    alone = tray.locator(".block-column > [data-brick=edit]")
     expect(alone).to_contain_class("on")
     assert alone.bounding_box()["y"] < web.bounding_box()["y"]
     # Past another block nothing happens; after a moment on it they are a group.
     _drag_to(page, alone, shell, drop=False)
     expect(shell).to_contain_class("joining")
     page.mouse.up()
-    made = board.get_by_role("region", name="Run commands and more")
+    made = tray.get_by_role("region", name="Run commands and more")
     expect(made.locator("[data-brick]")).to_have_count(2)
     made.get_by_role("button", name="Run commands and more").click()
     made.get_by_role("textbox", name="Name of the group").fill("Hands")
     with page.expect_response(lambda answer: "/blocks/layout" in answer.url):
         page.keyboard.press("Enter")
-    hands = board.get_by_role("region", name="Hands")
+    hands = tray.get_by_role("region", name="Hands")
     expect(hands).to_be_visible()
+    # Above it is the same.
+    expect(board.get_by_role("region", name="Hands").locator("[data-brick]")).to_have_count(2)
     # What is on did not change, so there is nothing to save, and it is the same after a reload.
     expect(page.locator(".work-save")).to_have_count(0)
     page.reload()
-    board = _board(page)
+    _board(page)
     # Dragged into a frame it is in that group, where it was let go.
     _drag_to(page, hands.locator("[data-brick=edit]"), names.first, share=0.1)
     expect(names.first).to_have_attribute("data-brick", "edit")
@@ -183,7 +204,7 @@ def test_nothing_is_kept_of_a_preset_unless_it_is_saved(page, stack):
     stack.script([{"content": "Bonjour", "finish_reason": "stop"}, {"content": "Hola", "finish_reason": "stop"}])
     trial, instructions = page.locator(".work-try"), page.get_by_role("textbox", name="Instructions")
     for language, said in (("French", "Bonjour"), ("Spanish", "Hola")):
-        page.locator("[data-brick=instructions]").get_by_role("button", name="Instructions").click()
+        _tray(page).locator("[data-brick=instructions]").get_by_role("button", name="Instructions").click()
         instructions.fill(f"Answer in {language}.")
         page.keyboard.press("Escape")
         trial.get_by_role("textbox").fill("Hello")
@@ -218,7 +239,7 @@ def test_the_bar_and_the_block_open_the_details(page):
     expect(brick).to_have_count(0)
     expect(part).to_have_count(0)
     page.keyboard.press("Escape")
-    # Off, it is in the tray, where all of the card opens the details.
+    # Off, it is only in the tray, where all of the card opens the details.
     card.click(position={"x": 12, "y": 8})
     expect(drawer).to_contain_text("Run commands")
     page.keyboard.press("Escape")
