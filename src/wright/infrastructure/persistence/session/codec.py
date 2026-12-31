@@ -527,6 +527,8 @@ def _deserialize_extract_receipts(value: Any) -> dict[str, dict[str, Any]]:
             handled = item.get("handled_facts")
             if isinstance(handled, list) and all(isinstance(fact, str) for fact in handled):
                 receipt["handled_facts"] = [fact[:200] for fact in handled[:50]]
+            if item.get("listed") is True:
+                receipt["listed"] = True
             episode = item.get("episode")
             if isinstance(episode, dict):
                 try:

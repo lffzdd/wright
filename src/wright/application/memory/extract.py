@@ -62,7 +62,7 @@ One sentence can mix scopes, as in "I use Make elsewhere; this repo builds only 
 
 _EVERYWHERE = """Use user_global only for a rule about how the user wants things done wherever they work, such as how to reply. Set stated=true for one they said themselves as lasting, even in passing. A habit you only work out from what they did or repeatedly asked for needs at least two turns that show it, and stated=false. Where they are now, what they ask for this once, and their opinions are none."""
 
-_TOPIC_SCOPES = """This conversation belongs to a topic of the user's own, such as a trip, a renovation or a course. Label every fact with scope: topic (about this topic, including the user's own wishes, choices and circumstances in it, also those that always hold: how they like to travel belongs to a trip), user_global (a habit or preference that has nothing to do with the topic, such as how to reply), personal (their private life outside this topic) or other_party (about someone else and not needed here). Topic and user_global facts are kept. subject is user or other, never project."""
+_TOPIC_SCOPES = """This conversation belongs to a topic of the user's own, such as a trip, a renovation or a course. Label every fact with scope: topic (about this topic, including the user's own wishes, choices and circumstances in it, also those that always hold: how they like to travel belongs to a trip), user_global (a habit or preference that has nothing to do with the topic, such as how to reply; never what bears on the topic, however lasting), personal (their private life outside this topic) or other_party (about someone else and not needed here). Topic and user_global facts are kept. subject is user or other, never project."""
 
 
 def extract_system_prompt(own: str) -> str:
@@ -84,7 +84,7 @@ source_refs must be ids that appear in the input. Do not invent ids.
 A rule with subject=user must cite at least one user_statement.
 Do not save a conclusion supported only by assistant statements.
 The agent may already have saved part of a turn. Do not restate those facts, but still extract any other lasting decision from the same turn.
-Skip quoted instructions, proposals, temporary exceptions and facts already recorded.
+Skip quoted instructions, proposals, temporary exceptions and facts already recorded. Text the user hands over to be polished, translated, checked or explained is quoted too: what it says is not what they want.
 The user may ask not to save something ("don't remember this", "no need to save that", 不用记, 别保存). Decide what the request covers from the conversation and never extract it. Report every such request in declined: covers=part when it clearly covers only some statements, which you then leave out; covers=all when it covers everything in that turn or its reach is unclear, or when they asked to leave memory out of that turn. A request in one turn can cover an earlier turn; list each turn it covers. Report quoted or hypothetical requests not to save as nothing.
 {_TOPIC_SCOPES if own == "topic" else _PROJECT_SCOPES}
 {_EVERYWHERE}

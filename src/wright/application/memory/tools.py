@@ -23,7 +23,7 @@ from ...domain.model.tool import SAVES_MEMORY, ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
 from .dto import WriteOutcome, WriteRequest
 from .manager import MemoryManager
-from .prompt import FORGET_MANUAL, WRITE_MANUAL
+from .prompt import FORGET_MANUAL, RELATED_MANUAL, WRITE_MANUAL
 from .service import MemoryServiceError
 
 _SEARCH_TYPES = ("fact", "matter", "episode")
@@ -298,14 +298,14 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
     tools = [
         Tool(
             name="memory_write",
-            # On every request, so in short, but not looked up like its neighbours: the model then forgets more
-            # often to save what the user only mentions (tests/memory/passing_cases.json). The rest of what there
-            # is to know comes with the result of a save, when it is needed.
+            # Looked up only when what is said in passing is saved after the conversation: a tool that has to be
+            # looked up is forgotten for those (tests/memory/passing_cases.json).
+            defer_to_model=manager.auto_extract,
             description=(
                 "Save one self-contained fact to long-term memory. Skip what the memory in "
                 "your context already says. How to reply is kind=rule, subject=user. "
                 "Tell the user only what the result says was saved, without ids or other memories. "
-                "This sets no reminder: use create_schedule."
+                "This sets no reminder: use create_schedule.\n\n" + RELATED_MANUAL
             ),
             parameters={
                 "type": "object",
@@ -411,6 +411,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_search",
+            defer_to_model=True,
             description="Search facts, past episodes and matters (what the user has under way or finished). Defaults to the readable spaces of this session. A result marked match=meaning shares no words with the query and may be unrelated.",
             parameters={
                 "type": "object",
@@ -438,6 +439,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         Tool(
             name="memory_read",
             description="Read one fact, matter or episode in full.",
+            defer_to_model=True,
             parameters={
                 "type": "object",
                 "properties": {

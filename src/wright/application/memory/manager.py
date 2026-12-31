@@ -33,6 +33,7 @@ from ...domain.policy.memory import (
 from .dto import MemoryContextDTO, WriteOutcome, WriteRequest
 from .episode import episode_id_for_root_run, snapshot_from_session
 from .extract import ExtractionTurn, ExtractOutcome, extract_batch, prepare_extraction
+from .left_over import LeftOverTurns
 from .lessons import LESSON_SYSTEM_PROMPT, lesson_packet, save_lessons, worth_asking
 from .llm_util import metered_events, run_side_query
 from .meter import MemoryMeter
@@ -61,10 +62,21 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+# What closed sessions left to read waits for a short pause, so that the first messages are not held up.
+LEFT_OVER_IDLE_SECONDS = 15
+
 
 def _work_done(episode: EpisodeRecord) -> int:
     """Tools the turn used. Looking something up in memory is not work of its own."""
     return sum(tool.get("name") not in MEMORY_LOOKUPS for tool in episode.tools)
+
+
+def _by_space(turns: list[ExtractionTurn]) -> list[list[ExtractionTurn]]:
+    """What was said in a topic is only read together with the rest of that topic."""
+    return [
+        [turn for turn in turns if turn.space_id == space_id]
+        for space_id in dict.fromkeys(turn.space_id for turn in turns)
+    ]
 
 
 class MemoryManager:
@@ -105,6 +117,9 @@ class MemoryManager:
         self._consolidated = False
         self._batch: dict[str, ExtractionTurn] = {}
         self._extract_at: float | None = None
+        self._left_over = LeftOverTurns(service)
+        # Turns of closed sessions that this one took over, by root run.
+        self._taken: dict[str, ExtractionTurn] = {}
         # The spaces the running turn took place in; more than one, and it belongs to none of them.
         self._turn_spaces: set[str] = set()
         self._topic_opened = False
@@ -343,7 +358,7 @@ class MemoryManager:
         )
 
     def instructions(self) -> str:
-        return build_memory_instructions()
+        return build_memory_instructions(saved_afterwards=self.auto_extract)
 
     def resident_block(self) -> str:
         try:
@@ -501,7 +516,8 @@ class MemoryManager:
         for root in roots:
             self._batch.pop(root, None)
             self._drop_pending(session_state, root)
-        if not self._batch:
+        self._left_over.done(sorted(roots))
+        if not self._batch and not self._taken:
             self._extract_at = None
         try:
             return self.service.discard_episodes(
@@ -543,6 +559,8 @@ class MemoryManager:
         """Finish snapshots whose agents are already terminal. Keep the rest."""
         if self.auto_extract and not self._batch:
             self._restore_batch(session_state)
+        if self.auto_extract:
+            self._take_over(session_state)
         for snapshot in list(getattr(session_state, "pending_episode_finalizes", [])):
             root_turn_id = str(snapshot.get("root_turn_id") or "")
             sync_snapshot_agents(snapshot, session_state)
@@ -635,7 +653,9 @@ class MemoryManager:
         ]
         if roots:
             self._record_extraction(session_state, roots, ExtractOutcome("skipped", ("forgotten",)))
+        self._left_over.done([*roots, *self._taken])
         self._batch.clear()
+        self._taken.clear()
         self._extract_at = None
 
     def _prepare_turn(self, snapshot: dict[str, Any]) -> ExtractionTurn | ExtractOutcome:
@@ -669,6 +689,9 @@ class MemoryManager:
         if turn.handled_facts:
             # Checkpoints keep only receipts; restore needs to know what the agent already saved.
             receipt["handled_facts"] = list(turn.handled_facts)
+        # A conversation that is not to be kept leaves no text behind here either.
+        if self.session_repository is not None and self._left_over.add(turn, snapshot):
+            receipt["listed"] = True
         self._store_receipt(session_state, root, receipt)
         self._extract_at = time.monotonic() + self.extract_policy.idle_seconds
         if immediate or self.extract_policy.full(len(self._batch), sum(t.tokens for t in self._batch.values())):
@@ -710,19 +733,54 @@ class MemoryManager:
         if self._batch:
             self._extract_at = time.monotonic() + self.extract_policy.idle_seconds
 
+    def _take_over(self, session_state: Any) -> None:
+        """What sessions that are gone did not get to read, of this project and of the user's topics."""
+        try:
+            topics = [space.id for space in self.service.list_spaces() if space.type == "personal"]
+        except Exception as exc:
+            logger.info("memory_take_over failure_type=%s", type(exc).__name__)
+            return
+        for item in self._left_over.take([*filter(None, [self.repo_space_id]), *topics], str(session_state.session_id)):
+            turn = self._prepare_turn(item.snapshot)
+            if isinstance(turn, ExtractOutcome):
+                self._left_over.done([item.root_run_id])
+            else:
+                self._taken[item.root_run_id] = turn
+        if self._taken:
+            soon = time.monotonic() + LEFT_OVER_IDLE_SECONDS
+            self._extract_at = min(soon, self._extract_at) if self._extract_at is not None else soon
+
     def extraction_delay(self) -> float | None:
         """The session worker owns model calls and receipt updates, including on idle."""
         if self._extract_at is None:
             return None
         return max(0.0, self._extract_at - time.monotonic())
 
-    def flush_extraction(self, session_state: Any) -> int:
-        """Drain an incremental window once. A forgotten source cannot be sent again."""
+    def flush_extraction(self, session_state: Any, *, closing: bool = False) -> int:
+        """Drain an incremental window once. A forgotten source cannot be sent again.
+
+        ``closing``: there is little time, so what was taken over goes to the next session.
+        """
         pending, self._batch = self._batch, {}
+        taken, self._taken = self._taken, {}
         self._extract_at = None
+        session_id = str(session_state.session_id)
+        written = self._read_own(session_state, pending) if pending else 0
+        if closing:
+            self._left_over.give_back(list(taken), session_id)
+            return written
+        held = [turn for root, turn in taken.items() if self._still_ours({"listed": True}, root, session_id)]
+        return written + sum(self._extract_turns(None, group) for group in _by_space(held))
+
+    def _still_ours(self, receipt: dict[str, Any], root: str, session_id: str) -> bool:
+        try:
+            return not receipt.get("listed") or self._left_over.hold(root, session_id)
+        except Exception as exc:
+            logger.info("memory_queue failure_type=%s", type(exc).__name__)
+            return False
+
+    def _read_own(self, session_state: Any, pending: dict[str, ExtractionTurn]) -> int:
         turns = []
-        if not pending:
-            return 0
         # Receipts follow user turns even when agents finish out of order.
         # Rewinding drops the receipts for discarded runs.
         for root, receipt in session_state.semantic_extract_receipts.items():
@@ -740,21 +798,25 @@ class MemoryManager:
                 continue
             if not available:
                 self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("source_unavailable",)))
+                self._left_over.done([root])
+            elif not self._still_ours(receipt, root, str(session_state.session_id)):
+                self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("taken_over",)))
             else:
                 turns.append(turn)
-        # What was said in a topic is only read together with the rest of that topic.
-        return sum(
-            self._extract_turns(session_state, [turn for turn in turns if turn.space_id == space_id])
-            for space_id in dict.fromkeys(turn.space_id for turn in turns)
-        )
+        return sum(self._extract_turns(session_state, group) for group in _by_space(turns))
 
     def _extract_turns(self, session_state: Any, turns: list[ExtractionTurn]) -> int:
+        """Without a session, the turns are of others, which hold no receipts here."""
         # Asked at the same time, so that a session closing on its last batch waits once.
         with ThreadPoolExecutor(1, thread_name_prefix="wright-lessons") as pool:
             packet, sources = lesson_packet(turns) if worth_asking(turns) else ("", {})
             lessons = pool.submit(self._side_query, LESSON_SYSTEM_PROMPT, packet) if packet else None
             outcome = extract_batch(turns, query=self._side_query, service=self.service)
-        self._record_extraction(session_state, [t.root_run_id for t in turns], outcome)
+        roots = [turn.root_run_id for turn in turns]
+        self._record_extraction(session_state, roots if session_state is not None else [], outcome)
+        if outcome.status != "failed":
+            # A model that could not be reached is asked again by the next session.
+            self._left_over.done(roots)
         if lessons is not None:
             self._save_lessons(lessons, sources)
         return outcome.written

@@ -1122,7 +1122,7 @@ def _extract_what_is_left(rt: WrightRuntime) -> None:
     if memory is None or memory.extraction_delay() is None:
         return
     try:
-        memory.flush_extraction(rt.session_state)
+        memory.flush_extraction(rt.session_state, closing=True)
     except Exception as exc:
         logger.info("memory_shutdown_flush failure_type=%s", type(exc).__name__)
     if rt.agent.checkpoint_store is not None:

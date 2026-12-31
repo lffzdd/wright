@@ -30,6 +30,7 @@ from ....domain.model.memory import (
     MemoryStoreError,
     Space,
 )
+from ....domain.model.memory.queued_turn import QueuedTurn
 
 DATABASE_NAME = "memory.db"
 SCHEMA_VERSION = "1"
@@ -86,6 +87,15 @@ CREATE TABLE IF NOT EXISTS changes (
     scope TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS changes_by_target ON changes(target_id);
+CREATE TABLE IF NOT EXISTS queued_turns (
+    root_run_id TEXT PRIMARY KEY,
+    space_id TEXT NOT NULL,
+    holder TEXT NOT NULL,
+    held_until REAL NOT NULL,
+    tries INTEGER NOT NULL,
+    created_at REAL NOT NULL,
+    body TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS vectors (
     item_id TEXT PRIMARY KEY,
     model TEXT NOT NULL,
@@ -482,6 +492,46 @@ class SqliteMemoryStore(IMemoryStore):
 
     def mark_reverted(self, change_id: int) -> None:
         self._execute("UPDATE changes SET reverted = 1 WHERE id = ?", (change_id,))
+
+    # turns still to be read ---------------------------------------------
+
+    def queue_turn(self, turn: QueuedTurn) -> None:
+        self._execute(
+            "INSERT OR REPLACE INTO queued_turns(root_run_id, space_id, holder, held_until, tries, created_at, body) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (turn.root_run_id, turn.space_id, turn.holder, turn.held_until, turn.tries, turn.created_at, _dump(turn.snapshot)),
+        )
+
+    def hold_queued_turn(self, root_run_id: str, holder: str, *, now: float, until: float, counts: bool = True) -> bool:
+        return self._execute(
+            "UPDATE queued_turns SET holder = ?, held_until = ?, tries = tries + ? "
+            "WHERE root_run_id = ? AND (holder = ? OR held_until <= ?)",
+            (holder, until, int(counts), root_run_id, holder, now),
+        ).rowcount == 1
+
+    def list_queued_turns(self, space_ids: Sequence[str], *, free_at: float, limit: int) -> list[QueuedTurn]:
+        marks = ", ".join("?" for _ in space_ids)
+        rows = self._execute(
+            f"SELECT * FROM queued_turns WHERE held_until <= ? AND space_id IN ({marks}) ORDER BY created_at LIMIT ?",
+            (free_at, *space_ids, limit),
+        ).fetchall()
+        return [
+            QueuedTurn(row["root_run_id"], row["space_id"], row["holder"], row["held_until"], row["tries"],
+                       row["created_at"], json.loads(row["body"]))
+            for row in rows
+        ]
+
+    def drop_queued_turns(self, root_run_ids: Sequence[str]) -> None:
+        with self.transaction():
+            for root in root_run_ids:
+                self._execute("DELETE FROM queued_turns WHERE root_run_id = ?", (root,))
+
+    def drop_queued_turns_in(self, space_id: str | None) -> None:
+        self._execute("DELETE FROM queued_turns WHERE ?1 IS NULL OR space_id = ?1", (space_id,))
+
+    def drop_stale_queued_turns(self, *, created_before: float, tries: int, free_at: float) -> None:
+        self._execute("DELETE FROM queued_turns WHERE created_at < ? OR (tries >= ? AND held_until <= ?)",
+                      (created_before, tries, free_at))
 
     # meta --------------------------------------------------------------
 

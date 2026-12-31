@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from ...model.memory import ChangeRecord, EpisodeRecord, Fact, Matter, Space
+from ...model.memory.queued_turn import QueuedTurn
 
 
 class IMemoryStore(ABC):
@@ -142,6 +143,29 @@ class IMemoryStore(ABC):
 
     @abstractmethod
     def set_meta(self, key: str, value: str) -> None: ...
+
+    # turns still to be read for memories
+    @abstractmethod
+    def queue_turn(self, turn: QueuedTurn) -> None: ...
+
+    @abstractmethod
+    def hold_queued_turn(self, root_run_id: str, holder: str, *, now: float, until: float, counts: bool = True) -> bool:
+        """Take the turn, unless another session holds it or it is gone. ``counts``: a try at reading it."""
+
+    @abstractmethod
+    def list_queued_turns(self, space_ids: Sequence[str], *, free_at: float, limit: int) -> list[QueuedTurn]:
+        """The oldest ones that nobody holds at that time."""
+
+    @abstractmethod
+    def drop_queued_turns(self, root_run_ids: Sequence[str]) -> None: ...
+
+    @abstractmethod
+    def drop_queued_turns_in(self, space_id: str | None) -> None:
+        """All of a space, or of every space without one."""
+
+    @abstractmethod
+    def drop_stale_queued_turns(self, *, created_before: float, tries: int, free_at: float) -> None:
+        """Those older than that, and those tried that often that nobody holds at that time."""
 
     @abstractmethod
     def erase_residue(self) -> bool:

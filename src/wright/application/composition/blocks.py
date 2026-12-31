@@ -89,11 +89,13 @@ def _model_and_lookup(settings: WrightSettings, wanted: str) -> tuple[str, str]:
 
 
 class _MemoryText:
-    """What the prompt says about memory. No memory is opened to weigh it."""
+    """What a request says about memory and holds of its tools. No memory is opened to weigh it."""
 
-    @staticmethod
-    def instructions() -> str:
-        return build_memory_instructions()
+    def __init__(self, settings: WrightSettings) -> None:
+        self.auto_extract = settings.memory.auto_extract
+
+    def instructions(self) -> str:
+        return build_memory_instructions(saved_afterwards=self.auto_extract)
 
 
 class BlockSettings:
@@ -111,7 +113,7 @@ class BlockSettings:
         skills = skill_switches(self._root)
         metas = list(skills.list_metas())
         model, lookup = _model_and_lookup(settings, self._model)
-        render = self._render(metas, lookup)
+        render = self._render(metas, lookup, _MemoryText(settings))
 
         def weigh(of: WrightSettings) -> dict[str, Any]:
             return describe_blocks(self._tools(of, skills), render, chosen, prepare=prepare_blocks, left_out=_never_on(settings), lookup=lookup)
@@ -147,7 +149,7 @@ class BlockSettings:
             "tools_locked": self._locked("tools.disabled"),
         }
 
-    def _render(self, metas: Sequence[SkillMeta], lookup: str) -> RenderPrompt:
+    def _render(self, metas: Sequence[SkillMeta], lookup: str, memory: _MemoryText) -> RenderPrompt:
         """The system prompt a new session would get with these tools."""
         environment = describe_environment(self._root or Path.home())
         instructions = ProjectInstructions()(self._root) if self._root is not None else ""
@@ -155,7 +157,7 @@ class BlockSettings:
         def render(prepared: PreparedTools) -> str:
             loads = metas and any(tool.name == SKILL_LOADER_NAME for tool in prepared.tools)
             return render_system_prompt(
-                prepared, _MemoryText() if prepared.memory else None, environment=environment,
+                prepared, memory if prepared.memory else None, environment=environment,
                 skill_catalog=catalog_section(metas) if loads else "",
                 project_instructions=instructions,
                 lookup=bool(lookup),
@@ -171,7 +173,7 @@ class BlockSettings:
             return {"id": block_id, "text": work_section("", _default().instructions)}
         settings = self._service.load()
         skills = skill_switches(self._root)
-        render = self._render(list(skills.list_metas()), _model_and_lookup(settings, self._model)[1])
+        render = self._render(list(skills.list_metas()), _model_and_lookup(settings, self._model)[1], _MemoryText(settings))
         return {"id": block_id, "text": prompt_of(block_id, self._tools(settings, skills), render, prepare=prepare_blocks)}
 
     def choose(self, scope: SettingScope, wanted: Sequence[str] | None) -> dict[str, Any]:
@@ -240,7 +242,8 @@ class BlockSettings:
         ]
         return main_agent_tools(
             build_agent_tools(None, shared, depth=0, max_depth=1, enable_scheduling=True),
-            mode="coding", disabled=settings.tools.disabled, browser=object() if has_browser("coding") else None, memory=None, skills=skills,
+            mode="coding", disabled=settings.tools.disabled, browser=object() if has_browser("coding") else None, memory=_MemoryText(settings),
+            skills=skills,
         )
 
     def _has_servers(self) -> bool:

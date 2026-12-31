@@ -283,9 +283,6 @@ def test_core_tools_are_baseline_and_follow_ups_are_deferred(tmp_path):
     baseline = {
         "web_search",
         "spawn_agent",
-        "memory_write",
-        "memory_search",
-        "memory_read",
     }
     deferred = {
         "wait_agent",

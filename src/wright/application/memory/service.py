@@ -703,6 +703,8 @@ class MemoryService:
                 self.store.scrub_changes(item)
                 self._log(actor, "forget", item, None, None, scope=spaces.get(item, scope))
             self._drop_lessons_from(removed, episodes)
+            # What is still to be read could bring the forgotten detail back.
+            self.store.drop_queued_turns_in(None if scope == GLOBAL_SPACE_ID else scope)
             revision = uuid.uuid4().hex
             self.store.set_meta("last_forget", revision)
         self._last_forget = revision

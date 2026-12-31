@@ -18,7 +18,7 @@ def test_commands_end_and_the_session_is_saved_before_the_model_is_asked(tmp_pat
     saved = runtime.agent.checkpoint_store.path_for(session.session_id)
     seen = []
 
-    def extract(_session):
+    def extract(_session, *, closing):
         seen.append((runtime.runtime_resources.commands.has_live(), json.loads(saved.read_text())["session"]["session_label"]))
         session.session_label = "extracted"
         raise RuntimeError("the model did not answer")

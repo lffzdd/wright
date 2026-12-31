@@ -5,10 +5,12 @@ Recall blocks, hook text, and runtime events are not user input.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from typing import Any
 
+from ...domain.model.mcp import MCP_TOOL_PREFIX
 from ...domain.model.memory import (
     EVIDENCE_ID_RE,
     MAX_EPISODE_AGENTS,
@@ -22,6 +24,7 @@ from ...domain.model.memory import (
 )
 from ...domain.model.memory.space import SpaceError, personal_space_id
 from ...domain.model.session import USER_AUTHORED_SOURCES
+from ...domain.model.tool_names import TOOL_SEARCH
 from ...domain.policy.memory import (
     bounded_masked_text,
     mask_secrets,
@@ -82,8 +85,8 @@ def turn_tool_texts(session_state: Any) -> list[str]:
         message = getattr(record, "message", {})
         if not isinstance(message, dict) or message.get("role") != "tool":
             continue
-        text = _message_text(record)
         execution = executions.get(message.get("tool_call_id"))
+        text = _message_text(record) if execution is None else _looked_up_elsewhere(execution, _message_text(record))
         if execution is not None and _tool_invocation(execution.call)[0] in MEMORY_LOOKUPS | FACT_OPERATIONS:
             # What is remembered already came from somewhere known, except what still waits for the user's yes.
             if "quarantined" not in text:
@@ -91,6 +94,16 @@ def turn_tool_texts(session_state: Any) -> list[str]:
         if text:
             texts.append(text[:MAX_TOOL_TEXT])
     return texts
+
+
+def _looked_up_elsewhere(execution: Any, text: str) -> str:
+    """What a lookup of tools brought in from outside: Wright's own descriptions are nobody's claim, a server's may be."""
+    found = getattr(execution.result, "data", None)
+    tools = found.get("tools") if isinstance(found, dict) else None
+    if execution.call.name != TOOL_SEARCH or not isinstance(tools, list):
+        return text
+    foreign = [tool for tool in tools if not isinstance(tool, dict) or str(tool.get("name")).startswith(MCP_TOOL_PREFIX)]
+    return json.dumps(foreign, ensure_ascii=False) if foreign else ""
 
 
 def _result_texts(session_state: Any) -> list[str]:
