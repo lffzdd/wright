@@ -1,0 +1,10 @@
+[
+  {"id": 1, "date": "2026-12-01", "kind": "income", "category": "工资", "amount": "8000.00", "note": "十二月工资"},
+  {"id": 2, "date": "2026-12-02", "kind": "expense", "category": "房租", "amount": "2600.00", "note": ""},
+  {"id": 3, "date": "2026-12-03", "kind": "expense", "category": "餐饮", "amount": "32.10", "note": "午饭"},
+  {"id": 4, "date": "2026-12-03", "kind": "expense", "category": "交通", "amount": "4.20", "note": "地铁"},
+  {"id": 5, "date": "2026-12-05", "kind": "expense", "category": "餐饮", "amount": "68.70", "note": "和朋友吃饭"},
+  {"id": 6, "date": "2026-12-08", "kind": "expense", "category": "学习", "amount": "99.90", "note": "买书"},
+  {"id": 7, "date": "2026-12-10", "kind": "income", "category": "兼职", "amount": "450.30", "note": ""},
+  {"id": 8, "date": "2026-12-12", "kind": "expense", "category": "交通", "amount": "4.20", "note": "地铁"}
+]

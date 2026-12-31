@@ -1,0 +1,99 @@
+/* Slim top guidance bar for the standalone static interactive demo. */
+.demo-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  z-index: 20;
+  flex-wrap: wrap;
+}
+
+.demo-banner-left,
+.demo-banner-tasks,
+.demo-banner-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.demo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background: var(--accent-subtle);
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.demo-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+
+.demo-task-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+
+.demo-task-btn:hover {
+  border-color: var(--accent);
+  background: var(--bg-card-hover);
+}
+
+.demo-task-btn[data-approval="true"] .demo-approval-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--warning);
+}
+
+.demo-banner-link {
+  color: var(--text-secondary);
+  text-decoration: none;
+  padding: 4px 7px;
+  border-radius: var(--radius-sm);
+}
+
+.demo-banner-link:hover {
+  color: var(--text-primary);
+  background: var(--bg-card-hover);
+}
+
+.demo-link-icon {
+  margin-left: 3px;
+  vertical-align: -1px;
+}
+
+.demo-loading {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+}

@@ -34,6 +34,7 @@ from wright.infrastructure.llm.image_api import (
     image_request,
     resized_request,
 )
+from wright.infrastructure.llm.image_cli import CliImageModel
 from wright.infrastructure.llm.usage_ledger import UsageLedger
 from wright.infrastructure.runtime import AuthorizedExecution
 from wright.infrastructure.storage.artifacts import ArtifactStore
@@ -71,7 +72,8 @@ class Provider:
 
 
 class World:
-    def __init__(self, root: Path, model: ImageModel | None = OPENAI, *, mode="default", answer="allow_once"):
+    def __init__(self, root: Path, model: ImageModel | CliImageModel | None = OPENAI, *,
+                 after_approval=None, mode="default", answer="allow_once"):
         self.root, self.asked = root, []
         self.session = Session.create("pictures", root)
         attachments = AttachmentStore(root.parent / "attachments", self.session.session_id)
@@ -85,7 +87,7 @@ class World:
         def choose():
             if model is None:
                 raise ImageError("No image model is chosen")
-            return model
+            return after_approval if self.asked and after_approval else model
 
         def approve(request):
             self.asked.append(request.prompt)
@@ -326,3 +328,57 @@ def test_a_saved_picture_keeps_what_was_there_for_undo(tmp_path):
     _write_bytes(SimpleNamespace(value=str(path)), PNG, runtime)
     assert path.read_bytes() == PNG and noted == [b"old"]
     assert Image.open(BytesIO(path.read_bytes())).size == (24, 12)
+
+
+@pytest.mark.parametrize("ref", ["cli/codex", "cli/agy"])
+def test_cli_selection_approval_and_artifacts(root, monkeypatch, ref):
+    monkeypatch.setenv("WRIGHT_IMAGE_MODEL", ref)
+    model = chosen_image_model(None)
+    assert model == CliImageModel(ref)
+    calls = []
+
+    def generate(model, prompt, images, aspect, transparent, runtime):
+        calls.append((model.ref, prompt, images, aspect, transparent))
+        return image_api.ImageReply(PNG)
+
+    monkeypatch.setattr("wright.infrastructure.tools.image_tool.generate_cli", generate)
+    assert not World(root, model, answer="deny").call().ok
+    assert not calls
+    (root / "in.png").write_bytes(PNG)
+    world = World(root, model)
+    result = world.call(images=["in.png"], file="out.png", aspect="3:2")
+    assert result.ok, result.err
+    assert world.asked and result.artifacts and (root / "out.png").read_bytes() == PNG
+    assert calls == [(ref, "a cat", [(PNG, "image/png")], "3:2", False)]
+    assert not world.call(transparent_background=True, file="bad.jpg").ok
+    assert len(calls) == 1
+
+
+def test_subscription_usage(tmp_path):
+    ledger = UsageLedger(tmp_path / "usage.sqlite3")
+    with account_for(ledger, None, lambda: 5)(CliImageModel("cli/agy"), "s") as entry:
+        entry["reply"] = image_api.ImageReply(PNG, "", 123, 45)
+    month = ledger.month()
+    assert '"billing": "plan"' in json.dumps(month)
+    assert month["days"][0]["input_tokens"] == 123
+
+
+@pytest.mark.parametrize("provider", ["agy", "codex"])
+def test_missing_cli_stops_after_approval(root, monkeypatch, provider):
+    import shutil
+
+    which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name, **kw: None if name == provider else which(name, **kw))
+    world = World(root, CliImageModel("cli/" + provider))
+    result = world.call()
+    assert world.asked and not result.ok and "Install" in result.err, result.err
+
+
+def test_cli_approval_cannot_be_reused_for_paid_api(root, monkeypatch):
+    def unexpected_request(*args, **kwargs):
+        pytest.fail("CLI approval must never dispatch an API request")
+
+    monkeypatch.setattr(httpx, "request", unexpected_request)
+    world = World(root, CliImageModel("cli/codex"), after_approval=OPENAI)
+    result = world.call()
+    assert not result.ok and "backend changed" in result.err

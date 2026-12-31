@@ -211,7 +211,7 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     # Not project_safe: descriptions and images go to the provider, which bills for them.
     SettingSpec(
         "images.model", "str", "", env=("WRIGHT_IMAGE_MODEL",),
-        description="Image model (provider/model) for generate_image. Descriptions and images to change are sent to its "
+        description="Image model (provider/model, cli/codex or cli/agy) for generate_image. Descriptions and images to change are sent to its "
                     "provider. Empty means the agent cannot make images.",
     ),
     SettingSpec(

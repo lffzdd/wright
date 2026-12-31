@@ -6,11 +6,26 @@ Wright can draw an image for your project, or change one that is there, with an 
 
 ## Choose an image model
 
+### Use a local CLI account
+
+Install Codex CLI or Antigravity CLI on the machine running Wright. Sign in with `codex login` or `agy login`. Choose **Settings → Models → Image model → Local CLI account**, or use one of these commands.
+
+```text
+/settings set images.model cli/codex
+/settings set images.model cli/agy
+```
+
+Each request starts a local program with its own account and network access. Wright stages the description and selected references in a separate session and imports the result. Use only trusted CLI installations and configurations. The CLI can retain its own sessions and pictures. Plan token counts describe CLI usage and do not measure remaining quota.
+
+For transparent backgrounds choose PNG or WebP. Shape and transparency are best effort. Wright does not retry generation or switch to an API automatically. Cancellation may still consume allowance.
+
+### Use an API key
+
 1. In **Settings → Models → Providers**, connect a provider that has image models and enter its key. OpenAI and servers that speak its format, Google, Alibaba and SiliconFlow work.
 2. In the **Models** tab, choose the **Image model**. If yours is not listed, choose **Enter a model name…**.
 3. Some models offer an **Image quality**. Higher is slower and costs more.
 
-A ChatGPT plan covers chat only. Images need an OpenAI key, or a key of another provider.
+Signing in with ChatGPT inside Wright does not authorize the image API. For subscription access choose a CLI above.
 
 By file, set `images.model` to `PROVIDER/MODEL`, for example `/settings set images.model siliconflow/Kwai-Kolors/Kolors`.
 
@@ -26,4 +41,4 @@ Each provider offers its own shapes. Wright takes the nearest one, so the result
 
 ## Cost and approval
 
-The description, and any image you ask to change, go to the provider of the image model. Most providers charge for each image, and Wright records what they report. In the default mode Wright asks first. When edits in the project are allowed without asking, so are images.
+The description, and any image you ask to change, go to the provider of the image model. Most providers charge for each image, and Wright records what they report. In the default mode Wright asks first. When edits in the project are allowed without asking, so are images from the selected API. CLI calls have separate external program and network permissions.

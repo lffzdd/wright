@@ -111,3 +111,24 @@ def test_host_network_and_http_approval_stay_independent(stack, console):
         server.shutdown()
         server.server_close()
         runner.join(timeout=2)
+
+
+def test_local_image_backend_roundtrip(page):
+    dialog = open_settings(page)
+    dialog.get_by_role("tab", name="Models", exact=True).click()
+    picker = dialog.get_by_role("button", name="Image model", exact=True)
+    for name in ("Codex CLI", "Antigravity CLI"):
+        picker.scroll_into_view_if_needed()
+        picker.click()
+        page.get_by_role("menuitemradio", name=name, exact=True).click()
+        expect(picker).to_contain_text(name)
+        expect(dialog.locator(".set-head .set-saved.show")).to_contain_text("Saved")
+        expect(dialog.get_by_text("Image quality", exact=True)).to_have_count(0)
+    dialog.get_by_role("button", name="Close settings").click()
+    page.reload()
+    open_settings(page).get_by_role("tab", name="Models", exact=True).click()
+    expect(picker).to_contain_text("Antigravity CLI")
+    picker.scroll_into_view_if_needed()
+    picker.click()
+    page.get_by_role("menuitemradio", name="Not used", exact=True).click()
+    expect(dialog.locator(".set-head .set-saved.show")).to_contain_text("Saved")
