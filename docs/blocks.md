@@ -6,11 +6,11 @@ Everything Wright can do takes room in every request: the descriptions of its to
 
 ## Switching and arranging
 
-Open **Presets** in the sidebar, then **Default**: new conversations use it. Every other preset is changed in the same way. The upper part shows what is on. Below it is every block, always in the same place: in colour when it is on, grey when it is off. Blocks that belong together are in one frame, as a group. Above the board are the total and a bar of what it is made of, kind by kind.
+Open **Presets** in the sidebar, then **Default**: new conversations use it. Every other preset is changed in the same way. The upper part shows what is on. Below it is every block: in colour when it is on, grey when it is off. Blocks that belong together are in one frame, as a group. Above the board are the total and a bar of what it is made of, kind by kind.
 
-- Use the switch of a block below, or drag it up, to turn it on; drag it away from the upper part to turn it off. A whole group goes the same way. Nothing below changes its place when it is turned on or off.
+- Use the switch of a block below, or drag it up, to turn it on; drag it away from the upper part to turn it off. A whole group goes the same way. A switch never changes the place of a block.
 - When only part of a group is on, the upper part still shows all of it, with the rest in grey. A group that is all off is not shown there.
-- Dragging within the lower part only arranges the blocks. Dropped into a group, a block joins it; dragged out, it is on its own. Hold a block over another one for a moment to make a new group of the two.
+- A block stays where you drop it, and both parts share one arrangement. Dragging within one part does not turn anything on or off. Dropped into a group, a block joins it; dragged out, it is on its own. Hold a block over another one for a moment to make a new group of the two.
 - Click the name of a group in the lower part to rename or ungroup it; the upper part follows. Places and groups are the same for every preset. **Default arrangement** puts everything back in its place.
 - Click a part of the bar or a block for its details: its tools and what each one costs. You can also switch it there, or choose another group.
 - In the details of **MCP servers** and **Skills** you can pick which ones a preset has; **Default** always has all of them. With nothing picked it has all that are on in Settings, also those you add later.

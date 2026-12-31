@@ -5,40 +5,40 @@ import type { BlockPlace } from "../../../../types";
 import { Switch } from "../../capability";
 import type { Bench } from "./bench";
 import { BlockRow } from "./BlockRow";
-import { alone, takesPlace } from "./layout";
+import { alone, takesPlace, type Area } from "./layout";
 import { givenName, useGroupName } from "./useGroupName";
 
 const NAME_LENGTH = 40;
 
-/** A group in the tray, where it is named, put together and switched. */
-export function GroupFrame({ place, bench }: { place: BlockPlace; bench: Bench }) {
+/** A group. On the board it can be moved and taken off; in the tray it is also named and switched. */
+export function GroupFrame({ place, area, bench }: { place: BlockPlace; area: Area; bench: Bench }) {
   const { view, drag, disabled, columns } = bench;
   const name = useGroupName()(place);
   const rows = place.blocks.flatMap((id) => view.blocks.find((block) => block.id === id) ?? []);
   const running = rows.filter(({ id }) => view.on.includes(id));
   const ready = rows.filter(({ needs }) => !needs).map(({ id }) => id);
-  const hand = { kind: "group" as const, ids: place.blocks, from: "tray" as const };
-  const spot = drag?.spot;
+  const hand = { kind: "group" as const, ids: place.blocks, from: area };
+  const spot = drag?.spot?.area === area ? drag.spot : null;
   const comes = Boolean(spot?.into && place.blocks.includes(spot.into));
-  const away = drag?.kind === "group" && drag.from === "tray" && drag.ids[0] === place.blocks[0];
+  const away = drag?.kind === "group" && drag.from === area && drag.ids[0] === place.blocks[0];
   const slot = comes && <div className="brick-slot" aria-hidden="true" />;
   const state = `${comes ? " joining" : ""}${away ? " away" : ""}`;
   return <section className={`group-frame${state}`} aria-label={name} data-holds={place.blocks.join(" ")} data-frame="">
     <header className={disabled ? undefined : "loose"}
       onPointerDown={(event) => { if (!disabled && event.pointerType !== "touch") bench.grab(hand, event); }}>
-      <GroupTitle key={name} name={name}
+      {area === "board" ? <span className="group-name" data-tip={name}>{name}</span> : <GroupTitle key={name} name={name}
         onRename={(next) => bench.arrange(columns.map((places) => places.map(
           (item) => item === place ? { ...item, name: next } : item)))}
-        onSplit={() => bench.arrange(place.blocks.slice(1).reverse().reduce(alone, columns))} />
+        onSplit={() => bench.arrange(place.blocks.slice(1).reverse().reduce(alone, columns))} />}
       <span className="block-cost">
         {shortTokens((running.length ? running : rows).reduce((sum, { tokens }) => sum + tokens, 0))}</span>
-      <div className="block-side" onPointerDown={(event) => event.stopPropagation()}>
+      {area === "tray" && <div className="block-side" onPointerDown={(event) => event.stopPropagation()}>
         <Switch compact label={name} checked={running.length > 0} disabled={disabled || !ready.length}
-          onChange={(on) => bench.toggle(on ? ready : place.blocks, on)} /></div>
+          onChange={(on) => bench.toggle(on ? ready : place.blocks, on)} /></div>}
     </header>
     {rows.map((block) => <Fragment key={block.id}>
       {spot?.before === block.id && slot}
-      <BlockRow block={block} bench={bench} hand={{ kind: "inside", ids: [block.id], from: "tray" }} />
+      <BlockRow block={block} bench={bench} hand={{ kind: "inside", ids: [block.id], from: area }} />
     </Fragment>)}
     {spot && drag && takesPlace(drag, spot) && !place.blocks.includes(spot.before ?? "") && slot}
   </section>;

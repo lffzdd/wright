@@ -1,6 +1,6 @@
 import type { BlockPlace, BlocksView } from "../../../../types";
 
-/** The board above shows what is on. The tray below has every block, on or off, always in the same place. */
+/** The board above shows what is on. The tray below has every block, on or off. Both have one arrangement. */
 export type Area = "board" | "tray";
 
 export type Columns = BlockPlace[][];
@@ -13,6 +13,7 @@ export type Hand = { kind: Shown["kind"] | "inside" | "work"; ids: string[]; fro
 
 export type Spot = {
   area: Area;
+  /** Below 0 where the area has no columns, only blocks that are on: it keeps its place. */
   column: number;
   /** The block it goes in front of; at the end without one. */
   before?: string;
@@ -68,9 +69,9 @@ export function alone(columns: Columns, id: string): Columns {
   return moved(columns, { name: "", blocks: [id] }, { column, before: next?.blocks[0] });
 }
 
-/** Whether what is in the hand gets another place there. From one area to the other it only goes on or off. */
-export function takesPlace({ kind, from }: Hand, { area }: Spot): boolean {
-  return kind !== "work" && from === "tray" && area === "tray";
+/** Whether what is in the hand gets the place where it is let go. Taken off the board it only goes off. */
+export function takesPlace({ kind, from }: Hand, { area, column }: Spot): boolean {
+  return kind !== "work" && column >= 0 && (from === area || area === "board");
 }
 
 /** What is on, and where everything stands, after the drop. `ready` are the blocks that can be on. */
@@ -78,13 +79,13 @@ export function dropped(
   { on, columns }: Arrangement, hand: Hand, spot: Spot, ready: readonly string[],
 ): Arrangement {
   const { ids } = hand;
-  if (hand.from !== spot.area) {
-    if (spot.area === "tray") return { on: on.filter((id) => !ids.includes(id)), columns };
-    const added = ids.filter((id) => ready.includes(id) && !on.includes(id));
-    return { on: added.length ? [...on, ...added] : on, columns };
-  }
-  if (!takesPlace(hand, spot)) return { on, columns };
-  if (spot.into) return { on, columns: joined(columns, ids, spot.into, spot.before) };
+  if (hand.from === "board" && spot.area === "tray") return { on: on.filter((id) => !ids.includes(id)), columns };
+  const added = spot.area === "board" ? ids.filter((id) => ready.includes(id) && !on.includes(id)) : [];
+  const next = added.length ? [...on, ...added] : on;
+  // What cannot be on has no place on the board.
+  const stands = spot.area === "tray" || ids.some((id) => next.includes(id));
+  if (!stands || !takesPlace(hand, spot)) return { on: next, columns };
+  if (spot.into) return { on: next, columns: joined(columns, ids, spot.into, spot.before) };
   const whole = hand.kind === "group" ? placeOf(columns, ids[0]) : undefined;
-  return { on, columns: moved(columns, whole ?? { name: "", blocks: ids }, spot) };
+  return { on: next, columns: moved(columns, whole ?? { name: "", blocks: ids }, spot) };
 }

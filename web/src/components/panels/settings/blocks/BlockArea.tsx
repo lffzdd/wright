@@ -1,7 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import type { Bench } from "./bench";
 import { BlockRow } from "./BlockRow";
-import { BoardFrame } from "./BoardFrame";
 import { GroupFrame } from "./GroupFrame";
 import { shownIn, takesPlace, type Area, type Shown } from "./layout";
 
@@ -17,8 +16,7 @@ export function BlockArea({ area, label, bench, children }: {
   const slot = (column: number) => settles && spot.column === column
     && <div className="brick-slot" aria-hidden="true" />;
   const item = ({ kind, ids, place }: Shown) => {
-    if (kind === "group" && area === "board") return <BoardFrame place={place} bench={bench} />;
-    if (kind === "group") return <GroupFrame place={place} bench={bench} />;
+    if (kind === "group") return <GroupFrame place={place} area={area} bench={bench} />;
     const block = view.blocks.find(({ id }) => id === ids[0]);
     return block && <BlockRow block={block} hand={{ kind, ids, from: area }} bench={bench} />;
   };

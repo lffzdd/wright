@@ -31,7 +31,7 @@ export function BlockRow({ block, hand, bench }: {
   const says = block.files?.length ? filesText(block.files, tr) : hint;
   const state = [
     on && "on", loose && "loose", id === lit && "lit", fresh.includes(id) && "fresh",
-    drag?.from === hand.from && drag.ids.includes(id) && "away", inTray && hand.kind !== "inside" && drag?.spot?.into === id && "joining",
+    drag?.from === hand.from && drag.ids.includes(id) && "away", hand.kind !== "inside" && drag?.spot?.area === hand.from && drag.spot.into === id && "joining",
   ].filter(Boolean).join(" ");
   const grab = (event: PointerEvent) => { if (loose && event.pointerType !== "touch") bench.grab(hand, event); };
   return <div className={`block-card ${state}`.trim()} data-group={block.group} data-brick={id} data-holds={id}

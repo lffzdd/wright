@@ -49,19 +49,31 @@ describe("where blocks stand", () => {
     expect(shown("tray")).toEqual([["group read edit", "single shell"], ["single web", "single plan"]]);
   });
 
-  it("turns on what is dragged up and off what is dragged down, and moves nothing", () => {
+  it("turns off what is dragged down, and on what is dragged up, in its place where the board has no columns", () => {
     const down = dropped({ on, columns }, { kind: "inside", ids: ["edit"], from: "board" }, { area: "tray", column: 1 }, ready);
     expect(down).toEqual({ on: ["read", "shell"], columns });
-    const up = dropped({ ...down }, { kind: "inside", ids: ["edit"], from: "tray" }, { area: "board", column: 1 }, ready);
+    const up = dropped({ ...down }, { kind: "inside", ids: ["edit"], from: "tray" }, { area: "board", column: -1 }, ready);
     expect(up).toEqual({ on: ["read", "shell", "edit"], columns });
     // A group goes as one, without what has to be set up first.
     const group = { kind: "group", ids: files.blocks, from: "tray" } as const;
-    const set = dropped({ on: [], columns }, group, { area: "board", column: 1 }, ["read"]);
+    const set = dropped({ on: [], columns }, group, { area: "board", column: -1 }, ["read"]);
     expect(set).toEqual({ on: ["read"], columns });
     // Taken up again, what is on stays as it is.
     expect(dropped({ on, columns }, group, { area: "board", column: 0 }, ready).on).toBe(on);
-    const inside: Hand = { kind: "single", ids: ["shell"], from: "board" };
-    expect(dropped({ on, columns }, inside, { area: "board", column: 1 }, ready)).toEqual({ on, columns });
+  });
+
+  it("puts a block where it is let go on the board too", () => {
+    const read: Hand = { kind: "inside", ids: ["read"], from: "board" };
+    const out = dropped({ on, columns }, read, { area: "board", column: 1, before: "web" }, ready);
+    expect(out.on).toBe(on);
+    expect(names(out.columns)).toEqual([["edit", "shell"], ["read", "web", "plan"]]);
+    // From below it goes on as well.
+    const plan: Hand = { kind: "single", ids: ["plan"], from: "tray" };
+    const up = dropped({ on, columns }, plan, { area: "board", column: 0, into: "read", before: "edit" }, ready);
+    expect(up.on).toEqual([...on, "plan"]);
+    expect(names(up.columns)).toEqual([["read plan edit", "shell"], ["web"]]);
+    // One that cannot be on stays where it is.
+    expect(dropped({ on, columns }, plan, { area: "board", column: 0 }, ["read"])).toEqual({ on, columns });
   });
 
   it("changes places and groups without turning anything on or off", () => {

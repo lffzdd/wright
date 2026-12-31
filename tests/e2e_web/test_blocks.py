@@ -112,8 +112,8 @@ def test_blocks_are_dragged_on_and_off(page):
     page.reload()
     board, tray = _board(page, "Untitled preset"), _tray(page)
     expect(_files(board).locator(".block-card.on")).to_have_count(2)
-    # Back up it goes to its place, wherever it is let go, and so it does with its switch, which is only below.
-    _drag_to(page, tray.locator("[data-brick=edit]"), board.locator(".block-fixed"))
+    # Let go on the sum it goes back to its place, and so it does with its switch, which is only below.
+    _drag_to(page, tray.locator("[data-brick=edit]"), page.locator(".blocks-weight"))
     expect(_files(board).locator(".block-card.on")).to_have_count(3)
     expect(board.get_by_role("switch")).to_have_count(0)
     switch = _files(tray).get_by_role("switch", name="Change files")
@@ -227,6 +227,32 @@ def test_every_place_below_takes_a_block(page):
     expect(tray.locator(".group-frame [data-brick=plan]")).to_be_visible()
     expect(drawer.get_by_role("button", name="Group with another")).to_have_count(0)
     page.keyboard.press("Escape")
+    page.get_by_role("button", name="Default arrangement").click()
+    expect(page.get_by_role("button", name="Default arrangement")).to_have_count(0)
+
+
+def test_the_upper_part_is_arranged_like_the_lower_one(page):
+    board = _board(page)
+    _everything(page)
+    tray = _tray(page)
+    web = board.locator("[data-brick=web]")
+    ask = board.locator("[data-brick=ask]")
+
+    def beside(area) -> list[str]:
+        return area.locator(".block-column").last.evaluate(
+            "(element) => [...element.children].map((item) => item.dataset.holds)")
+
+    # Out of its group to a place of its own, on as before, and the same below.
+    with page.expect_response(lambda answer: "/blocks/layout" in answer.url):
+        _drag_to(page, web, ask, share=0.1)
+    assert beside(board) == ["instructions", "plan", "web", "ask", "agents", "schedule"]
+    assert beside(tray) == beside(board)
+    expect(web).to_contain_class("on")
+    expect(page.locator(".work-save")).to_have_count(0)
+    # Into a group.
+    with page.expect_response(lambda answer: "/blocks/layout" in answer.url):
+        _drag_to(page, web, _files(board).locator("[data-brick=edit]"), share=0.1)
+    assert _files(board).get_attribute("data-holds") == _files(tray).get_attribute("data-holds") == "read web edit files"
     page.get_by_role("button", name="Default arrangement").click()
     expect(page.get_by_role("button", name="Default arrangement")).to_have_count(0)
 

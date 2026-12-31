@@ -27,7 +27,7 @@ function boardTitle(drag: Drag | null, rises: boolean) {
   return "web.blocks.board";
 }
 
-/** What is on, to look at, and below it every block, to switch and arrange. There a block never moves by itself. */
+/** What is on, and below it every block, to switch. Dragging arranges both; a switch never moves a block. */
 export function BlocksSection({ blocks, openSection, head, instructions }: SectionProps & {
   /** Beside the built-in rules. */
   head?: ReactNode;

@@ -6,6 +6,8 @@ import type { Area, Hand, Spot } from "./layout";
 const THRESHOLD = 5;
 /** How far beside an area still counts as in it. */
 const MARGIN = 10;
+/** The same for the board while its blocks are arranged, as they go off beyond it. */
+const BOARD_MARGIN = 16;
 /** Resting this long on another block brings the two together. Moving past it does not. */
 const DWELL_MS = 400;
 /** The top and bottom of a block, as a share of its height, are for going before or after it. */
@@ -53,14 +55,15 @@ function spotIn(area: HTMLElement, ids: readonly string[], point: Point): Spot {
   const away = columns.map((column) => distance(column, point));
   const column = away.indexOf(Math.min(...away));
   const items = columns[column]?.querySelectorAll<HTMLElement>(":scope > [data-holds]") ?? [];
-  return { area: area.dataset.area as Area, column: Math.max(column, 0), before: nextBelow(items, ids, point.y) };
+  return { area: area.dataset.area as Area, column, before: nextBelow(items, ids, point.y) };
 }
 
 /** The area a point belongs to. What was taken from the tray can also be put anywhere below the board. */
 function areaAt(root: HTMLElement | null, hand: Hand, point: Point): HTMLElement | undefined {
   const areas = Array.from(root?.querySelectorAll<HTMLElement>("[data-area]") ?? []);
+  const margin = hand.from === "board" ? BOARD_MARGIN : MARGIN;
   const found = areas.find((item) => distance(item, point) === 0)
-    ?? areas.find((item) => distance(item, point) < MARGIN);
+    ?? areas.find((item) => distance(item, point) < margin);
   const tray = areas.find((item) => item.dataset.area === "tray");
   if (found || hand.from !== "tray" || !tray) return found;
   const { left, right } = tray.getBoundingClientRect();
@@ -71,9 +74,9 @@ function areaAt(root: HTMLElement | null, hand: Hand, point: Point): HTMLElement
 /** `now`: at once, not only after a moment. */
 type Partner = { id: string; before?: string; now: boolean };
 
-/** What a single block of the tray comes together with there: a group at once, another block after a moment. */
+/** What a single block comes together with there: a group at once, another block after a moment. */
 function partnerAt({ kind, ids, from }: Hand, area: string | undefined, { x, y }: Point): Partner | null {
-  if (kind === "group" || kind === "work" || from !== "tray" || area !== "tray") return null;
+  if (kind === "group" || kind === "work" || (from === "board" && area === "tray")) return null;
   const under = document.elementFromPoint(x, y);
   const frame = under?.closest<HTMLElement>("[data-frame]");
   const target = frame ?? under?.closest<HTMLElement>("[data-holds]");
