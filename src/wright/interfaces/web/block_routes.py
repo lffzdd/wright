@@ -42,6 +42,10 @@ def add_block_routes(router: APIRouter, settings: str, auth: Any, root_dependenc
     def choose_blocks(body: BlocksRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
         return run(root, lambda blocks: blocks.choose(body.scope, body.blocks))
 
+    @router.get(f"{base}/{{block_id}}/prompt")
+    def read_prompt(block_id: str, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        return run(root, lambda blocks: blocks.prompt(block_id))
+
     @router.put(f"{settings}/tools")
     def switch_tools(body: ToolSwitchRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
         return run(root, lambda blocks: blocks.switch_tools(body.names, body.on))

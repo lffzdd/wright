@@ -14,6 +14,9 @@ export const blocksApi = {
   toolText: (projectId: string | null, name: string) => json<ToolText>(
     `${settingsPath(projectId)}/tools/${encodeURIComponent(name)}`,
   ),
+  blockPrompt: (projectId: string | null, id: string) => json<{ id: string; text: string }>(
+    `${settingsPath(projectId)}/blocks/${encodeURIComponent(id)}/prompt`,
+  ),
   sessionBlocks: (id: string) => json<BlocksView>(`/api/v1/sessions/${id}/blocks`),
   /** From the next message on; null follows the settings again. */
   setSessionBlocks: (id: string, blocks: string[] | null) => json<BlocksView>(

@@ -9,6 +9,7 @@ import { WorkPicks } from "../../../works/WorkPicks";
 import { WorkSources } from "../../../works/WorkSources";
 import { BlockIcon } from "./BlockIcon";
 import { InstructionFiles } from "./InstructionFiles";
+import { PromptRow } from "./PromptRow";
 import { SETUP_SECTION, toolsSection } from "./setup";
 import { ToolRow } from "./ToolRow";
 import type { BlocksState } from "./useBlocks";
@@ -50,13 +51,15 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
     {id === "knowledge" && <WorkSources />}
     {id === "mcp" && <WorkPicks kind="servers" />}
     {id === "skills" && <WorkPicks kind="skills" />}
-    {!fitted && <><header className="block-inside"><h3>{tr("web.blocks.inside")}</h3>
-      {tools.length > 0 && block && <button type="button" className="text-button" data-tip={tr("web.blocks.change_tools_hint")}
-        onClick={() => leave(toolsSection(id))}>{tr("web.blocks.change_tools")}</button>}</header>
+    {!fitted && <><h3 className="block-inside">{tr("web.blocks.inside")}</h3>
     <ul className="tool-rows">
       {tools.map((tool) => <ToolRow key={tool.name} tool={tool} blocks={blocks} fixed />)}
       {block?.files ? <InstructionFiles files={block.files} />
-        : prompt_tokens > 0 && <li className="tool-prompt"><span>{tr("web.blocks.in_prompt")}</span><span>{prompt_tokens.toLocaleString()}</span></li>}
-    </ul></>}
+        : prompt_tokens > 0 && <PromptRow id={block ? id : "basic"} tokens={prompt_tokens} projectId={blocks.projectId} />}
+    </ul>
+    {/* One tool alone goes with its block. */}
+    {tools.length > 1 && block && <button type="button" className="text-button block-tools-link"
+      data-tip={tr("web.blocks.change_tools_hint")} onClick={() => leave(toolsSection(id))}>
+      {tr("web.blocks.change_tools")}<Icon name="chevron" size={11} /></button>}</>}
   </Drawer>;
 }

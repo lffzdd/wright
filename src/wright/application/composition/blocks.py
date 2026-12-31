@@ -29,7 +29,7 @@ from ...domain.model.settings import (
     SettingsError,
     WrightSettings,
 )
-from ...domain.model.skills import SKILL_LOADER_NAME
+from ...domain.model.skills import SKILL_LOADER_NAME, SkillMeta
 from ...domain.model.tool_definition import Tool
 from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ...infrastructure.tools.knowledge.search import build_knowledge_tools
@@ -39,7 +39,7 @@ from ..agent.components import PreparedTools
 from ..agent.system_prompt import describe_environment, render_system_prompt
 from ..memory.prompt import build_memory_instructions
 from ..skills import catalog_section
-from .block_costs import describe_blocks, name_instructions
+from .block_costs import RenderPrompt, describe_blocks, name_instructions, prompt_of
 from .images import image_tool
 from .session_tools import (
     SessionTools,
@@ -97,18 +97,8 @@ class BlockSettings:
         chosen = chosen_blocks(settings)
         skills = skill_switches(self._root)
         metas = list(skills.list_metas())
-        environment = describe_environment(self._root or Path.home())
         lookup = _tool_lookup(settings)
-        instructions = ProjectInstructions()(self._root) if self._root is not None else ""
-
-        def render(prepared: PreparedTools) -> str:
-            loads = metas and any(tool.name == SKILL_LOADER_NAME for tool in prepared.tools)
-            return render_system_prompt(
-                prepared, _MemoryText() if prepared.memory else None, environment=environment,
-                skill_catalog=catalog_section(metas) if loads else "",
-                project_instructions=instructions,
-                lookup=bool(lookup),
-            )
+        render = self._render(metas, lookup)
 
         def weigh(of: WrightSettings) -> dict[str, Any]:
             return describe_blocks(self._tools(of, skills), render, chosen, prepare=prepare_blocks, left_out=_never_on(settings), lookup=lookup)
@@ -137,6 +127,31 @@ class BlockSettings:
             "locked": self._locked("tools.blocks"),
             "tools_locked": self._locked("tools.disabled"),
         }
+
+    def _render(self, metas: Sequence[SkillMeta], lookup: str) -> RenderPrompt:
+        """The system prompt a new session would get with these tools."""
+        environment = describe_environment(self._root or Path.home())
+        instructions = ProjectInstructions()(self._root) if self._root is not None else ""
+
+        def render(prepared: PreparedTools) -> str:
+            loads = metas and any(tool.name == SKILL_LOADER_NAME for tool in prepared.tools)
+            return render_system_prompt(
+                prepared, _MemoryText() if prepared.memory else None, environment=environment,
+                skill_catalog=catalog_section(metas) if loads else "",
+                project_instructions=instructions,
+                lookup=bool(lookup),
+            )
+
+        return render
+
+    def prompt(self, block_id: str) -> dict[str, Any]:
+        """What the system prompt says because of a block, word for word."""
+        if block_id not in {*BLOCK_IDS, "basic"}:
+            raise coded(SettingsError(f"unknown block: {block_id}"), "error.block_unknown", name=block_id)
+        settings = self._service.load()
+        skills = skill_switches(self._root)
+        render = self._render(list(skills.list_metas()), _tool_lookup(settings))
+        return {"id": block_id, "text": prompt_of(block_id, self._tools(settings, skills), render, prepare=prepare_blocks)}
 
     def choose(self, scope: SettingScope, wanted: Sequence[str] | None) -> dict[str, Any]:
         """Use these blocks, given by id or as a preset. None goes back to what applies without this file."""

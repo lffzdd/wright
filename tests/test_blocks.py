@@ -38,6 +38,7 @@ from wright.infrastructure.persistence.session.codec import (
 )
 from wright.interfaces.commands import control_text, fixed_tokens
 from wright.interfaces.rendering.tool import outcome
+from wright.utils.token_counter import estimate_tokens
 
 # Commands do the searching, but not on Windows.
 BASIC = {"read", "write", "edit", "shell", *({"grep"} if sys.platform == "win32" else ())}
@@ -85,6 +86,7 @@ def project(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setenv("WRIGHT_HOME", str(home))
     monkeypatch.setenv("OPENAI_API_KEY", "placeholder")
+    monkeypatch.setenv("TAVILY_API_KEY", "")  # a developer's own .env would add the search tool partway
     for name in ("WRIGHT_BLOCKS", "WRIGHT_MEMORY_ENABLED", "WRIGHT_KNOWLEDGE_ENABLED", "WRIGHT_IMAGE_MODEL"):
         monkeypatch.delenv(name, raising=False)
     home.mkdir()
@@ -489,3 +491,24 @@ def test_the_environment_decides_first(project, monkeypatch):
     monkeypatch.setenv("WRIGHT_BLOCKS", "minimal")
     view = BlockSettings(project[0]).describe()
     assert view["preset"] == "minimal" and view["locked"] == "WRIGHT_BLOCKS"
+
+
+def test_a_block_shows_what_it_adds_to_the_prompt(project):
+    root, _ = project
+    (root / "AGENTS.md").write_text("Say hello first.")
+    board = BlockSettings(root)
+    view = board.describe()
+    for row in view["blocks"]:
+        text = board.prompt(row["id"])["text"]
+        assert bool(text) == bool(row["prompt_tokens"]), row["id"]
+        if row["id"] in {"habits", "project", "skills"}:  # nothing of these is a sentence that was there before
+            assert estimate_tokens(text) == pytest.approx(row["prompt_tokens"], abs=10), row["id"]
+    assert "Say hello first." in board.prompt("project")["text"]
+    # Of what others share it has only its own.
+    shell = board.prompt("shell")["text"]
+    assert shell.startswith("Always available: shell.") and "force-pushing" in shell
+    assert "Before changing code" not in shell and "Before changing code" in board.prompt("habits")["text"]
+    assert "goes on in the background" in board.prompt("background")["text"]
+    assert estimate_tokens(board.prompt("basic")["text"]) == pytest.approx(view["basic"]["prompt_tokens"], abs=5)
+    with pytest.raises(ValueError, match="unknown block"):
+        board.prompt("wings")

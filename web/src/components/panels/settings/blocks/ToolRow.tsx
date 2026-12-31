@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
-import { api } from "../../../../api";
+import { useState } from "react";
 import { useT } from "../../../../i18n";
-import type { BlockTool, ToolText } from "../../../../types";
+import type { BlockTool } from "../../../../types";
 import { Icon } from "../../../ui/Icon";
 import { Switch } from "../../capability";
-import { messageOf } from "../resources";
+import { ToolTold } from "./ToolTold";
 import { toolText } from "./toolText";
 import type { BlocksState } from "./useBlocks";
 
@@ -39,7 +38,7 @@ export function ToolRow({ tool, blocks, fixed = false, sole = false }: {
     </div>
     {hint && <p className="hint">{hint}</p>}
     {needed && <p className="hint">{tr("web.tools.off_with", { name: needed })}</p>}
-    {open && <Told name={tool.name} projectId={blocks.projectId} />}
+    {open && <ToolTold name={tool.name} projectId={blocks.projectId} />}
   </li>;
 }
 
@@ -49,26 +48,4 @@ function ToolCost({ tokens }: { tokens: number }) {
   const count = tokens.toLocaleString();
   return <span className="tool-cost" data-tip={tokens ? tr("web.tools.tokens_tip", { count }) : tr("web.blocks.on_demand_tip")}>
     {tokens ? count : tr("web.blocks.on_demand")}</span>;
-}
-
-function Told({ name, projectId }: { name: string; projectId: string | null }) {
-  const tr = useT();
-  const [text, setText] = useState<ToolText | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let current = true;
-    api.toolText(projectId, name).then(
-      (next) => { if (current) setText(next); },
-      (reason) => { if (current) setError(messageOf(reason)); },
-    );
-    return () => { current = false; };
-  }, [name, projectId]);
-  if (!text) return <p className="hint" role={error ? "alert" : "status"}>{error || tr("web.panel.loading")}</p>;
-  return <div className="tool-told">
-    <h4>{tr("web.tools.told")}</h4>
-    {text.on_demand && <p className="hint">{tr("web.tools.told_later")}</p>}
-    <p className="tool-words">{text.description}</p>
-    <h4>{tr("web.tools.parameters")}</h4>
-    <pre>{JSON.stringify(text.parameters, null, 2)}</pre>
-  </div>;
 }

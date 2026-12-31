@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +26,7 @@ from ...domain.model.blocks import (
 from ...domain.model.llm.tool_lookup import is_held_back
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import READ_RESULT, SHELL
+from ...domain.prompt import TOOL_LIST_LINE
 from ...domain.protocol import encode_tools
 from ...infrastructure.storage.project_instructions import instruction_sources
 from ...infrastructure.tools.block_tools import WORTH_SUGGESTING, suggest_blocks_tool
@@ -111,6 +113,68 @@ def describe_blocks(
     }
 
 
+def prompt_of(
+    block_id: str, tools: Sequence[Tool], render: RenderPrompt, *,
+    prepare: Callable[[Any, Sequence[Tool], Collection[str]], PreparedTools],
+) -> str:
+    """What the system prompt says only because of this block, word for word: what its share in ``describe_blocks`` weighs.
+
+    A sentence that the block only makes longer is there in full. An unknown id stands for what is always said.
+    """
+    tools = [tool for tool in tools if tool.name != READ_RESULT]
+    session = SimpleNamespace(disabled_mcp_servers=(), execution_mode="sandbox")
+    if block_id not in BLOCK_IDS:
+        return render(prepare(session, tools, ())).strip()
+    if block_id in BASICS:
+        place = BASICS.index(block_id)
+        having, without = BASICS[:place + 1], BASICS[:place]
+    else:
+        having, without = BLOCK_IDS, tuple(name for name in BLOCK_IDS if name != block_id)
+    more, less = prepare(session, tools, having), prepare(session, tools, without)
+    said = _added(render(more), render(less))
+    if block_id == BACKGROUND:
+        # It also pays for what the shell then says about them.
+        said += _added(*(_shell_words(side) for side in (more, less)))
+    return "\n\n".join(said)
+
+
+def _shell_words(prepared: PreparedTools) -> str:
+    """What the shell says about itself and its parameters."""
+    shell = next((tool for tool in prepared.tools if tool.name == SHELL), None)
+    if shell is None:
+        return ""
+    known = shell.parameters.get("properties", {}).items()
+    return "\n\n".join([shell.description, *(f"{name}: {about.get('description', '')}" for name, about in known)])
+
+
+def _added(text: str, before: str) -> list[str]:
+    """The paragraphs of a text without the sentences it had before."""
+    known = {sentence.strip() for paragraph in _paragraphs(before) for sentence in paragraph}
+    listed = next((_listed(sentence) for sentence in known if sentence.startswith(TOOL_LIST_LINE)), [])
+    kept = []
+    for paragraph in _paragraphs(text):
+        new = []
+        for sentence in paragraph:
+            if sentence.startswith(TOOL_LIST_LINE):
+                # Of the list of all tools only the names that came along.
+                names = [name for name in _listed(sentence) if name not in listed]
+                sentence = f"{TOOL_LIST_LINE} {', '.join(names)}." if names else ""
+            if sentence.strip() and sentence.strip() not in known:
+                new.append(sentence)
+        if new:
+            kept.append("".join(new).strip())
+    return kept
+
+
+def _paragraphs(text: str) -> list[list[str]]:
+    """Each with its sentences and lines, which keep the space after them."""
+    return [re.findall(r"[^\n]+?(?:[.!?](?=\s)[ ]*\n?|\n|$)", f"{paragraph}\n") for paragraph in text.split("\n\n")]
+
+
+def _listed(sentence: str) -> list[str]:
+    return [name for name in re.split(r"[,\s]+", sentence.strip().removeprefix(TOOL_LIST_LINE).strip(" .")) if name]
+
+
 def name_instructions(view: dict[str, Any], root: Path | None) -> None:
     """Say which files the project's instructions come from, each with its own share."""
     row = next(row for row in view["blocks"] if row["id"] == PROJECT)
@@ -130,4 +194,4 @@ def needs_of(block_id: str, tools: Sequence[Tool]) -> str:
     return "" if own or block_id in {SKILLS, PROJECT, HABITS} else "setup"
 
 
-__all__ = ["RenderPrompt", "describe_blocks", "name_instructions", "needs_of"]
+__all__ = ["RenderPrompt", "describe_blocks", "name_instructions", "needs_of", "prompt_of"]
