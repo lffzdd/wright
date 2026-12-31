@@ -11,8 +11,8 @@ from ...domain.gateway.works import IWorks
 from ...domain.model.agent.profile import AgentProfile
 from ...domain.model.blocks import (
     AGENTS,
-    BACKGROUND,
     BLOCK_IDS,
+    COMMANDS,
     EDITING,
     INSTRUCTIONS,
     KNOWLEDGE,
@@ -22,7 +22,6 @@ from ...domain.model.blocks import (
     PROJECT,
     block_of,
     expand,
-    working,
 )
 from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_server_of
 from ...domain.model.session import Session
@@ -32,13 +31,11 @@ from ...domain.model.tool_names import (
     GENERATE_IMAGE,
     KNOWLEDGE_SEARCH,
     NOTEBOOK_EDIT,
-    SHELL,
     SPAWN_AGENT,
     UPDATE_PLAN,
 )
 from ...domain.model.work import DEFAULT_WORK, Work, WorkError, from_snapshot
 from ...infrastructure.tools.block_tools import suggest_blocks_tool
-from ...infrastructure.tools.command import foreground_shell_tool
 from ...infrastructure.tools.knowledge import knowledge_tool_for
 from ...infrastructure.tools.mcp_client import McpManager
 from ...infrastructure.tools.work_tools import suggest_instructions_tool
@@ -58,26 +55,23 @@ from .work_agents import (
 
 
 def tools_of(tools: Sequence[Tool], blocks: Collection[str], work: Work | None = None) -> list[Tool]:
-    """The tools that are there with these blocks. Without background commands the shell does not speak of them.
+    """The tools that are there with these blocks.
 
     ``work``: it can be kept to some of the documents and of the MCP servers.
     """
-    blocks = working(blocks)
     kept = [tool for tool in of_servers(tools, work) if not (owner := block_of(tool.name)) or owner in blocks]
     if EDITING not in blocks:
         kept = [tool for tool in kept if tool.name != NOTEBOOK_EDIT]
     if all(
-        tool.name == UPDATE_PLAN or (tool.name == GENERATE_IMAGE and not tool.stub_to_model)
+        tool.name in _SHORT or (tool.name == GENERATE_IMAGE and not tool.stub_to_model)
         for tool in kept if tool.defer_to_model
     ):
-        # Neither is worth the tools for looking it up: without a model the one only says how to choose one,
-        # and the other is shorter than they are.
-        kept = _at_hand([tool for tool in kept if tool.name != GENERATE_IMAGE])
+        # None is worth the tools for looking it up: without a model the one only says how to choose one,
+        # and the others are shorter than they are.
+        kept = _at_hand([tool for tool in kept if tool.name != GENERATE_IMAGE], _SHORT)
     if work is not None:
         kept = [knowledge_tool_for(tool, work.knowledge) if tool.name == KNOWLEDGE_SEARCH else tool for tool in kept]
-    if BACKGROUND in blocks:
-        return kept
-    return [foreground_shell_tool(tool) if tool.name == SHELL else tool for tool in kept]
+    return kept
 
 
 def of_servers(tools: Sequence[Tool], work: Work | None) -> list[Tool]:
@@ -91,9 +85,13 @@ def server_of(tool: Tool) -> str:
     return tool.server or mcp_server_of(tool.name) or ""
 
 
-def _at_hand(tools: Sequence[Tool]) -> list[Tool]:
-    """With the plan tool sent in full, not only named among those to look up."""
-    return [replace(tool, defer_to_model=False) if tool.name == UPDATE_PLAN else tool for tool in tools]
+# Shorter than the tools for looking them up.
+_SHORT = frozenset({UPDATE_PLAN, "shell_output", "shell_kill"})
+
+
+def _at_hand(tools: Sequence[Tool], names: Collection[str]) -> list[Tool]:
+    """With these sent in full, not only named among those to look up."""
+    return [replace(tool, defer_to_model=False) if tool.name in names else tool for tool in tools]
 
 
 def leaves_files_alone(tools: Sequence[Tool], blocks: Collection[str], manager: McpManager) -> bool:
@@ -114,9 +112,8 @@ def prepare_blocks(
     fitted: Sequence[Work] = (), instructions: str = "",
 ) -> PreparedTools:
     """``instructions``: those of the default, for an agent without a work."""
-    blocks = working(blocks)
     profile = AgentProfile(
-        "root", allow_interaction=True, allow_background_tasks=BACKGROUND in blocks, allow_delegation=True,
+        "root", allow_interaction=True, allow_background_tasks=COMMANDS in blocks, allow_delegation=True,
         work_name=name_of(work),
         work_instructions=told(work, fitted if AGENTS in blocks else (), instructions, INSTRUCTIONS in blocks),
     )
@@ -275,7 +272,7 @@ class SessionTools:
             _seen[self._session.project_root] = connected
         for everything, offered in zip(self._everything, self._offered, strict=True):
             offered[:] = tools_of(everything, self._active, self._work)
-        tools = _at_hand(self._everything[1]) if self._plan_at_hand else self._everything[1]
+        tools = _at_hand(self._everything[1], {UPDATE_PLAN}) if self._plan_at_hand else self._everything[1]
         if self._suggests and (offer := suggest_blocks_tool(self._missing())):
             tools = [*tools, offer]
         # What is to hold for the default from now on goes into memory.

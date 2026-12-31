@@ -6,15 +6,16 @@ Everything Wright can do takes room in every request: the descriptions of its to
 
 ## The board
 
-Open **Presets** in the sidebar, then **Default**: new conversations use it. Every other preset is changed in the same way. The board holds what is on. The longer the coloured edge of a brick, the more it costs. Above the board are the total and a bar of what it is made of, kind by kind.
+Open **Presets** in the sidebar, then **Default**: new conversations use it. Every other preset is changed in the same way. The board holds what is on, and what is off is below it. Blocks that belong together are in one frame, as a group. Above the board are the total and a bar of what it is made of, kind by kind.
 
-- Drag a card onto the board to add a block, and drag a brick off to remove it. The switch on the card does the same.
-- Click a part of the bar, a brick or a card for its details: its tools and what each one costs. You can switch the block on and off there. Pointing at a part of the bar or a brick lights up its card.
+- Drag up to turn on and down to turn off, a single block or a whole group. The switches beside them do the same.
+- When one block of a group is off, the group keeps an empty place for it, and the block is below as well. Drag it up, or click the empty place, and it is back in its group.
+- Dragging within one side only changes places. Dropped into a frame, a block joins that group; dragged out, it is on its own. Hold a block over another one for a moment to make a new group of the two. On its way up or down, a block passes other frames without joining them, unless you hold it there.
+- Click the name of a group to rename or ungroup it. Places and groups are the same for every preset and do not change what is on. **Default arrangement** puts everything back in its place.
+- Click a part of the bar or a block for its details: its tools and what each one costs. You can also switch it there, or choose another group.
 - In the details of **MCP servers** and **Skills** you can pick which ones a preset has; **Default** always has all of them. With nothing picked it has all that are on in Settings, also those you add later.
 - Single tools are switched under **Tools** in the sidebar, for every preset at once. A number is about how many tokens a tool adds to every request; **On demand** means it is loaded only when needed. Click a tool there to read what is sent to the model: **Parameters** lists them one by one, **Source** is the full JSON. The details of a block show the same, and its instructions in the prompt. A tool that is off is marked in the details of its block.
-- With the keyboard, Enter on a brick opens its details and Delete takes it off.
-- On a touch screen, use the switches.
-- The order of the bricks is yours. It changes nothing else.
+- With the keyboard or on a touch screen there is no need to drag: use the switches, and choose the group in the details.
 
 The brick with a lock is always there: the **built-in rules**, such as that only you give it instructions, when it asks you first and how it uses its tools. They are the same for every preset; click the brick to read them. What you change is the brick beside it, **Instructions**; click it to write what the agent is for, how it works and how it answers. **Default** and the presets that come with Wright have them written already. Once you change them, **Back to the original** appears. It comes off like any other brick; what you wrote is kept for when you put it back. Permissions, the sandbox and the check that keeps secrets from leaving are not blocks and cannot be taken off.
 
@@ -44,10 +45,9 @@ Changing blocks in the middle of a conversation costs a little more once: the pr
 - **Instructions**: it no longer works the way you wrote, and has only the built-in rules. The text is kept.
 - **Read files**: it sees only the text of short attachments. It cannot open other files, nor the rest of a long attachment.
 - **Change files**: it cannot change files directly. With commands it still can.
-- **Run commands**: background commands go with it.
+- **Run commands**: it cannot run tests, use Git or leave a development server running.
 - **Project instructions**: it does not see your own instructions, nor the `AGENTS.md` or `CLAUDE.md` of the project. An agent that does not change the project, such as one that answers letters, does well without them and costs less. The card names the files they come from.
 - **Memory**: nothing is recalled or saved, also not in the background. What is already saved stays.
-- **Background commands**: a command is stopped when its time is up, and no development server can be left running.
 - **Schedules and reminders**: the agent cannot make new ones. Those that exist go on.
 - **Task plan**: Plan mode brings it along anyway.
 
@@ -61,4 +61,4 @@ When something you ask for needs a block that is missing, the agent says which o
 { "tools": { "blocks": ["coding", "memory"] } }
 ```
 
-`tools.blocks` takes the names of sets and blocks: `instructions`, `read`, `edit`, `shell`, `project`, `plan`, `files`, `background`, `git`, `memory`, `skills`, `knowledge`, `agents`, `ask`, `schedule`, `web`, `browser`, `images`, `mcp`. Reading files, changing files, commands and the project instructions come along without being named; add `bare` to go without them, such as `["bare", "read", "web"]`. The instructions come along too; add `no-instructions` to go without them. Memory and the knowledge base also need their own switch, `memory.enabled` and `knowledge.enabled`; the board turns it on for you. For one run: `WRIGHT_BLOCKS=minimal wright`.
+`tools.blocks` takes the names of sets and blocks: `instructions`, `read`, `edit`, `shell`, `project`, `plan`, `files`, `git`, `memory`, `skills`, `knowledge`, `agents`, `ask`, `schedule`, `web`, `browser`, `images`, `mcp`. Reading files, changing files, commands and the project instructions come along without being named; add `bare` to go without them, such as `["bare", "read", "web"]`. The instructions come along too; add `no-instructions` to go without them. Memory and the knowledge base also need their own switch, `memory.enabled` and `knowledge.enabled`; the board turns it on for you. For one run: `WRIGHT_BLOCKS=minimal wright`.

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ...application.composition.blocks import BlockSettings
+from ...domain.model.blocks import LAYOUT_COLUMNS, MAX_GROUP_NAME_CHARS, BlockPlace
 from ...domain.model.settings import SettingsError
 from .errors import error_detail
 
@@ -18,6 +19,16 @@ class BlocksRequest(BaseModel):
     scope: Literal["user", "project"] = "user"
     # Block ids in the order of the board, or the name of a preset. null goes back to what applies otherwise.
     blocks: list[str] | None = Field(default=None, max_length=100)
+
+
+class PlaceBody(BaseModel):
+    name: str = Field(default="", max_length=MAX_GROUP_NAME_CHARS)
+    blocks: list[str] = Field(max_length=100)
+
+
+class LayoutRequest(BaseModel):
+    # Column by column, from top to bottom. null goes back to how they come.
+    columns: list[Annotated[list[PlaceBody], Field(max_length=100)]] | None = Field(default=None, max_length=LAYOUT_COLUMNS)
 
 
 class ToolSwitchRequest(BaseModel):
@@ -41,6 +52,13 @@ def add_block_routes(router: APIRouter, settings: str, auth: Any, root_dependenc
     @router.put(base)
     def choose_blocks(body: BlocksRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
         return run(root, lambda blocks: blocks.choose(body.scope, body.blocks))
+
+    @router.put(f"{base}/layout")
+    def arrange_blocks(body: LayoutRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        columns = None if body.columns is None else [
+            [BlockPlace(place.name, tuple(place.blocks)) for place in column] for column in body.columns
+        ]
+        return run(root, lambda blocks: blocks.arrange(columns))
 
     @router.get(f"{base}/{{block_id}}/prompt")
     def read_prompt(block_id: str, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:

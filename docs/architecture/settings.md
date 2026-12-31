@@ -67,6 +67,7 @@ sessions.
 | `tools.check_edits` | boolean | true | `WRIGHT_CHECK_EDITS` | no |
 | `tools.blocks` | list of sets and block ids | `all` | `WRIGHT_BLOCKS` | yes |
 | `tools.block_sets` | list of `name: block block` | empty | `WRIGHT_BLOCK_SETS` | no |
+| `tools.block_layout` (where the console shows each block) | list of `column/block` or `column/name: block block` | three columns with three groups | `WRIGHT_BLOCK_LAYOUT` | no |
 | `mcp.trust_project` | boolean | false | `WRIGHT_TRUST_PROJECT_MCP` | no |
 | `sandbox.default_execution` | `sandbox` \| `host` | `sandbox` | `WRIGHT_DEFAULT_EXECUTION` | no |
 | `sandbox.egress` | `proxy` \| `legacy` | `proxy` | `WRIGHT_SANDBOX_EGRESS` | no |

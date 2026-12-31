@@ -1,6 +1,6 @@
 import {
   BookOpenText, Books, BookmarkSimple, Browser, ChatCircleDots, Chats, ClockClockwise, Cube, Files,
-  GitPullRequest, FileMagnifyingGlass, Globe, Image, ListChecks, NotePencil, PencilSimpleLine, Plug, Queue,
+  GitPullRequest, FileMagnifyingGlass, Globe, Image, ListChecks, NotePencil, PencilSimpleLine, Plug,
   ShieldCheck, Sparkle, Terminal, UsersThree, Wrench, type Icon,
 } from "@phosphor-icons/react";
 import { useBrickWork } from "../../../works/workBricks";
@@ -8,7 +8,7 @@ import { WORK_ICONS } from "../../../works/WorkIcon";
 
 const ICONS: Record<string, Icon> = {
   basic: ShieldCheck, read: FileMagnifyingGlass, edit: PencilSimpleLine, shell: Terminal,
-  plan: ListChecks, files: Files, background: Queue, git: GitPullRequest, memory: BookmarkSimple,
+  plan: ListChecks, files: Files, git: GitPullRequest, memory: BookmarkSimple,
   skills: BookOpenText, knowledge: Books, agents: UsersThree, ask: ChatCircleDots, schedule: ClockClockwise,
   web: Globe, browser: Browser, pill: Cube, images: Image, mcp: Plug,
   project: NotePencil, instructions: Chats, model: Sparkle,

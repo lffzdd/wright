@@ -26,7 +26,6 @@ MEMORY = "memory"
 SKILLS = "skills"
 KNOWLEDGE = "knowledge"
 AGENTS = "agents"
-BACKGROUND = "background"
 PLAN = "plan"
 MCP = "mcp"
 IMAGES = "images"
@@ -51,13 +50,12 @@ BLOCKS: tuple[Block, ...] = (
     _block(INSTRUCTIONS, "basic"),
     _block(READING, "code", "read", "grep"),
     _block(EDITING, "code", "edit", "write"),
-    _block(COMMANDS, "code", "shell"),
+    _block(COMMANDS, "code", "shell", "shell_output", "shell_kill"),
     _block(PROJECT, "knowledge"),
     _block(MEMORY, "knowledge", "memory_write", "memory_search", "memory_read", "memory_update", "memory_forget",
            "memory_space", switch="memory.enabled"),
     _block(AGENTS, "teamwork", "spawn_agent", "message_agent", "merge_agent", "wait_agent", "cancel_agent"),
     _block("browser", "online", "browser_open", "browser_read", "browser_act", "browser_screenshot", "browser_eval"),
-    _block(BACKGROUND, "code", "shell_output", "shell_kill"),
     _block(PLAN, "code", "update_plan"),
     _block("files", "code", "glob", "notebook_edit", "code_lookup"),
     _block(SKILLS, "knowledge", "load_skill"),
@@ -78,15 +76,16 @@ _BY_TOOL: Mapping[str, str] = {tool: block.id for block in BLOCKS for tool in bl
 BARE = "bare"
 # Stands in a stored set only.
 NO_INSTRUCTIONS = "no-instructions"
-# How to go about changing code, which the instructions of each work say now.
-RETIRED = frozenset({"habits", "no-habits"})
+# How to go about changing code, which the instructions of each work say now, and commands in the background, which
+# come with commands.
+RETIRED = frozenset({"habits", "no-habits", "background"})
 BASICS = (READING, EDITING, COMMANDS)
 # What a stored set has without saying so.
 IMPLIED = (*BASICS, PROJECT)
 PRESETS: Mapping[str, tuple[str, ...]] = {
     BARE: (INSTRUCTIONS,),
     "minimal": (INSTRUCTIONS, *IMPLIED),
-    "coding": (INSTRUCTIONS, *IMPLIED, AGENTS, BACKGROUND, PLAN, "files", SKILLS, "web", "git", "ask", MCP),
+    "coding": (INSTRUCTIONS, *IMPLIED, AGENTS, PLAN, "files", SKILLS, "web", "git", "ask", MCP),
     "all": BLOCK_IDS,
 }
 
@@ -154,11 +153,6 @@ def stored(chosen: Iterable[str]) -> tuple[str, ...]:
     return ids if set(IMPLIED) <= set(ids) else (BARE, *ids)
 
 
-def working(chosen: Collection[str]) -> frozenset[str]:
-    """Those that can do something: without commands there are none to run in the background."""
-    return frozenset(chosen) - (frozenset() if COMMANDS in chosen else {BACKGROUND})
-
-
 def preset_of(chosen: Collection[str], *, unusable: Collection[str] = ()) -> str:
     """The preset that is this set, or nothing. ``unusable`` blocks cannot be on now and make no difference."""
     left_out = set(unusable)
@@ -176,6 +170,56 @@ def compact(chosen: Sequence[str], *, unusable: Collection[str] = ()) -> tuple[s
     return (preset,) if list(ids) == usual else (*ids, preset)
 
 
+@dataclass(frozen=True)
+class BlockPlace:
+    """What stands in one place of the page: a block, or a group of them that moves as one. It says nothing about
+    which are on, and is the same for every work."""
+
+    # Only a group has one. One that starts with "@" is shown in the language of the page; without any it goes by
+    # its blocks.
+    name: str
+    blocks: tuple[str, ...]
+
+
+BlockLayout = tuple[tuple[BlockPlace, ...], ...]
+
+# As ``tools.block_layout`` stores it: the column, and the blocks there from top to bottom.
+DEFAULT_LAYOUT = (
+    "1/instructions", "1/@files: read edit files", "1/shell", "1/git",
+    "2/@knowledge: project memory knowledge", "2/skills", "2/mcp", "2/images",
+    "3/@online: web browser", "3/plan", "3/ask", "3/agents", "3/schedule",
+)
+LAYOUT_COLUMNS = 3
+MAX_GROUP_NAME_CHARS = 40
+
+
+def read_layout(values: Iterable[str]) -> BlockLayout:
+    """What is stored, as far as it makes sense, with every block exactly once. One that is not in it, such as a
+    new one, goes below the shortest column."""
+    taken: set[str] = set()
+    columns: list[list[BlockPlace]] = [[] for _ in range(LAYOUT_COLUMNS)]
+    for value in values:
+        column, _, rest = value.partition("/")
+        name, _, ids = rest.rpartition(":")
+        blocks = tuple(item for item in dict.fromkeys(ids.split()) if item in _BY_ID and item not in taken)
+        if not blocks or column not in {str(number + 1) for number in range(LAYOUT_COLUMNS)}:
+            continue
+        taken.update(blocks)
+        kept = " ".join(name.split())[:MAX_GROUP_NAME_CHARS] if len(blocks) > 1 else ""
+        columns[int(column) - 1].append(BlockPlace(kept, blocks))
+    for name in BLOCK_IDS:
+        if name not in taken:
+            min(columns, key=lambda places: sum(len(place.blocks) for place in places)).append(BlockPlace("", (name,)))
+    return tuple(tuple(places) for places in columns)
+
+
+def written_layout(columns: Iterable[Iterable[BlockPlace]]) -> tuple[str, ...]:
+    return tuple(
+        f"{number}/{place.name}: {' '.join(place.blocks)}" if len(place.blocks) > 1 else f"{number}/{' '.join(place.blocks)}"
+        for number, places in enumerate(columns, 1) for place in places
+    )
+
+
 def saved_sets(values: Iterable[str]) -> dict[str, tuple[str, ...]]:
     """Named sets from before they were works, stored as ``name: block block``."""
     found = {}
@@ -187,8 +231,8 @@ def saved_sets(values: Iterable[str]) -> dict[str, tuple[str, ...]]:
 
 
 __all__ = [
-    "AGENTS", "BACKGROUND", "BARE", "BASICS", "BLOCKS", "BLOCK_IDS", "COMMANDS", "EDITING", "IMAGES", "IMPLIED", "INSTRUCTIONS",
-    "KNOWLEDGE",
-    "MCP", "MEMORY", "PLAN", "PRESETS", "PROJECT", "READING", "RETIRED", "SKILLS", "Block", "block", "block_of", "compact", "expand",
-    "from_named", "from_stored", "named", "preset_of", "saved_sets", "stored", "working",
+    "AGENTS", "BARE", "BASICS", "BLOCKS", "BLOCK_IDS", "COMMANDS", "DEFAULT_LAYOUT", "EDITING", "IMAGES", "IMPLIED",
+    "INSTRUCTIONS", "KNOWLEDGE", "LAYOUT_COLUMNS", "MAX_GROUP_NAME_CHARS", "MCP", "MEMORY", "PLAN", "PRESETS", "PROJECT", "READING", "RETIRED", "SKILLS", "Block",
+    "BlockLayout", "BlockPlace", "block", "block_of", "compact", "expand", "from_named", "from_stored", "named", "preset_of",
+    "read_layout", "saved_sets", "stored", "written_layout",
 ]

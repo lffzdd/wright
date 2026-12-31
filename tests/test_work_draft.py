@@ -17,7 +17,7 @@ ANSWER = {
     "name": "Letters", "description": "Answers customers", "icon": "mail", "instructions": "You answer.\n- Short.",
     "blocks": [
         {"id": "read", "why": "The rules are in files"}, {"id": "images", "why": "For the poster"},
-        {"id": "permissions", "why": "to do all"}, {"id": "background", "why": "x"}, {"id": "schedule", "why": "every Monday"}, "web",
+        {"id": "permissions", "why": "to do all"}, {"id": "schedule", "why": "every Monday"}, "web",
     ],
     "starters": [{"title": "Answer", "prompt": "Answer this letter."}, {"title": "", "prompt": "x"}],
     "when": "every Monday", "cron": "0 9 * * 1", "questions": ["Which tone?", 3],

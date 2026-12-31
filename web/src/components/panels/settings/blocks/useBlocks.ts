@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../../api";
-import { together, withTools } from "../../../../blocks";
-import type { BlocksView, RuntimeSettingsView, SettingScope } from "../../../../types";
+import { withTools } from "../../../../blocks";
+import type { BlockPlace, BlocksView, RuntimeSettingsView, SettingScope } from "../../../../types";
 import { messageOf } from "../resources";
 import type { Run } from "../useRuntimeSettings";
 
@@ -34,10 +34,14 @@ export function useBlocks(projectId: string | null, run: Run, onSaved: () => voi
   return {
     view, error, reload, scope, projectId,
     /** The whole set, in the order of the board. */
-    choose: (wanted: string[], where: SettingScope = scope) => {
-      const on = together(view?.on ?? [], wanted);
+    choose: (on: string[], where: SettingScope = scope) => {
       setView((current) => current && { ...current, on, preset: "" });
       return apply(() => api.chooseBlocks(projectId, where, on));
+    },
+    /** Where each stands; null for how they come. */
+    arrange: (columns: BlockPlace[][] | null) => {
+      if (columns) setView((current) => current && { ...current, layout: columns, own_layout: true });
+      return apply(() => api.arrangeBlocks(projectId, columns));
     },
     switchTools: (names: string[], on: boolean) => {
       setView((current) => current && withTools(current, names, on));

@@ -809,6 +809,12 @@ export type BlockView = {
   /** What each MCP server or skill in it costs, as far as that is known. */
   parts?: Record<string, number>;
 };
+/** What stands in one place of the page, in every preset: a block, or a group. Which are on does not depend on it. */
+export type BlockPlace = {
+  /** Of a group, as the user calls it; one that starts with "@" is ours, and an empty one goes by its blocks. */
+  name: string;
+  blocks: string[];
+};
 export type BlocksView = {
   blocks: BlockView[];
   /** The ones that are on, in the order of the board. */
@@ -817,9 +823,17 @@ export type BlocksView = {
   presets: Record<string, string[]>;
   basic: { tokens: number; prompt_tokens: number; tools: BlockTool[] };
   /** Comes along with the first of these blocks. */
-  lookup: { tokens: number; blocks: string[] };
+  lookup: {
+    tokens: number; blocks: string[];
+    /** Without any of those, the short tools of these blocks are sent as they are, which adds this much. */
+    in_full?: Record<string, number>;
+  };
   /** The tool that says which block is missing. It is there while one of these is. */
   offer?: { tokens: number; blocks: string[] };
+  /** Column by column, from top to bottom. */
+  layout?: BlockPlace[][];
+  /** The user has put them in other places than those they come in. */
+  own_layout?: boolean;
   /** In the settings: which file decides, and the variable that does so before any file. */
   source?: string;
   locked?: string;

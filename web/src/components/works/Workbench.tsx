@@ -13,7 +13,6 @@ import { useReloadOnChange } from "../panels/settings/resources";
 import type { Place } from "../panels/settings/entries";
 import type { Run } from "../panels/settings/useRuntimeSettings";
 import type { SideSettings } from "../side/sideContext";
-import { together } from "../../blocks";
 import { readClock } from "../panels/trigger";
 import { Icon } from "../ui/Icon";
 import type { MenuEntry } from "../ui/Menu";
@@ -85,8 +84,7 @@ export function Workbench({
   } : {
     ...inSettings,
     view: view && { ...weighed(view, work), on: work.blocks ?? view.on },
-    choose: async (wanted: string[]) => {
-      const on = together(work.blocks ?? view?.on ?? [], wanted);
+    choose: async (on: string[]) => {
       const back = view && [...on].sort().join() === [...view.on].sort().join();
       editor.change(work.id, { blocks: back ? null : on }, { projectId: settings.projectId, scope: inSettings.scope });
     },
@@ -195,7 +193,7 @@ function ModelBrick({ work, settings, onModel }: {
     { label: follow, checked: !work.model, onSelect: () => onModel("") },
     ...buildComposerModelMenu(settings.models, work.model, settings.modelOverview, tr, onModel),
   ];
-  return <Select className="select brick model-brick" ariaLabel={tr("web.block.model")} value={work.model || follow}
+  return <Select className="select block-card on model-brick" ariaLabel={tr("web.block.model")} value={work.model || follow}
     leading={modelTriggerLeading(settings.modelOverview, work.model) ?? <Icon name="sparkle" size={14} />} wide menuItems={items}
     onChange={onModel} title={tr("web.block.model")} />;
 }

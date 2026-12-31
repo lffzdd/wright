@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -17,11 +17,14 @@ from ...domain.model.blocks import (
     PRESETS,
     RETIRED,
     SKILLS,
+    BlockPlace,
     block,
     block_of,
     compact,
     expand,
     from_stored,
+    read_layout,
+    written_layout,
 )
 from ...domain.model.llm.catalog import choose_protocol
 from ...domain.model.llm.lookup_support import tool_lookup_way
@@ -130,6 +133,9 @@ class BlockSettings:
                     view["on"] = [name for name in chosen if name in {*view["on"], MCP}]
         return {
             **view,
+            # Where each is shown, in every project.
+            "layout": [[asdict(place) for place in column] for column in read_layout(settings.tools.block_layout)],
+            "own_layout": settings.sources.get("tools.block_layout", "default") != "default",
             "source": settings.sources.get("tools.blocks", "default"),
             "locked": self._locked("tools.blocks"),
             "tools_locked": self._locked("tools.disabled"),
@@ -192,6 +198,12 @@ class BlockSettings:
         if len(wanted) != 1 or wanted[0] not in PRESETS:
             ids += tuple(name for name in from_stored(settings.tools.blocks) if name in waiting and name not in ids)
         self._service.update(scope, "tools.blocks", list(compact(ids, unusable=waiting)))
+        return self.describe()
+
+    def arrange(self, columns: Sequence[Sequence[BlockPlace]] | None) -> dict[str, Any]:
+        """Show the blocks in these places, in every project. None goes back to how they come."""
+        stored = None if columns is None else list(written_layout(read_layout(written_layout(columns))))
+        self._service.update("user", "tools.block_layout", stored)
         return self.describe()
 
     def switch_tools(self, names: Collection[str], on: bool) -> dict[str, Any]:

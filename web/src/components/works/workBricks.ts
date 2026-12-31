@@ -1,5 +1,4 @@
 import { createContext, useContext } from "react";
-import { together } from "../../blocks";
 import { useT } from "../../i18n";
 import type { BlocksView, BlockView, Work } from "../../types";
 
@@ -74,7 +73,7 @@ export function boardOf(view: BlocksView, work: Work, others: Work[]): BlocksVie
 /** What to save for a board. Works are started as subagents, so they come and go with that block. */
 export function fromBoard(before: string[], given: string[]): { blocks: string[]; works: string[] } {
   const works = given.filter((id) => id.startsWith(PREFIX)).map((id) => id.slice(PREFIX.length));
-  const blocks = together(before, given).filter((id) => !id.startsWith(PREFIX));
+  const blocks = given.filter((id) => !id.startsWith(PREFIX));
   if (!works.length || blocks.includes("agents")) return { blocks, works };
   return before.includes("agents") ? { blocks, works: [] } : { blocks: [...blocks, "agents"], works };
 }

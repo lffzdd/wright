@@ -1,9 +1,9 @@
-/* The blocks an agent is put together from: base plate, bricks, cards, and the switch at the composer. */
-:is(.brick, .brick-slot, .block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile) { --tone: var(--text-2); --wash: var(--bg-card); }
-:is(.brick, .brick-slot, .block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="code"] { --tone: var(--tint-blue); --wash: var(--wash-blue); }
-:is(.brick, .brick-slot, .block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="knowledge"] { --tone: var(--tint-violet); --wash: var(--wash-violet); }
-:is(.brick, .brick-slot, .block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="teamwork"] { --tone: var(--tint-orange); --wash: var(--wash-orange); }
-:is(.brick, .brick-slot, .block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="online"] { --tone: var(--tint-green); --wash: var(--wash-green); }
+/* The blocks an agent is put together from: the areas for what is on and off, the frames of groups, and the blocks. */
+:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile) { --tone: var(--text-2); --wash: var(--bg-card); }
+:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="code"] { --tone: var(--tint-blue); --wash: var(--wash-blue); }
+:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="knowledge"] { --tone: var(--tint-violet); --wash: var(--wash-violet); }
+:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="teamwork"] { --tone: var(--tint-orange); --wash: var(--wash-orange); }
+:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="online"] { --tone: var(--tint-green); --wash: var(--wash-green); }
 
 .blocks-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .blocks-total strong { color: var(--text); font-size: 20px; font-weight: 500; line-height: 1.5; }
@@ -21,75 +21,63 @@
 .usage-kinds > li { display: flex; align-items: center; gap: 5px; }
 .usage-kinds > li::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--tone) 58%, var(--bg-elev)); }
 
-.brick-board {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(144px, 100%), 1fr)); align-content: start; gap: 7px;
-  min-height: 110px; margin-top: 10px; padding: 11px;
-  border: 1.5px solid var(--border-subtle); border-radius: 10px; background: var(--bg-sub); transition: border-color .15s;
-}
-.brick-board.over { border-color: var(--accent); }
-.brick, .brick-slot { height: 38px; border-radius: 6px; }
-.brick {
-  position: relative; display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 0 8px 0 9px; overflow: hidden;
-  border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--text);
-  font: 400 13px var(--font-sans); text-align: left; white-space: nowrap; user-select: none; cursor: grab;
-  transition: border-color .15s, box-shadow .15s;
-}
-.brick:is(:hover, .lit) { border-color: var(--tone); }
-.brick.lit { box-shadow: 0 0 0 1px var(--tone); }
-.brick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.brick > svg { flex: none; color: var(--tone); }
-.brick.locked { cursor: pointer; }
-.brick-name { overflow: hidden; text-overflow: ellipsis; }
-.brick-cost { margin-left: auto; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.brick-edge {
-  position: absolute; bottom: 0; left: 0; width: max(5px, calc(var(--share) * 100%)); height: 3px;
-  background: color-mix(in srgb, var(--tone) 58%, var(--bg-card));
-}
-.brick-slot { border: 1.5px dashed var(--tone); }
-.brick-ghost {
-  position: fixed; z-index: var(--z-toast); left: var(--drag-x); top: var(--drag-y); width: 156px; pointer-events: none;
-  transform: translate(-30px, -24px) rotate(-3deg);
-}
-.brick-ghost > .brick { box-shadow: var(--shadow-md); }
-@media (max-width: 720px) {
-  .brick-board { min-height: 0; padding: 8px; gap: 6px; }
-  .brick { height: 36px; }
-}
-body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-select: none; }
-@media (prefers-reduced-motion: no-preference) { .brick.fresh { animation: brick-land .22s ease-out; } }
-@keyframes brick-land { 0% { transform: translateY(-9px); } 70% { transform: translateY(2px); } 100% { transform: none; } }
-.blocks-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; margin: 8px 0 0; }
-/* A finger scrolls past the bricks and cards, so there it is the switches. */
-@media (pointer: coarse) { .blocks-legend > .for-mouse { display: none; } }
-@media not all and (pointer: coarse) { .blocks-legend > .for-touch { display: none; } }
-
-.block-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(164px, 100%), 1fr)); gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
-/* English names are longer. */
-:lang(en) .block-cards { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }
+/* What is on, on a plate, and below it what is off. */
+.block-area { min-height: 64px; padding: 10px; border: 1.5px solid var(--border-subtle); border-radius: 10px; transition: border-color .15s; }
+.block-area.board { margin-top: 10px; background: var(--bg-sub); }
+.block-area.tray { margin-top: 8px; border-style: dashed; }
+.block-area.over { border-color: var(--accent); }
+.block-columns, .block-fixed { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(184px, 100%), 1fr)); gap: 8px; }
+.block-area > .block-fixed { margin-bottom: 8px; }
+.block-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 36px; }
 .block-card {
-  position: relative; display: flex; align-items: center; gap: 5px; min-width: 0; height: 38px; padding: 0 7px 0 5px;
-  border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-card); scroll-margin-block: 110px 24px;
-  transition: border-color .15s, background .15s;
+  position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; height: 36px; padding: 0 8px 0 6px;
+  border: 1px solid var(--border-subtle); border-radius: 7px; font-size: 13px; user-select: none; transition: border-color .15s, background .15s;
 }
-.block-card:is(:hover, .lit) { border-color: var(--tone); }
+.block-card.on { border-color: var(--border-strong); background: var(--bg-card); }
+.block-card.loose { cursor: grab; }
+.block-card:hover { border-color: var(--border-strong); }
+.block-card.on:is(:hover, .lit) { border-color: var(--tone); }
 .block-card.lit { background: var(--wash); }
-.block-card > :is(.block-tile, .work-icon) { width: 20px; height: 20px; border-radius: 6px; }
 .block-tile { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--wash); color: var(--tone); }
-/* Off, it keeps its place and loses its colour. */
-.block-card:not(.on) { border-color: var(--border-subtle); background: none; }
-.block-card:not(.on):hover { border-color: var(--border-strong); }
-.block-card:not(.on) > :is(.block-tile, .work-icon) { background: var(--bg-sub); color: var(--text-3); }
-.block-card:not(.on) > .block-name { color: var(--text-2); }
-/* Taken away: an empty place waits for it. */
-.block-card.away { border: 1px dashed var(--tone); background: none; }
-.block-card.away > * { opacity: 0; }
+.block-card > :is(.block-tile, .work-icon) { width: 20px; height: 20px; border-radius: 6px; }
+/* Off, it has no colour. */
+.block-card:not(.on) > :is(.block-tile, .work-icon) { background: var(--bg-hover); color: var(--text-3); }
+.block-card:not(.on) > .block-name { color: var(--text-3); }
+/* In the hand: an empty place waits for it. */
+:is(.block-card, .group-frame).away { border-style: dashed; opacity: .4; }
+/* Letting go now brings the two together. */
+:is(.block-card, .group-frame).joining { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* A line between two blocks, which moves neither of them: what the pointer is on stays there. */
+.brick-slot { --between: 6px; flex: none; height: 3px; margin-block: calc((3px + var(--between)) / -2); border-radius: 2px; background: var(--accent); }
+.brick-slot:only-child { margin-block: 0; }
+.group-frame > .brick-slot { --between: 4px; }
+.group-frame { display: flex; flex-direction: column; gap: 4px; padding: 0 5px 5px; border: 1px solid var(--border-strong); border-radius: 9px; }
+.group-frame > header { display: flex; align-items: center; gap: 6px; min-width: 0; height: 32px; padding: 0 4px 0 5px; }
+.group-frame > header.loose { cursor: grab; }
+.group-name { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text-2); font: 500 12px/1.5 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; cursor: inherit; }
+.group-name:hover { color: var(--text); }
+.group-edit { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
+.group-edit > input { flex: 1; width: 0; min-width: 0; height: 24px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 5px; outline: none; background: var(--bg-card); color: var(--text); font: 500 12px var(--font-sans); }
+.brick-ghost {
+  position: fixed; z-index: var(--z-toast); left: var(--drag-x); top: var(--drag-y); width: 170px; pointer-events: none;
+  transform: translate(-30px, -18px) rotate(-2deg);
+}
+.brick-ghost > .block-card { box-shadow: var(--shadow-md); }
+.group-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--text-sm); }
+body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-select: none; }
+@media (prefers-reduced-motion: no-preference) { .block-card.fresh { animation: brick-land .22s ease-out; } }
+@keyframes brick-land { 0% { transform: translateY(-7px); } 70% { transform: translateY(2px); } 100% { transform: none; } }
+.blocks-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 16px; margin: 8px 0 0; }
+/* A finger scrolls past the blocks, so there it is the switches. */
+@media (pointer: coarse) { .blocks-legend > .for-mouse { display: none; } }
+
 .block-cost { flex: none; margin-left: auto; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 /* What it lays over the card makes all of it the target, so nothing here may give it a position of its own. */
 .block-name { min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: var(--text); font: 400 12.5px/1.5 var(--font-sans); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .block-name::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
 .block-name:focus-visible { outline: none; }
 .block-name:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -1px; }
-.block-card.loose .block-name { cursor: grab; }
+.block-card.loose > .block-name { cursor: grab; }
 .block-side { position: relative; z-index: 1; display: flex; flex: none; }
 .block-name + .block-side { margin-left: auto; }
 .block-side .switch.sm { --switch-width: 26px; }

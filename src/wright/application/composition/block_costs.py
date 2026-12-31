@@ -9,11 +9,9 @@ from types import SimpleNamespace
 from typing import Any
 
 from ...domain.model.blocks import (
-    BACKGROUND,
     BASICS,
     BLOCK_IDS,
     BLOCKS,
-    COMMANDS,
     IMAGES,
     INSTRUCTIONS,
     MCP,
@@ -25,7 +23,7 @@ from ...domain.model.blocks import (
 )
 from ...domain.model.llm.tool_lookup import is_held_back
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import READ_RESULT, SHELL
+from ...domain.model.tool_names import READ_RESULT
 from ...domain.prompt import TOOL_LIST_LINE
 from ...domain.protocol import encode_tools
 from ...infrastructure.storage.project_instructions import instruction_sources
@@ -79,18 +77,15 @@ def describe_blocks(
             "tokens": prompt + sum(item["tokens"] for item in listed), "needs": needs_of(block.id, tools),
         })
     basic = tools_in("")
-    # Without background commands the shell describes itself more briefly; the block that adds them pays for the rest.
-    alone = prepare(session, tools, (COMMANDS,))
-    short_shell = sum(estimate_tools_tokens([schema]) for schema in alone.schemas if alone.names[schema["name"]] == SHELL)
-    for row in rows:
-        if row["id"] == COMMANDS and row["tools"]:
-            longer = row["tools"][0]["tokens"] - short_shell
-            row["tools"][0]["tokens"] = short_shell
-            row["tokens"] -= longer
-            background = next(item for item in rows if item["id"] == BACKGROUND)
-            background["tokens"] += longer
-            background["prompt_tokens"] += longer
     unusable = {row["id"] for row in rows if row["needs"]}
+    looked_up, in_full = [], {}
+    for owner in sorted({block_of(tool.name) for tool in tools if tool.defer_to_model} - {"", *unusable}):
+        alone = prepare(session, tools, (owner,)).tools
+        if any(tool.defer_to_model for tool in alone):
+            looked_up.append(owner)
+        else:
+            own, _ = encode_tools([tool for tool in alone if block_of(tool.name) == owner], lookup=lookup)
+            in_full[owner] = estimate_tools_tokens(own) - sum(item["tokens"] for item in tools_in(owner))
     offered = [name for name in WORTH_SUGGESTING if name not in unusable and (name in chosen or name not in left_out)]
     offer = suggest_blocks_tool(offered)
     return {
@@ -105,10 +100,12 @@ def describe_blocks(
                 [{"name": offer.name, "description": offer.description, "parameters": offer.parameters}]) if offer else 0,
             "blocks": offered,
         },
-        # tool_search and call_tool come along with the first block that has rarely used tools.
+        # tool_search and call_tool come along with the first block that has rarely used tools. While none is there,
+        # the short ones of ``in_full`` are sent as they are, which adds this much.
         "lookup": {
             "tokens": sum(cost.get(name, 0) for name in DISCOVERY_TOOL_NAMES),
-            "blocks": sorted({block_of(tool.name) for tool in tools if tool.defer_to_model} - {"", *unusable}),
+            "blocks": looked_up,
+            "in_full": in_full,
         },
     }
 
@@ -132,19 +129,7 @@ def prompt_of(
         having, without = BLOCK_IDS, tuple(name for name in BLOCK_IDS if name != block_id)
     more, less = prepare(session, tools, having), prepare(session, tools, without)
     said = _added(render(more), render(less))
-    if block_id == BACKGROUND:
-        # It also pays for what the shell then says about them.
-        said += _added(*(_shell_words(side) for side in (more, less)))
     return "\n\n".join(said)
-
-
-def _shell_words(prepared: PreparedTools) -> str:
-    """What the shell says about itself and its parameters."""
-    shell = next((tool for tool in prepared.tools if tool.name == SHELL), None)
-    if shell is None:
-        return ""
-    known = shell.parameters.get("properties", {}).items()
-    return "\n\n".join([shell.description, *(f"{name}: {about.get('description', '')}" for name, about in known)])
 
 
 def _added(text: str, before: str) -> list[str]:

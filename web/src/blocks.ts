@@ -11,16 +11,17 @@ export type Share = { id: string; group: string; tokens: number };
 export function shares(view: BlocksView, on: readonly string[] = view.on): Share[] {
   const all: Share[] = [
     { id: "basic", group: "basic", tokens: view.basic.tokens },
-    { id: LOOKUP, group: "basic", tokens: lookupTokens(view, on) },
+    { id: LOOKUP, group: "basic", tokens: looksUp(view, on) ? view.lookup.tokens : 0 },
     { id: "offer", group: "basic", tokens: offerTokens(view, on) },
-    ...view.blocks.filter(({ id }) => on.includes(id)),
+    ...view.blocks.filter(({ id }) => on.includes(id)).map(({ id, group, tokens }) => (
+      { id, group, tokens: tokens + (looksUp(view, on) ? 0 : view.lookup.in_full?.[id] ?? 0) })),
   ];
   return GROUPS.flatMap((group) => all.filter((share) => share.group === group && share.tokens > 0)
     .sort((left, right) => right.tokens - left.tokens));
 }
 
-function lookupTokens(view: BlocksView, on: readonly string[]): number {
-  return view.lookup.blocks.some((id) => on.includes(id)) ? view.lookup.tokens : 0;
+function looksUp(view: BlocksView, on: readonly string[]): boolean {
+  return view.lookup.blocks.some((id) => on.includes(id));
 }
 
 function offerTokens(view: BlocksView, on: readonly string[]): number {
@@ -30,12 +31,6 @@ function offerTokens(view: BlocksView, on: readonly string[]): number {
 /** What every request holds before anything is said, with these blocks on. */
 export function fixedTokens(view: BlocksView, on: readonly string[] = view.on): number {
   return shares(view, on).reduce((sum, { tokens }) => sum + tokens, 0);
-}
-
-/** Background commands are nothing without commands, so one comes and goes with the other. */
-export function together(before: readonly string[], on: readonly string[]): string[] {
-  if (!on.includes("background") || on.includes("shell")) return [...on];
-  return before.includes("shell") ? on.filter((id) => id !== "background") : [...on, "shell"];
 }
 
 /** The view with these tools on or off, until the server has answered with what that really costs. */

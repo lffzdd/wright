@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import type { BlockView } from "../../../../types";
-import { BlockCost } from "./BlockCards";
+import { BlockCost } from "./BlockRow";
 import { filesText, InstructionFiles } from "./InstructionFiles";
 
 const files = [

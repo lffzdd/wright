@@ -1,109 +1,111 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { scrollBehavior } from "../../../../app/browser";
-import { fixedTokens, LOOKUP, shares } from "../../../../blocks";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useT } from "../../../../i18n";
-import type { BlocksView } from "../../../../types";
+import type { BlockView } from "../../../../types";
 import { isWork } from "../../../works/workBricks";
 import type { Place } from "../entries";
-import { BlockBoard } from "./BlockBoard";
-import { BlockCards } from "./BlockCards";
+import type { Bench } from "./bench";
+import { BlockArea } from "./BlockArea";
 import { BlockChoice, BlockDrawer } from "./BlockDrawer";
+import { BlockRow, LockedRow } from "./BlockRow";
+import { BlocksTotal } from "./BlocksTotal";
+import { BrickGhost } from "./BrickGhost";
+import { columnsOf, dropped, type Area, type Hand, type Spot } from "./layout";
 import { UsageBar } from "./UsageBar";
 import type { BlocksState } from "./useBlocks";
-import { dropped, useBrickDrag, type Drag } from "./useBrickDrag";
+import { useBrickDrag } from "./useBrickDrag";
 
 type SectionProps = { blocks: BlocksState; openSection: (section: Place) => void };
 
-/** How long the drop of a brick shows. */
+/** How long the drop of a block shows. */
 const LANDING_MS = 260;
 
-/** What is on, on a board, and below it a card for everything there is. A card keeps its place, on or off. */
+/** What is on, and below it what is off. Every block has a place of its own, alone or in the frame of a group. */
 export function BlocksSection({ blocks, openSection, head, instructions }: SectionProps & {
-  /** In front of the bricks. */
+  /** Beside the built-in rules. */
   head?: ReactNode;
-  /** What the brick with the instructions opens, where they are written. */
+  /** What the block with the instructions opens, where they are written. */
   instructions?: (drawer: { onClose: () => void; choice: ReactNode }) => ReactNode;
 }) {
   const tr = useT();
-  const board = useRef<HTMLDivElement>(null);
-  /** Under the pointer, or with its details open: lit up in the bar, on the board and among the cards. */
+  const root = useRef<HTMLDivElement>(null);
+  /** The block under the pointer: lit up in the bar and where it stands. */
   const [pointed, setPointed] = useState("");
-  const [fresh, setFresh] = useState("");
-  const [homing, setHoming] = useState<Drag | null>(null);
+  const [fresh, setFresh] = useState<string[]>([]);
   const [opened, setOpened] = useState("");
   useEffect(() => {
-    if (!fresh) return undefined;
-    const timer = window.setTimeout(() => setFresh(""), LANDING_MS);
+    if (!fresh.length) return undefined;
+    const timer = window.setTimeout(() => setFresh([]), LANDING_MS);
     return () => window.clearTimeout(timer);
   }, [fresh]);
-  const on = blocks.view?.on ?? [];
-  const { drag, begin } = useBrickDrag(board, (done) => {
-    const next = dropped(on, done);
-    if (done.at !== null) setFresh(done.id);
-    else if (scrollBehavior() === "smooth") setHoming(done);
-    if (next.join() !== on.join()) void blocks.choose(next);
-  });
-  const grab = (id: string, event: PointerEvent) => { setHoming(null); begin(id, event); };
   const { view } = blocks;
+  const on = view?.on ?? [];
+  const columns = view ? columnsOf(view) : [];
+  const ready = view?.blocks.filter(({ needs }) => !needs).map(({ id }) => id) ?? [];
+  const after = (hand: Hand, spot: Spot) => dropped({ on, columns }, hand, spot, ready);
+  const { drag, begin } = useBrickDrag(root, (hand, spot) => {
+    const next = after(hand, spot);
+    setFresh(hand.ids);
+    if (next.on !== on) void blocks.choose(next.on);
+    if (JSON.stringify(next.columns) !== JSON.stringify(columns)) void blocks.arrange(next.columns);
+  });
   if (!view) {
     return <p className="hint settings-gated" role={blocks.error ? "alert" : "status"}>
       {blocks.error || tr("web.panel.loading")}</p>;
   }
 
   const disabled = Boolean(view.locked);
-  const toggle = (id: string, add: boolean) => {
-    if (add) setFresh(id);
-    void blocks.choose(add ? [...on, id] : on.filter((item) => item !== id));
+  const toggle = (ids: string[], add: boolean) => {
+    if (add) setFresh(ids);
+    const rest = on.filter((id) => !ids.includes(id));
+    void blocks.choose(add ? [...rest, ...ids] : rest);
   };
-  const next = drag ? dropped(on, drag) : on;
   const lit = pointed || opened;
-  // A brick taken from the board leaves its card as it is until it is off the board.
-  const held = homing ?? (drag && (drag.at === null || !on.includes(drag.id)) ? drag : null);
-  const others = view.blocks.filter(({ id }) => isWork(id));
-  const cards = (shown: BlocksView["blocks"]) => <BlockCards blocks={blocks} view={{ ...view, blocks: shown }} on={on}
-    lit={lit} away={held?.id ?? ""} disabled={disabled} onToggle={toggle} onOpen={setOpened} onGrab={grab} openSection={openSection} />;
+  const bench: Bench = {
+    blocks, view, columns, disabled, lit, fresh, drag, toggle, openSection,
+    open: setOpened, point: setPointed, grab: begin, arrange: (next) => { void blocks.arrange(next); },
+  };
+  const next = drag?.spot ? after(drag, drag.spot).on : on;
+  const works = view.blocks.filter(({ id }) => isWork(id));
+  const work = (from: Area) => (block: BlockView) => <BlockRow key={block.id} block={block} on={from === "board"}
+    hand={{ kind: "work", ids: [block.id], from }} bench={bench} />;
+  const others = works.filter(({ id }) => !on.includes(id));
   const close = () => setOpened("");
-  // Where the instructions can be written, their brick opens that instead of its details.
+  const single = (id: string, add: boolean) => toggle([id], add);
+  // Where the instructions can be written, their block opens that instead of its details.
   const writing = opened === "instructions" && instructions;
-  return <div className="blocks">
+  return <div className="blocks" ref={root}>
     <div className="blocks-top">
       <div className="blocks-weight">
         <BlocksTotal view={view} next={next} />
         <UsageBar view={view} next={next} lit={lit} onOpen={setOpened} onPoint={setPointed} />
       </div>
-      <BlockBoard ref={board} view={view} on={on} drag={drag} homing={homing} lit={lit} fresh={fresh}
-        disabled={disabled} head={head} onHome={() => setHoming(null)} onGrab={grab}
-        onOpen={setOpened} onRemove={(id) => toggle(id, false)} onPoint={setPointed} />
+      <BlockArea area="board" label={tr("web.blocks.board")} bench={bench}>
+        <div className="block-fixed">
+          <LockedRow tokens={view.basic.tokens} lit={lit === "basic"} onOpen={() => setOpened("basic")} />
+          {head}
+          {works.filter(({ id }) => on.includes(id)).map(work("board"))}
+        </div>
+      </BlockArea>
     </div>
-    {disabled
-      ? <p className="blocks-legend hint">{tr("web.blocks.locked", { name: view.locked ?? "" })}</p>
-      : <p className="blocks-legend hint"><span className="for-mouse">{tr("web.blocks.how")}</span>
-        <span className="for-mouse">{tr("web.blocks.order")}</span>
-        <span className="for-touch">{tr("web.blocks.how_touch")}</span></p>}
-    {cards(view.blocks.filter(({ id }) => !isWork(id)))}
+    <div className="blocks-legend hint">
+      {disabled ? <span>{tr("web.blocks.locked", { name: view.locked ?? "" })}</span>
+        : <span className="for-mouse">{tr("web.blocks.how")}</span>}
+      {view.own_layout && <button type="button" className="text-button" data-tip={tr("web.blocks.pack.reset_tip")}
+        onClick={() => { void blocks.arrange(null); }}>{tr("web.blocks.pack.reset")}</button>}
+    </div>
+    <h2 className="blocks-loose">{tr("web.blocks.tray")}</h2>
+    <BlockArea area="tray" label={tr("web.blocks.tray")} bench={bench} />
     {others.length > 0 && <>
       <h2 className="blocks-loose">{tr("web.work.others")}</h2>
-      {cards(others)}</>}
+      <div className="block-fixed">{others.map(work("tray"))}</div></>}
+    {drag && createPortal(<BrickGhost drag={drag} columns={columns}
+      kind={view.blocks.find(({ id }) => id === drag.ids[0])?.group} />, document.body)}
     {writing && writing({
       onClose: close,
-      choice: <BlockChoice id={opened} on={on.includes(opened)} disabled={disabled} onToggle={toggle} />,
+      choice: <BlockChoice id={opened} on={on.includes(opened)} disabled={disabled} onToggle={single} />,
     })}
     {opened && !writing && <BlockDrawer id={opened} blocks={blocks} on={on.includes(opened)} disabled={disabled}
-      onToggle={toggle} onClose={close} openSection={openSection} />}
-  </div>;
-}
-
-/** What every request holds with the set as it would be if the brick were let go now. */
-function BlocksTotal({ view, next }: { view: BlocksView; next: string[] }) {
-  const tr = useT();
-  const total = fixedTokens(view, next);
-  const difference = total - fixedTokens(view);
-  const lookup = (on: string[]) => shares(view, on).some(({ id }) => id === LOOKUP);
-  return <div className="blocks-total" aria-live="polite" aria-atomic="true">
-    <strong>{tr("web.blocks.total", { count: total.toLocaleString() })}</strong>
-    <span>{tr("web.blocks.every_request")}</span>
-    {difference !== 0 && <span className="blocks-difference">
-      {difference > 0 ? "+" : "−"}{Math.abs(difference).toLocaleString()}
-      {lookup(next) !== lookup(view.on) && ` · ${tr("web.blocks.with_lookup", { count: view.lookup.tokens.toLocaleString() })}`}</span>}
+      onToggle={single} onClose={close} openSection={openSection} />}
   </div>;
 }

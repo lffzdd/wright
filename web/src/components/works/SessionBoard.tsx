@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { mixOf, type Mix } from "../../app/useMixes";
-import { fixedTokens, together } from "../../blocks";
+import { fixedTokens } from "../../blocks";
 import { useT } from "../../i18n";
 import type { BlocksView, BlockView, Work } from "../../types";
 import { BlockIcon } from "../panels/settings/blocks/BlockIcon";
@@ -50,8 +50,8 @@ export function SessionBoard({ work, view, base, blocks, note, ...actions }: Boa
         <WorkIcon work={works.find(({ id }) => id === item.work)} /><span>{words(item).short}</span></button>)}
     </div>
     {view && <Pegs view={view} blocks={blocks} work={work} openSection={actions.openSection}
-      onToggle={(id) => put(together(
-        blocks, blocks.includes(id) ? blocks.filter((other) => other !== id) : [...blocks, id]))} />}
+      onToggle={(id) => put(
+        blocks.includes(id) ? blocks.filter((other) => other !== id) : [...blocks, id])} />}
     <div className="board-foot">
       {view && <Weight view={view} work={work} works={works} blocks={blocks} />}
       {mix && <button type="button" className="text-button" onClick={() => onMix(null)}>{tr("web.board.undo")}</button>}

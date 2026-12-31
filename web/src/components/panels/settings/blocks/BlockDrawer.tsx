@@ -8,6 +8,7 @@ import { useBrickWords, useBrickWork } from "../../../works/workBricks";
 import { WorkPicks } from "../../../works/WorkPicks";
 import { WorkSources } from "../../../works/WorkSources";
 import { BlockIcon } from "./BlockIcon";
+import { GroupChoice } from "./GroupChoice";
 import { InstructionFiles } from "./InstructionFiles";
 import { PromptRow } from "./PromptRow";
 import { SETUP_SECTION, toolsSection } from "./setup";
@@ -50,6 +51,7 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
   return <Drawer title={name} head={head} onClose={onClose} className="block-drawer" footer={footer || undefined}>
     {fitted && hint && <p>{hint}</p>}
     <p>{about}</p>
+    {block && !fitted && <GroupChoice id={id} view={view} onArrange={(columns) => { void blocks.arrange(columns); }} />}
     {id === "knowledge" && <WorkSources />}
     {id === "mcp" && <WorkPicks kind="servers" />}
     {id === "skills" && <WorkPicks kind="skills" />}

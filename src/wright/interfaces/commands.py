@@ -234,7 +234,8 @@ def _works_text(result: dict[str, Any]) -> str:
 def fixed_tokens(view: dict[str, Any]) -> int:
     """What the blocks that are on, and the basics, add to every request."""
     on = set(view["on"])
-    lookup = view["lookup"]["tokens"] if on & set(view["lookup"]["blocks"]) else 0
+    found = view["lookup"]
+    lookup = found["tokens"] if on & set(found["blocks"]) else sum(found["in_full"].get(name, 0) for name in on)
     offer = view["offer"]["tokens"] if set(view["offer"]["blocks"]) - on else 0
     return view["basic"]["tokens"] + lookup + offer + sum(row["tokens"] for row in view["blocks"] if row["id"] in on)
 

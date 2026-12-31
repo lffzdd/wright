@@ -2,7 +2,6 @@ import { Check } from "@phosphor-icons/react";
 import { useContext, useEffect, useState } from "react";
 import { api } from "../../api";
 import { WorksContext } from "../../app/useWorks";
-import { together } from "../../blocks";
 import { useT } from "../../i18n";
 import type { BlocksView } from "../../types";
 import { BlockIcon } from "../panels/settings/blocks/BlockIcon";
@@ -64,7 +63,7 @@ function useOffer(ids: string[], sessionId?: string) {
   const work = workId ? works?.find(workId) : undefined;
   // One with a set of its own does not follow the work.
   const now = (of: BlocksView) => of.own ? of.on : work?.blocks ?? of.on;
-  const withThem = (on: string[]) => together(on, [...on, ...ids.filter((id) => !on.includes(id))]);
+  const withThem = (on: string[]) => [...on, ...ids.filter((id) => !on.includes(id))];
   const names = ids.map((id) => tr(`web.block.${id}`)).join(tr("web.tools.between"));
 
   const put = async (forGood: boolean) => {

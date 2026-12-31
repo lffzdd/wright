@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any, Literal
 
 from ...common.errors import coded
+from .blocks import DEFAULT_LAYOUT
 from .llm.image_models import IMAGE_QUALITIES
 from .llm.model_names import EFFORT_LEVELS
 
@@ -347,6 +348,9 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
                             "What is left out costs no context. A block with a switch of its own, such as memory.enabled, needs both."),
     SettingSpec("tools.block_sets", "list", (), env=("WRIGHT_BLOCK_SETS",),
                 description="Named sets of blocks from an earlier version, each as name: block block. The console turns them into presets."),
+    SettingSpec("tools.block_layout", "list", DEFAULT_LAYOUT, env=("WRIGHT_BLOCK_LAYOUT",),
+                description="Where the console shows each block, as column/block or, for a group, column/name: block block. "
+                            "Which are on does not depend on it."),
     SettingSpec("tools.shell_timeout", "int", 0, env=("WRIGHT_SHELL_TIMEOUT",), minimum=0,
                 description="Hard Shell timeout in seconds (zero keeps current behavior)."),
     SettingSpec("tools.shell_output", "choice", "default", env=("WRIGHT_SHELL_OUTPUT",),
@@ -457,6 +461,7 @@ class ToolsSettings:
     disabled: tuple[str, ...] = ()
     blocks: tuple[str, ...] = ("all",)
     block_sets: tuple[str, ...] = ()
+    block_layout: tuple[str, ...] = DEFAULT_LAYOUT
     shell_timeout: int = 0
     shell_output: str = "default"
 

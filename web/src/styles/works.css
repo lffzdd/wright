@@ -125,7 +125,7 @@
 .draft-notes li > b { flex: none; min-width: 72px; font-weight: 500; }
 .draft-notes li > span { flex: 1; min-width: 0; color: var(--text-2); }
 .draft-notes li > .button { flex: none; }
-.brick.model-brick { cursor: pointer; }
+.block-card.model-brick { cursor: pointer; }
 /* The board can be taller than the window here, so only the weight stays in view. */
 .blocks-top { display: contents; }
 .blocks-weight { position: sticky; top: -20px; z-index: 2; margin: 0 -24px; padding: 8px 24px; background: var(--bg-main); }

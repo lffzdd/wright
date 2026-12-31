@@ -1,29 +1,25 @@
-import { useEffectEvent, useLayoutEffect, useRef, type CSSProperties } from "react";
-import type { BlockView } from "../../../../types";
-import { Brick } from "./Brick";
+import type { CSSProperties } from "react";
+import { Stack } from "@phosphor-icons/react";
+import { useBrickWords, useBrickWork } from "../../../works/workBricks";
+import { WorkIcon } from "../../../works/WorkIcon";
+import { BlockIcon } from "./BlockIcon";
+import { placeOf, type Columns } from "./layout";
 import type { Drag } from "./useBrickDrag";
+import { useGroupName } from "./useGroupName";
 
-const FLIGHT_MS = 240;
-
-/** The brick in the hand. Let go beside the board, it flies back to its card. */
-export function BrickGhost({ block, most, held, homing, onHome }: {
-  block: BlockView; most: number; held: Drag; homing: boolean; onHome: () => void;
-}) {
-  const ghost = useRef<HTMLDivElement>(null);
-  const home = useEffectEvent(onHome);
-  const { x, y } = held;
-  useLayoutEffect(() => {
-    if (!homing) return undefined;
-    const card = document.getElementById(`block-card-${block.id}`)?.getBoundingClientRect();
-    if (!card || !ghost.current) { home(); return undefined; }
-    const flight = ghost.current.animate(
-      { transform: `translate(${card.left - x}px, ${card.top - y}px)`, width: `${card.width}px` },
-      { duration: FLIGHT_MS, easing: "cubic-bezier(.2, .7, .3, 1)", fill: "forwards" },
-    );
-    flight.onfinish = () => home();
-    return () => flight.cancel();
-  }, [homing, block.id, x, y]);
-  return <div ref={ghost} className="brick-ghost" style={{ "--drag-x": `${x}px`, "--drag-y": `${y}px` } as CSSProperties}>
-    <Brick id={block.id} group={block.group} tokens={block.tokens} most={most} tabIndex={-1} aria-hidden="true" />
+/** What is in the hand. */
+export function BrickGhost({ drag, columns, kind }: { drag: Drag; columns: Columns; kind?: string }) {
+  const [id] = drag.ids;
+  const words = useBrickWords();
+  const named = useGroupName();
+  const fitted = useBrickWork(id);
+  const place = drag.kind === "group" ? placeOf(columns, id) : undefined;
+  const icon = place ? <Stack size={15} aria-hidden="true" /> : <BlockIcon id={id} size={15} />;
+  return <div className="brick-ghost" aria-hidden="true"
+    style={{ "--drag-x": `${drag.x}px`, "--drag-y": `${drag.y}px` } as CSSProperties}>
+    <div className="block-card on" data-group={place ? undefined : kind}>
+      {fitted ? <WorkIcon work={fitted.work} /> : <span className="block-tile">{icon}</span>}
+      <span>{place ? named(place) : words(id).name}</span>
+    </div>
   </div>;
 }

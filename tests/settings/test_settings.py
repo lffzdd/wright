@@ -95,6 +95,7 @@ _LEGACY = {
     "WRIGHT_DISABLED_TOOLS": ("tools.disabled", "read,write", ("read", "write")),
     "WRIGHT_BLOCKS": ("tools.blocks", "coding,memory", ("coding", "memory")),
     "WRIGHT_BLOCK_SETS": ("tools.block_sets", "research: web browser", ("research: web browser",)),
+    "WRIGHT_BLOCK_LAYOUT": ("tools.block_layout", "1/mine: read web,2/shell", ("1/mine: read web", "2/shell")),
     "WRIGHT_SHELL_TIMEOUT": ("tools.shell_timeout", "60", 60),
     "WRIGHT_SHELL_OUTPUT": ("tools.shell_output", "10000", "10000"),
 }

@@ -1,4 +1,4 @@
-import type { BlocksView, SettingScope, ToolText } from "../types";
+import type { BlockPlace, BlocksView, SettingScope, ToolText } from "../types";
 import { json, settingsPath } from "./request";
 
 /** The blocks an agent is put together from, as part of `api`. */
@@ -7,6 +7,10 @@ export const blocksApi = {
   /** Block ids in the order of the board, or the name of a preset; null goes back to what applies otherwise. */
   chooseBlocks: (projectId: string | null, scope: SettingScope, blocks: string[] | null) => json<BlocksView>(
     `${settingsPath(projectId)}/blocks`, { method: "PUT", body: JSON.stringify({ scope, blocks }) },
+  ),
+  /** For every project and preset; null goes back to how they come. */
+  arrangeBlocks: (projectId: string | null, columns: BlockPlace[][] | null) => json<BlocksView>(
+    `${settingsPath(projectId)}/blocks/layout`, { method: "PUT", body: JSON.stringify({ columns }) },
   ),
   switchTools: (projectId: string | null, names: string[], on: boolean) => json<BlocksView>(
     `${settingsPath(projectId)}/tools`, { method: "PUT", body: JSON.stringify({ names, on }) },

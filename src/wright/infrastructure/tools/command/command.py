@@ -124,10 +124,6 @@ _IN_BACKGROUND = (
     "A command still running after its timeout goes on in the background, and so does what it leaves running with &. "
     "You are told when it ends, with its output: do not poll it, go on with other work or end your turn."
 )
-_IN_FOREGROUND = (
-    "A command that runs past its timeout is stopped, and so is what it leaves running with &. "
-    "Of a large output you get the beginning and the end."
-)
 
 execute_command_tool = Tool(
     name="shell",
@@ -194,22 +190,4 @@ execute_command_tool = Tool(
 )
 
 
-def foreground_shell_tool(tool: Tool) -> Tool:
-    """The shell for an agent without background commands: it neither offers nor describes them."""
-    properties = {
-        name: schema for name, schema in tool.parameters["properties"].items() if name not in {"ports", "run_in_background"}
-    }
-    properties["timeout"] = {
-        "type": "integer",
-        "description": (
-            f"Seconds after which it is stopped, up to {MAX_TOOL_WAIT_SECONDS} (default: {_ONLY_FOREGROUND_SECONDS}). "
-            "Set it for builds and test suites that take longer"
-        ),
-    }
-    return replace(
-        tool, description=tool.description.replace(_IN_BACKGROUND, _IN_FOREGROUND),
-        parameters={**tool.parameters, "properties": properties},
-    )
-
-
-__all__ = ["execute_command", "execute_command_tool", "foreground_shell_tool"]
+__all__ = ["execute_command", "execute_command_tool"]

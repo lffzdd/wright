@@ -21,6 +21,7 @@ from wright.domain.model.blocks import (
     BLOCKS,
     IMPLIED,
     PRESETS,
+    BlockPlace,
     block_of,
     compact,
     expand,
@@ -41,7 +42,7 @@ from wright.interfaces.rendering.tool import outcome
 from wright.utils.token_counter import estimate_tokens
 
 # Commands do the searching, but not on Windows.
-BASIC = {"read", "write", "edit", "shell", *({"grep"} if sys.platform == "win32" else ())}
+BASIC = {"read", "write", "edit", "shell", "shell_output", "shell_kill", *({"grep"} if sys.platform == "win32" else ())}
 # What a set has that does not say otherwise.
 FILES = ("instructions", *IMPLIED)
 ALWAYS = {"read_result", "tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions"}
@@ -164,7 +165,7 @@ def _prompt(runtime):
     return runtime.agent.render_prompt(runtime.session_tools.prepared)
 
 
-def test_the_smallest_agent_has_five_tools_and_says_nothing_of_the_others(project, opened):
+def test_the_smallest_agent_has_few_tools_and_says_nothing_of_the_others(project, opened):
     _, settings = project
     settings(tools={"blocks": ["minimal"]})
     runtime = opened()
@@ -172,14 +173,15 @@ def test_the_smallest_agent_has_five_tools_and_says_nothing_of_the_others(projec
     assert _names(runtime) == BASIC
     assert runtime.agent.memory is None
     assert runtime.services.egress_guard is not None  # not a block
-    shell = next(schema for schema in runtime.agent.tool_schemas if schema["name"] == "shell")
-    said = _prompt(runtime) + json.dumps(shell)
-    for word in ("memory_write", "tool_search", "shell_output", "command_id", "run_in_background", "Long-term memory", "load_skill"):
+    said = _prompt(runtime) + json.dumps(runtime.agent.tool_schemas)
+    for word in ("memory_write", "tool_search", "Long-term memory", "load_skill"):
         assert word not in said
-    assert not runtime.agent.tool_dispatcher.runtime.allow_background_tasks
-    # Subagents and scheduled runs start from the same tools.
-    assert {tool.name for tool in runtime.assembled_base_tools} == BASIC | {"grep"}
-    assert {tool.name for tool in runtime.application_host.base_tools} == BASIC | {"grep"}
+    # Commands bring those in the background along.
+    assert runtime.agent.tool_dispatcher.runtime.allow_background_tasks
+    # Subagents and scheduled runs start from the same tools, but leave nothing running.
+    others = (BASIC | {"grep"}) - {"shell_output", "shell_kill"}
+    assert {tool.name for tool in runtime.assembled_base_tools} == others
+    assert {tool.name for tool in runtime.application_host.base_tools} == others
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="commands do not search there")
@@ -204,7 +206,7 @@ def test_an_agent_without_files_and_commands_says_nothing_of_them(project, opene
 
     service = SessionService(runtime)
     # What works only together with another block is not there alone.
-    service.set_blocks(["read", "files", "background"])
+    service.set_blocks(["read", "files", "background"])  # the last was a block once
     assert {"read", "grep", "glob"} <= _names(runtime)
     assert not {"notebook_edit", "edit", "shell", "shell_output"} & _names(runtime)
     assert "path:line" in _prompt(runtime) and "You cannot open files" not in _prompt(runtime)
@@ -519,6 +521,31 @@ def test_the_environment_decides_first(project, monkeypatch):
     assert view["preset"] == "minimal" and view["locked"] == "WRIGHT_BLOCKS"
 
 
+def test_places_and_groups_are_kept_for_every_project(project):
+    root, _ = project
+    board = BlockSettings(root)
+    came = board.describe()
+
+    def ids(view):
+        return [[place["blocks"] for place in column] for column in view["layout"]]
+
+    def every(view):
+        return sorted(name for column in ids(view) for blocks in column for name in blocks)
+
+    assert [place["name"] for column in came["layout"] for place in column if place["name"]] == ["@files", "@knowledge", "@online"]
+    assert every(came) == sorted(BLOCK_IDS) and not came["own_layout"]
+    # A block has one place, an unknown one none, and one alone is no group. What is left out goes below the others.
+    view = board.arrange([
+        [BlockPlace("Look: it  up", ("web", "read", "wings")), BlockPlace("Alone", ("read", "plan"))], [], [BlockPlace("", ("ask", "git"))],
+    ])
+    assert view["layout"][0][0] == {"name": "Look: it up", "blocks": ("web", "read")}
+    assert view["layout"][0][1] == {"name": "", "blocks": ("plan",)} and ids(view)[2][0] == ("ask", "git")
+    assert every(view) == sorted(BLOCK_IDS)
+    assert view["on"] == came["on"] and view["own_layout"]
+    assert BlockSettings(None).describe()["layout"] == view["layout"]
+    assert board.arrange(None)["layout"] == came["layout"]
+
+
 def test_a_block_shows_what_it_adds_to_the_prompt(project):
     root, _ = project
     (root / "AGENTS.md").write_text("Say hello first.")
@@ -532,9 +559,8 @@ def test_a_block_shows_what_it_adds_to_the_prompt(project):
     assert "Say hello first." in board.prompt("project")["text"]
     # Of what others share it has only its own.
     shell = board.prompt("shell")["text"]
-    assert shell.startswith("Always available: shell.") and "force-pushing" in shell
+    assert shell.startswith("Always available: shell, shell_output, shell_kill.") and "force-pushing" in shell
     assert "If the tool for a check is not installed" in shell
-    assert "goes on in the background" in board.prompt("background")["text"]
     assert estimate_tokens(board.prompt("basic")["text"]) == pytest.approx(view["basic"]["prompt_tokens"], abs=5)
     with pytest.raises(ValueError, match="unknown block"):
         board.prompt("wings")

@@ -1,69 +1,141 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { followPointer } from "../../../ui/pointerDrag";
+import type { Area, Hand, Spot } from "./layout";
 
 /** Moving less than this is a click. */
 const THRESHOLD = 5;
-/** How far beside the board still counts as on it. */
-const MARGIN = 12;
+/** How far beside an area still counts as in it. */
+const MARGIN = 10;
+/** Resting this long on another block brings the two together. Moving past it does not. */
+const DWELL_MS = 400;
+/** The top and bottom of a block, as a share of its height, are for going before or after it. */
+const EDGE = 0.25;
 
-export type Drag = {
-  id: string;
-  x: number;
-  y: number;
-  /** Where it would go among the others; null beside the board. */
-  at: number | null;
-};
+/** `spot`: where it would go; null where letting go changes nothing. */
+export type Drag = Hand & { x: number; y: number; spot: Spot | null };
 
-/** The place among the bricks of a board, read as lines of text. */
-function placeAt(board: HTMLElement, id: string, x: number, y: number): number | null {
-  const area = board.getBoundingClientRect();
-  const inside = x > area.left - MARGIN && x < area.right + MARGIN && y > area.top - MARGIN && y < area.bottom + MARGIN;
-  if (!inside) return null;
-  const others = Array.from(board.querySelectorAll<HTMLElement>("[data-brick]:not(.locked)"))
-    .filter((brick) => brick.dataset.brick !== id);
-  const next = others.findIndex((brick) => {
-    const box = brick.getBoundingClientRect();
-    return y < box.top || (y < box.bottom + MARGIN / 2 && x < box.left + box.width / 2);
-  });
-  return next < 0 ? others.length : next;
+/** This close to the top or bottom of what scrolls, it scrolls along. */
+const SCROLL_EDGE = 48;
+const SCROLL_STEP = 9;
+const FRAME_MS = 16;
+
+type Point = { x: number; y: number };
+
+function scrollerOf(element: HTMLElement | null): HTMLElement | null {
+  for (let item = element; item; item = item.parentElement) {
+    if (item.scrollHeight > item.clientHeight && /auto|scroll/.test(getComputedStyle(item).overflowY)) return item;
+  }
+  return null;
 }
 
-/** The set after the drop. */
-export function dropped(on: readonly string[], drag: Pick<Drag, "id" | "at">): string[] {
-  const rest = on.filter((id) => id !== drag.id);
-  if (drag.at !== null) rest.splice(drag.at, 0, drag.id);
-  return rest;
+const holds = (element: HTMLElement) => (element.dataset.holds ?? "").split(" ");
+
+/** How far a point is from an element; 0 inside. */
+function distance(element: HTMLElement, { x, y }: Point): number {
+  const box = element.getBoundingClientRect();
+  return Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom));
+}
+
+/** The first block below the pointer among these, leaving out what is in the hand. */
+function nextBelow(elements: Iterable<HTMLElement>, ids: readonly string[], y: number): string | undefined {
+  for (const element of elements) {
+    const box = element.getBoundingClientRect();
+    if (y < box.top + box.height / 2 && !ids.includes(holds(element)[0])) return holds(element)[0];
+  }
+  return undefined;
+}
+
+function spotIn(area: HTMLElement, ids: readonly string[], point: Point): Spot {
+  const columns = Array.from(area.querySelectorAll<HTMLElement>("[data-column]"));
+  const away = columns.map((column) => distance(column, point));
+  const column = away.indexOf(Math.min(...away));
+  const items = columns[column]?.querySelectorAll<HTMLElement>(":scope > [data-holds]") ?? [];
+  return { area: area.dataset.area as Area, column: Math.max(column, 0), before: nextBelow(items, ids, point.y) };
+}
+
+/** `now`: at once, not only after a moment. */
+type Partner = { id: string; before?: string; now: boolean };
+
+/** What a single block comes together with under the pointer. On its way up or down to go on or off it passes other
+ * groups, so only one in the same area, or its own, takes it at once. */
+function partnerAt({ kind, ids, from }: Hand, area: string | undefined, { x, y }: Point): Partner | null {
+  if (kind === "group" || kind === "work") return null;
+  const under = document.elementFromPoint(x, y);
+  const frame = under?.closest<HTMLElement>("[data-frame]");
+  const target = frame ?? under?.closest<HTMLElement>("[data-holds]");
+  const id = target && holds(target).find((other) => !ids.includes(other));
+  if (!id) return null;
+  if (frame) {
+    const before = nextBelow(frame.querySelectorAll<HTMLElement>("[data-brick]"), ids, y);
+    return { id, before, now: area === from || holds(frame).includes(ids[0]) };
+  }
+  const box = target.getBoundingClientRect();
+  const share = (y - box.top) / box.height;
+  return share > EDGE && share < 1 - EDGE ? { id, now: false } : null;
 }
 
 /**
- * Takes a card or a brick along with the pointer. Letting go calls `onDrop`; Escape, or the system taking the
- * pointer away, puts it back.
+ * Takes blocks along with the pointer. Letting go calls `onDrop`; Escape, or the system taking the
+ * pointer away, puts them back. `root` has the areas.
  */
-export function useBrickDrag(board: RefObject<HTMLElement | null>, onDrop: (drag: Drag) => void) {
+export function useBrickDrag(root: RefObject<HTMLElement | null>, onDrop: (hand: Hand, spot: Spot) => void) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const latest = useRef<Drag | null>(null);
   const cancel = useRef<(() => void) | null>(null);
   useEffect(() => () => cancel.current?.(), []);
 
-  const begin = (id: string, event: ReactPointerEvent) => {
+  const begin = (hand: Hand, event: ReactPointerEvent) => {
     if (event.button !== 0 || cancel.current) return;
     const start = { x: event.clientX, y: event.clientY };
+    let resting = { id: "", timer: 0 };
     const show = (next: Drag | null) => { latest.current = next; setDrag(next); };
+    const restOn = (id: string) => {
+      if (id === resting.id) return;
+      window.clearTimeout(resting.timer);
+      const join = () => {
+        const last = latest.current;
+        if (last) show({ ...last, spot: spotAt(last, id) });
+      };
+      resting = { id, timer: id ? window.setTimeout(join, DWELL_MS) : 0 };
+    };
+    const scroller = scrollerOf(root.current);
+    const scrolling = window.setInterval(() => {
+      const last = latest.current;
+      if (!last || !scroller) return;
+      const { top, bottom } = scroller.getBoundingClientRect();
+      const before = scroller.scrollTop;
+      if (last.y < top + SCROLL_EDGE) scroller.scrollTop -= SCROLL_STEP;
+      else if (last.y > bottom - SCROLL_EDGE) scroller.scrollTop += SCROLL_STEP;
+      if (scroller.scrollTop !== before) show({ ...last, spot: spotAt(last) });
+    }, FRAME_MS);
     const finish = () => {
+      window.clearTimeout(resting.timer);
+      window.clearInterval(scrolling);
       window.removeEventListener("keydown", escape, true);
       cancel.current = null;
       show(null);
     };
+    const spotAt = (point: Point, rested = latest.current?.spot?.into): Spot | null => {
+      const areas = Array.from(root.current?.querySelectorAll<HTMLElement>("[data-area]") ?? []);
+      const area = areas.find((item) => distance(item, point) === 0)
+        ?? areas.find((item) => distance(item, point) < MARGIN);
+      const partner = area ? partnerAt(hand, area.dataset.area, point) : null;
+      restOn(partner && !partner.now ? partner.id : "");
+      if (!area) return null;
+      const spot = spotIn(area, hand.ids, point);
+      if (!partner || !(partner.now || rested === partner.id)) return spot;
+      return { ...spot, before: partner.before, into: partner.id };
+    };
     const move = ({ clientX: x, clientY: y }: PointerEvent) => {
       if (!latest.current && Math.hypot(x - start.x, y - start.y) < THRESHOLD) return;
-      show({ id, x, y, at: board.current ? placeAt(board.current, id, x, y) : null });
+      show({ ...hand, x, y, spot: spotAt({ x, y }) });
     };
     const end = () => {
       const last = latest.current;
       finish();
       if (!last) return;
       swallowClick();
-      onDrop(last);
+      if (last.spot) onDrop(hand, last.spot);
     };
     const stop = followPointer("brick-dragging", move, end, finish);
     const escape = (key: KeyboardEvent) => {

@@ -11,9 +11,7 @@ from ...common.errors import coded
 from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.model.blocks import (
-    BACKGROUND,
     BLOCK_IDS,
-    COMMANDS,
     INSTRUCTIONS,
     KNOWLEDGE,
 )
@@ -54,12 +52,11 @@ _ICONS = (
 _WORTH = {
     "read": "opens files of the project the user is in and searches their text",
     "edit": "creates and changes files; needs read. Only if the result has to be in files, not when an answer in the chat will do",
-    "shell": "runs commands: tests, scripts, programs, Git. The only way to see what was changed in a project and when (diffs, commits)",
+    "shell": "runs commands: tests, scripts, programs, servers, Git. The only way to see what was changed in a project and when (diffs, commits)",
     "project": "follows the project's own rules (AGENTS.md). For agents that change or review the project, no others",
     "memory": "remembers things from one conversation to the next by itself. Only if the user asks for that",
     "agents": "splits big work among helper agents. Only if the user asks for that",
     "browser": "clicks, fills in and looks at websites like a person. Not for reading pages",
-    "background": "keeps servers and long commands running; needs shell",
     "plan": "keeps a visible list of steps. Only for long work of many steps",
     "files": "finds files by name, lists folders, edits notebooks. Useful with read where whole projects are searched",
     "skills": "uses the skills the user has installed. Only if the user mentions them",
@@ -166,8 +163,6 @@ def read_draft(answer: Mapping[str, Any], unusable: set[str]) -> dict[str, Any]:
     for item in _items(answer.get("blocks")):
         if isinstance(item, Mapping) and item.get("id") in _WORTH:
             reasons.setdefault(str(item["id"]), _line(item.get("why"), 200))
-    if COMMANDS not in reasons:
-        reasons.pop(BACKGROUND, None)
     when = _line(answer.get("when"), 100)
     if when:
         # Its times are set on the workbench. The block is for an agent that sets them itself.
