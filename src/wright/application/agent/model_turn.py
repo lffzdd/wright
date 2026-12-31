@@ -30,6 +30,7 @@ from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.llm.tool_lookup import CLIENT, REFERENCE, is_held_back
 from ...domain.model.session import MessageRecord, Session
 from ...domain.model.session.quotes import for_model
+from ...domain.model.session.request_places import ConversationTools, PlacedReminder
 from ...domain.model.session.side import main_session_id
 from ...domain.model.tool_names import READ_RESULT
 from ...domain.model.tool_runtime import LastRequest
@@ -48,12 +49,12 @@ from .context import (
 )
 from .goal_reminder import goal_reminder
 from .kept_requests import recorded_request
-from .long_pause import LONG_PAUSE_SECONDS, results_to_leave_out
+from .long_pause import long_pause_seconds, results_to_leave_out
 from .parse import reply_was_cut, unwrap_calls
 from .prompt import AgentPromptManager
-from .reminders import PlacedReminder, place_reminders
+from .reminders import place_reminders
 from .reply_draft import ReplyDraft
-from .tool_changes import ConversationTools, follow_tools
+from .tool_changes import follow_tools
 
 logger = get_logger(__name__)
 
@@ -103,10 +104,6 @@ class ModelTurnRunner:
         self._resident: tuple[object, str] | None = None
         self._in_flight_view = None
         self.last_request: LastRequest | None = None
-        # Where the last request had its reminders; the next one keeps them there.
-        self._placed: tuple[PlacedReminder, ...] = ()
-        # The tools and instructions the conversation began with, and what changed since.
-        self._tools: ConversationTools | None = None
         # The way of ``tool_lookup`` the schemas were made for.
         self._schemas_for = ""
         self._partial_content: list[str] = []
@@ -269,17 +266,22 @@ class ModelTurnRunner:
         return max(LEAST_RESULT_TOKENS, int(room) // max(1, calls))
 
     def lighten_after_pause(self, talked_at: float | None) -> None:
-        """Leave old tool results out from now on when the pause since ``talked_at`` was long."""
+        """Tidy up at once when the pause since ``talked_at`` was long: the provider reads all of it anew anyway.
+
+        Old tool results are left out, tools that came later go to the start, and memory is read again.
+        """
         if self.summary_at is None or talked_at is None:  # automatic compaction is off, or nothing was said yet
             return
         pause = time.time() - talked_at
-        if pause < LONG_PAUSE_SECONDS:
+        if pause < long_pause_seconds(str(getattr(self.llm, "base_url", "") or "")):
             return
         session = self.session_state
         ids, saved = results_to_leave_out(session, self.compactor)
         if not ids:
             return
         session.left_out_results.extend(ids)
+        session.request_tools, session.placed_reminders = {}, ()
+        self._resident = None
         hours = round(pause / 3600)
         self.ui.on_system_notice(
             f"Back after {hours} hours: {len(ids)} older tool results (about {round(saved / 1000)}k tokens) "
@@ -526,10 +528,12 @@ class ModelTurnRunner:
         """What this request says at its start and later about the tools the agent has now."""
         shown = [schema for schema in schemas if not is_held_back(schema)]
         return follow_tools(
-            self._tools, since_last_summary(records), shown, self._instructions(records),
-            model=f"{getattr(self.llm, 'model', '')} {self.tool_lookup}",
-            midway=bool(getattr(self.llm, "takes_tool_changes", False)),
+            self.session_state.request_tools.get(self.tool_lookup), since_last_summary(records), shown,
+            self._instructions(records), way=self.tool_lookup, midway=self._takes_tool_changes(),
         )
+
+    def _takes_tool_changes(self) -> bool:
+        return bool(getattr(self.llm, "takes_tool_changes", False))
 
     def _instructions(self, records: Sequence[MessageRecord]) -> str | None:
         """The system prompt without resident memory; None keeps the stored one unchanged.
@@ -594,8 +598,12 @@ class ModelTurnRunner:
             self.take_schemas()
         self.tool_schemas, self._tool_names = self._settled_tools(
             (self.tool_schemas, self._tool_names), records, reminders, optional)
-        view, self._tools, self._placed = self._project(
+        session = self.session_state
+        view, followed, session.placed_reminders = self._project(
             self.context_builder, self.tool_schemas, records, reminders, optional)
+        if self._takes_tool_changes():
+            # A model that cannot leaves alone what the others had: with one of them it goes on from there.
+            session.request_tools = {**session.request_tools, self.tool_lookup: followed}
         self.session_state.unseen_results = self.compactor.unseen()
         return view, recall, reminders
 
@@ -644,7 +652,7 @@ class ModelTurnRunner:
     ) -> tuple[PlacedReminder, ...]:
         plan, carried = self._prompt_manager.plan_reminder()
         return place_reminders(
-            self._placed, since_last_summary(records), [*(message["content"] for message in reminders), *optional],
+            self.session_state.placed_reminders, since_last_summary(records), [*(message["content"] for message in reminders), *optional],
             plan=plan, plan_carried=carried,
         )
 

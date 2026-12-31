@@ -17,6 +17,10 @@ from wright.domain.model.llm.anthropic_adapter import (
 )
 from wright.domain.model.llm.tool_changes import gpt_takes_changes, with_tools_upfront
 from wright.domain.model.session import MessageRecord
+from wright.domain.model.session.request_places import (
+    tools_from_stored,
+    tools_to_stored,
+)
 from wright.infrastructure.llm.llm import LLMClient
 
 HEAD = "You are helpful.\n\nAlways available: read.\n\nKeep it short.\n\n# Environment\n\n- Date: today\n"
@@ -33,9 +37,9 @@ def _record(name, role, content="text", source="user_input", **more):
 TALK = [_record("u1", "user"), _record("a1", "assistant"), _record("u2", "user")]
 
 
-def _follow(before, tools, prompt=HEAD, records=TALK, model="gpt-6-luna", midway=True):
+def _follow(before, tools, prompt=HEAD, records=TALK, way="client", midway=True):
     return follow_tools(before, records, [_tool(name) if isinstance(name, str) else name for name in tools], prompt,
-                        model=model, midway=midway)
+                        way=way, midway=midway)
 
 
 def _names(state):
@@ -81,7 +85,7 @@ def test_instructions_of_the_project_change_where_they_stand():
     assert "no longer apply: Project instructions" in _follow(joined, ["read"]).changes[1].message["content"]
 
 
-@pytest.mark.parametrize("why", ["first message", "summary", "other model", "not taken"])
+@pytest.mark.parametrize("why", ["first message", "summary", "other way", "not taken"])
 def test_everything_starts_over_when_nothing_is_lost(why):
     start = _follow(None, ["read"])
     records, options = TALK, {}
@@ -89,12 +93,20 @@ def test_everything_starts_over_when_nothing_is_lost(why):
         records = TALK[:1]
     elif why == "summary":
         records = [_record("s", "user", source="compact_summary"), *TALK]
-    elif why == "other model":
-        options = {"model": "gpt-6-terra"}
+    elif why == "other way":
+        options = {"way": "reference"}
     else:
         options = {"midway": False}
     fresh = _follow(start, ["read", "shell"], records=records, **options)
     assert _names(fresh) == ["read", "shell"] and not fresh.changes
+
+
+def test_it_is_the_same_once_saved_and_what_cannot_be_read_begins_anew():
+    state = _follow(_follow(None, ["read"]), ["read", "shell"], HEAD + "\n# Skills\n\n- one\n")
+    saved = json.loads(json.dumps(tools_to_stored({"client": state})))
+    assert state.changes and tools_from_stored(saved) == {"client": state}
+    assert tools_from_stored(None) == tools_from_stored([1]) == {}
+    assert tools_from_stored({"client": {"key": []}, "": 3, "reference": saved["client"]}) == {"reference": state}
 
 
 def test_a_rewind_takes_the_change_back_with_its_message():

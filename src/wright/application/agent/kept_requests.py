@@ -7,12 +7,11 @@ from typing import Any
 from ...domain.gateway.request_log import RequestLog
 from ...domain.model.llm.tool_changes import is_tool_change, tools_after
 from ...domain.model.session import Session
+from ...domain.model.session.request_places import PlacedReminder, ToolChange
 from ...domain.model.tool_names import READ_RESULT
 from ..workspace.context_usage import classify_context
 from ..workspace.sent_request import SentRequest
 from .context import ContextBuilder, ContextCompactor, view_from_request
-from .reminders import PlacedReminder
-from .tool_changes import ToolChange
 
 
 def recorded_request(log: RequestLog | None, request_id: str) -> dict[str, Any] | None:

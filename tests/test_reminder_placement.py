@@ -11,6 +11,10 @@ from wright.application.agent.context import (
 )
 from wright.application.agent.reminders import PLAN_QUIET_STEPS, place_reminders
 from wright.domain.model.session import MessageRecord
+from wright.domain.model.session.request_places import (
+    reminders_from_stored,
+    reminders_to_stored,
+)
 
 
 class Talk:
@@ -51,6 +55,20 @@ def test_each_step_only_adds_to_the_request_before():
         assert after[:len(before)] == before
         assert after.count("ask mode") == 1
         before = after
+
+
+def test_after_a_restart_they_are_where_they_were_and_the_file_does_not_quote_them():
+    talk = Talk()
+    talk.user("go")
+    before = talk.request("a fact about the user", "ask mode", plan="PLAN")
+    saved = json.dumps(reminders_to_stored(talk.placed))
+    assert "a fact" not in saved and "PLAN" in saved
+    talk.placed = reminders_from_stored(json.loads(saved))
+    talk.step()
+    assert talk.request("a fact about the user", "ask mode", plan="PLAN")[:len(before)] == before
+    # Forgotten while it was closed.
+    talk.placed = reminders_from_stored(json.loads(saved))
+    assert "a fact about the user" not in talk.request("ask mode", plan="PLAN")
 
 
 def test_a_plan_the_model_just_wrote_is_not_repeated():

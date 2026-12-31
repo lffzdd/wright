@@ -16,10 +16,9 @@ from typing import Any
 
 from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord
 from ...domain.model.session.quotes import for_model
-from ...domain.model.tool_names import CALL_TOOL, READ_RESULT, called_tool
+from ...domain.model.session.request_places import PlacedReminder, ToolChange
+from ...domain.model.tool_names import CALL_TOOL, READ_RESULT, TOOL_SEARCH, called_tool
 from ...utils import estimate_message_tokens, estimate_tools_tokens
-from .reminders import PlacedReminder
-from .tool_changes import ToolChange
 
 _CATALOG_END = "</skill-catalog>\n</system-reminder>"
 
@@ -63,7 +62,7 @@ def _tool_payload(message: dict[str, Any]) -> dict[str, Any] | None:
     return raw
 
 
-def _instruction_key(message: dict[str, Any]) -> str | None:
+def instruction_key(message: dict[str, Any]) -> str | None:
     """Retention is a property of the result, not of a tool name."""
     raw = _tool_payload(message)
     if raw is None or raw.get("retention") != "instruction":
@@ -222,6 +221,27 @@ def _left_out_note(record_id: str, *, unread: bool = False) -> str:
     )
 
 
+def _unloaded_content(content: Any) -> str | None:
+    """The placeholder for the result of a search for tools that is left out."""
+    try:
+        raw = json.loads(content)
+    except (TypeError, json.JSONDecodeError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    return json.dumps({
+        "ok": raw.get("ok", True), "err": raw.get("err", ""), "folded": True,
+        "data": f"[the tools found here are no longer loaded; look for them with {TOOL_SEARCH} when you need one]",
+    }, ensure_ascii=False)
+
+
+def left_out_content(message: dict[str, Any], *, note: str = "") -> str | None:
+    """What stands for a result that a long pause left behind."""
+    if instruction_key(message) is not None:
+        return _unloaded_content(message.get("content"))
+    return _folded_content(message, message.get("content"), note=note)
+
+
 def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = False, note: str = "") -> str | None:
     """The placeholder for one tool result, or None when it cannot or need not shrink."""
     if not isinstance(content, str):
@@ -232,7 +252,7 @@ def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = Fal
         return None
     if not isinstance(raw, dict) or raw.get("folded"):
         return None
-    instruction = _instruction_key(message)
+    instruction = instruction_key(message)
     if instruction is not None:
         body = {
             "ok": raw.get("ok", True),
@@ -442,7 +462,7 @@ class ContextCompactor:
         return {
             index: text for index, text in self._replacements(entries, waiting).items()
             if index not in waiting and entries[index].record_id not in unseen
-            and _instruction_key(entries[index].message) is None
+            and instruction_key(entries[index].message) is None
         }, folded
 
     def _replacements(
@@ -459,7 +479,7 @@ class ContextCompactor:
         ]
         latest_instruction: dict[str, int] = {}
         for index, entry in enumerate(copied):
-            key = _instruction_key(entry.message)
+            key = instruction_key(entry.message)
             if key is None:
                 continue
             # An instruction without a key is its own protected copy.
@@ -573,8 +593,8 @@ class ContextBuilder:
         for record in since_last_summary(records):
             if not _is_persisted_memory_recall(record.message) and not _is_persisted_skill_catalog(record.message):
                 message = deepcopy(for_model(record.message))
-                text = _folded_content(
-                    message, message.get("content"), note=_left_out_note(record.id) if readable else "",
+                text = left_out_content(
+                    message, note=_left_out_note(record.id) if readable else "",
                 ) if record.id in left_out else None
                 if text is not None:
                     saved += estimate_message_tokens(message)
@@ -589,7 +609,8 @@ class ContextBuilder:
         # Only this request's copies change; durable records retain history.
         if system_prompt is not None:
             system_entry = next(
-                (entry for entry in history if entry.message.get("role") == "system"),
+                (entry for entry in history
+                 if entry.message.get("role") == "system" and entry.source != TOOL_CHANGE_SOURCE),
                 None,
             )
             if system_entry is not None:
@@ -642,7 +663,7 @@ class ContextBuilder:
         over_budget = context_limit is not None and projected_total > context_limit
         budget_reason = ""
         if over_budget and any(
-            _instruction_key(entry.message) is not None
+            instruction_key(entry.message) is not None
             and not (_tool_payload(entry.message) or {}).get("folded")
             for entry in projected
         ):

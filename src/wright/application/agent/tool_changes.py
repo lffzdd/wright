@@ -9,11 +9,13 @@ an old version must not stay in the request.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Any
 
+from ... import __version__
 from ...domain.model.llm.tool_changes import tools_after
 from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord
+from ...domain.model.session.request_places import ConversationTools, ToolChange
 from ...domain.model.tool_names import SUGGEST_BLOCKS
 from ...domain.prompt import (
     MORE_TOOLS,
@@ -26,43 +28,24 @@ from ...domain.prompt import (
 _LISTS = frozenset({"Environment", MORE_TOOLS})
 
 
-@dataclass(frozen=True)
-class ToolChange:
-    """``message`` after the record ``after``. The rest is what holds from there on."""
-
-    after: str
-    message: dict[str, Any]
-    guidance: frozenset[str] = frozenset()
-    sections: tuple[tuple[str, str], ...] = ()
-
-
-@dataclass(frozen=True)
-class ConversationTools:
-    """The start of a conversation's requests, and the changes since."""
-
-    key: tuple[str, ...]
-    tools: tuple[dict[str, Any], ...]
-    prompt: str | None
-    changes: tuple[ToolChange, ...] = ()
-
-
 def follow_tools(
     before: ConversationTools | None,
     records: Sequence[MessageRecord],
     tools: Sequence[dict[str, Any]],
     prompt: str | None,
     *,
-    model: str,
+    way: str,
     midway: bool,
 ) -> ConversationTools:
     """The start and the changes for the next request, given those of the last one.
 
     ``records`` are the messages it is built from, ``prompt`` and ``tools`` what holds now.
+    ``way`` is how the model's provider loads tools that were found: the tools differ by it, not by model.
     Everything goes to the start when the model cannot take changes (``midway``), and when nothing
-    before it is worth keeping: with the first message, after a summary, or for another model.
+    before it is worth keeping: with the first message, after a summary, or in another version of Wright.
     """
     summary = next((record.id for record in records if record.source == COMPACT_SUMMARY_SOURCE), "")
-    fresh = ConversationTools((model, summary), tuple(tools), prompt)
+    fresh = ConversationTools((way, summary, __version__), tuple(tools), prompt)
     if not midway or before is None or before.key != fresh.key or (before.prompt is None) != (prompt is None):
         return fresh
     replied = any(record.message.get("role") == "assistant" for record in records)
@@ -167,4 +150,4 @@ def _told(added: list[str], removed: list[str], news: list[str], gone: list[str]
     return "\n\n".join([" ".join(lines), *news])
 
 
-__all__ = ["ConversationTools", "ToolChange", "follow_tools"]
+__all__ = ["follow_tools"]

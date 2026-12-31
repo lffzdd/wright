@@ -165,7 +165,7 @@ def test_who_loads_tools(url, model, transport, way):
 def test_a_server_that_connects_later_adds_its_line():
     def follow(before, tools, records):
         return follow_tools(before, records, encode_tools([*tools, SEARCH], lookup=CLIENT)[0], build_system_prompt(tools, lookup=True),
-                            model="m", midway=True)
+                            way="client", midway=True)
 
     records = [MessageRecord(id=str(index), message={"role": role, "content": "x"}, source="") for index, role in enumerate(["user", "assistant", "user"])]
     start = follow(None, TOOLS[:3], records[:1])

@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 from ...domain.model.session import USER_AUTHORED_SOURCES, MessageRecord
+from ...domain.model.session.request_places import PlacedReminder, with_text
 from ...domain.model.tool_names import called_tool
 from ...utils.token_counter import estimate_tokens
 
@@ -21,16 +21,6 @@ PLAN_QUIET_STEPS = 10
 # A standing reminder is repeated after each user message, where it counts most. Copies of
 # up to this many tokens stay behind; a longer one moves, which costs the cache once a turn.
 _KEPT_COPY_TOKENS = 300
-
-
-@dataclass(frozen=True)
-class PlacedReminder:
-    """``text`` as a user message after the record ``after`` (empty: at the end)."""
-
-    after: str
-    text: str
-    # A note about the plan as it was then. It is not withdrawn when the plan moves on.
-    plan: bool = False
 
 
 def place_reminders(
@@ -53,7 +43,7 @@ def place_reminders(
         records[index - 1].id for index in range(1, len(records)) if records[index].message.get("role") == "tool"
     }
     kept = [
-        note for note in placed
+        note for note in with_text(placed, standing)
         if note.after in positions and note.after not in inside and (bool(plan) if note.plan else note.text in standing)
     ]
     tail = records[-1].id if records else ""
@@ -94,4 +84,4 @@ def _called_through(name: str, raw: str) -> str:
     return called_tool(name, arguments)[0] if isinstance(arguments, dict) else name
 
 
-__all__ = ["PLAN_QUIET_STEPS", "PlacedReminder", "place_reminders"]
+__all__ = ["PLAN_QUIET_STEPS", "place_reminders"]

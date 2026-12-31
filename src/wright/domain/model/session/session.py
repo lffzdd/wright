@@ -45,6 +45,7 @@ from .records import (
     TurnRecord,
     VerificationRecord,
 )
+from .request_places import ConversationTools, PlacedReminder
 from .run import TERMINAL_RUN_STATUSES, RunRecord, RunStatus, new_run_id
 from .side import MAIN_CONVERSATION_SOURCE
 from .transcript import DelegatedTranscript
@@ -152,6 +153,10 @@ class Session:
     left_out_results: list[str] = field(default_factory=list)
     # Tool results left out of a request before the model saw them, by message id, as they were too large together.
     unseen_results: list[str] = field(default_factory=list)
+    # The tools and instructions its requests began with and what changed since, by how the provider loads found tools.
+    request_tools: dict[str, ConversationTools] = field(default_factory=dict)
+    # Where the last request had its reminders; the next one keeps them there.
+    placed_reminders: tuple[PlacedReminder, ...] = ()
     # Non-image uploads. Bytes stay outside the edited workspace.
     documents: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Resolved once for a session.  A transcript with Responses reasoning items
@@ -884,6 +889,9 @@ class Session:
                 for run_id, run in self.runs.items()
             },
             commands={},
+            # It goes on as a main agent, whose instructions are others.
+            request_tools={},
+            placed_reminders=(),
             max_steps=DEFAULT_MAX_STEPS,
             _cwd_lock=threading.RLock(),
             _commands_lock=threading.RLock(),

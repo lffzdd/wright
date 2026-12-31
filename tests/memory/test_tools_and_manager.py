@@ -29,7 +29,7 @@ def _session(user_text: str, tool_text: str = ""):
     records = [SimpleNamespace(id=uuid4().hex, source=USER_SOURCE, message={"role": "user", "content": user_text})]
     if tool_text:
         records.append(SimpleNamespace(id=uuid4().hex, source="tool", message={"role": "tool", "content": tool_text}))
-    return SimpleNamespace(active_turn_start_message_index=0, message_records=records, left_out_results=[], unseen_results=[])
+    return SimpleNamespace(active_turn_start_message_index=0, message_records=records, left_out_results=[], unseen_results=[], request_tools={}, placed_reminders=())
 
 
 def _setup(tmp_path):

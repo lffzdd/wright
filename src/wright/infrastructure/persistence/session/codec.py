@@ -34,6 +34,12 @@ from ....domain.model.session.errors import CheckpointError
 from ....domain.model.session.goal import Goal
 from ....domain.model.session.interrupted import recover_interrupted_tool_calls
 from ....domain.model.session.quotes import clean_quotes
+from ....domain.model.session.request_places import (
+    reminders_from_stored,
+    reminders_to_stored,
+    tools_from_stored,
+    tools_to_stored,
+)
 from ....domain.model.session.run import RunRecord
 from ....domain.model.session.session import DEFAULT_MAX_STEPS
 from ....domain.model.tool import ArtifactRef, ToolCall, ToolResult
@@ -133,6 +139,8 @@ def _serialize_frame(session: Session) -> dict[str, Any]:
             "context_history": _json_safe(getattr(session, "context_history", []) or []),
             "left_out_results": list(session.left_out_results),
             "unseen_results": list(session.unseen_results),
+            "request_tools": _json_safe(tools_to_stored(session.request_tools)),
+            "placed_reminders": reminders_to_stored(session.placed_reminders),
             "documents": _json_safe(getattr(session, "documents", {}) or {}),
             "attachments": {
                 attachment_id: record.to_dict()
@@ -430,6 +438,8 @@ def _deserialize_session(payload: Any) -> Session:
         context_history=_context_history(data.get("context_history", [])),
         left_out_results=[item for item in data.get("left_out_results") or () if isinstance(item, str)],
         unseen_results=[item for item in data.get("unseen_results") or () if isinstance(item, str)],
+        request_tools=tools_from_stored(data.get("request_tools")),
+        placed_reminders=reminders_from_stored(data.get("placed_reminders")),
         documents=_documents(data.get("documents", {})),
         attachments=attachments,
         context_tokens=context_tokens,

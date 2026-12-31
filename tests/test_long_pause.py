@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from io import BytesIO
 
 import pytest
@@ -13,13 +14,18 @@ from tests.test_compaction import ScriptLLM as _ScriptLLM
 from tests.test_compaction import _final
 from wright.application.agent import ContextBuilder, ContextCompactor
 from wright.application.agent.kept_requests import saved_context
-from wright.application.agent.long_pause import LONG_PAUSE_SECONDS, results_to_leave_out
+from wright.application.agent.long_pause import (
+    LONG_PAUSE_SECONDS,
+    long_pause_seconds,
+    results_to_leave_out,
+)
 from wright.application.agent.prompt import AgentPromptManager
 from wright.application.composition.agent_factory import create_agent
 from wright.application.tool_execution.read_result import read_result, read_result_tool
 from wright.domain.gateway.tool_capabilities import RunScope, ToolCapabilities
 from wright.domain.model.llm.model_adapters import _with_tool_images
 from wright.domain.model.session import Session
+from wright.domain.model.session.request_places import ToolChange
 from wright.domain.model.tool import ArtifactRef, ToolResult
 from wright.domain.model.tool_runtime import LastRequest, ToolRuntime
 from wright.infrastructure.persistence.request_log import FileRequestLog
@@ -104,6 +110,55 @@ def test_otherwise_nothing_changes(tmp_path, hours, count, options):
     agent.run("go on")
     assert session.left_out_results == []
     assert "FILE-0\\" in _sent(llm)
+
+
+@pytest.mark.parametrize(("base_url", "hours"), [
+    ("https://api.anthropic.com/v1/", 1), ("https://api.moonshot.cn/v1", 1),
+    ("https://chatgpt.com/backend-api/codex", 3), ("https://api.deepseek.com", 3), ("", 3),
+])
+def test_how_long_a_pause_is_long_depends_on_the_provider(base_url, hours):
+    assert long_pause_seconds(base_url) == hours * 3600
+
+
+def _found(session, call_id, *names):
+    schemas = [{"name": name, "description": "Does it.", "parameters": {"type": "object"}} for name in names]
+    return _call(session, call_id, {"tools": schemas, "note": "SCHEMAS-OF-" + "-".join(names)}, name="tool_search",
+                 retention="instruction", retention_key="tool_search:" + ",".join(names))
+
+
+def test_tools_only_a_search_brought_in_go_when_nobody_used_them_lately(tmp_path):
+    session = _worked(tmp_path)
+    _found(session, "s1", "old_tool")
+    _call(session, "used", "done", name="old_tool")
+    _found(session, "s2", "mcp__docs__read", "mcp__docs__list")
+    for number in range(4):
+        session.append_user_message(f"question {number}")
+        if number == 2:
+            _call(session, "through", "done", name="call_tool", arguments={"name": "mcp__docs__read", "arguments": {}})
+            _found(session, "s3", "new_tool")
+        session.append_message({"role": "assistant", "content": "Yes."})
+    llm, agent = _went_on(session, hours=5)
+    agent.run("go on")
+    sent = _sent(llm)
+    assert "SCHEMAS-OF-old_tool" not in sent and "tools found here are no longer loaded" in sent
+    assert "SCHEMAS-OF-mcp__docs__read" in sent and "SCHEMAS-OF-new_tool" in sent
+    assert "SKILL-TEXT" in sent
+
+
+@pytest.mark.parametrize(("count", "tidied"), [(12, True), (4, False)])
+def test_what_came_partway_goes_to_the_start_only_when_something_is_left_out(tmp_path, count, tidied):
+    session = _worked(tmp_path, count)
+    llm, agent = _went_on(session, hours=0, replies=2)
+    llm.takes_tool_changes = True
+    agent.run("hello")
+    [(way, state)] = session.request_tools.items()
+    change = ToolChange(session.message_records[-1].id, {
+        "role": "system", "content": "NEWS", "tools_added": [], "tools_removed": ["gone"]}, frozenset(), ())
+    session.request_tools = {way: replace(state, changes=(change,))}
+    session.talked_at -= 5 * 3600
+    agent.run("go on")
+    still_there, left_out = "NEWS" in _sent(llm), bool(session.left_out_results)
+    assert (still_there, left_out) == (not tidied, tidied)
 
 
 def test_the_same_results_stay_out_afterwards_and_after_a_restart(tmp_path):

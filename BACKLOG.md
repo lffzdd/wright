@@ -240,11 +240,17 @@
 
 **什么时候做**：Wright 进了 Figma 的客户端名单，或 Figma 取消这个限制。加到 `web/src/components/panels/settings/knownMcp.ts`。
 
-### 重启后，中途加的工具会挪到请求开头
-- 现状：工具中途增减的位置只存在内存里。重启 Wright 再续聊时，全部工具放回开头，这一次请求可能用不上之前的缓存
-- 为什么没做：重启后通常已隔了一段时间，缓存多半已过期；存下来要处理回退、分叉和压缩
-- 什么时候做：测过空闲 10、30、60 分钟后的缓存，发现重启后仍经常能命中时
-- 相关：`src/wright/application/agent/tool_changes.py`
+### Kimi 的中途加工具没有接
+- 现状：Kimi K3 起可以在对话中间用带 `tools` 的 system 消息加工具；Wright 对 Kimi 仍把工具全放开头，中途加积木会丢一次缓存
+- 为什么没做：格式和别家不同（不能同时带 `content`），K2 会报错，手上没有 Kimi 的 Key 可以试
+- 什么时候做：有 Kimi Key，或有人常用 Kimi 时。文档：https://platform.kimi.ai/docs/guide/use-dynamic-tool-loading.md
+- 相关：`src/wright/domain/model/llm/tool_changes.py`、`src/wright/infrastructure/llm/llm.py`
+
+### 窗口快满时折叠过的结果，重启后会重新折叠
+- 现状：折叠到哪一条只存在内存里。重启后按当时的长度重新算，请求中间可能和重启前不同，用不上之前的缓存
+- 为什么没做：只在请求超过水位线后才会遇到，而且那时常常接着就压缩了
+- 什么时候做：真实日志里看到长会话重启后缓存没命中时
+- 相关：`src/wright/application/agent/context.py` 的 `ContextCompactor`
 
 ### 其他厂商的不常用工具仍以占位列在请求开头
 - 现状：OpenAI 和 Claude 只列工具名，搜到才加载；其他厂商没有加载的接口，每个不常用的工具仍占一条占位，超过 64 个的部分经 `tool_search` 和 `call_tool`

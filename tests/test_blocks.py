@@ -132,8 +132,8 @@ def opened(project):
     root, _ = project
     runtimes = []
 
-    def start():
-        runtime = assemble_runtime(RuntimeConfig(workspace=root), start_automation=False)
+    def start(**options):
+        runtime = assemble_runtime(RuntimeConfig(workspace=root, **options), start_automation=False)
         runtimes.append(runtime)
         return runtime
 
@@ -353,6 +353,56 @@ def test_a_block_put_on_partway_leaves_the_start_of_the_request_as_it_was(opened
     assert [tool["name"] for tool in change["tools_added"]] == ["update_plan"]
     assert third[:len(second)] == second
     assert "update_plan" in runtime.agent._tool_names
+
+
+class _Records:
+    """A model that keeps what it was sent."""
+
+    context_limit = 128_000
+
+    def __init__(self, sent, *, takes_tool_changes=True):
+        self.sent, self.model, self.takes_tool_changes = sent, "one" if takes_tool_changes else "two", takes_tool_changes
+
+    def __call__(self, request, *, tools):
+        self.sent.append((tools, list(request.messages)))
+        yield event(response(content="done"))
+
+
+def _ask(runtime, model, text):
+    runtime.agent.llm = runtime.agent._model_turn.llm = model
+    assert runtime.agent.run(text) == "done"
+
+
+def _grown(opened, sent):
+    """A conversation that got a block partway, closed again."""
+    runtime = opened()
+    service = SessionService(runtime)
+    service.set_blocks(["minimal"])
+    _ask(runtime, _Records(sent), "hello")
+    service.set_blocks(["minimal", "plan"])
+    _ask(runtime, _Records(sent), "plan it")
+    shutdown_runtime(runtime)
+    return runtime.session_state.session_id
+
+
+def test_what_was_put_on_partway_keeps_its_place_after_a_restart(opened):
+    sent = []
+    again = opened(resume=_grown(opened, sent))
+    _ask(again, _Records(sent), "go on")
+    _, (tools, before), (later_tools, after) = sent
+    assert any("tools_added" in message for message in before)
+    assert later_tools == tools and after[:len(before)] == before
+
+
+def test_a_model_that_takes_tools_only_at_the_start_leaves_their_place_to_the_others(opened):
+    sent = []
+    runtime = opened(resume=_grown(opened, sent))
+    _ask(runtime, _Records(sent, takes_tool_changes=False), "you now")
+    _ask(runtime, _Records(sent), "and back")
+    _, (tools, before), (all_tools, between), (later_tools, after) = sent
+    assert "update_plan" in {tool["name"] for tool in all_tools}
+    assert not any("tools_added" in message for message in between)
+    assert later_tools == tools and after[:len(before)] == before
 
 
 def test_plan_mode_brings_the_plan(opened):
