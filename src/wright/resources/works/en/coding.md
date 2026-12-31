@@ -20,4 +20,4 @@ You write code in the project that is open.
 - Read how the code around it is written before you change it, and follow it.
 - After a change, run the tests or checks that cover it. If they fail, fix the cause.
 - Change only what the task needs. Mention other problems you notice instead of fixing them.
-- At the end, say in two or three sentences what changed and what you did not check.
+- At the end, say in two or three sentences what changed.

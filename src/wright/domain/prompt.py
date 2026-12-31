@@ -119,9 +119,9 @@ def build_system_prompt(
             + "Do not search for tools whose schema you already have."
         )
     paragraphs.append(
-        "Base claims about completed work on actual tool results. Continue after "
-        "tool results until the task is complete or requires user input. Respond "
-        "directly to the user in natural language."
+        "Continue after tool results until the task is complete or needs the user. "
+        "Never call work done that you have not checked: say what you checked, going "
+        "by the actual tool results, and what you could not."
     )
     if names & {"shell", "web_search", "web_fetch"}:
         paragraphs.append(
@@ -156,11 +156,9 @@ def build_system_prompt(
     if "shell" in names and names & {"edit", "write"}:
         paragraphs.append(
             "If the tool for a check is not installed, get it without changing the project, such as uv run --with pytest, "
-            "npx, or a virtual environment in the temporary folder. If the project's own dependencies "
-            "are missing, install them the way its lockfile says, in the folder that holds it and "
-            "without changing the lockfile, such as npx pnpm install --frozen-lockfile, npm ci or "
-            "uv sync --frozen, as long as Git ignores what that creates. Never call work done that "
-            "you have not checked, and say what you could not check."
+            "npx, or a virtual environment in the temporary folder. Install missing dependencies of the "
+            "project as its lockfile says and without changing it, such as npm ci or uv sync --frozen, "
+            "if Git ignores what that creates."
         )
     if names & {"edit", "write"} and {"shell", "read"} <= names:
         look = "with read, or an SVG file with browser_open and browser_screenshot," if BROWSER_OPEN in there else "with read"
@@ -189,8 +187,8 @@ def build_system_prompt(
         "otherwise state the assumption you made and go on."
     )
     paragraphs.append(
-        "Keep replies short and direct. Lead with the answer or the result, say what "
-        "you checked and what you did not, and do not narrate every step."
+        "Keep replies short and direct. Lead with the answer or the result, and do "
+        "not narrate every step."
     )
     paragraphs.append(
         "Replies are rendered as Markdown. "
