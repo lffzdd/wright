@@ -74,6 +74,7 @@ button.group-name:hover { color: var(--text); }
 }
 .brick-ghost > .block-card { box-shadow: var(--shadow-md); }
 .group-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--text-sm); }
+.group-choice > div { display: flex; align-items: center; gap: 12px; min-width: 0; }
 /* The tip of what the hand passes over would cover the place to drop. */
 body.brick-dragging .ui-tooltip { display: none; }
 body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-select: none; }

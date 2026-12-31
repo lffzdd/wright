@@ -184,6 +184,53 @@ def test_blocks_are_put_together_and_taken_apart(page):
     expect(names).to_have_count(3)
 
 
+def test_every_place_below_takes_a_block(page):
+    _board(page)
+    _everything(page)
+    tray = _tray(page)
+    online = tray.get_by_role("region", name="Online")
+    column = tray.locator(".block-column").filter(has=page.get_by_role("region", name="Online"))
+    plan = tray.locator("[data-brick=plan]")
+
+    def order() -> list[str]:
+        return column.evaluate("(element) => [...element.children].map((item) => item.dataset.holds)")
+
+    def drag(source, target, *, top: float | None = None, below: float = 0) -> None:
+        # Measured once the source is in sight, as that scrolls the page.
+        _show(source)
+        box = target.bounding_box()
+        y = box["y"] + (box["height"] + below if top is None else top)
+        with page.expect_response(lambda answer: "/blocks/layout" in answer.url):
+            _drag(page, source, column.bounding_box()["x"] + 90, y)
+
+    # Above a group and below it, not only into it.
+    drag(plan, online, top=4)
+    assert order() == ["plan", "web browser", "mcp", "images"]
+    drag(plan, online, below=-4)
+    assert order() == ["web browser", "plan", "mcp", "images"]
+    # The empty room below all columns belongs to them.
+    drag(plan, tray, below=40)
+    assert order() == ["web browser", "mcp", "images", "plan"]
+    # One that is not set up yet can be arranged all the same.
+    images = tray.locator("[data-brick=images]")
+    expect(images).not_to_contain_class("on")
+    drag(images, online, top=4)
+    assert order() == ["images", "web browser", "mcp", "plan"]
+    # In the details: the groups, and for one on its own another block to begin a group with.
+    plan.get_by_role("button", name="Task plan").click()
+    drawer = page.locator(".block-drawer")
+    drawer.get_by_role("button", name="Group", exact=True).click()
+    expect(page.get_by_role("menuitemradio")).to_have_text(["None", "Files", "Memory and documents", "Online"])
+    page.keyboard.press("Escape")
+    drawer.get_by_role("button", name="Group with another").click()
+    page.get_by_role("menuitem", name="Skills", exact=True).click()
+    expect(tray.locator(".group-frame [data-brick=plan]")).to_be_visible()
+    expect(drawer.get_by_role("button", name="Group with another")).to_have_count(0)
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Default arrangement").click()
+    expect(page.get_by_role("button", name="Default arrangement")).to_have_count(0)
+
+
 def test_nothing_is_kept_of_a_preset_unless_it_is_saved(page, stack):
     presets = page.get_by_role("navigation", name="Capabilities").get_by_role("button", name="Presets")
     rows = page.locator(".work-list > li")

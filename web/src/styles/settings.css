@@ -183,15 +183,15 @@
 .srow > .row-ctl > .segmented-control:not(.reasoning-segments) > button { flex: 1; justify-content: center; }
 .srow .row-ctl:has(.reasoning-segments) { max-width: 100%; }
 .reasoning-segments { flex-wrap: wrap; }
-.settings .select-trigger.field-select {
+:is(.settings, .block-drawer) .select-trigger.field-select {
   width: auto; min-height: 32px; height: 32px; padding: 0 11px; border: 1px solid var(--border);
   border-radius: 8px; background: var(--bg-elev); font-size: 13px; color: var(--text);
   transition: border-color .15s, box-shadow .15s;
 }
 .settings .srow .select-trigger.field-select { width: var(--control); max-width: 100%; }
-.settings .select-trigger.field-select:not(:disabled):hover { border-color: var(--border-strong); }
-.settings .select-trigger.field-select:focus-visible,
-.settings .select-trigger.field-select[aria-expanded="true"] {
+:is(.settings, .block-drawer) .select-trigger.field-select:not(:disabled):hover { border-color: var(--border-strong); }
+:is(.settings, .block-drawer) .select-trigger.field-select:focus-visible,
+:is(.settings, .block-drawer) .select-trigger.field-select[aria-expanded="true"] {
   outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .settings .srow > .row-ctl > input:not([type="range"], [type="checkbox"], [type="file"]) {

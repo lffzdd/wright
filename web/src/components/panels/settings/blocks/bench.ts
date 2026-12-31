@@ -16,6 +16,8 @@ export type Bench = {
   /** The ones that were just dropped. */
   fresh: string[];
   drag: Drag | null;
+  /** What is in the hand would be turned on above. */
+  rises: boolean;
   toggle: (ids: string[], on: boolean) => void;
   open: (id: string) => void;
   point: (id: string) => void;

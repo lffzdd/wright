@@ -21,8 +21,8 @@ type SectionProps = { blocks: BlocksState; openSection: (section: Place) => void
 const LANDING_MS = 260;
 
 /** What the upper part is, or what letting go does while something is in the hand. */
-function boardTitle(drag: Drag | null, on: string[]) {
-  if (drag?.from === "tray" && drag.ids.some((id) => !on.includes(id))) return "web.blocks.drop_on";
+function boardTitle(drag: Drag | null, rises: boolean) {
+  if (rises) return "web.blocks.drop_on";
   if (drag?.from === "board" && drag.spot?.area === "tray") return "web.blocks.drop_off";
   return "web.blocks.board";
 }
@@ -69,8 +69,9 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
   };
   // What the hand only passes over stays as it is.
   const lit = drag ? "" : pointed || opened;
+  const rises = drag?.from === "tray" && drag.ids.some((id) => ready.includes(id) && !on.includes(id));
   const bench: Bench = {
-    blocks, view, columns, disabled, lit, fresh, drag, toggle, openSection,
+    blocks, view, columns, disabled, lit, fresh, drag, rises, toggle, openSection,
     open: setOpened, point: setPointed, grab: begin, arrange: (next) => { void blocks.arrange(next); },
   };
   const next = drag?.spot ? after(drag, drag.spot).on : on;
@@ -89,7 +90,7 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
         <BlocksTotal view={view} next={next} />
         <UsageBar view={view} next={next} lit={lit} onOpen={setOpened} onPoint={setPointed} />
       </div>
-      <h2 className="blocks-loose">{tr(boardTitle(drag, on))}</h2>
+      <h2 className="blocks-loose">{tr(boardTitle(drag, rises))}</h2>
       <BlockArea area="board" label={tr("web.blocks.board")} bench={bench}>
         <div className="block-fixed">
           <LockedRow tokens={view.basic.tokens} lit={lit === "basic"} onOpen={() => setOpened("basic")} />

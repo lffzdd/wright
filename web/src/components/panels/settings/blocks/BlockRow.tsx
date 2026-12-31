@@ -27,7 +27,7 @@ export function BlockRow({ block, hand, bench }: {
   const on = bench.view.on.includes(id);
   const inTray = hand.from === "tray";
   // On the board one that is off only marks its place in the group.
-  const loose = !disabled && (on || (inTray && !needs));
+  const loose = !disabled && (on || inTray);
   const says = block.files?.length ? filesText(block.files, tr) : hint;
   const state = [
     on && "on", loose && "loose", id === lit && "lit", fresh.includes(id) && "fresh",

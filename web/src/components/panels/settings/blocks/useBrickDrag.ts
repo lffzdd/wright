@@ -11,6 +11,9 @@ const DWELL_MS = 400;
 /** The top and bottom of a block, as a share of its height, are for going before or after it. */
 const EDGE = 0.25;
 
+/** This far into a group from above or below still goes before or after it, not into it. */
+const RIM = 12;
+
 /** `spot`: where it would go; null where letting go changes nothing. */
 export type Drag = Hand & { x: number; y: number; spot: Spot | null };
 
@@ -53,6 +56,18 @@ function spotIn(area: HTMLElement, ids: readonly string[], point: Point): Spot {
   return { area: area.dataset.area as Area, column: Math.max(column, 0), before: nextBelow(items, ids, point.y) };
 }
 
+/** The area a point belongs to. What was taken from the tray can also be put anywhere below the board. */
+function areaAt(root: HTMLElement | null, hand: Hand, point: Point): HTMLElement | undefined {
+  const areas = Array.from(root?.querySelectorAll<HTMLElement>("[data-area]") ?? []);
+  const found = areas.find((item) => distance(item, point) === 0)
+    ?? areas.find((item) => distance(item, point) < MARGIN);
+  const tray = areas.find((item) => item.dataset.area === "tray");
+  if (found || hand.from !== "tray" || !tray) return found;
+  const { left, right } = tray.getBoundingClientRect();
+  const under = Math.max(...areas.filter((item) => item !== tray).map((item) => item.getBoundingClientRect().bottom));
+  return point.y > under && point.x > left - MARGIN && point.x < right + MARGIN ? tray : undefined;
+}
+
 /** `now`: at once, not only after a moment. */
 type Partner = { id: string; before?: string; now: boolean };
 
@@ -65,6 +80,8 @@ function partnerAt({ kind, ids, from }: Hand, area: string | undefined, { x, y }
   const id = target && holds(target).find((other) => !ids.includes(other));
   if (!id) return null;
   if (frame) {
+    const box = frame.getBoundingClientRect();
+    if (y < box.top + RIM || y > box.bottom - RIM) return null;
     const before = nextBelow(frame.querySelectorAll<HTMLElement>("[data-brick]"), ids, y);
     return { id, before, now: true };
   }
@@ -115,9 +132,7 @@ export function useBrickDrag(root: RefObject<HTMLElement | null>, onDrop: (hand:
       show(null);
     };
     const spotAt = (point: Point, rested = latest.current?.spot?.into): Spot | null => {
-      const areas = Array.from(root.current?.querySelectorAll<HTMLElement>("[data-area]") ?? []);
-      const area = areas.find((item) => distance(item, point) === 0)
-        ?? areas.find((item) => distance(item, point) < MARGIN);
+      const area = areaAt(root.current, hand, point);
       const partner = area ? partnerAt(hand, area.dataset.area, point) : null;
       restOn(partner && !partner.now ? partner.id : "");
       // Off the board is off, wherever that is.
