@@ -1,5 +1,4 @@
 import { Fragment, useState, type KeyboardEvent } from "react";
-import { shortTokens } from "../../../../blocks";
 import { useT } from "../../../../i18n";
 import type { BlockPlace } from "../../../../types";
 import { Switch } from "../../capability";
@@ -30,7 +29,6 @@ export function GroupFrame({ place, bench }: { place: BlockPlace; bench: Bench }
         onRename={(next) => bench.arrange(columns.map((places) => places.map(
           (item) => item === place ? { ...item, name: next } : item)))}
         onSplit={() => bench.arrange(place.blocks.slice(1).reverse().reduce(alone, columns))} />
-      <span className="block-cost">{shortTokens((running.length ? running : rows).reduce((sum, { tokens }) => sum + tokens, 0))}</span>
       <div className="block-side" onPointerDown={(event) => event.stopPropagation()}>
         <Switch compact label={name} checked={running.length > 0} disabled={disabled || !ready.length}
           onChange={(on) => bench.toggle(on ? ready : place.blocks, on)} /></div>

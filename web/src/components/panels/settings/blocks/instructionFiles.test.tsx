@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import type { BlockView } from "../../../../types";
-import { BlockCost } from "./BlockRow";
+import { costText } from "./cost";
 import { filesText, InstructionFiles } from "./InstructionFiles";
 
 const files = [
@@ -18,6 +18,5 @@ it("says which files the instructions come from, and what each costs", () => {
 });
 
 it("says so where there are none", () => {
-  render(<BlockCost block={block} />);
-  expect(screen.getByText("No instruction files here")).toBeTruthy();
+  expect(costText(block, (key) => key)).toBe("web.blocks.files_none");
 });
