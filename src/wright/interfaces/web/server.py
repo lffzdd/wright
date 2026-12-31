@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import signal
-import socket
-import sys
 import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -37,12 +35,13 @@ from ..background.resident import keep_schedules
 from ..cli.startup import open_error_text
 from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, t
-from .auth import BootstrapAuth
+from .auth import BootstrapAuth, web_secret
 from .desktop_routes import create_desktop_router
 from .errors import error_detail
 from .local_page import FRAME_SOURCES, create_local_page_router
 from .page_proxy import PageProxies
 from .phone_notices import PhoneNotices
+from .ports import listen
 from .reminders import create_reminder_router, reminder_notices
 from .routes import create_api_router
 from .runtime_manager import RuntimeManager, RuntimeManagerError
@@ -91,6 +90,8 @@ def create_app(
             if origin != _origin_for(request):
                 return Response("invalid origin", status_code=403)
         response = await call_next(request)
+        if session := auth.renewed(request.cookies.get(auth.cookie_name)):
+            auth.remember(response, session)
         response.headers.setdefault("Content-Security-Policy", (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
             "img-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; "
@@ -180,25 +181,6 @@ def create_app(
     return app
 
 
-def _listen(port: int) -> socket.socket:
-    """A socket that accepts connections from now on.
-
-    The URL is printed and opened before uvicorn has started. Browsers that
-    connect in between wait in the backlog instead of being refused.
-    """
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        if sys.platform != "win32":
-            # On Windows this option would let two processes share the port.
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind(("127.0.0.1", port))
-        listener.listen(128)
-    except OSError as exc:
-        listener.close()
-        raise SystemExit(f"cannot listen on 127.0.0.1:{port}: {exc.strerror or exc}") from exc
-    return listener
-
-
 def _session_to_show(manager: RuntimeManager, args: Any, first: FirstMessage | None) -> str:
     """Open the session the command line asks for, and send its task; empty when it asks for none."""
     resume = getattr(args, "resume", None) or None
@@ -236,13 +218,13 @@ def run_web(args: Any) -> None:
             webbrowser.open(url)
         return
     first = first_message(args)
-    listener = _listen(args.web_port)
+    listener = listen(args.web_port)
     manager = RuntimeManager(
         project_root,
         capacity=args.web_capacity,
         base_args=args,
     )
-    auth = BootstrapAuth(port=listener.getsockname()[1])
+    auth = BootstrapAuth(secret=web_secret())
     terminals = user_terminals()
     server = uvicorn.Server(uvicorn.Config(
         create_app(manager, auth, terminals=terminals),

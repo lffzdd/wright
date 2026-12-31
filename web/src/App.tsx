@@ -1,14 +1,13 @@
-import { MagnifyingGlass, Warning } from "@phosphor-icons/react";
+import { MagnifyingGlass } from "@phosphor-icons/react";
 import { useState, type CSSProperties } from "react";
+import { StartFailed } from "./components/StartFailed";
 import { CodeWrapContext } from "./components/code/codeWrap";
 import { useT } from "./i18n";
 import { onPhone } from "./transport";
 import { draftComposer } from "./app/draftComposer";
 import { closeIf, composerConnection, useTabTitle } from "./app/browser";
 import { consoleSettings, useDocumentStyle } from "./app/consoleSettings";
-import {
-  Inspector, SearchDialog, SettingsPage, usePartsAhead,
-} from "./app/parts";
+import { Inspector, SearchDialog, SettingsPage, usePartsAhead } from "./app/parts";
 import { useAppearance } from "./app/useAppearance";
 import { useDefaultModel } from "./app/useDefaultModel";
 import { useConsoleBoot } from "./app/useConsoleBoot";
@@ -208,7 +207,7 @@ export default function App() {
   // Sessions waiting on the person, counted in the tab title so a background tab still asks.
   useTabTitle(sessions, state);
 
-  if (fatal && !project) return <main className="fatal"><Warning size={28} /><h1>{tr(fatal === tr("web.signed_out") ? "web.signed_out_title" : "web.fatal_title")}</h1><p>{fatal}</p><button className="button primary" onClick={() => location.reload()}>{tr("web.reload")}</button></main>;
+  if (fatal && !project) return <StartFailed reason={fatal} />;
   const breakdown = state?.context_breakdown;
   // The session list refreshes on its own, so a title named after the first turn shows up here too.
   const listed = state ? sessions.find((item) => item.session_id === state.session.session_id) : undefined;

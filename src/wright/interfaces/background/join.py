@@ -22,7 +22,7 @@ logger = get_logger(__name__)
 # What a console is started with. Asking for any of these means one of its own.
 _OWN = {
     "transport": None, "hooks_config": None, "allow": [], "deny": [], "add_dir": [], "attach": [], "with_rag": False,
-    "trust_project_mcp": False, "web_port": 0, "web_capacity": 4, "mode": "coding",
+    "trust_project_mcp": False, "web_port": None, "web_capacity": 4, "mode": "coding",
 }
 # These belong to the session, so that a running console can open one with them.
 _OF_SESSION = ("model", "environment", "permission_mode", "execution_mode")

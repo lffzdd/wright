@@ -1,4 +1,5 @@
 import socket
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,12 +8,13 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from wright.application.session_runtime.publisher import EventPublisher
-from wright.core.paths import user_instructions_path
+from wright.core.paths import user_instructions_path, web_secret_path
 from wright.domain.model.tool import ArtifactRef
 from wright.interfaces.session_operations import run_on_session
-from wright.interfaces.web.auth import COOKIE_NAME, BootstrapAuth
+from wright.interfaces.web.auth import COOKIE_NAME, BootstrapAuth, web_secret
+from wright.interfaces.web.ports import listen
 from wright.interfaces.web.runtime_manager import RuntimeManagerError
-from wright.interfaces.web.server import _listen, create_app
+from wright.interfaces.web.server import create_app
 
 
 class FakeManager:
@@ -865,22 +867,22 @@ def test_chatgpt_login_requires_auth_and_callback_is_local(tmp_path):
 
 
 def test_the_printed_address_accepts_connections_before_the_server_starts():
-    listener = _listen(0)
+    listener = listen(0)
     try:
         port = listener.getsockname()[1]
         socket.create_connection(("127.0.0.1", port), timeout=5).close()
         with pytest.raises(SystemExit, match=f"cannot listen on 127.0.0.1:{port}"):
-            _listen(port)
+            listen(port)
     finally:
         listener.close()
 
 
 def test_two_consoles_on_one_host_do_not_sign_each_other_out(tmp_path):
-    """Browsers send a host's cookies to every port, so each server names its own."""
+    """Browsers send a host's cookies to every port, so so one with a secret of its own names its own."""
     jar: dict[str, str] = {}
     clients = []
-    for port in (8001, 8002):
-        client = TestClient(create_app(FakeManager(), BootstrapAuth("secret", port=port), static_dir=tmp_path))
+    for secret in (b"one", b"two"):
+        client = TestClient(create_app(FakeManager(), BootstrapAuth("secret", secret=secret), static_dir=tmp_path))
         response = client.post("/api/v1/auth/exchange", json={"token": "secret"}, headers={"origin": "http://testserver"})
         jar.update(response.cookies)
         clients.append(client)
@@ -888,6 +890,68 @@ def test_two_consoles_on_one_host_do_not_sign_each_other_out(tmp_path):
         client.cookies.clear()
         client.cookies.update(jar)
         assert client.get("/api/v1/project").status_code == 200
+
+
+def _signs_in(auth, tmp_path):
+    client = TestClient(create_app(FakeManager(), auth, static_dir=tmp_path))
+    answer = client.post(
+        "/api/v1/auth/exchange", json={"token": auth.bootstrap_token}, headers={"origin": "http://testserver"})
+    assert answer.status_code == 200
+    return answer
+
+
+def test_a_browser_stays_signed_in_over_a_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    answer = _signs_in(BootstrapAuth(secret=web_secret()), tmp_path)
+    assert "Max-Age=2592000" in answer.headers["set-cookie"] and "HttpOnly" in answer.headers["set-cookie"]
+
+    restarted = TestClient(create_app(FakeManager(), BootstrapAuth(secret=web_secret()), static_dir=tmp_path))
+    restarted.cookies.update(answer.cookies)
+    assert restarted.get("/api/v1/project").status_code == 200
+    if sys.platform != "win32":
+        assert web_secret_path().stat().st_mode & 0o777 == 0o600
+
+    web_secret_path().unlink()
+    reset = TestClient(create_app(FakeManager(), BootstrapAuth(secret=web_secret()), static_dir=tmp_path))
+    reset.cookies.update(answer.cookies)
+    assert reset.get("/api/v1/project").status_code == 401
+
+
+def test_a_sign_in_ends_after_a_month_without_use_and_not_before(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    monkeypatch.setattr("wright.interfaces.web.auth.time.time", lambda: now)
+    auth = BootstrapAuth(secret=b"secret")
+    answer = _signs_in(auth, tmp_path)
+    client = TestClient(create_app(FakeManager(), auth, static_dir=tmp_path))
+    session = answer.cookies[auth.cookie_name]
+
+    def ask():
+        return client.get("/api/v1/project", headers={"cookie": f"{auth.cookie_name}={session}"})
+
+    assert "set-cookie" not in ask().headers
+    now += 16 * 24 * 3600
+    assert auth.cookie_name in ask().headers["set-cookie"]
+    now += 15 * 24 * 3600
+    assert ask().status_code == 401
+
+
+def test_only_what_was_signed_here_signs_in():
+    auth = BootstrapAuth("start", secret=b"secret")
+    session, login = auth.exchange("start"), auth.login_token()
+    assert auth.valid(session) and auth.exchange(login)
+    # Neither serves as the other, nor with a later end, nor from another secret.
+    assert not auth.valid(login) and auth.exchange(session) is None
+    assert not auth.valid(f"9{session}")
+    assert not auth.valid(BootstrapAuth(secret=b"other").exchange("start"))
+    assert not any(auth.valid(value) for value in (None, "", ".", "a.b.c", "é"))
+
+
+def test_the_usual_port_is_kept_and_the_next_one_taken_when_it_is_busy(monkeypatch):
+    with listen(0) as probe:
+        first = probe.getsockname()[1]
+    monkeypatch.setattr("wright.interfaces.web.ports.USUAL_PORTS", [first, 0])
+    with listen(None) as one, listen(None) as two:
+        assert one.getsockname()[1] == first != two.getsockname()[1]
 
 
 def test_a_project_file_opens_in_the_editor_and_nothing_outside_it(tmp_path, monkeypatch):

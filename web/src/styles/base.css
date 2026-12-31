@@ -416,6 +416,9 @@ kbd, .kbd {
 .form-error { color: var(--danger); font-size: var(--text-sm); }
 .empty-small, .hint { color: var(--text-muted); font-size: var(--text-xs); }
 .fatal { height: 100%; display: grid; place-content: center; justify-items: center; text-align: center; }
+.signed-out-command { gap: 10px; margin: 6px 0; user-select: text; }
+.signed-out-command code { font-family: var(--font-mono); }
+.signed-out-other { color: var(--text-secondary); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 10px 1px; }
 
 /* ── .chip ── */

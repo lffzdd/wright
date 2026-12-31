@@ -177,6 +177,11 @@ def user_preferences_path() -> Path:
     return wright_home() / "preferences.json"
 
 
+def web_secret_path() -> Path:
+    """What the web console signs its logins with. Commands of the agent cannot read it."""
+    return wright_home() / "web_secret"
+
+
 def updates_path() -> Path:
     """The last look for a newer version, and what installs the one before."""
     return wright_home() / "updates.json"

@@ -188,14 +188,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         session_token = auth.exchange(body.token)
         if session_token is None:
             raise HTTPException(status_code=401, detail="invalid bootstrap token")
-        response.set_cookie(
-            auth.cookie_name,
-            session_token,
-            httponly=True,
-            samesite="strict",
-            secure=False,
-            path="/",
-        )
+        auth.remember(response, session_token)
         return {"ok": True}
 
     @router.get("/preferences")

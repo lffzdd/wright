@@ -112,7 +112,7 @@ def parse_cli_args() -> argparse.Namespace:
     parser.add_argument(
         "--web-port",
         type=int,
-        default=0,
+        default=None,
         metavar="PORT",
         help=t("cli.help.web_port"),
     )

@@ -74,7 +74,7 @@ it("waits longer each time while the stream keeps failing", async () => {
   expect(FakeSocket.all).toHaveLength(3);
 });
 
-it("says once how to sign in again when a restarted server no longer knows this page", async () => {
+it("says once how to sign in again when the server does not know this page", async () => {
   const { result, setFatal } = await openStream();
   status = 401;
   await act(async () => latest().drop());
@@ -82,7 +82,7 @@ it("says once how to sign in again when a restarted server no longer knows this 
   await act(async () => latest().drop());
   await advance(1_100);
   expect(setFatal).toHaveBeenCalledTimes(1);
-  expect(setFatal.mock.calls[0][0]).toContain("Wright was restarted");
+  expect(setFatal.mock.calls[0][0]).toContain("wright open");
   expect(result.current.state?.connection).toBe("reconnecting");
   status = 200;
   await act(async () => latest().drop());

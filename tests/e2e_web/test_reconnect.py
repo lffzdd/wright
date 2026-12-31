@@ -258,7 +258,7 @@ def test_another_console_on_this_machine_does_not_sign_this_one_out(stack, conso
         second.stop()
 
 
-def test_a_restarted_server_explains_itself_and_the_open_page_recovers(stack, console, other):
+def test_the_open_page_goes_on_by_itself_after_a_restart(stack, console, other):
     console.new_task()
     stack.script([
         {"content": "Before the restart.", "tool_calls": [tool_call("r1", "glob", {})]},
@@ -267,12 +267,10 @@ def test_a_restarted_server_explains_itself_and_the_open_page_recovers(stack, co
     console.send("survive a restart", wait_ms=0)
     _wait_text(console.page, "Cut off here")
     stack.restart_web()
-    _wait(console.page, lambda: "Wright was restarted" in console.page.inner_text("body"), "never said why")
-
-    other.goto(stack.url)
-    _wait_text(other, "This turn was interrupted when Wright stopped.")
-    # Signing in again anywhere in this browser is enough for the page that stayed open.
+    # The sign-in outlives the restart: nobody opens the new address, here or in another tab.
     _wait_text(console.page, "This turn was interrupted when Wright stopped.")
+    assert "signed out" not in console.page.inner_text("body")
+    _open(stack, other, "This turn was interrupted when Wright stopped.")
     _assert_same(console.page, other)
     stack.script([{"content": "Carrying on."}])
     _type(console.page, "continue")

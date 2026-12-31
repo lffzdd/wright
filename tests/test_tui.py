@@ -204,7 +204,7 @@ def test_cli_ui_flag_accepts_web(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["wright", "--ui", "web"])
     args = parse_cli_args()
     assert args.ui == "web"
-    assert args.web_port == 0
+    assert args.web_port is None
     assert args.web_capacity == 4
 
 

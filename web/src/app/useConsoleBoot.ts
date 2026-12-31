@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { api, ApiError, bootstrap, takeStartSession } from "../api";
-import { t } from "../i18n";
+import { signedOutText } from "./signedOut";
 import { consoleSettings } from "./consoleSettings";
 import type { useConsolePreferences } from "./useConsolePreferences";
 import type { useDrafts } from "./useDrafts";
@@ -9,7 +9,7 @@ import { restorableRun, restorableSession, type useSessionList } from "./useSess
 import type { useWorkspaces } from "./useWorkspaces";
 
 function startFailure(error: unknown): string {
-  if (error instanceof ApiError && error.status === 401) return t("web.signed_out");
+  if (error instanceof ApiError && error.status === 401) return signedOutText();
   return error instanceof Error ? error.message : String(error);
 }
 

@@ -5,6 +5,7 @@ import { parseEvent } from "../protocol";
 import { t } from "../i18n";
 import { applyEvent } from "../reducer";
 import type { FileReference, SessionSummary, Snapshot, ViewState } from "../types";
+import { signedOutText } from "./signedOut";
 import { emptyDraft, type Draft } from "../components/composer/draft";
 import type { Quote } from "../components/quote/quotes";
 
@@ -130,7 +131,7 @@ export function useSessionStream({
     const reportSignedOut = (error: unknown) => {
       if (signedOut || !(error instanceof ApiError) || error.status !== 401) return;
       signedOut = true;
-      setFatal(t("web.signed_out"));
+      setFatal(signedOutText());
     };
     const connect = (snapshot: Snapshot, attempt = 0) => {
       if (!owned()) return;

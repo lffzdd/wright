@@ -243,8 +243,8 @@ describe("web startup", () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ detail: "authentication required" }, 401)));
 
     render(<App />);
-    await waitFor(() => expect(screen.getByText("Sign in again")).toBeTruthy());
-    expect(screen.getByText(/Open the address Wright printed/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Not signed in here")).toBeTruthy());
+    expect(screen.getByText(/^wright open/)).toBeTruthy();
     expect(intervals).not.toContain(5_000);
   });
 

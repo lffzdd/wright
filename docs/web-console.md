@@ -2,7 +2,9 @@
 
 [User guide](README.md) · [简体中文](zh-CN/web-console.md)
 
-Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free port. With `wright --no-open`, open the printed URL yourself. It contains a one-time sign-in token. Keep it private.
+Run `wright` in your project. Wright opens a browser on `127.0.0.1` at port 9744, or the next free one, so you can bookmark it. With `wright --no-open`, open the printed URL yourself. It contains a sign-in token. Keep it private.
+
+A browser stays signed in for 30 days after you last used it, also when Wright restarts. In a browser that is not signed in, run `wright open` in a terminal: it opens the running Wright signed in, and prints the address for any other browser. To sign out every browser, delete `~/.wright/web_secret` and restart Wright.
 
 ## Start a conversation
 

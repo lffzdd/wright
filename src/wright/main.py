@@ -59,6 +59,10 @@ def _run() -> None:
         from .interfaces.cli.worktrees import run_worktrees_command
 
         raise SystemExit(run_worktrees_command(sys.argv[2:]))
+    if sys.argv[1:2] == ["open"]:
+        from .interfaces.cli.open_console import run_open_command
+
+        raise SystemExit(run_open_command(sys.argv[2:]))
     if sys.argv[1:2] == ["background"]:
         from .interfaces.cli.background import run_background_command
 
