@@ -44,7 +44,11 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
     <Switch label={name} checked={on} disabled={disabled || Boolean(block.locked)}
       onChange={(next) => onToggle(id, next)} />
     {tr(on ? "web.blocks.on" : "web.blocks.off")}</span>;
-  const footer = (choice || settings) && <>{choice}{settings}{bench}</>;
+  // One tool alone goes with its block.
+  const single = !fitted && block && tools.length > 1 && <button type="button" className="text-button"
+    data-tip={tr("web.blocks.change_tools_hint")} onClick={() => leave(toolsSection(id))}>
+    {tr("web.blocks.change_tools")}<Icon name="chevron" size={11} /></button>;
+  const footer = (choice || single || settings) && <>{choice}{single}{settings}{bench}</>;
   return <Drawer title={name} head={head} onClose={onClose} className="block-drawer" footer={footer || undefined}>
     {fitted && hint && <p>{hint}</p>}
     <p>{about}</p>
@@ -56,10 +60,6 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
       {tools.map((tool) => <ToolRow key={tool.name} tool={tool} blocks={blocks} fixed />)}
       {block?.files ? <InstructionFiles files={block.files} />
         : prompt_tokens > 0 && <PromptRow id={block ? id : "basic"} tokens={prompt_tokens} projectId={blocks.projectId} />}
-    </ul>
-    {/* One tool alone goes with its block. */}
-    {tools.length > 1 && block && <button type="button" className="text-button block-tools-link"
-      data-tip={tr("web.blocks.change_tools_hint")} onClick={() => leave(toolsSection(id))}>
-      {tr("web.blocks.change_tools")}<Icon name="chevron" size={11} /></button>}</>}
+    </ul></>}
   </Drawer>;
 }

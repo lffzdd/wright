@@ -3,7 +3,7 @@ import { formatTokens } from "../../../numbers";
 import { useT } from "../../../i18n";
 import type { CatalogModelInfo, ModelCapability } from "../../../types";
 import { Icon, type IconName } from "../../ui/Icon";
-import { Switch, Tag } from "../capability";
+import { Switch } from "../capability";
 import type { SectionContext } from "./entries";
 import { formatUsd } from "./fields";
 import { ModelNumbersForm } from "./ModelNumbersForm";
@@ -11,6 +11,7 @@ import { KIND_ROLES, type OtherModel } from "./kindModels";
 import { CHAT_ROLES, sameModel } from "./modelCatalog";
 import { UseFor } from "./UseFor";
 import { display } from "./useRuntimeSettings";
+import { Tag } from "../../ui/Tag";
 
 const CAP_ICON: Record<ModelCapability, IconName> = {
   vision: "eye",

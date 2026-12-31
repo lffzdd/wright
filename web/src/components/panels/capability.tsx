@@ -47,10 +47,6 @@ export function EmptyState({ icon, title, children, action }: {
   </div>;
 }
 
-export function Tag({ tone = "neutral", children }: { tone?: "neutral" | "ok" | "warning" | "danger" | "accent"; children: ReactNode }) {
-  return <span className={`tag tag-${tone}`}>{children}</span>;
-}
-
 /** One list entry: a title, an optional preview, tags, and a "more" menu. */
 export function Row({ title, preview, meta, side, menu, onOpen, children }: {
   title: string;

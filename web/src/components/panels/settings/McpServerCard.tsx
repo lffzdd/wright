@@ -4,8 +4,9 @@ import { useT } from "../../../i18n";
 import type { McpServerRow, McpServerView } from "../../../types";
 import { Icon } from "../../ui/Icon";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
-import { Switch, Tag } from "../capability";
+import { Switch } from "../capability";
 import type { McpConfigState } from "./resources";
+import { Tag } from "../../ui/Tag";
 
 export type LiveMcp = { id: string; servers: McpServerView[] };
 

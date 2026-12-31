@@ -3,12 +3,12 @@ import { useT } from "../../../i18n";
 import type { McpServerRow, PluginRow } from "../../../types";
 import { HelpTip } from "../../ui/Drawer";
 import { Icon } from "../../ui/Icon";
-import { Tag } from "../capability";
 import { RowTip } from "./fields";
 import { KNOWN_MCP } from "./knownMcp";
 import { isLocal, sameServer, whereItIs, type McpListing } from "./mcpListing";
 import { ListingCard } from "./ListingCard";
 import { useMcpRegistry } from "./useMcpRegistry";
+import { Tag } from "../../ui/Tag";
 
 const FEW = 4;
 

@@ -6,12 +6,13 @@ import { confirmDialog } from "../../ui/dialogs";
 import { Icon, type IconName } from "../../ui/Icon";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { permissionModeIconName } from "../../permissions/permissionModes";
-import { Switch, Tag } from "../capability";
+import { Switch } from "../capability";
 import { present, type Entry, type SectionContext } from "./entries";
 import { FoldRow } from "./FoldRow";
 import { SentenceList } from "./SentenceList";
 import { PermissionRuleForm } from "./PermissionRuleForm";
 import type { PermissionDefaultsState } from "./resources";
+import { Tag } from "../../ui/Tag";
 
 /** Values that loosen access ask first. */
 const RISKY: Record<string, string> = {

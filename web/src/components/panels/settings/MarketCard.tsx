@@ -1,10 +1,10 @@
 import { getLocale, useT } from "../../../i18n";
 import type { MarketPlugin, PluginParts } from "../../../types";
-import { Tag } from "../capability";
 import { aboutPlugin, marketTitle } from "./knownMarkets";
 import { ListingCard, PartTags } from "./ListingCard";
 import type { Listed } from "./useMarketplaces";
 import type { PluginInstall } from "./usePluginInstall";
+import { Tag } from "../../ui/Tag";
 
 /** Who made it and how often it was installed, as far as the list says. */
 export function useListingFacts() {

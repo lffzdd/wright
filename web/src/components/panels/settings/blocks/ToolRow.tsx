@@ -6,6 +6,7 @@ import { Switch } from "../../capability";
 import { ToolTold } from "./ToolTold";
 import { toolText } from "./toolText";
 import type { BlocksState } from "./useBlocks";
+import { Tag } from "../../../ui/Tag";
 
 /** One tool: what it is for, what it costs and its switch. Opened, it shows what the model is told. */
 export function ToolRow({ tool, blocks, fixed = false, sole = false }: {
@@ -34,7 +35,7 @@ export function ToolRow({ tool, blocks, fixed = false, sole = false }: {
       {!fixed && !sole && <Switch compact label={tr("web.tools.toggle", { name })} title={why} checked={!tool.off}
         disabled={Boolean(needed || lockedBy)}
         onChange={(on) => { void blocks.switchTools([tool.name], on); }} />}
-      {fixed && tool.off && <span className="tag">{tr("web.tools.is_off")}</span>}
+      {fixed && tool.off && <Tag>{tr("web.tools.is_off")}</Tag>}
     </div>
     {hint && <p className="hint">{hint}</p>}
     {needed && <p className="hint">{tr("web.tools.off_with", { name: needed })}</p>}

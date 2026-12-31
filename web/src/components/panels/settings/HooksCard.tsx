@@ -4,10 +4,10 @@ import { getLocale, present, useT } from "../../../i18n";
 import type { HookRun, HooksView } from "../../../types";
 import { formatDuration } from "../../../numbers";
 import { Icon } from "../../ui/Icon";
-import { Tag } from "../capability";
 import { relativeTime } from "../memory/labels";
 import { ProjectHooks } from "./ProjectHooks";
 import { messageOf, type HooksState } from "./resources";
+import { Tag } from "../../ui/Tag";
 
 const RUNS_SHOWN = 5;
 const CHECKED_MS = 1600;

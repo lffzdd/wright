@@ -2,9 +2,9 @@ import { ArrowRight, Graph, SortAscending, TextAa } from "@phosphor-icons/react"
 import { useT } from "../../../i18n";
 import type { KnowledgeStatusView } from "../../../types";
 import { HelpTip } from "../../ui/Drawer";
-import { Tag } from "../capability";
 import type { SectionContext } from "./entries";
 import { FeatureModel } from "./FeatureModel";
+import { Tag } from "../../ui/Tag";
 
 /** How a search goes: keywords and vectors find passages side by side, then a rerank model orders them. */
 export function KnowledgeMethods({ ctx, status }: { ctx: SectionContext; status: KnowledgeStatusView | null }) {

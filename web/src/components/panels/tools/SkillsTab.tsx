@@ -4,11 +4,12 @@ import { useT } from "../../../i18n";
 import type { SkillFileRow } from "../../../types";
 import { Icon } from "../../ui/Icon";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
-import { Switch, Tag } from "../capability";
+import { Switch } from "../capability";
 import { BlockIcon } from "../settings/blocks/BlockIcon";
 import { toolGroups } from "../settings/blocks/ToolGroups";
 import type { BlocksState } from "../settings/blocks/useBlocks";
 import type { SkillFilesState, SkillSwitchesState } from "../settings/resources";
+import { Tag } from "../../ui/Tag";
 
 type Row = Pick<SkillFileRow, "id" | "description" | "enabled" | "off_here" | "shadowed" | "error"> & {
   name: string; scope?: SkillFileRow["scope"];

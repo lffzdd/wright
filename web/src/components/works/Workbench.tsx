@@ -26,6 +26,7 @@ import { boardOf, fromBoard, WorkBricksContext } from "./workBricks";
 import { WorkSchedules } from "./WorkSchedules";
 import { StartersEditor } from "./StartersEditor";
 import { InstructionsBrick, WorkCard } from "./WorkCard";
+import { Tag } from "../ui/Tag";
 
 export type WorkbenchHost = {
   works: Works;
@@ -161,7 +162,7 @@ function DefaultCard({ work, here }: { work: Work; here: boolean }) {
   const tr = useT();
   return <div className="work-card work-card-top">
     <WorkIcon work={work} size="large" />
-    <div className="work-default"><h2>{work.name}{here && <span className="tag">{tr("web.blocks.project_only")}</span>}</h2>
+    <div className="work-default"><h2>{work.name}{here && <Tag>{tr("web.blocks.project_only")}</Tag>}</h2>
       <p className="hint">{tr("web.work.default_note")}</p></div>
   </div>;
 }

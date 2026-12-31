@@ -6,10 +6,11 @@ import { isImeComposing } from "../../ui/keyboard";
 import type { RuntimeSetting, SettingScope } from "../../../types";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
-import { Switch, Tag } from "../capability";
+import { Switch } from "../capability";
 import { FoldRow } from "./FoldRow";
 import { useDraft } from "./useDraft";
 import { display, fileValue } from "./useRuntimeSettings";
+import { Tag } from "../../ui/Tag";
 
 /** What every row needs from the page. */
 export type FieldContext = {

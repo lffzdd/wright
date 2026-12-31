@@ -4,9 +4,9 @@ import type { KnowledgeHitView } from "../../../types";
 import { HelpTip } from "../../ui/Drawer";
 import { Icon } from "../../ui/Icon";
 import { isImeComposing } from "../../ui/keyboard";
-import { Tag } from "../capability";
 import { splitMatches } from "./knowledgeMatches";
 import { useTrySearch } from "./useTrySearch";
+import { Tag } from "../../ui/Tag";
 
 /** A search as the agent would do it, with where each passage is and how it was found. */
 export function KnowledgeTrySearch({ projectId }: { projectId: string | null }) {

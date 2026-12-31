@@ -3,6 +3,7 @@ import { api } from "../../api";
 import { useT } from "../../i18n";
 import { messageOf } from "../panels/settings/resources";
 import { WorkBricksContext, type Pick } from "./workBricks";
+import { Tag } from "../ui/Tag";
 
 type Item = { id: string; name: string; about: string };
 
@@ -51,7 +52,7 @@ function Picks({ kind, projectId, chosen, choose }: Pick & { kind: "servers" | "
         <span>{name}</span></label>)}
       {missing.map((id) => <label key={id}>
         <input type="checkbox" checked onChange={() => toggle(id, false)} />
-        <span>{id}</span><span className="tag">{tr("web.work.pick.missing")}</span></label>)}
+        <span>{id}</span><Tag>{tr("web.work.pick.missing")}</Tag></label>)}
     </fieldset>
   </section>;
 }

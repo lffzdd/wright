@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Bell, ChatCircle, Clock, Plus } from "@phosphor-icons/react";
 import { confirmDialog } from "../ui/dialogs";
 import { shortTime } from "../inspector/Inspector";
-import { CapabilityPage, EmptyState, Row, Switch, Tag } from "./capability";
+import { CapabilityPage, EmptyState, Row, Switch } from "./capability";
 import { describeTrigger, type Trigger } from "./trigger";
 import { RunList } from "./RunList";
 import { ScheduleForm, actionOf, workOfSchedule } from "./ScheduleForm";
@@ -12,6 +12,7 @@ import type { Work } from "../../types";
 import { PageNotice, noteOf, preview, stamp, type Notice } from "./shared";
 import { api } from "../../api";
 import { useT } from "../../i18n";
+import { Tag } from "../ui/Tag";
 
 type ScheduleRows = Array<Record<string, unknown>>;
 

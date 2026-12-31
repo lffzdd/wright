@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { useT } from "../../../i18n";
 import type { CatalogModelInfo, ProviderStatus } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
-import { Switch, Tag } from "../capability";
+import { Switch } from "../capability";
 import type { SectionContext } from "./entries";
 import { KIND_ROLES } from "./kindModels";
 import { CHAT_ROLES, resolveCatalogModel } from "./modelCatalog";
@@ -12,6 +12,7 @@ import { isModelOn, type Availability } from "./ProviderModels";
 import { providerBrand } from "./providerBrand";
 import type { ProviderActions } from "./providers";
 import { display } from "./useRuntimeSettings";
+import { Tag } from "../../ui/Tag";
 
 const STATE_TONE = {
   ready: "ok", key_refused: "danger", needs_key: "neutral", needs_base_url: "warning", disabled: "neutral",

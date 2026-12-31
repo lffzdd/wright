@@ -1,6 +1,6 @@
 import { present, useT } from "../../../i18n";
-import { Tag } from "../capability";
 import type { HooksState } from "./resources";
+import { Tag } from "../../ui/Tag";
 
 const TONE = { approved: "accent", rejected: "neutral", unasked: "warning" } as const;
 

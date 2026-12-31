@@ -115,7 +115,6 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .tool-settings > .settings-entry:empty { display: none; }
 .tool-group-head > .switch { position: relative; z-index: 1; }
 .tool-group > .skill-about { margin: 0 0 10px 38px; line-height: 1.55; }
-.block-tools-link { justify-self: start; align-self: flex-start; margin-left: -7px; }
 .tool-row, .tool-prompt { padding: 6px 0; font-size: var(--text-sm); }
 .tool-line, .tool-prompt { display: flex; align-items: center; gap: 10px; }
 .tool-prompt { justify-content: space-between; }
@@ -142,7 +141,6 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .tool-params .tool-params > li:first-child { border-top: 0; }
 .tool-param { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; color: var(--text-3); }
 .tool-param > code { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
-.tool-param > strong { color: var(--accent); font-weight: 500; }
 .tool-choices { display: flex; flex-wrap: wrap; gap: 4px; }
 .tool-choices > code { padding: 0 5px; border-radius: 4px; background: var(--bg-hover); color: var(--text-2); }
 .block-choice { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; font-size: var(--text-sm); }

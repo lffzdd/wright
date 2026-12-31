@@ -1,4 +1,5 @@
 import { useT } from "../../../../i18n";
+import { Tag } from "../../../ui/Tag";
 
 type Tr = ReturnType<typeof useT>;
 type Schema = Record<string, unknown>;
@@ -61,7 +62,7 @@ function Field({ name, schema, required }: { name: string; schema: Schema; requi
   const set = schema.default !== undefined && schema.default !== null && schema.default !== "";
   return <li>
     <div className="tool-param"><code>{name}</code>
-      {required && <strong>{tr("web.tools.required")}</strong>}
+      {required && <Tag>{tr("web.tools.required")}</Tag>}
       {worded && <span>{facts.join(" · ")}</span>}</div>
     {typeof schema.description === "string" && <p>{schema.description}</p>}
     {worded && choices.length > 0 && <p className="tool-choices">{choices.map((choice) => <code key={plain(choice)}>{plain(choice)}</code>)}</p>}

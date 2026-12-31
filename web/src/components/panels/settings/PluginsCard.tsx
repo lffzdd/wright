@@ -13,6 +13,7 @@ import { ListingCard, PartTags } from "./ListingCard";
 import { limitsOf, partsOfRow } from "./pluginText";
 import type { PluginsState } from "./resources";
 import type { PluginInstall } from "./usePluginInstall";
+import { Tag } from "../../ui/Tag";
 
 type View = "installed" | "market";
 
@@ -100,8 +101,7 @@ function PluginItem({ plugin, busy, onOpen, onToggle, onUpdate, onRemove }: {
   return <ListingCard name={plugin.name} by={busy ? tr("web.plugins.installing") : versionAndSource(plugin, tr)}
     text={aboutInstalled(plugin, tr)} tags={<PartTags parts={partsOfRow(plugin)} />}
     off={!plugin.enabled} onOpen={onOpen}
-    badge={limits.length > 0 && <span className="tag tag-warning" data-tip={limits.join("\n")}>
-      {tr("web.plugins.partly")}</span>}
+    badge={limits.length > 0 && <Tag tone="warning" tip={limits.join("\n")}>{tr("web.plugins.partly")}</Tag>}
     side={<>
       <Switch label={tr("web.plugins.toggle", { name: plugin.name })} checked={plugin.enabled} disabled={busy} onChange={onToggle} />
       <MenuButton className="icon-button mcp-actions" header={plugin.name}

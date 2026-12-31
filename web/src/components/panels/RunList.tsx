@@ -2,8 +2,8 @@ import { useEffect, useRef } from "react";
 import { useT } from "../../i18n";
 import { MarkdownContent } from "../code/Markdown";
 import { shortTime } from "../inspector/Inspector";
-import { Tag } from "./capability";
 import { stamp } from "./shared";
+import { Tag } from "../ui/Tag";
 
 export type ScheduleRun = Record<string, unknown>;
 

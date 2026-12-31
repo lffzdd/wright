@@ -7,6 +7,7 @@ import { MenuButton } from "../ui/Menu";
 import { CheckFiles } from "./CheckFiles";
 import { answerChanges, isStale, sharedChanges } from "./checkChanges";
 import type { WorkChecksState } from "./useWorkChecks";
+import { Tag } from "../ui/Tag";
 
 const newest = (check: WorkCheck) => check.latest ?? check.base;
 
@@ -40,7 +41,7 @@ export function ChecksView({ checks, view, work }: { checks: WorkChecksState; vi
 
 function Changes({ changes }: { changes: string[] }) {
   if (!changes.length) return null;
-  return <p className="check-changes">{changes.map((text) => <span key={text} className="tag">{text}</span>)}</p>;
+  return <p className="check-changes">{changes.map((text) => <Tag key={text}>{text}</Tag>)}</p>;
 }
 
 function CheckCard({ check, checks, project, told }: {

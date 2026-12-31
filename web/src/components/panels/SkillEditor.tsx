@@ -3,8 +3,9 @@ import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { SkillFileView } from "../../types";
 import { isImeComposing } from "../ui/keyboard";
-import { Segmented, Tag } from "./capability";
+import { Segmented } from "./capability";
 import { Field, noteOf, PageNotice, type Notice } from "./shared";
+import { Tag } from "../ui/Tag";
 
 const QUIET: Notice = { tone: "idle", text: "" };
 type Editable = "project" | "user";

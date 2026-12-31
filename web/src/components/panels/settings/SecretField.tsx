@@ -3,8 +3,8 @@ import { Icon } from "../../ui/Icon";
 import { useT } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
 import { isImeComposing } from "../../ui/keyboard";
-import { Tag } from "../capability";
 import type { SecretsState } from "./resources";
+import { Tag } from "../../ui/Tag";
 
 /**
  * Set, replace or remove one API key in the system keychain or ~/.wright/.env. The field is
