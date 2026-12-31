@@ -157,7 +157,9 @@ def test_blocks_are_put_together_and_taken_apart(page):
     expect(made.locator("[data-brick]")).to_have_count(2)
     made.get_by_role("button", name="Run commands and more").click()
     made.get_by_role("textbox", name="Name of the group").fill("Hands")
-    with page.expect_response(lambda answer: "/blocks/layout" in answer.url):
+    # Not the answer to putting them together, which may still be on its way.
+    with page.expect_response(
+            lambda answer: "/blocks/layout" in answer.url and "Hands" in (answer.request.post_data or "")):
         page.keyboard.press("Enter")
     hands = tray.get_by_role("region", name="Hands")
     expect(hands).to_be_visible()
