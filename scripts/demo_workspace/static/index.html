@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>小账本</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>小账本</h1>
+      <p class="muted">记录每一笔收支</p>
+    </header>
+
+    <section class="card balance">
+      <span class="muted">当前余额</span>
+      <strong id="balance">…</strong>
+    </section>
+
+    <section class="card">
+      <h2>记一笔</h2>
+      <form id="entry-form">
+        <select name="kind">
+          <option value="expense">支出</option>
+          <option value="income">收入</option>
+        </select>
+        <input name="category" placeholder="分类，如 餐饮" required>
+        <input name="amount" placeholder="金额" inputmode="decimal" required>
+        <input name="date" type="date" required>
+        <input name="note" placeholder="备注（可选）">
+        <button type="submit">添加</button>
+      </form>
+      <p id="form-error" class="error" hidden></p>
+    </section>
+
+    <section class="card">
+      <h2>支出分类</h2>
+      <ul id="categories" class="categories"></ul>
+    </section>
+
+    <section class="card">
+      <h2>明细</h2>
+      <table>
+        <thead><tr><th>日期</th><th>分类</th><th>备注</th><th class="num">金额</th><th></th></tr></thead>
+        <tbody id="entries"></tbody>
+      </table>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

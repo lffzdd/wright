@@ -23,6 +23,8 @@ web/test-results/
 web/playwright-report/
 web/blob-report/
 web/qa/
+web/dist-demo/
+web/demo-data/
 .DS_Store
 .env
 .env.*

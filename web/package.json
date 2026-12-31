@@ -7,6 +7,7 @@
     "dev": "vite",
     "lint": "eslint .",
     "build": "tsc -b && vite build && vite build --config vite.picker.config.ts",
+    "build:demo": "tsc -b && vite build --config vite.demo.config.ts",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },
