@@ -6,7 +6,7 @@
 
 ## 查找插件
 
-在网页控制台里打开 **设置 › 插件 › 发现**。首页是精选和热门插件，[MCP 服务器](mcp.md)也在这里，一次搜索两样都能找到。也可以只看带 Skill、钩子等某一类内容的，点一下就能安装。点卡片，能看到它包含什么、会运行什么、哪些部分在 Wright 里不能用，还可以打开它的源代码。
+在网页控制台里打开 **工具 › 插件 › 发现**。首页是精选和热门插件，[MCP 服务器](mcp.md)也在这里，一次搜索两样都能找到。也可以只看带 Skill、钩子等某一类内容的，点一下就能安装。点卡片，能看到它包含什么、会运行什么、哪些部分在 Wright 里不能用，还可以打开它的源代码。
 
 右上角可以选择用哪些市场。默认只开 Claude 官方，另外列出了 Claude 社区、Anthropic 办公、Codex 官方、Trail of Bits 和 Superpowers。社区市场由任何人投稿，安装前先看清内容。
 
@@ -53,7 +53,7 @@ wright plugin install anthropics/claude-plugins-official php-lsp
 
 ## 管理
 
-在网页控制台里打开 **设置 › 插件**，可以安装、更新、开关和移除插件。在终端里用命令：
+在网页控制台里打开 **工具 › 插件**，可以安装、更新、开关和移除插件。在终端里用命令：
 
 ```bash
 wright plugin list
@@ -87,7 +87,7 @@ my-plugin/
 ## 和 Claude Code 的区别
 
 - 为 Claude Code 写的钩子支持这些事件：`SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`Stop`、`SubagentStart`、`SubagentStop`、`PreCompact` 和 `PostCompact`。它们看到的是自己认识的工具名，例如 `Bash` 和 `Edit`；推送和创建 PR 会显示成 `git push` 和 `gh pr create` 命令。
-- 其他事件的钩子，以及提示词、Agent、HTTP 请求、MCP 工具类型的钩子不会运行，`wright plugin list` 和**设置 › 插件**会列出来。`PreCompact` 钩子不能阻止压缩。
+- 其他事件的钩子，以及提示词、Agent、HTTP 请求、MCP 工具类型的钩子不会运行，`wright plugin list` 和**工具 › 插件**会列出来。`PreCompact` 钩子不能阻止压缩。
 - 钩子回答“允许”只会在会话范围内省去一次询问，不能越过你自己的规则、沙箱的联网限制和推送前的确认。
 - 在 Windows 上，装了 Git for Windows 时用 Git Bash 运行钩子，否则用 PowerShell。
 - 子 Agent 里 `sonnet` 之类的 `model` 会被忽略，使用和其他子 Agent 相同的模型。用 `disallowedTools` 限制自己的子 Agent 不能使用。

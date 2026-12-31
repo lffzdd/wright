@@ -6,13 +6,13 @@ MCP 服务器为会话提供额外工具，还可能带有资源和提示模板�
 
 ## 在网页控制台里找
 
-打开 **设置 › 插件 › 发现**，选 **MCP 服务器**，或在 **设置 › 工具 › MCP** 里点 **找更多**。先列出一些常用的服务器，搜索时还会查 [MCP 官方库](https://registry.modelcontextprotocol.io)。官方库里任何人都能登记，没有人工审核，添加前看清发布者。
+打开 **工具 › 插件 › 发现**，选 **MCP**。先列出一些常用的服务器，搜索时还会查 [MCP 官方库](https://registry.modelcontextprotocol.io)。官方库里任何人都能登记，没有人工审核，添加前看清发布者。
 
 每个服务器都标明是**远程**（连接它的网址，不在你电脑上运行程序）还是**本机运行**（在你的电脑上启动一个程序）。点 **添加** 会先列出它连接的地址或运行的命令，再填写它需要的参数。密钥存进系统钥匙串，`mcp.json` 里只写 `${WRIGHT_MCP_…}`；没有钥匙串时存进 `~/.wright/.env`。删除服务器时，它的密钥一起删掉。
 
 本机运行的服务器大多需要先装好 Node.js（`npx`）、[uv](https://docs.astral.sh/uv/)（`uvx`）或 Docker。需要登录的远程服务器，添加后点 **认证**。
 
-**设置 › 工具 › MCP** 里也会列出插件带来的服务器，它们随插件一起启用和移除。
+**工具 › MCP** 里也会列出插件带来的服务器，它们随插件一起启用和移除。
 
 ## 用命令行添加
 
@@ -49,7 +49,7 @@ wright mcp add --header 'Authorization: Bearer ${GITHUB_TOKEN}' github https://a
 
 ## 手动添加本地服务器
 
-1. 在 **设置 → 工具 → MCP** 里点 **手动添加**，或编辑 `~/.wright/mcp.json`。[示例](../../examples/mcp.json)里有两个独立条目，选一个合并到 `mcpServers` 下。
+1. 在 **工具 → MCP** 里点 **添加服务器**，或编辑 `~/.wright/mcp.json`。[示例](../../examples/mcp.json)里有两个独立条目，选一个合并到 `mcpServers` 下。
 2. 使用 `filesystem` 时，先安装带 `npx` 的 Node.js，把目录占位符换成小型测试目录的绝对路径。示例中的 `npx -y` 可能下载并运行软件包。使用 `echo` 时需要提供自己的服务器脚本。
 3. 新建会话，查看连接状态和工具数量。请 Wright 用指定服务器列出测试目录里的文件，检查调用参数，对照实际目录验证结果。
 
@@ -59,7 +59,7 @@ wright mcp add --header 'Authorization: Bearer ${GITHUB_TOKEN}' github https://a
 
 这些服务器运行的是仓库指定的命令，所以要你同意后才会启动。打开这样的项目时，Wright 会列出每个服务器要运行什么：
 
-- **网页控制台**：在输入框上方选“启动”或“不启动”，也可以之后在 **设置 → 工具 → MCP** 里选。
+- **网页控制台**：在输入框上方选“启动”或“不启动”，也可以之后在 **工具 → MCP** 里选。
 - **终端界面**：输入 `/mcp trust 名称` 或 `/mcp distrust 名称`，`all` 代表所有等待批准的。服务器会在当前会话里直接连上。
 - **命令行**：`wright mcp trust` 列出等待批准的服务器，`wright mcp trust 名称` 或 `--all` 批准。用 `--prompt` 运行时无法询问，请先用这个命令批准。
 
@@ -140,6 +140,6 @@ Wright 向服务器取回文字，作为你的消息发送。`/mcp` 会列出各
 | exited with code N | 看提示下面服务器打印的内容，常见原因是 `env` 里缺少 Key。 |
 | no answer within Ns | 重新连接；一直很慢就调大 `startup_timeout`。 |
 | cannot reach URL | 检查 `url`，确认服务器在运行。 |
-| 需要登录 | 在 **设置 → 工具 → MCP** 里登录，或改正 token。 |
+| 需要登录 | 在 **工具 → MCP** 里登录，或改正 token。 |
 
 `env`、`headers`、`args`、`url` 里看起来像凭据的值，在错误、结果和设置页里显示为 `[redacted]`。判断依据是字段名和值的形状，所以请把凭据放在 `env` 或 `headers` 里，并使用 `API_KEY` 这类名字。

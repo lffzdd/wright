@@ -11,7 +11,7 @@ Agent 由积木组成：一块积木是一组工具，加上配套的提示词�
 - 读文件（`read`）、改文件（`edit`）、运行命令（`shell`）也是积木，拆光后只剩规则。系统提示里和它们有关的话（编程助手的身份、提交和推送、`路径:行号`、装了哪些程序、在哪个分支）跟着工具走。
 - 项目说明（`project`）没有工具，只有系统提示里的一段：用户自己的说明加上项目的 `AGENTS.md`。`render_system_prompt` 按 `PreparedTools.project` 决定带不带，压缩后重新渲染也一样。子 Agent 跟随启动它的 Agent，装进去的预设和定时任务里的预设用自己的积木（`Session.project_instructions`）。自动审查另外读取这些文件来判断授权，不受这块影响。
 - 有的工具离不开另一块：没有 `shell` 就没有后台命令，没有 `edit` 就没有 `notebook_edit`（`working`、`tools_of`）。网页上后台命令和运行命令同进同出。
-- 所有 MCP 服务器是一块，Skills 也是；预设可以只要其中几个，见[带哪些 MCP 服务器和 Skill](works.md#带哪些-mcp-服务器和-skill)。单个工具的开关（`tools.disabled`）只在设置的“工具”页，对所有预设生效。插件带来的东西分别属于 Skills 和 MCP，没有单独的积木。
+- 所有 MCP 服务器是一块，Skills 也是；预设可以只要其中几个，见[带哪些 MCP 服务器和 Skill](works.md#带哪些-mcp-服务器和-skill)。单个工具的开关（`tools.disabled`）只在“工具”页，对所有预设生效。插件带来的东西分别属于 Skills 和 MCP，没有单独的积木。
 
 ## 组装
 

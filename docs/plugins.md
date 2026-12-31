@@ -6,7 +6,7 @@ A plugin is a folder that brings skills, subagents, MCP servers, language server
 
 ## Find one
 
-In the web console, open **Settings › Plugins › Discover**. It starts with featured and popular plugins. [MCP servers](mcp.md) stand there too, and one search finds both. Show only one kind, such as what brings skills or hooks, and install with a click. Click a card to see what the plugin brings, what it runs and which parts do not work in Wright, or to open its source code.
+In the web console, open **Tools › Plugins › Discover**. It starts with featured and popular plugins. [MCP servers](mcp.md) stand there too, and one search finds both. Show only one kind, such as what brings skills or hooks, and install with a click. Click a card to see what the plugin brings, what it runs and which parts do not work in Wright, or to open its source code.
 
 The button at the top right chooses the marketplaces. Only Claude official is on at first; Claude community, Anthropic office work, Codex official, Trail of Bits and Superpowers are listed too. Anyone can submit to the community one, so look closely before you install.
 
@@ -53,7 +53,7 @@ wright plugin install anthropics/claude-plugins-official php-lsp
 
 ## Manage them
 
-In the web console, open **Settings › Plugins** to install, update, switch and remove plugins. In a terminal:
+In the web console, open **Tools › Plugins** to install, update, switch and remove plugins. In a terminal:
 
 ```bash
 wright plugin list
@@ -87,7 +87,7 @@ Install your folder with `wright plugin install ./my-plugin`. It is used where i
 ## What differs from Claude Code
 
 - Hooks written for Claude Code run for these events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStart`, `SubagentStop`, `PreCompact` and `PostCompact`. They see Wright's tools under the names they know, such as `Bash` and `Edit`. A push or a pull request looks like a `git push` or `gh pr create` command.
-- Hooks for other events, and hooks that are a prompt, an agent, an HTTP request or an MCP tool, do not run. `wright plugin list` and **Settings › Plugins** name them. A `PreCompact` hook cannot stop the summary.
+- Hooks for other events, and hooks that are a prompt, an agent, an HTTP request or an MCP tool, do not run. `wright plugin list` and **Tools › Plugins** name them. A `PreCompact` hook cannot stop the summary.
 - A hook that answers "allow" saves you a question only inside the session's scope. It does not lift your own rules, a sandbox's network limit or the confirmation of a push.
 - On Windows, hooks run in Git Bash when Git for Windows is installed, otherwise in PowerShell.
 - A subagent's `model` such as `sonnet` is ignored; it uses the same model as other subagents. A subagent that limits itself with `disallowedTools` cannot be used.

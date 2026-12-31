@@ -28,7 +28,7 @@ For terminal use, you can also put the provider's key in `~/.wright/.env` under 
 
 Run `wright --chatgpt-login`, complete sign-in in the browser and check `wright --chatgpt-status`. Choose an OpenAI model. An OpenAI API key takes precedence over plan access. Use `wright --chatgpt-logout` to disconnect.
 
-The sign-in also searches the web when no Tavily or Brave key is set. A search uses your plan too. Change the service or turn it off under **Settings → Tools**.
+The sign-in also searches the web when no Tavily or Brave key is set. A search uses your plan too. Change the service or turn it off under **Tools → Built-in → Web and search**.
 
 ## Set the reasoning effort
 

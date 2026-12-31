@@ -286,10 +286,14 @@ value.
 
 ## Editing settings
 
-**Web console:** Settings has ten pages in three groups, and a search across
-all of them: General and Appearance; Models, Tools, Plugins, Permissions, and
-Memory & knowledge; Usage, Advanced and About. Pages that hold several kinds
+**Web console:** Settings has nine pages in three groups, and a search across
+all of them: General and Appearance; Models, Permissions, Memory and
+Knowledge base; Usage, Advanced and About. Pages that hold several kinds
 of things have tabs. `PAGE_GROUPS` and `PAGES` in `entries.tsx` say what is where.
+What the agent can use is on a page of its own, Tools in the sidebar, with the
+tabs Built-in, MCP, Skills and Plugins (`panels/tools/ToolsPage.tsx`); a search
+in the settings leads there too. Which rows the sidebar has is kept as
+`sidebar_rows` in the preferences.
 Changes are saved as they are made; only presets are saved by hand
 ([works.md](works.md)).
 
@@ -305,14 +309,15 @@ Changes are saved as they are made; only presets are saved by hand
   ChatGPT. Saving a key fetches that provider's models. Add provider takes a
   template or any compatible endpoint. When the effective `llm.model` or
   `llm.memory_model` cannot be routed, the row shows the error a new session
-  would stop with. `llm.prices` and
-  `llm.context_limits` are edited as tables.
+  would stop with. A model's price and context limit are edited with the model,
+  under its provider (`llm.prices`, `llm.context_limits`).
 - Permissions edits the default permission mode, where commands run,
   sandbox networking and project MCP trust, and lists the stored rules; see
   [permissions.md](permissions.md#在设置页修改默认值). Loosening values ask first.
-- Tools edits the search provider and its keys, the MCP servers in
-  `~/.wright/mcp.json` and the project's `.wright/mcp.json`, the skill
-  switches (`skills.disabled`) and the hooks file. The page lists its hooks
+- The Tools page edits the search provider and its keys, the MCP servers in
+  `~/.wright/mcp.json` and the project's `.wright/mcp.json`, and the skill
+  switches (`skills.disabled`): for all projects, or from a skill's menu for this one.
+- Advanced has the hooks file. The page lists its hooks
   and their recent runs, checks the file and opens it in the editor, but never
   writes it; see [lifecycle-hooks-and-traces.md](lifecycle-hooks-and-traces.md#在设置页查看).
 - API key fields are write-only: set, replace or remove.

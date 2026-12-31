@@ -57,7 +57,7 @@ uv tool install --force "wright[browser] @ git+https://github.com/lffzdd/wright"
 
 有些页面要登录才能看，例如工单系统、管理后台、公司内部网站。这时可以让 Wright 用你每天用的浏览器，在它自己的标签页里操作。
 
-只需设置一次：打开**设置 → 工具 → 你的浏览器**，或运行 `wright browser setup`。两处都会列出只能由你完成的两步：在 `chrome://extensions` 开启“开发者模式”，再从给出的文件夹加载 Wright 的扩展。macOS 上支持 Chrome、Edge、Brave、Arc、Vivaldi、Tabbit 和 Chromium，Linux 上支持 Chrome、Edge、Brave、Vivaldi 和 Chromium。
+只需设置一次：打开**工具 → 内置 → 浏览器**，或运行 `wright browser setup`。两处都会列出只能由你完成的两步：在 `chrome://extensions` 开启“开发者模式”，再从给出的文件夹加载 Wright 的扩展。macOS 上支持 Chrome、Edge、Brave、Arc、Vivaldi、Tabbit 和 Chromium，Linux 上支持 Chrome、Edge、Brave、Vivaldi 和 Chromium。
 
 之后说明要用你的浏览器即可：
 
@@ -66,10 +66,10 @@ uv tool install --force "wright[browser] @ git+https://github.com/lffzdd/wright"
 - **每个网站都会先问你**，任何权限档位都一样，包括 `bypass`。可以只允许一次，也可以允许本会话、本项目或以后都不再问。在允许过的网站上，Agent 用的是你的身份，可以点击、填写和提交。
 - **没有允许的网站进不去。** Agent 既读不到也改不了，跟着链接过去、或者它嵌在允许过的页面里，都一样。
 - **碰不到你的其他标签页。** Agent 只在自己的标签页里工作，它们放在名为 Wright 的标签组里。它读不到 Cookie 和保存的密码。
-- **随时可以收回。** 在**设置 → 工具 → 你的浏览器**里去掉某个网站，下一步操作起就用不了。也可以在**设置 → 权限**里自己写规则，例如 `user_browser(github.com)`，用 `user_browser(*.example.com)` 包含所有子域名，或者用拒绝规则禁止某个网站。想立刻全部停下，点浏览器工具栏上的 Wright 按钮，再点**停止**，或者关掉那些标签页。
+- **随时可以收回。** 在**工具 → 内置 → 浏览器**里去掉某个网站，下一步操作起就用不了。也可以在**设置 → 权限**里自己写规则，例如 `user_browser(github.com)`，用 `user_browser(*.example.com)` 包含所有子域名，或者用拒绝规则禁止某个网站。想立刻全部停下，点浏览器工具栏上的 Wright 按钮，再点**停止**，或者关掉那些标签页。
 
 Agent 工作时，浏览器会提示 Wright 正在调试。点提示里的**取消**也会断开。
 
 `wright browser` 显示是否已连接。`wright browser remove` 撤销设置，扩展本身需要在浏览器里删掉。
 
-想关闭浏览器，打开**设置 → 工具**，关掉 **BrowserOpen**。
+想关闭浏览器，打开侧边栏的**工具**，关掉**浏览器**。

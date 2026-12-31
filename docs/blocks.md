@@ -11,7 +11,7 @@ Open **Presets** in the sidebar, then **Default**: new conversations use it. Eve
 - Drag a card onto the board to add a block, and drag a brick off to remove it. The switch on the card does the same.
 - Click a part of the bar, a brick or a card for its details: its tools and what each one costs. You can switch the block on and off there. Pointing at a part of the bar or a brick lights up its card.
 - In the details of **MCP servers** and **Skills** you can pick which ones a preset has; **Default** always has all of them. With nothing picked it has all that are on in Settings, also those you add later.
-- Single tools are switched under **Settings > Tools**, for every preset at once. Click a tool there to read what the model is told about it. A tool that is off is marked in the details of its block.
+- Single tools are switched under **Tools** in the sidebar, for every preset at once. A number is about how many tokens a tool adds to every request; **On demand** means it is loaded only when needed. Click a tool there to read what the model is told about it. A tool that is off is marked in the details of its block.
 - With the keyboard, Enter on a brick opens its details and Delete takes it off.
 - On a touch screen, use the switches.
 - The order of the bricks is yours. It changes nothing else.
