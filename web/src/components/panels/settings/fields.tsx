@@ -7,6 +7,7 @@ import type { RuntimeSetting, SettingScope } from "../../../types";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
 import { Switch, Tag } from "../capability";
+import { FoldRow } from "./FoldRow";
 import { useDraft } from "./useDraft";
 import { display, fileValue } from "./useRuntimeSettings";
 
@@ -60,7 +61,7 @@ function initialScope(item: RuntimeSetting, hasProject: boolean): SettingScope {
  * from the environment locks the row; the page header lists every such key.
  */
 export function SettingRow({
-  item, ctx, control, stacked = false, dim = false, problem, advice, confirm,
+  item, ctx, control, fold, stacked = false, dim = false, problem, advice, confirm,
   showMenu = true, showHeading = true, showHint = true, resetInControl = false, children,
 }: {
   item: RuntimeSetting;
@@ -69,6 +70,8 @@ export function SettingRow({
   control?: (props: ControlProps) => ReactNode;
   /** Full-width control below the text instead of beside it. */
   stacked?: boolean;
+  /** Keeps the row to one line, with these words about what is stored, until it is opened. */
+  fold?: (stored: unknown) => string;
   /** Inactive because another setting makes this one have no effect. */
   dim?: boolean;
   /** A blocking problem with the effective value, such as a model no session can reach. */
@@ -115,13 +118,14 @@ export function SettingRow({
   // Editing one file while the other decides: say what is in effect.
   const elsewhere = !locked && item.source !== scope && item.source !== "default";
   const said = SAID.test(item.key);
+  const projectTag = scope === "project" && <Tag tone="accent">{tr("web.settings.row.this_project")}</Tag>;
   const meta = <div className="runtime-meta row-txt">
-    {showHeading && <span className="settings-label row-t">
+    {showHeading && !fold && <span className="settings-label row-t">
       {label}
       {showHint && hint && !said && <RowTip text={hint} />}
-      {scope === "project" && <Tag tone="accent">{tr("web.settings.row.this_project")}</Tag>}
+      {projectTag}
     </span>}
-    {showHeading && showHint && hint && said && <p className="hint">{hint}</p>}
+    {showHeading && showHint && hint && (said || fold) && <p className="hint">{hint}</p>}
     {advice && <p className="role-warn"><Icon name="alert" size={12} />{advice}</p>}
     {(ctx.showKeys || elsewhere) && <div className="settings-status">
       {ctx.showKeys && <code className="runtime-key">{item.key}</code>}
@@ -133,6 +137,10 @@ export function SettingRow({
     </p>}
     {problem && <p className="settings-problem" role="note">{tr("web.runtime.problem", { message: problem })}</p>}
   </div>;
+  if (fold) {
+    return <FoldRow name={label} tag={projectTag} says={fold(stored)} side={menu} setting={item.key}>
+      {meta}{body}</FoldRow>;
+  }
   const rowClass = `settings-row srow runtime-row${stacked ? " stacked" : ""}${children ? " stack" : ""}${dim ? " dim" : ""}`;
   if (stacked) {
     return <div className={rowClass} data-setting={item.key}>
@@ -190,11 +198,16 @@ function SettingControl({ item, label, stored, disabled, apply }: {
   }
   if (item.kind === "choice") {
     const current = typeof stored === "string" ? stored : display(item.value);
-    return <Select className="field-select" ariaLabel={label} disabled={disabled}
-      value={current} align="end" matchWidth onChange={apply}
-      options={item.choices.map((choice) => ({ value: choice, label: choiceLabel(tr, item.key, choice) }))} />;
+    const options = item.choices.map((choice) => ({ value: choice, label: choiceLabel(tr, item.key, choice) }));
+    return <Select className={`field-select${options.every(({ label: text }) => isShort(text)) ? " short" : ""}`}
+      ariaLabel={label} disabled={disabled} value={current} align="end" matchWidth onChange={apply} options={options} />;
   }
   return <TextSetting item={item} label={label} stored={stored} disabled={disabled} apply={apply} />;
+}
+
+/** Fits the narrow width that numbers and a few letters have; Chinese takes twice the room. */
+export function isShort(text: string): boolean {
+  return [...text].reduce((sum, char) => sum + (char > "\u2e80" ? 2 : 1), 0) <= 9;
 }
 
 export function choiceLabel(tr: ReturnType<typeof useT>, key: string, choice: string): string {
@@ -213,19 +226,26 @@ export function TextSetting({ item, label, stored, disabled, apply, prefix, suff
   placeholder?: string;
 }) {
   const tr = useT();
-  const saved = display(stored);
+  const number = item.kind === "int";
+  // What nothing stands for, such as "No limit", and what counts while nobody chose a number.
+  const zeroKey = `web.setting.${item.key}.zero`;
+  const zero = tr(zeroKey) === zeroKey ? "0" : tr(zeroKey);
+  const inEffect = number ? stored ?? item.value ?? item.default : stored;
+  const saved = number && inEffect === 0 ? zero : display(inEffect);
   const [draft, setDraft] = useDraft(saved);
   const commit = () => {
     const text = draft.trim();
     if (text === saved) return;
+    if (number && text === "0" && inEffect === 0) { setDraft(saved); return; }
     if (!text) { apply(null); return; }
-    apply(item.kind === "int" && /^-?\d+$/.test(text) ? Number(text) : text);
+    apply(number && /^-?\d+$/.test(text) ? Number(text) : text);
   };
   const placeholder = customPlaceholder ?? (display(item.value) || display(item.default) || tr("web.runtime.empty"));
   const field = <input aria-label={label}
-    inputMode={item.kind === "int" ? "numeric" : undefined}
+    inputMode={number ? "numeric" : undefined}
     value={draft} placeholder={placeholder} disabled={disabled} spellCheck={false}
     className={item.kind === "path" ? "mono-input" : undefined}
+    onFocus={number ? (event) => event.target.select() : undefined}
     onChange={(event) => setDraft(event.target.value)}
     onBlur={commit}
     onKeyDown={(event) => {
@@ -234,10 +254,11 @@ export function TextSetting({ item, label, stored, disabled, apply, prefix, suff
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDraft(saved); }
     }} />;
   if (!prefix && !suffix) return field;
-  return <span className="inp-g">
-    {prefix && <span className="pfx">{prefix}</span>}
+  const word = draft === zero && zero !== "0";
+  return <span className={`inp-g${number ? " short" : ""}`}>
+    {prefix && !word && <span className="pfx">{prefix}</span>}
     {field}
-    {suffix && <span className="sfx">{suffix}</span>}
+    {suffix && !word && <span className="sfx">{suffix}</span>}
   </span>;
 }
 

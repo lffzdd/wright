@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { formatTokens } from "../../../numbers";
 import { useT } from "../../../i18n";
 import type { CatalogModelInfo, ModelCapability } from "../../../types";
@@ -6,6 +6,7 @@ import { Icon, type IconName } from "../../ui/Icon";
 import { Switch, Tag } from "../capability";
 import type { SectionContext } from "./entries";
 import { formatUsd } from "./fields";
+import { ModelNumbersForm } from "./ModelNumbersForm";
 import { KIND_ROLES, type OtherModel } from "./kindModels";
 import { CHAT_ROLES, sameModel } from "./modelCatalog";
 import { UseFor } from "./UseFor";
@@ -40,6 +41,13 @@ function RowEnd({ name, remove, busy, children }: {
   </>;
 }
 
+/** Stands where a number would be that no list has, and leads to filling it in. */
+function Unknown({ what, onClick }: { what: "window" | "price"; onClick: () => void }) {
+  const tr = useT();
+  return <button type="button" className="text-button prov-model-unknown" data-tip={tr(`web.models.numbers.no_${what}`)}
+    onClick={onClick}>{tr("web.models.numbers.fill")}</button>;
+}
+
 /** A model that chats: whether it is offered, what it can do and what it costs. */
 export function ChatModelRow({ ctx, model, enabled, locked, onToggle, remove, busy }: {
   ctx: SectionContext; model: CatalogModelInfo; enabled: boolean; locked: boolean;
@@ -47,6 +55,9 @@ export function ChatModelRow({ ctx, model, enabled, locked, onToggle, remove, bu
 }) {
   const tr = useT();
   const ref = `${model.provider}/${model.name}`;
+  const [correcting, setCorrecting] = useState(false);
+  const correct = () => setCorrecting(true);
+  const { price } = model;
   return <li className={`prov-model${enabled ? "" : " off"}${remove === undefined ? " no-remove" : ""}`}>
     <Switch compact label={tr("web.providers.toggle_model", { name: model.name })} checked={enabled}
       disabled={locked} onChange={onToggle} />
@@ -65,14 +76,16 @@ export function ChatModelRow({ ctx, model, enabled, locked, onToggle, remove, bu
       })}
     </span>
     <span className="prov-model-ctx" title={tr("web.context.window")}>
-      {model.context_window ? formatTokens(model.context_window) : "—"}
+      {model.context_window ? formatTokens(model.context_window) : <Unknown what="window" onClick={correct} />}
     </span>
     <span className="prov-model-price" title={tr("web.providers.price_units")}>
-      {model.price ? `${formatUsd(model.price.input)} / ${formatUsd(model.price.output)}` : "—"}
+      {price ? `${formatUsd(price.input)} / ${formatUsd(price.output)}` : <Unknown what="price" onClick={correct} />}
     </span>
     <RowEnd name={model.name} remove={remove} busy={busy}>
-      <UseFor ctx={ctx} name={model.name} value={model.ref} roles={CHAT_ROLES} required={["llm.model"]} disabled={!enabled} />
+      <UseFor ctx={ctx} name={model.name} value={model.ref} roles={CHAT_ROLES} required={["llm.model"]} disabled={!enabled}
+        more={[{ label: tr("web.models.numbers"), onSelect: correct }]} />
     </RowEnd>
+    {correcting && <ModelNumbersForm ctx={ctx} model={model} onDone={() => setCorrecting(false)} />}
   </li>;
 }
 

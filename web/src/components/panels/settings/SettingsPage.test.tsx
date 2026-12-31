@@ -441,6 +441,28 @@ describe("SettingsPage models", () => {
     expect(await screen.findByRole("button", { name: /Add provider/ })).toBeTruthy();
   });
 
+  it("corrects one model where it stands, and keeps the entries of the others", async () => {
+    const calls = stubServer({ settings: [view({
+      "llm.prices": { user_value: ["kimi-k3=3/15"], value: ["kimi-k3=3/15"], source: "user" },
+    })] });
+    page();
+    await openProviders();
+    await screen.findByText("Anthropic");
+    fireEvent.click(within(openRow("Anthropic")).getByRole("button", { name: "Use claude-opus-5-5 for…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Correct limit and price…" }));
+    fireEvent.change(screen.getByLabelText("Input $/M"), { target: { value: "abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/must be numbers/);
+    expect(settingWrites(calls)).toHaveLength(0);
+
+    fireEvent.change(screen.getByLabelText("Input $/M"), { target: { value: "0.5" } });
+    fireEvent.change(screen.getByLabelText("Output $/M"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(settingWrites(calls)).toEqual([
+      { scope: "user", key: "llm.prices", value: ["kimi-k3=3/15", "anthropic/claude-opus-5-5=0.5/2"] },
+    ]));
+  });
+
   it("lists a provider's models of every kind, and sets what each is used for", async () => {
     const models: ModelOverview = { ...overview, embedding_models: ["anthropic/embed-1", "openai/other"], image_models: ["anthropic/draw-1"] };
     const shown = view({}, models);
@@ -641,31 +663,6 @@ describe("SettingsPage models", () => {
   });
 });
 
-describe("SettingsPage prices", () => {
-  it("saves valid rows and holds back an invalid one", async () => {
-    const calls = stubServer({ settings: [view({ "llm.prices": { user_value: ["kimi-k3=3/15"], value: ["kimi-k3=3/15"], source: "user" } })] });
-    page();
-    openSection("Models", "Context & cost");
-    await screen.findByLabelText("Input $/M 1");
-    expect((screen.getByLabelText("Model 1") as HTMLInputElement).value).toBe("kimi-k3");
-
-    fireEvent.click(screen.getByRole("button", { name: "Add a price" }));
-    fireEvent.change(screen.getByLabelText("Model 2"), { target: { value: "mine" } });
-    fireEvent.change(screen.getByLabelText("Input $/M 2"), { target: { value: "abc" } });
-    fireEvent.keyDown(screen.getByLabelText("Input $/M 2"), { key: "Enter" });
-    expect((await screen.findByRole("alert")).textContent).toMatch(/must be numbers/);
-    expect(settingWrites(calls)).toHaveLength(0);
-
-    fireEvent.change(screen.getByLabelText("Input $/M 2"), { target: { value: "0.5" } });
-    fireEvent.change(screen.getByLabelText("Output $/M 2"), { target: { value: "2" } });
-    fireEvent.change(screen.getByLabelText("Cache read $/M 2"), { target: { value: "0.1" } });
-    fireEvent.keyDown(screen.getByLabelText("Cache read $/M 2"), { key: "Enter" });
-    await vi.waitFor(() => expect(settingWrites(calls)).toEqual([
-      { scope: "user", key: "llm.prices", value: ["kimi-k3=3/15", "mine=0.5/2/0.1"] },
-    ]));
-  });
-});
-
 describe("SettingsPage permissions", () => {
   it("asks before a mode that stops asking, and keeps built-in rules", async () => {
     const confirm = vi.fn(() => true);
@@ -679,7 +676,7 @@ describe("SettingsPage permissions", () => {
     ]));
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Remove shell(rm -* /)" })).toBeNull();
-    fireEvent.click(screen.getByRole("radio", { name: "Ask" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Ask ?\d/ }));
     expect(screen.getByRole("button", { name: "Remove shell(git push*)" })).toBeTruthy();
   });
 
@@ -687,7 +684,7 @@ describe("SettingsPage permissions", () => {
     const calls = stubServer();
     page("ws");
     openSection("Permissions");
-    fireEvent.click(await screen.findByRole("radio", { name: "Deny" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Deny ?(\d|None)/ }));
     expect(screen.queryByRole("textbox", { name: "Rule" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     fireEvent.change(await screen.findByRole("textbox", { name: "Rule" }), { target: { value: "terraform destroy*" } });
@@ -727,15 +724,14 @@ describe("SettingsPage permissions", () => {
     const { container } = page("ws");
     openSection("Permissions");
 
-    const rulesGroup = await screen.findByRole("radiogroup", { name: "Rules" });
-    const ruleRadios = within(rulesGroup).getAllByRole("radio").map((el) => el.getAttribute("aria-label"));
-    expect(ruleRadios).toEqual(["Allow", "Ask", "Deny"]);
+    // Each kind is one line that says how many there are.
+    fireEvent.click(await screen.findByRole("button", { name: /^Allow ?(\d|None)/ }));
     expect(screen.queryByRole("textbox", { name: "File or directory path" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     expect((screen.getByRole("textbox", { name: "File or directory path" }) as HTMLInputElement).placeholder)
       .toBe("For example, src/config.ts");
 
-    fireEvent.click(within(rulesGroup).getByRole("radio", { name: "Deny" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Deny ?(\d|None)/ }));
     expect(container.querySelector(".permission-rule-scroll")).toBeTruthy();
     expect(screen.getByText("Built-in")).toBeTruthy();
     expect(screen.getByRole("img", { name: "Built-in rules cannot be removed" })).toBeTruthy();
@@ -860,7 +856,7 @@ describe("SettingsPage navigation", () => {
   it("searches across sections and hides gated options until turned on", async () => {
     stubServer();
     page();
-    openSection("Memory & knowledge", "Knowledge");
+    openSection("Knowledge base");
     expect(await screen.findByText(/Turn on the knowledge base/)).toBeTruthy();
     expect(document.querySelector('[data-setting="knowledge.paths"]')).toBeNull();
 
@@ -896,7 +892,7 @@ describe("SettingsPage memory", () => {
   it("turns memory parts off and folds them away when memory is off", async () => {
     const calls = stubServer({ settings: [view(), view({ "memory.enabled": { value: false, user_value: false, source: "user" } })] });
     page();
-    openSection("Memory & knowledge", "Memory");
+    openSection("Memory");
     fireEvent.click(await screen.findByRole("tab", { name: "Options" }));
     fireEvent.click(await screen.findByRole("switch", { name: "Recall related things on its own" }));
     await vi.waitFor(() => expect(settingWrites(calls)).toEqual([{ scope: "user", key: "memory.recall", value: false }]));
@@ -907,7 +903,7 @@ describe("SettingsPage memory", () => {
   it("switches memory as a whole beside the title of the section", async () => {
     const calls = stubServer();
     page();
-    openSection("Memory & knowledge", "Memory");
+    openSection("Memory");
     fireEvent.click(await screen.findByRole("switch", { name: "Memory" }));
     await vi.waitFor(() => expect(settingWrites(calls)).toEqual([{ scope: "user", key: "memory.enabled", value: false }]));
     openSection("General");

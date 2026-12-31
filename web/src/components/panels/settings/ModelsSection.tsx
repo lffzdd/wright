@@ -2,7 +2,6 @@ import { useT } from "../../../i18n";
 import type { ModelOverview, RuntimeSetting } from "../../../types";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { RangeControl } from "./AppearanceControls";
-import { contextFormat, EntryTable, priceFormat } from "./EntryTable";
 import { present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, TextSetting, type ControlProps } from "./fields";
 import { keyStorageEntries } from "./KeyStorage";
@@ -53,6 +52,7 @@ export function providerEntries(ctx: SectionContext): Entry[] {
   const { tr } = ctx;
   const overview = ctx.runtime.view?.models;
   const terms = [
+    ...["llm.context_limits", "llm.prices"].map((key) => `${key} ${tr(`web.setting.${key}`)}`),
     tr("web.settings.group.connection"), tr("web.providers.add"),
     ...(overview?.providers ?? []).flatMap((provider) => [provider.name, provider.key_env, provider.base_url ?? ""]),
     ...(overview?.templates ?? []).map((item) => item.name),
@@ -66,8 +66,6 @@ export function contextEntries(ctx: SectionContext): Entry[] {
   const overview = runtime.view?.models;
   const main = resolveCatalogModel(overview, display(runtime.item("llm.model")?.value));
   const autoCompact = runtime.item("llm.auto_compact")?.value !== false;
-  const suggestions = runtime.view?.models?.models.map((model) => model.ref) ?? [];
-  const listOf = (stored: unknown) => Array.isArray(stored) ? stored.map(String) : [];
   const output = runtime.item("llm.output_limit");
   const idle = runtime.item("llm.idle_timeout");
   return present([
@@ -83,16 +81,6 @@ export function contextEntries(ctx: SectionContext): Entry[] {
       <RangeControl {...props} min={50} max={95} step={5} unit="%"
         fallback={Number(runtime.item("llm.compact_threshold")?.value ?? 75)} /> }, "compact"),
     roleEntry(ctx, "llm.compact_model", overview, main, "compact"),
-    ctx.row("llm.context_limits", {
-      stacked: true,
-      control: ({ label, stored, disabled, apply }) => <EntryTable label={label} format={contextFormat(tr)}
-        stored={listOf(stored)} disabled={disabled} suggestions={suggestions} addLabel={tr("web.entries.add_limit")} apply={apply} />,
-    }, "overrides"),
-    ctx.row("llm.prices", {
-      stacked: true,
-      control: ({ label, stored, disabled, apply }) => <EntryTable label={label} format={priceFormat(tr)}
-        stored={listOf(stored)} disabled={disabled} suggestions={suggestions} addLabel={tr("web.entries.add_price")} apply={apply} />,
-    }, "overrides"),
   ]);
 }
 

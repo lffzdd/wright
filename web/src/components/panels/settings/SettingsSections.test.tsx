@@ -131,7 +131,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); setLoc
 it("shows the documents once the knowledge base is on", async () => {
   stubApi({ settings: baseView({ "knowledge.enabled": { value: true, user_value: true, source: "user" } }) });
   const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
-  openSection("Memory & knowledge", "Knowledge");
+  openSection("Knowledge base");
 
   expect(await screen.findByText("3 documents")).toBeTruthy();
   expect(screen.getByRole("switch", { name: "Knowledge base" }).getAttribute("aria-checked")).toBe("true");
@@ -141,7 +141,7 @@ it("shows the documents once the knowledge base is on", async () => {
 it("shows what is remembered in the memory section, and keeps it there while memory is off", async () => {
   stubApi({ settings: baseView({ "memory.enabled": { value: false, user_value: false, source: "user" } }) });
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
-  openSection("Memory & knowledge", "Memory");
+  openSection("Memory");
 
   expect(await screen.findByRole("tab", { name: /^Facts/ })).toBeTruthy();
   expect(screen.getByRole("switch", { name: "Memory" }).getAttribute("aria-checked")).toBe("false");
@@ -159,7 +159,7 @@ it("offers recall by meaning off, and says who gets the memories before it is tu
   } as unknown as RuntimeSettingsView["models"];
   const calls = stubApi({ settings: { ...view, models } });
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
-  openSection("Memory & knowledge", "Memory");
+  openSection("Memory");
   fireEvent.click(await screen.findByRole("tab", { name: "Options" }));
 
   const recall = await screen.findByRole("switch", { name: "Recall by meaning too" });
@@ -181,16 +181,13 @@ it("jumps from the Skills switches to the skill files page", async () => {
   expect(openSkills).toHaveBeenCalledTimes(1);
 });
 
-it("groups compaction into Context & cost, aligns stacked row menus in row-top, and moves refresh to Advanced", async () => {
+it("groups compaction into Context & cost, and moves refresh to Advanced", async () => {
   stubApi();
   const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
 
   openSection("Models", "Context & cost");
   expect(await screen.findByRole("switch", { name: "Automatically compact context" })).toBeTruthy();
   expect(screen.queryByLabelText("Model list refresh")).toBeNull();
-
-  const stacked = container.querySelector('[data-setting="llm.context_limits"]');
-  expect(stacked?.querySelector('.row-top button[aria-label^="More for Correct a model"]')).toBeTruthy();
 
   openSection("Advanced");
   const refresh = await screen.findByLabelText("Model list refresh");
@@ -279,6 +276,7 @@ it("lists the built-in read-only allows as locked rules and turns them off from 
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
   openSection("Permissions");
 
+  fireEvent.click(await screen.findByRole("button", { name: /^Allow ?\d/ }));
   const row = (await screen.findByText("shell(rg *)")).closest("li")!;
   expect(within(row).getByText("Sandbox only")).toBeTruthy();
   expect(within(row).getByRole("img", { name: /locked|Locked|built-in/i })).toBeTruthy();
@@ -300,7 +298,7 @@ it("marks a rule that names no tool and says what it probably meant", async () =
   ] } });
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
   openSection("Permissions");
-  fireEvent.click(await screen.findByRole("radio", { name: "Deny" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Deny ?\d/ }));
 
   const row = (text: string) => within(screen.getByText(text).closest("li")!);
   expect(row("Read(.env)").getByText(/Did you mean read\(\.env\)\?/)).toBeTruthy();
@@ -315,7 +313,9 @@ it("offers auto review as a default and edits what its reviewer trusts", async (
   stubApi({ settings, permissions: { modes: ["default", "acceptEdits", "auto", "plan", "bypass"] } });
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
   openSection("Permissions");
-  expect(await screen.findByText("Trusted places")).toBeTruthy();
+  const trusted = await screen.findByRole("button", { name: /^Trusted places/ });
+  expect(trusted.textContent).toContain("1");
+  fireEvent.click(trusted);
   expect(screen.getByDisplayValue("github.com/acme")).toBeTruthy();
   expect(screen.getAllByText("Auto review").length).toBeGreaterThan(1);
 });

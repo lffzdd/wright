@@ -10,7 +10,7 @@ const FOCUSABLE = [
 ].join(", ");
 
 export function SettingsFrame({
-  shown, section, title, notice, search, searching, help, navigation, onEscape, onClose, children,
+  shown, section, title, notice, search, searching, help, control, navigation, onEscape, onClose, children,
 }: {
   shown: boolean;
   section: SectionId;
@@ -20,6 +20,8 @@ export function SettingsFrame({
   searching: boolean;
   /** The way to an explanation, right after the title. */
   help?: ReactNode;
+  /** The switch of the whole page, at the end of the title's line. */
+  control?: ReactNode;
   navigation: ReactNode;
   onEscape?: () => void;
   onClose?: () => void;
@@ -84,7 +86,7 @@ export function SettingsFrame({
         </div>
       </nav>
       <div className="set-main">
-        <header className="set-head"><h2>{title}</h2>{help}<Saved notice={notice} /><span className="spacer" />{dismiss(false)}</header>
+        <header className="set-head"><h2>{title}</h2>{help}<Saved notice={notice} /><span className="spacer" />{control && <div className="set-page-control">{control}</div>}{dismiss(false)}</header>
         {notice.tone === "error" && <div className="runtime-notice"><PanelNotice notice={notice} /></div>}
         {children}
       </div>

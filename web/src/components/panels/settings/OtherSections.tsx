@@ -67,7 +67,7 @@ export function generalEntries(ctx: SectionContext): Entry[] {
     ctx.row("ui.approval_sound", {}, "notifications"),
     {
       id: "language", group: "language", terms: `${tr("web.language_label")} English 中文`,
-      node: plainRow(tr("web.language_label"), <Select className="field-select" ariaLabel={tr("web.language_label")}
+      node: plainRow(tr("web.language_label"), <Select className="field-select short" ariaLabel={tr("web.language_label")}
         value={getLocale()} align="end" matchWidth
         onChange={(value) => { if (value === "en" || value === "zh-CN") appearance.apply({ interface_language: value }); }}
         options={[{ value: "en", label: "English" }, { value: "zh-CN", label: tr("web.settings.language.zh") }]} />),

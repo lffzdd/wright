@@ -182,6 +182,7 @@ export function SettingsPage({
     shown={shown} section={page.parts[0]} title={title} notice={status.notice}
     search={search} searching={Boolean(needle)}
     help={needle || page.parts.length > 1 ? undefined : sectionHelp(section, tr)}
+    control={!needle && (section === "memory" || section === "knowledge") && sectionSwitch(ctx, section)}
     onEscape={escape} onClose={onClose}
     navigation={<div className="set-tabs" role="tablist" aria-orientation="vertical" onKeyDown={(event) => {
       const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
@@ -217,7 +218,6 @@ export function SettingsPage({
         <Tabs label={pageName(page, tr)} value={section} onChange={openTab}
           tabs={page.parts.map((value) => ({ value, label: tr(`web.settings.tab.${value}`) }))} />
         {sectionHelp(section, tr)}
-        {(section === "memory" || section === "knowledge") && <div className="set-part-control">{sectionSwitch(ctx, section)}</div>}
       </div>}
       <StatusBar loadError={runtime.error} warnings={runtime.view?.warnings ?? []}
         locked={lockedSettings(runtime.view?.settings, visible.flatMap((group) => group.items))} />

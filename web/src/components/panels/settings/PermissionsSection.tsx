@@ -8,7 +8,8 @@ import { SegmentedControl } from "../../ui/SegmentedControl";
 import { permissionModeIconName } from "../../permissions/permissionModes";
 import { Switch, Tag } from "../capability";
 import { present, type Entry, type SectionContext } from "./entries";
-import { EntryTable, type EntryFormat } from "./EntryTable";
+import { FoldRow } from "./FoldRow";
+import { SentenceList } from "./SentenceList";
 import { PermissionRuleForm } from "./PermissionRuleForm";
 import type { PermissionDefaultsState } from "./resources";
 
@@ -22,9 +23,11 @@ const RISKY: Record<string, string> = {
 /** What the reviewer of auto mode goes by, besides its built-in lists. */
 const AUTO_LISTS = ["auto_mode.environment", "auto_mode.allow", "auto_mode.block", "auto_mode.never"];
 
-const sentenceFormat = (placeholder: string): EntryFormat => ({
-  columns: [{ label: placeholder, placeholder }], parse: (entry) => [entry], format: ([entry]) => ({ entry }),
-});
+const listed = (stored: unknown) => (Array.isArray(stored) ? stored.map(String) : []);
+
+/** What a closed row says about its list. */
+const countIn = (tr: SectionContext["tr"], count: number) => (
+  tr(count ? "web.settings.fold.count" : "web.settings.fold.none", { count }));
 
 export function permissionsEntries(ctx: SectionContext): Entry[] {
   const { tr } = ctx;
@@ -44,10 +47,9 @@ export function permissionsEntries(ctx: SectionContext): Entry[] {
       node: <ReadOnlyCommandsRow permissions={ctx.permissions} /> },
     { id: "rules", group: "rules", terms: ruleTerms, node: <RulesCard key={ctx.projectId ?? ""} permissions={ctx.permissions} hasProject={Boolean(ctx.projectId)} /> },
     ...AUTO_LISTS.map((key) => ctx.row(key, {
-      stacked: true,
-      control: ({ label, stored, disabled, apply }) => <EntryTable label={label} disabled={disabled} apply={apply}
-        format={sentenceFormat(tr(`web.setting.${key}.example`))}
-        stored={Array.isArray(stored) ? stored.map(String) : []} addLabel={tr("web.permissions.add")} />,
+      fold: (stored) => countIn(tr, listed(stored).length),
+      control: ({ label, stored, disabled, apply }) => <SentenceList label={label} disabled={disabled} apply={apply}
+        example={tr(`web.setting.${key}.example`)} stored={listed(stored)} />,
     }, "auto_mode")),
     ctx.row("auto_mode.timeout", {}, "auto_mode"),
     ctx.row("sandbox.default_execution", {
@@ -133,58 +135,37 @@ const EFFECTS: Array<PermissionRuleRow["effect"]> = ["allow", "ask", "deny"];
 type Effect = PermissionRuleRow["effect"];
 
 function RulesCard({ permissions, hasProject }: { permissions: PermissionDefaultsState; hasProject: boolean }) {
+  if (!permissions.data) return null;
+  return EFFECTS.map((effect) => (
+    <RulesOf key={effect} effect={effect} permissions={permissions} hasProject={hasProject} />));
+}
+
+/** The rules of one kind: one line until they are opened. */
+function RulesOf({ effect, permissions, hasProject }: {
+  effect: Effect; permissions: PermissionDefaultsState; hasProject: boolean;
+}) {
   const tr = useT();
-  const [effect, setEffect] = useState<Effect>("allow");
   const [adding, setAdding] = useState(false);
-  const view = permissions.data;
-  if (!view) return null;
+  const rules = (permissions.data?.rules ?? []).filter((rule) => rule.effect === effect && rule.scope !== "session");
+  const ordered = [...rules.filter((rule) => !rule.locked), ...rules.filter((rule) => rule.locked)];
   const remove = async (rule: PermissionRuleRow) => {
-    const ok = await confirmDialog({ title: tr("web.permissions.remove_confirm", { rule: rule.text }), message: tr("web.permissions.remove_hint") });
+    const ok = await confirmDialog({
+      title: tr("web.permissions.remove_confirm", { rule: rule.text }), message: tr("web.permissions.remove_hint") });
     if (ok) await permissions.removeRule(rule.scope, rule.id);
   };
-  const selectEffect = (next: Effect) => {
-    setEffect(next);
-    setAdding(false);
-  };
-  const rules = view.rules.filter((rule) => rule.effect === effect && rule.scope !== "session");
-  const ordered = [
-    ...rules.filter((rule) => !rule.locked),
-    ...rules.filter((rule) => rule.locked),
-  ];
-  return <div className="permission-rules rule-ed">
-    <div className="permission-rule-head">
-      <SegmentedControl ariaLabel={tr("web.permissions.rules")} value={effect} onChange={selectEffect}
-        options={EFFECTS.map((value) => {
-          const count = view.rules.filter((rule) => rule.effect === value && rule.scope !== "session").length;
-          return {
-            value,
-            ariaLabel: tr(`web.permissions.effect.${value}`),
-            label: <>
-              <Icon name={effectIcon(value)} size={13} />
-              <span>{tr(`web.permissions.effect.${value}`)}</span>
-              <span className="seg-n">{count}</span>
-            </>,
-          };
-        })} />
-      <button type="button" className="rule-info-tip" data-tip={tr("web.permissions.rules_tip")}
-        aria-label={tr("web.permissions.rules_tip")}>
-        <Icon name="info" size={14} />
-      </button>
-      <button type="button" className="button sbtn rule-add-toggle" disabled={adding}
-        onClick={() => setAdding(true)}>
-        <Icon name="plus" size={14} />{tr("web.permissions.add")}
-      </button>
-    </div>
-    {adding && <PermissionRuleForm key={effect} effect={effect} permissions={permissions}
-      hasProject={hasProject} onDone={() => setAdding(false)} />}
-    <div className="permission-rule-group">
+  return <FoldRow name={tr(`web.permissions.effect.${effect}`)} icon={<Icon name={effectIcon(effect)} size={14} />}
+    says={countIn(tr, ordered.length)}>
+    <div className="permission-rules rule-ed">
       {ordered.length > 0 && <ul className="permission-rule-list rules permission-rule-scroll">
         {ordered.map((rule) => <RuleItem key={`${rule.scope}-${rule.id}`} rule={rule}
           onRemove={() => { void remove(rule); }} />)}
       </ul>}
-      {!ordered.length && !adding && <p className="hint rule-empty">{tr(`web.permissions.effect.${effect}.empty`)}</p>}
+      {adding ? <PermissionRuleForm effect={effect} permissions={permissions}
+        hasProject={hasProject} onDone={() => setAdding(false)} />
+        : <button type="button" className="button sbtn rule-add" onClick={() => setAdding(true)}>
+          <Icon name="plus" size={14} />{tr("web.permissions.add")}</button>}
     </div>
-  </div>;
+  </FoldRow>;
 }
 
 function RuleItem({ rule, onRemove }: { rule: PermissionRuleRow; onRemove: () => void }) {

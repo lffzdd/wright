@@ -31,7 +31,8 @@ export const PAGE_GROUPS: ReadonlyArray<{ id: string; pages: readonly Page[] }> 
     { icon: "terminal", parts: ["tools", "mcp", "skills"] },
     { icon: "puzzle", parts: ["plugins"] },
     { icon: "shield", parts: ["permissions"] },
-    { icon: "book", parts: ["memory", "knowledge"] },
+    { icon: "brain", parts: ["memory"] },
+    { icon: "book", parts: ["knowledge"] },
   ] },
   { id: "system", pages: [
     { icon: "card", parts: ["usage"] },
