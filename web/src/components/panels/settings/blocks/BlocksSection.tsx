@@ -18,9 +18,11 @@ type SectionProps = { blocks: BlocksState; openSection: (section: Place) => void
 const LANDING_MS = 260;
 
 /** What is on, on a board, and below it a card for everything there is. A card keeps its place, on or off. */
-export function BlocksSection({ blocks, openSection, head }: SectionProps & {
+export function BlocksSection({ blocks, openSection, head, instructions }: SectionProps & {
   /** In front of the bricks. */
   head?: ReactNode;
+  /** The brick beside the built-in rules, and what it opens. */
+  instructions?: { tokens: number; details: (onClose: () => void) => ReactNode };
 }) {
   const tr = useT();
   const board = useRef<HTMLDivElement>(null);
@@ -64,10 +66,11 @@ export function BlocksSection({ blocks, openSection, head }: SectionProps & {
     <div className="blocks-top">
       <div className="blocks-weight">
         <BlocksTotal view={view} next={next} />
-        <UsageBar view={view} next={next} lit={lit} onOpen={setOpened} onPoint={setPointed} />
+        <UsageBar view={view} next={next} lit={lit} instructions={Boolean(instructions)} onOpen={setOpened}
+          onPoint={setPointed} />
       </div>
       <BlockBoard ref={board} view={view} on={on} drag={drag} homing={homing} lit={lit} fresh={fresh}
-        disabled={disabled} head={head} onHome={() => setHoming(null)} onGrab={grab}
+        disabled={disabled} head={head} instructions={instructions?.tokens} onHome={() => setHoming(null)} onGrab={grab}
         onOpen={setOpened} onRemove={(id) => toggle(id, false)} onPoint={setPointed} />
     </div>
     {disabled
@@ -79,7 +82,8 @@ export function BlocksSection({ blocks, openSection, head }: SectionProps & {
     {others.length > 0 && <>
       <h2 className="blocks-loose">{tr("web.work.others")}</h2>
       {cards(others)}</>}
-    {opened && <BlockDrawer id={opened} blocks={blocks} on={on.includes(opened)} disabled={disabled} onToggle={toggle}
+    {opened === "instructions" && instructions?.details(() => setOpened(""))}
+    {opened && opened !== "instructions" && <BlockDrawer id={opened} blocks={blocks} on={on.includes(opened)} disabled={disabled} onToggle={toggle}
       onClose={() => setOpened("")} openSection={openSection} />}
   </div>;
 }

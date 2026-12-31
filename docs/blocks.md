@@ -16,7 +16,7 @@ Open **Presets** in the sidebar, then **Default**: new conversations use it. Eve
 - On a touch screen, use the switches.
 - The order of the bricks is yours. It changes nothing else.
 
-The brick with a lock is always there: the **built-in rules**, such as that only you give it instructions, when it asks you first and how it uses its tools. They are the same for every preset; click the brick to read them. What you change is **Instructions** at the top of the board: what the agent is for, how it works and how it answers. **Default** and the presets that come with Wright have them written already. Once you change them, **Back to the original** appears. Permissions, the sandbox and the check that keeps secrets from leaving are not blocks and cannot be taken off.
+The brick with a lock is always there: the **built-in rules**, such as that only you give it instructions, when it asks you first and how it uses its tools. They are the same for every preset; click the brick to read them. What you change is the brick beside it, **Instructions**; click it to write what the agent is for, how it works and how it answers. **Default** and the presets that come with Wright have them written already. Once you change them, **Back to the original** appears. Permissions, the sandbox and the check that keeps secrets from leaving are not blocks and cannot be taken off.
 
 By default everything is on. For another set, copy a preset or make a new one. In the **…** menu of **Default** you can put everything on again, or use its blocks only for this project. Named sets from an earlier version are among the presets.
 

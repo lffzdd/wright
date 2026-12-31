@@ -5,7 +5,8 @@ import { useWorks } from "../../app/useWorks";
 import type { Work, WorkDraft } from "../../types";
 import { DraftNotes } from "./DraftNotes";
 import { WorkSchedules } from "./WorkSchedules";
-import { InstructionsBrick } from "./WorkCard";
+import { InstructionsDrawer } from "./InstructionsDrawer";
+import { WishBox } from "./WorkCard";
 
 const empty: Work = {
   id: "work-1", name: "Untitled preset", description: "", icon: "cube", color: "gray", instructions: "Answer letters", instruction_tokens: 3,
@@ -96,16 +97,14 @@ it("does not offer to go back once the user has changed the instructions", async
   expect(screen.queryByText("The rules are in files")).toBeNull();
 });
 
-it("offers a draft only where there is a sentence and nothing to lose", () => {
+it("offers a draft only where there is a sentence", () => {
   const onDraft = vi.fn();
-  const { rerender } = render(<InstructionsBrick onRestore={() => undefined} work={{ ...empty, instructions: "" }} save={vi.fn()} drafting={false}
+  render(<WishBox work={{ ...empty, instructions: "" }} save={vi.fn()} drafting={false}
     onDraft={onDraft} />);
   expect((screen.getByRole("button") as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(screen.getByRole("textbox"), { target: { value: " Letters " } });
   fireEvent.click(screen.getByRole("button"));
   expect(onDraft).toHaveBeenCalledWith("Letters");
-  rerender(<InstructionsBrick onRestore={() => undefined} work={empty} save={vi.fn()} drafting={false} />);
-  expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("begins the first schedule with what the draft says", async () => {
@@ -119,12 +118,15 @@ it("begins the first schedule with what the draft says", async () => {
   })));
 });
 
-it("offers the text it came with only while the instructions differ from it", () => {
-  const onRestore = vi.fn();
+it("writes the instructions in their drawer, and offers the text they came with only while they differ from it", () => {
+  const save = vi.fn();
   const ready = { ...empty, builtin: true, instructions: "Run the tests.", ready_instructions: "Run the tests.\n" };
-  const { rerender } = render(<InstructionsBrick work={ready} save={vi.fn()} drafting={false} onRestore={onRestore} />);
-  expect(screen.queryByRole("button")).toBeNull();
-  rerender(<InstructionsBrick work={{ ...ready, instructions: "" }} save={vi.fn()} drafting={false} onRestore={onRestore} />);
+  const { rerender } = render(<InstructionsDrawer work={ready} save={save} onClose={vi.fn()} />);
+  expect(screen.queryByRole("button", { name: "Back to the original" })).toBeNull();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Rhyme." } });
+  expect(save).toHaveBeenLastCalledWith({ instructions: "Rhyme." });
+  rerender(<InstructionsDrawer work={{ ...ready, instructions: "Rhyme." }} save={save} onClose={vi.fn()} />);
+  fireEvent.blur(screen.getByRole("textbox"));
   fireEvent.click(screen.getByRole("button", { name: "Back to the original" }));
-  expect(onRestore).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenLastCalledWith({ instructions: ready.ready_instructions });
 });

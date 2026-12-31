@@ -37,33 +37,25 @@ export function WorkCard({ work, save }: Edit) {
 /** The longest text that a draft is made from. */
 const MAX_WISH = 4_000;
 
-/** The instructions as a brick across the whole plate: they tell one work from another more than anything else. */
-export function InstructionsBrick({ work, save, drafting, onRestore, onDraft }: Edit & {
+/** What an empty one is to do, from which the rest can be put together. It is kept as the instructions. */
+export function WishBox({ work, save, drafting, onDraft }: Edit & {
   drafting: boolean;
-  /** Puts back the text it came with. */
-  onRestore: () => void;
-  /** Puts the rest together from what is written here; missing once there is something to lose. */
-  onDraft?: (wish: string) => void;
+  onDraft: (wish: string) => void;
 }) {
   const tr = useT();
   const text = useDraftText(work.instructions, (instructions) => save({ instructions }));
   const wish = text.value.trim();
-  const ready = work.ready_instructions;
-  const changed = typeof ready === "string" && ready.trim() !== work.instructions.trim();
   return <div className="work-instructions">
-    {changed && <button type="button" className="text-button work-restore" onClick={onRestore}>
-      {tr("web.block.instructions.restore")}</button>}
     <label>
-      <span data-tip={typeof ready === "string" ? tr("web.block.instructions.ready") : undefined}>
-        {tr("web.block.instructions")}</span>
-      <textarea {...text} rows={4} maxLength={20_000} readOnly={drafting}
-        autoFocus={Boolean(onDraft) && !work.instructions} placeholder={tr(onDraft ? "web.work.wish_hint" : "web.work.instructions_hint")} />
+      <span>{tr("web.block.instructions")}</span>
+      <textarea {...text} rows={4} maxLength={20_000} readOnly={drafting} autoFocus={!work.instructions}
+        placeholder={tr("web.work.wish_hint")} />
     </label>
-    {onDraft && <div className="work-wish"><p className="hint" role="status">
+    <div className="work-wish"><p className="hint" role="status">
       {tr(drafting ? "web.work.drafting" : "web.work.wish_help")}</p>
     <button type="button" className="button primary" disabled={!wish || wish.length > MAX_WISH || drafting}
       onClick={() => onDraft(wish)}>
       {drafting ? <span className="spin" aria-hidden="true" /> : <Sparkle size={14} />}{tr("web.work.draft")}</button>
-    </div>}
+    </div>
   </div>;
 }

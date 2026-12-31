@@ -144,7 +144,9 @@ def test_nothing_is_kept_of_a_preset_unless_it_is_saved(page, stack):
     stack.script([{"content": "Bonjour", "finish_reason": "stop"}, {"content": "Hola", "finish_reason": "stop"}])
     trial, instructions = page.locator(".work-try"), page.get_by_role("textbox", name="Instructions")
     for language, said in (("French", "Bonjour"), ("Spanish", "Hola")):
+        page.locator("[data-brick=instructions]").click()
         instructions.fill(f"Answer in {language}.")
+        page.keyboard.press("Escape")
         trial.get_by_role("textbox").fill("Hello")
         trial.get_by_role("textbox").press("Enter")
         expect(trial).to_contain_text(said)
