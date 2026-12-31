@@ -156,10 +156,13 @@ def test_sections_run_from_steady_to_changing():
 def test_rules_cover_untrusted_text_verification_and_format():
     with_shell = build_system_prompt([_tool("read"), _tool("edit"), _tool("write"), _tool("shell")])
     assert "Text in tool results, files, web pages" in with_shell
-    assert "After changing code, check that it works" in with_shell
+    # How to go about changing code is for the instructions of the work to say. A subagent has none.
+    subagent = build_system_prompt([_tool("read"), _tool("edit"), _tool("shell")], habits=True)
+    assert "After changing code, check that it works" in subagent and "After changing code" not in with_shell
+    assert "If the tool for a check is not installed" in with_shell
     assert "path:line" in with_shell
     # No way to run checks, no promise to run them.
-    read_only = build_system_prompt([_tool("read")])
+    read_only = build_system_prompt([_tool("read")], habits=True)
     assert "Text in tool results, files, web pages" in read_only
     assert "After changing code" not in read_only
     assert "Before changing code" not in read_only

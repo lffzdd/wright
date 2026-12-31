@@ -83,7 +83,7 @@ export function Workbench({
     choose: async (on: string[]) => save(fromBoard(board?.on ?? [], on)),
   } : {
     ...inSettings,
-    view: view && { ...view, on: work.blocks ?? view.on },
+    view: view && { ...view, on: work.blocks ?? view.on, work_tokens: work.instruction_tokens },
     choose: async (wanted: string[]) => {
       const on = together(work.blocks ?? view?.on ?? [], wanted);
       const back = view && [...on].sort().join() === [...view.on].sort().join();
@@ -106,10 +106,11 @@ export function Workbench({
   const untouched = !work.builtin && !work.blocks?.length && !work.works.length && !works.drafts.of(work.id);
   // Fields begin anew where a model or giving up changed them, also the one that the cursor is in.
   const version = `${work.id}-${works.drafts.count(work.id)}-${dropped}`;
-  const head = own && <>
-    <InstructionsBrick key={version} work={work} save={save}
-      drafting={works.drafts.busy(work.id)}
-      onDraft={untouched ? (wish) => { void works.drafts.make(work, wish, settings.projectId); } : undefined} />
+  const instructions = <InstructionsBrick key={version} work={work} save={save} drafting={works.drafts.busy(work.id)}
+    onRestore={() => { save({ instructions: work.ready_instructions ?? "" }); setDropped(dropped + 1); }}
+    onDraft={untouched ? (wish) => { void works.drafts.make(work, wish, settings.projectId); } : undefined} />;
+  const head = !own ? instructions : <>
+    {instructions}
     <DraftNotes work={work} drafts={works.drafts} openSection={openSection}
       onRefine={(wish) => works.drafts.refine(work, wish, settings.projectId)}
       onSchedule={settings.projectId && !editor.isNew
@@ -157,7 +158,7 @@ export function Workbench({
   </main>;
 }
 
-/** The default has a name of its own, and no more than that to change besides its blocks. */
+/** The default keeps its name; its instructions and blocks can be changed. */
 function DefaultCard({ work, here }: { work: Work; here: boolean }) {
   const tr = useT();
   return <div className="work-card work-card-top">

@@ -14,7 +14,6 @@ from ...domain.model.blocks import (
     BACKGROUND,
     BLOCK_IDS,
     EDITING,
-    HABITS,
     KNOWLEDGE,
     MCP,
     MEMORY,
@@ -36,7 +35,7 @@ from ...domain.model.tool_names import (
     SPAWN_AGENT,
     UPDATE_PLAN,
 )
-from ...domain.model.work import Work, WorkError, from_snapshot
+from ...domain.model.work import DEFAULT_WORK, Work, WorkError, from_snapshot
 from ...infrastructure.tools.block_tools import suggest_blocks_tool
 from ...infrastructure.tools.command import foreground_shell_tool
 from ...infrastructure.tools.knowledge import knowledge_tool_for
@@ -47,7 +46,14 @@ from ..agent.components import PreparedTools
 from ..agent.subagent import with_agents
 from ..workspace.modes import ceiling_for
 from .block_costs import RenderPrompt, describe_blocks, name_instructions, needs_of
-from .work_agents import WorkAgents, fitted_works, instructions_with
+from .work_agents import (
+    WorkAgents,
+    default_instructions,
+    fitted_works,
+    instruction_tokens,
+    instructions_with,
+    name_of,
+)
 
 
 def tools_of(tools: Sequence[Tool], blocks: Collection[str], work: Work | None = None) -> list[Tool]:
@@ -104,16 +110,16 @@ def leaves_files_alone(tools: Sequence[Tool], blocks: Collection[str], manager: 
 
 def prepare_blocks(
     session: Any, tools: Sequence[Tool], blocks: Collection[str], work: Work | None = None,
-    fitted: Sequence[Work] = (),
+    fitted: Sequence[Work] = (), instructions: str = "",
 ) -> PreparedTools:
+    """``instructions``: those of the default, for an agent without a work."""
     blocks = working(blocks)
     profile = AgentProfile(
         "root", allow_interaction=True, allow_background_tasks=BACKGROUND in blocks, allow_delegation=True,
-        work_name=work.name if work else "",
-        work_instructions=instructions_with(work, fitted if AGENTS in blocks else ()),
+        work_name=name_of(work), work_instructions=instructions_with(work, fitted if AGENTS in blocks else ()) if work else instructions,
     )
     prepared = prepare_model_tools(session, tools_of(tools, blocks, work), profile)
-    return replace(prepared, memory=MEMORY in blocks, project=PROJECT in blocks, habits=HABITS in blocks)
+    return replace(prepared, memory=MEMORY in blocks, project=PROJECT in blocks)
 
 
 # What the servers of a project offered last in this process, to weigh them without a session.
@@ -147,6 +153,7 @@ class SessionTools:
         self._default = expand(blocks)
         self.works = works
         self._work = self._current_work()
+        self._instructions = default_instructions(works)
         self._agents = agents
         self._suggests = suggests
         self._fitted: tuple[Work, ...] = ()
@@ -224,6 +231,9 @@ class SessionTools:
         if new_turn:
             self._work = self._current_work()
         same = self._work == before
+        if new_turn and self._instructions != (now := default_instructions(self.works)):
+            self._instructions = now
+            same = same and self._work is not None
         if new_turn and self._fit_works():
             same = False
         if new_turn and shell_searches(self._session) != self._shell_searches:
@@ -266,9 +276,10 @@ class SessionTools:
         tools = _at_hand(self._everything[1]) if self._plan_at_hand else self._everything[1]
         if self._suggests and (offer := suggest_blocks_tool(self._missing())):
             tools = [*tools, offer]
-        if self._suggests and self._work is not None:
+        # What is to hold for the default from now on goes into memory.
+        if self._suggests and name_of(self._work):
             tools = [*tools, suggest_instructions_tool(self._told)]
-        return prepare_blocks(self._session, tools, self._active, self._work, self._fitted)
+        return prepare_blocks(self._session, tools, self._active, self._work, self._fitted, self._instructions)
 
     def _told(self) -> tuple[str, str]:
         return (self._work.id, self._work.instructions) if self._work is not None else ("", "")
@@ -294,10 +305,14 @@ class SessionTools:
         )
         name_instructions(view, self._session.workspace_dir)
         return {
-            **view, "own": self._session.blocks is not None,
+            **view, "own": self._session.blocks is not None, "work_tokens": self._instruction_tokens(),
             # With those that are not set up yet, which ``on`` leaves out.
             "chosen": list(self.blocks), "usual": list(self._usual),
         }
+
+    def _instruction_tokens(self) -> int:
+        work = self._work or Work(id=DEFAULT_WORK, name="", instructions=self._instructions)
+        return instruction_tokens(work)
 
     def unavailable(self) -> list[tuple[str, str]]:
         if MCP not in self._active:

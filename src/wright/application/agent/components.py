@@ -28,8 +28,8 @@ class PreparedTools:
     memory: bool = True
     # Whether it is told the instructions of the project.
     project: bool = True
-    # Whether it is told how to go about changing code.
-    habits: bool = True
+    # Whether it is told how to go about changing code, as subagents are: a main agent has instructions that say so.
+    habits: bool = False
 
 
 class ToolSource(Protocol):

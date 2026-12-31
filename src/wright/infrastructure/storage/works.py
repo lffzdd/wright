@@ -15,8 +15,9 @@ import yaml
 from ...core.json_file import replace_text
 from ...core.logger import get_logger
 from ...core.open_files import once_free
-from ...domain.model.blocks import from_named, named
+from ...domain.model.blocks import expand
 from ...domain.model.work import (
+    DEFAULT_WORK,
     MAX_FITTED_WORKS,
     MAX_STARTERS,
     MAX_WORK_DESCRIPTION_CHARS,
@@ -85,7 +86,7 @@ def parse_work(work_id: str, text: str) -> Work:
         id=work_id, name=_text(values, "name", MAX_WORK_NAME_CHARS, work_id),
         description=_text(values, "description", MAX_WORK_DESCRIPTION_CHARS), icon=_text(values, "icon", 40, "cube"),
         color=color if color in WORK_COLORS else "gray", instructions=instructions, model=_text(values, "model", 200),
-        effort=_text(values, "effort", 20), blocks=None if blocks is None else from_named(blocks),
+        effort=_text(values, "effort", 20), blocks=None if blocks is None else expand(blocks),
         works=tuple(dict.fromkeys(item for item in fitted if item != work_id))[:MAX_FITTED_WORKS],
         **{key: tuple(dict.fromkeys(chosen))[:MAX_WORK_SOURCES] for key, chosen in choices.items()},
         starters=_starters(values.get("starters")),
@@ -98,7 +99,7 @@ def write_work(work: Work) -> str:
         if value := getattr(work, key):
             values[key] = value
     if work.blocks is not None:
-        values["blocks"] = list(named(work.blocks))
+        values["blocks"] = list(work.blocks)
     if work.works:
         values["works"] = list(work.works)
     for key in WORK_CHOICES:
@@ -157,13 +158,14 @@ class FileWorks:
         self._directory, self._builtin, self._order = directory, builtin, tuple(order)
 
     def all(self) -> list[Work]:
+        """Without the default, which is not one of them to pick from: it is there where no work is."""
         ready = {path.stem for path in self._builtin.glob("*.md")}
         try:
             own = {path.stem for path in self._directory.glob("*.md") if _valid(path.stem)}
         except OSError:
             own = set()
         found = []
-        for work_id in sorted(ready | own)[:MAX_WORKS]:
+        for work_id in sorted((ready | own) - {DEFAULT_WORK})[:MAX_WORKS]:
             try:
                 found.append(self.get(work_id))
             except WorkError as exc:
@@ -180,6 +182,11 @@ class FileWorks:
         if ready.exists():
             return replace(_read(ready), builtin=True)
         raise WorkError(f"no such work: {work_id}")
+
+    def shipped(self, work_id: str) -> Work | None:
+        """One that comes with Wright, as it came."""
+        ready = self._builtin / f"{work_id}.md"
+        return replace(_read(ready), builtin=True) if _valid(work_id) and ready.exists() else None
 
     def save(self, work: Work) -> Work:
         if not _valid(work.id):

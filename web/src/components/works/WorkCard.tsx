@@ -38,17 +38,24 @@ export function WorkCard({ work, save }: Edit) {
 const MAX_WISH = 4_000;
 
 /** The instructions as a brick across the whole plate: they tell one work from another more than anything else. */
-export function InstructionsBrick({ work, save, drafting, onDraft }: Edit & {
+export function InstructionsBrick({ work, save, drafting, onRestore, onDraft }: Edit & {
   drafting: boolean;
+  /** Puts back the text it came with. */
+  onRestore: () => void;
   /** Puts the rest together from what is written here; missing once there is something to lose. */
   onDraft?: (wish: string) => void;
 }) {
   const tr = useT();
   const text = useDraftText(work.instructions, (instructions) => save({ instructions }));
   const wish = text.value.trim();
+  const ready = work.ready_instructions;
+  const changed = typeof ready === "string" && ready.trim() !== work.instructions.trim();
   return <div className="work-instructions">
+    {changed && <button type="button" className="text-button work-restore" onClick={onRestore}>
+      {tr("web.block.instructions.restore")}</button>}
     <label>
-      <span>{tr("web.block.instructions")}</span>
+      <span data-tip={typeof ready === "string" ? tr("web.block.instructions.ready") : undefined}>
+        {tr("web.block.instructions")}</span>
       <textarea {...text} rows={4} maxLength={20_000} readOnly={drafting}
         autoFocus={Boolean(onDraft) && !work.instructions} placeholder={tr(onDraft ? "web.work.wish_hint" : "web.work.instructions_hint")} />
     </label>

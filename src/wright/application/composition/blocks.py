@@ -14,6 +14,7 @@ from ...domain.model.blocks import (
     KNOWLEDGE,
     MCP,
     PRESETS,
+    RETIRED,
     SKILLS,
     block,
     block_of,
@@ -158,7 +159,7 @@ class BlockSettings:
         if wanted is None:
             self._service.update(scope, "tools.blocks", None)
             return self.describe()
-        if unknown := [name for name in wanted if name not in {*BLOCK_IDS, *PRESETS}]:
+        if unknown := [name for name in wanted if name not in {*BLOCK_IDS, *PRESETS, *RETIRED}]:
             raise coded(SettingsError(f"unknown block: {unknown[0]}"), "error.block_unknown", name=unknown[0])
         settings = self._service.load()
         for name in expand(wanted):

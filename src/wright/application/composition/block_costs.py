@@ -14,7 +14,6 @@ from ...domain.model.blocks import (
     BLOCK_IDS,
     BLOCKS,
     COMMANDS,
-    HABITS,
     IMAGES,
     MCP,
     PRESETS,
@@ -191,7 +190,7 @@ def needs_of(block_id: str, tools: Sequence[Tool]) -> str:
         return "" if own else "server"
     if block_id == IMAGES and own and not own[0].stub_to_model:
         return "model"
-    return "" if own or block_id in {SKILLS, PROJECT, HABITS} else "setup"
+    return "" if own or block_id in {SKILLS, PROJECT} else "setup"
 
 
 __all__ = ["RenderPrompt", "describe_blocks", "name_instructions", "needs_of", "prompt_of"]

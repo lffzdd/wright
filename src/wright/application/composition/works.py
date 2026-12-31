@@ -12,7 +12,14 @@ from uuid import uuid4
 from ...common.errors import coded
 from ...core.paths import builtin_works_dir, user_works_dir
 from ...core.preferences import preference_value
-from ...domain.model.blocks import AGENTS, BLOCK_IDS, PRESETS, expand, saved_sets
+from ...domain.model.blocks import (
+    AGENTS,
+    BLOCK_IDS,
+    PRESETS,
+    RETIRED,
+    expand,
+    saved_sets,
+)
 from ...domain.model.work import (
     DEFAULT_WORK,
     MAX_WORK_DESCRIPTION_CHARS,
@@ -52,14 +59,18 @@ def _proposing_tokens() -> int:
     return estimate_tools_tokens([schema]) + estimate_tokens(LASTING_RULES + RULES_ALONE)
 
 
-def _view(work: Work) -> dict[str, Any]:
+def _view(work: Work, shipped: Work | None = None) -> dict[str, Any]:
+    # The default does not propose changes to its own.
+    proposing = _proposing_tokens() if work.id != DEFAULT_WORK else 0
     return {
         "id": work.id, "name": work.name, "description": work.description, "icon": work.icon, "color": work.color,
-        "instructions": work.instructions, "instruction_tokens": instruction_tokens(work) + _proposing_tokens(),
+        "instructions": work.instructions, "instruction_tokens": instruction_tokens(work) + proposing,
         "model": work.model, "effort": work.effort, "blocks": None if work.blocks is None else list(work.blocks),
         "works": list(work.works), **{key: list(getattr(work, key)) for key in WORK_CHOICES}, "mention_tokens": mention_tokens(work),
         "starters": [{"title": item.title, "prompt": item.prompt} for item in work.starters],
         "builtin": work.builtin, "changed": work.changed,
+        # As they came with Wright, to go back to.
+        "ready_instructions": shipped.instructions if shipped else None,
     }
 
 
@@ -78,7 +89,14 @@ class WorkSettings:
         self._works = works_store(language)
 
     def describe(self) -> dict[str, Any]:
-        return {"works": [_view(work) for work in self._works.all()]}
+        try:
+            default = self._works.get(DEFAULT_WORK)
+        except WorkError:
+            default = Work(id=DEFAULT_WORK, name="Wright", builtin=True)
+        return {"works": [self._seen(work) for work in self._works.all()], "default": self._seen(default)}
+
+    def _seen(self, work: Work) -> dict[str, Any]:
+        return _view(work, self._works.shipped(work.id))
 
     def adopt_block_sets(self) -> None:
         """Named sets of blocks were a second kind of work. The user's become works; what a variable gives stays as it is."""
@@ -103,16 +121,17 @@ class WorkSettings:
                 before = Work(id=_new_id(str(values.get("name") or ""), taken), name="", blocks=())
             else:
                 before = self._works.get(work_id)
-            return _view(self._works.save(_changed(before, values)))
+            if work_id == DEFAULT_WORK:
+                # The rest of the default is in the settings.
+                values = {key: value for key, value in values.items() if key == "instructions"}
+            return self._seen(self._works.save(_changed(before, values)))
         except WorkError as exc:
             raise coded(exc, "error.work", reason=str(exc)) from exc
 
     def drafted(self, work_id: str, values: Mapping[str, Any]) -> Work:
         """The work with changes that are not saved. An id that no work has is for one that is being made."""
         try:
-            if work_id == DEFAULT_WORK:
-                before = Work(id=DEFAULT_WORK, name="Wright")
-            elif WORK_ID_RE.fullmatch(work_id):
+            if WORK_ID_RE.fullmatch(work_id):
                 before = self._works.get(work_id)
             else:
                 before = Work(id=work_id, name="", blocks=())
@@ -121,7 +140,7 @@ class WorkSettings:
             raise coded(exc, "error.work", reason=str(exc)) from exc
 
     def preview(self, work_id: str, values: Mapping[str, Any]) -> dict[str, Any]:
-        return _view(self.drafted(work_id, values))
+        return self._seen(self.drafted(work_id, values))
 
     def share(self, work_id: str) -> dict[str, str]:
         """The work as one file to give to someone."""
@@ -181,7 +200,7 @@ def _changed(work: Work, values: Mapping[str, Any]) -> Work:
         return " ".join(str(values.get(key, getattr(work, key)) or "").split())[:limit]
 
     blocks: Sequence[str] | None = values.get("blocks", work.blocks)
-    if blocks is not None and (unknown := [name for name in blocks if name not in {*BLOCK_IDS, *PRESETS}]):
+    if blocks is not None and (unknown := [name for name in blocks if name not in {*BLOCK_IDS, *PRESETS, *RETIRED}]):
         raise WorkError(f"unknown block: {unknown[0]}")
     instructions = str(values.get("instructions", work.instructions) or "").strip()
     if len(instructions) > MAX_WORK_INSTRUCTIONS_CHARS:

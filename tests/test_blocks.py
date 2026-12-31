@@ -24,9 +24,7 @@ from wright.domain.model.blocks import (
     block_of,
     compact,
     expand,
-    from_named,
     from_stored,
-    named,
     preset_of,
     saved_sets,
     stored,
@@ -43,7 +41,7 @@ from wright.utils.token_counter import estimate_tokens
 # Commands do the searching, but not on Windows.
 BASIC = {"read", "write", "edit", "shell", *({"grep"} if sys.platform == "win32" else ())}
 # What a set has that does not say otherwise.
-FILES = (*IMPLIED, "habits")
+FILES = IMPLIED
 ALWAYS = {"read_result", "tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions"}
 
 
@@ -74,11 +72,13 @@ def test_a_set_from_before_they_were_blocks_keeps_files_commands_and_instruction
         assert from_stored(stored(chosen)) == chosen == from_stored(compact(chosen))
 
 
-def test_a_set_from_before_the_coding_habits_has_them_where_it_changes_files():
-    assert from_stored(["bare", "read", "edit"]) == ("read", "edit", "habits") == from_named(["read", "edit"])
-    assert from_stored(["bare", "read"]) == ("read",) == from_named(["read"])
-    for chosen in (("read", "edit"), ("edit", "habits", "web"), ("web",), (*IMPLIED, "web")):
-        assert from_named(named(chosen)) == chosen == from_stored(stored(chosen))
+def test_a_set_that_names_a_block_there_is_no_more_goes_on_without_it(project):
+    assert from_stored(["bare", "read", "edit", "habits"]) == ("read", "edit") == from_stored(["bare", "read", "edit", "no-habits"])
+    root, settings = project
+    settings(tools={"blocks": ["bare", "read", "habits"]})
+    assert BlockSettings(root).describe()["on"] == ["read"]
+    # A page that was opened before may still send it.
+    assert BlockSettings(root).choose("user", ["read", "habits", "web"])["on"] == ["read", "web"]
 
 
 @pytest.fixture
@@ -501,13 +501,13 @@ def test_a_block_shows_what_it_adds_to_the_prompt(project):
     for row in view["blocks"]:
         text = board.prompt(row["id"])["text"]
         assert bool(text) == bool(row["prompt_tokens"]), row["id"]
-        if row["id"] in {"habits", "project", "skills"}:  # nothing of these is a sentence that was there before
+        if row["id"] in {"project", "skills"}:  # nothing of these is a sentence that was there before
             assert estimate_tokens(text) == pytest.approx(row["prompt_tokens"], abs=10), row["id"]
     assert "Say hello first." in board.prompt("project")["text"]
     # Of what others share it has only its own.
     shell = board.prompt("shell")["text"]
     assert shell.startswith("Always available: shell.") and "force-pushing" in shell
-    assert "Before changing code" not in shell and "Before changing code" in board.prompt("habits")["text"]
+    assert "If the tool for a check is not installed" in shell
     assert "goes on in the background" in board.prompt("background")["text"]
     assert estimate_tokens(board.prompt("basic")["text"]) == pytest.approx(view["basic"]["prompt_tokens"], abs=5)
     with pytest.raises(ValueError, match="unknown block"):

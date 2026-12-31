@@ -16,11 +16,12 @@ from uuid import uuid4
 
 from ...common.errors import coded
 from ...core.paths import user_works_dir
-from ...domain.model.blocks import expand, from_named
+from ...domain.model.blocks import expand
 from ...domain.model.settings import SettingsError
 from ...domain.model.work import DEFAULT_WORK, WORK_CHOICES, WorkError
 from ...infrastructure.storage.work_checks import FileWorkChecks
 from .settings import load_settings
+from .work_agents import default_instructions
 from .works import works_store
 
 MAX_CHECKS = 20
@@ -42,15 +43,17 @@ def made_of(work_id: str, project_root: Path | None = None, seen: Mapping[str, A
             settings = load_settings(project_root)
         except SettingsError as exc:
             raise WorkError(str(exc)) from exc
-        blocks = (seen or {}).get("blocks")
+        blocks, instructions = (seen or {}).get("blocks"), (seen or {}).get("instructions")
         return {
-            "instructions": "", "blocks": sorted(expand(settings.tools.blocks if blocks is None else blocks)), "works": [],
+            "instructions": default_instructions(works_store()) if instructions is None else instructions,
+            "blocks": sorted(expand(settings.tools.blocks if blocks is None else blocks)),
+            "works": [],
             **{key: [] for key in WORK_CHOICES},
             "model": settings.llm.model, "effort": "",
         }
     now = {**works_store().get(work_id).__dict__, **(seen or {})}
     made = {name: list(now[name]) if isinstance(now[name], (list, tuple)) else now[name] for name in _PARTS}
-    made["blocks"] = sorted(from_named(made["blocks"] or ()))
+    made["blocks"] = sorted(expand(made["blocks"] or ()))
     return made
 
 

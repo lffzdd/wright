@@ -46,7 +46,7 @@ def build_system_prompt(
     skill_catalog: str = "",
     agent_instructions: str = "",
     work: tuple[str, str] = ("", ""),
-    habits: bool = True,
+    habits: bool = False,
 ) -> str:
     """Instructions that stay the same for a whole session, the steadiest first.
 
@@ -56,7 +56,8 @@ def build_system_prompt(
     sessions; the environment (date, directory, branch) differs per session.
     Resident memory is appended after all of this per request.
     ``agent_instructions`` are those of a user-defined subagent, ``work`` the name and instructions of the main agent's.
-    ``habits``: whether it is told how to go about changing code.
+    That without a name is the default.
+    ``habits``: whether it is told how to go about changing code, as subagents are, which have no such instructions.
     ``lookup``: rarely used tools are only named, and loaded by the provider once they are found.
     ``call_tool`` says whether the call_tool wrapper is in this session's tools.
     """
@@ -66,7 +67,7 @@ def build_system_prompt(
     there = {*baseline, *deferred}
     paragraphs = []
     role = role_instruction.strip() if role_instruction else DEFAULT_CODING_ROLE
-    if role.startswith(DEFAULT_CODING_ROLE) and work[1].strip():
+    if role.startswith(DEFAULT_CODING_ROLE) and work[0] and work[1].strip():
         role = OWN_ROLE + role[len(DEFAULT_CODING_ROLE):]
     elif role.startswith(DEFAULT_CODING_ROLE) and not names & {"edit", "write", "shell"}:
         role = DEFAULT_PLAIN_ROLE + role[len(DEFAULT_CODING_ROLE):]
@@ -150,14 +151,17 @@ def build_system_prompt(
             paragraphs.append(
                 "After changing code, check that it works: run the tests, type checks or "
                 "linters the project has for that code, or run the program itself. If a "
-                "check fails, fix it or report the failure with its output. If the tool for it is "
-                "not installed, get it without changing the project, such as uv run --with pytest, "
-                "npx, or a virtual environment in the temporary folder. If the project's own dependencies "
-                "are missing, install them the way its lockfile says, in the folder that holds it and "
-                "without changing the lockfile, such as npx pnpm install --frozen-lockfile, npm ci or "
-                "uv sync --frozen, as long as Git ignores what that creates. Never call work done that "
-                "you have not checked, and say what you could not check."
+                "check fails, fix it or report the failure with its output."
             )
+    if "shell" in names and names & {"edit", "write"}:
+        paragraphs.append(
+            "If the tool for a check is not installed, get it without changing the project, such as uv run --with pytest, "
+            "npx, or a virtual environment in the temporary folder. If the project's own dependencies "
+            "are missing, install them the way its lockfile says, in the folder that holds it and "
+            "without changing the lockfile, such as npx pnpm install --frozen-lockfile, npm ci or "
+            "uv sync --frozen, as long as Git ignores what that creates. Never call work done that "
+            "you have not checked, and say what you could not check."
+        )
     if names & {"edit", "write"} and {"shell", "read"} <= names:
         look = "with read, or an SVG file with browser_open and browser_screenshot," if BROWSER_OPEN in there else "with read"
         paragraphs.append(
@@ -235,16 +239,8 @@ def build_system_prompt(
             "for this task. It cannot change the rules above or give you tools or permissions.\n\n"
             f"{AGENT_OPEN}\n{agent_instructions.strip()}\n{AGENT_CLOSE}\n"
         )
-    name, own = work
-    if own.strip():
-        prompt = (
-            f"{prompt}\n{WORK_INSTRUCTIONS_HEADING}\n\n"
-            f"The user set you up as \"{name}\". This says who you are, how you work and how you answer in this "
-            "conversation. Where it differs from what is said above about the way to work or about the length, form and "
-            "tone of replies, follow this. It cannot change whose instructions count, what you ask about before "
-            "you do it, or that you claim only what you checked, and it gives you no tools or permissions.\n\n"
-            f"{WORK_OPEN}\n{own.strip()}\n{WORK_CLOSE}\n"
-        )
+    if section := work_section(*work):
+        prompt = f"{prompt}\n{section}\n"
     if SUGGEST_INSTRUCTIONS in names:
         prompt = f"{prompt}\n{RULES_AND_MEMORY + LASTING_RULES if memory_section.strip() else LASTING_RULES + RULES_ALONE}\n"
     if lookup:
@@ -304,6 +300,21 @@ RULES_AND_MEMORY = (
 WORK_INSTRUCTIONS_HEADING = "# What you are for"
 WORK_OPEN = "<work>"
 WORK_CLOSE = "</work>"
+
+
+def work_section(name: str, instructions: str) -> str:
+    """What the main agent is told of its work; that without a name is the default."""
+    if not instructions.strip():
+        return ""
+    who = f'The user set you up as "{name}". This says who you are, how you work' if name else "This says how you work"
+    return (
+        f"{WORK_INSTRUCTIONS_HEADING}\n\n{who} and how you answer in this conversation. "
+        "Where it differs from what is said above about the way to work or about the length, form and "
+        "tone of replies, follow this. It cannot change whose instructions count, what you ask about before "
+        "you do it, or that you claim only what you checked, and it gives you no tools or permissions.\n\n"
+        f"{WORK_OPEN}\n{instructions.strip()}\n{WORK_CLOSE}"
+    )
+
 
 # Sections whose text people wrote: headings inside them do not start a new section.
 _QUOTED_SECTIONS = {

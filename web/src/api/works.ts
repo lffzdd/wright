@@ -1,4 +1,4 @@
-import type { RunRefusals, RunsBeside, SharedWork, Work, WorkChecks, WorkDraft, WorkPatch, WorksRecent } from "../types";
+import type { RunRefusals, RunsBeside, SharedWork, Work, WorkChecks, WorkDraft, WorkPatch, WorksRecent, WorksView } from "../types";
 import { json } from "./request";
 
 /** The test questions of a work, or one thing to do with them. Each answers with how they are then. */
@@ -8,7 +8,7 @@ const checks = (work: string, projectId: string | null, action = "", init?: Requ
 
 /** The agents someone put together from blocks, as part of `api`. */
 export const worksApi = {
-  works: () => json<{ works: Work[] }>("/api/v1/works"),
+  works: () => json<WorksView>("/api/v1/works"),
   /** What each did last in a project, besides its conversations, and its tokens of this month. */
   worksRecent: (projectId: string) => json<WorksRecent>(`/api/v1/workspaces/${encodeURIComponent(projectId)}/works/recent`),
   /** Someone knows how it went, so it is not pointed out any more. */
@@ -35,7 +35,7 @@ export const worksApi = {
     `/api/v1/works/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(values) },
   ),
   /** One that comes with Wright is as it came again. */
-  deleteWork: (id: string) => json<{ works: Work[] }>(`/api/v1/works/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteWork: (id: string) => json<WorksView>(`/api/v1/works/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /** The work as one file to give to someone. */
   shareWork: (id: string) => json<{ file_name: string; text: string }>(`/api/v1/works/${encodeURIComponent(id)}/file`),
   /** What a model would put together from a sentence, or make of the one given. Nothing is saved. */

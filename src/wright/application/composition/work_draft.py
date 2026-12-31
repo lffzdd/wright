@@ -48,7 +48,6 @@ _ICONS = (
 _WORTH = {
     "read": "opens files of the project the user is in and searches their text",
     "edit": "creates and changes files; needs read. Only if the result has to be in files, not when an answer in the chat will do",
-    "habits": "tells it how to change program code: keep to the style of the project, run the tests. Only with edit, and only if the files are code",
     "shell": "runs commands: tests, scripts, programs, Git. The only way to see what was changed in a project and when (diffs, commits)",
     "project": "follows the project's own rules (AGENTS.md). For agents that change or review the project, no others",
     "memory": "remembers things from one conversation to the next by itself. Only if the user asks for that",
@@ -83,7 +82,7 @@ Answer with one JSON object:
 - "icon": one of {icons}
 - "instructions": what the agent is told, addressed to it as "you". First its job in one sentence, then 2 to 6 short \
 lines that begin with "- ". Say how to do this job well: what to look at first, what the result looks like, what to do \
-when something is missing. Keep every wish of the user. Do not make up facts, names, rules, limits or file names the \
+when something is missing. For one that changes program code: keep to the style of the project and run its tests. Keep every wish of the user. Do not make up facts, names, rules, limits or file names the \
 user did not give. Do not mention blocks, tools, permissions or the times at which it starts. No general advice such as being helpful or accurate.
 - "blocks": a list of {{"id": ..., "why": ...}}. "why" says in at most 15 words what in this job needs it
 - "starters": 2 or 3 of {{"title": a few words for a button, "prompt": a message the user could really send as it is}}. \

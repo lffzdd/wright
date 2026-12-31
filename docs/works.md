@@ -12,7 +12,7 @@ Nothing is saved until you click **Create** at the foot of the left side. For a 
 
 If you do not know where to begin, say in **Instructions** what it should do and click **Put it together**. The model of new conversations gives it a name, writes the instructions and chooses the few blocks it needs, each with the reason. A block that is not set up yet is not added, and you get a button to set it up. Where it is not sure it asks. Answer in place, or say something under **Anything else to change?**, such as "a friendlier tone", and click **Change it**: the instructions and blocks follow, you see what changed, and **Take it back** restores what was there. Unless you ask, your changes are not touched again. If your sentence names a time, **Add a time** opens a schedule that is already filled in. **Say it differently** goes back to your sentence. The button is there as long as the preset has no blocks.
 
-- **Instructions**: who it is, how it works and how it answers, in your own words. With them Wright no longer calls itself a coding assistant, and your words decide the length and tone of replies. The rules that keep you safe stay.
+- **Instructions**: who it is, how it works and how it answers, in your own words. The presets that come with Wright, and **Default**, have them written already: change what you like, and **Back to the original** undoes it. Until you change them, they are updated along with Wright. With them Wright no longer calls itself a coding assistant, and your words decide the length and tone of replies. The rules that keep you safe stay.
 - **Model**: without a choice, it uses the model of new conversations.
 - **Blocks**: drag one onto the board to add it, and off the board to remove it. The switches below do the same. Click **MCP servers**, **Skills** or **Knowledge base** to pick which ones it has. The number above is what every request holds.
 - **Other presets it can call on**: add other presets, and it hands them the parts that are their kind of work.
@@ -25,7 +25,7 @@ A preset cannot loosen permissions or the sandbox. Those are the same for every 
 
 When something is not as you want it, say so in the conversation, such as "from now on, never more than 60 words". It does so at once, and shows a card with the lines of its instructions that would change. Only **Always do it this way** changes them, for every conversation with that preset from then on. **Take it back** restores what was there. If you click nothing, nothing changes.
 
-Something meant for once, such as "this one in English", gets no card. Who you are and what you want from every agent belongs in memory, which takes the **Memory** block. Wright itself has no instructions, so in its conversations such wishes go into memory too.
+Something meant for once, such as "this one in English", gets no card. Who you are and what you want from every agent belongs in memory, which takes the **Memory** block. In conversations with **Default** such wishes go into memory too; its instructions are changed on the workbench.
 
 ## See whether a change made it worse
 

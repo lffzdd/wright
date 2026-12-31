@@ -16,6 +16,10 @@ class IWorks(Protocol):
         """Read one now; raises ``WorkError``."""
         ...
 
+    def shipped(self, work_id: str) -> Work | None:
+        """One that comes with Wright, as it came."""
+        ...
+
     def save(self, work: Work) -> Work:
         """Write it. One that comes with Wright gets a version of the user's own."""
         ...

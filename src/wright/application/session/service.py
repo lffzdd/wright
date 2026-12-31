@@ -26,7 +26,7 @@ from ...domain.model.agent.control import (
     AgentTaskRecord,
 )
 from ...domain.model.attachment import AttachmentError
-from ...domain.model.blocks import BLOCK_IDS, PRESETS, expand
+from ...domain.model.blocks import BLOCK_IDS, PRESETS, RETIRED, expand
 from ...domain.model.command import STOPPED_BY_USER
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
 from ...domain.model.llm.model_names import effort_levels_by_name, nearest_effort
@@ -1136,7 +1136,7 @@ class SessionService:
         with self._lock:
             self._require_accepting_input()
             state = self.runtime.session_state
-            if chosen is not None and (unknown := [name for name in chosen if name not in {*BLOCK_IDS, *PRESETS}]):
+            if chosen is not None and (unknown := [name for name in chosen if name not in {*BLOCK_IDS, *PRESETS, *RETIRED}]):
                 raise coded(SessionServiceError(f"unknown block: {unknown[0]}"), "error.block_unknown", name=unknown[0])
             previous, state.blocks = state.blocks, None if chosen is None else list(expand(chosen))
             # A turn that runs saves the session itself, and keeps the tools it began with.
@@ -1180,6 +1180,8 @@ class SessionService:
                 state.work = None
                 if draft is not None and draft.blocks is not None:
                     blocks = list(draft.blocks)
+                if draft is not None and draft.instructions != tools.works.get(DEFAULT_WORK).instructions:
+                    state.work = draft_snapshot(draft)
             else:
                 try:
                     work = draft or tools.works.get(work_id)

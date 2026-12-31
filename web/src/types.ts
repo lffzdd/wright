@@ -22,6 +22,8 @@ export type Work = {
   color: string;
   instructions: string;
   instruction_tokens: number;
+  /** The instructions it came with; missing for one that the person made. */
+  ready_instructions?: string | null;
   /** Empty: the model new conversations use. */
   model: string;
   effort: string;
@@ -41,6 +43,8 @@ export type Work = {
   builtin: boolean;
   changed: boolean;
 };
+/** The works, and the default, of which only the instructions are kept with them. */
+export type WorksView = { works: Work[]; default?: Work };
 /** What a file with a work would bring: the work, those that come with it, and ids it names that are not there. */
 /** One answer to a test question, with what the work was made of when it gave it. */
 export type CheckAnswer = {

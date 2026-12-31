@@ -274,7 +274,7 @@ class ChildRun:
             "child", max_steps=steps, allow_delegation=self.can_delegate,
             agent_instructions=self.definition.instructions if self.definition else "",
         )
-        prepared = replace(prepare_model_tools(session, self.tools, profile), project=session.project_instructions)
+        prepared = replace(prepare_model_tools(session, self.tools, profile), project=session.project_instructions, habits=True)
         instructions = delegation.read_instructions(session.workspace_dir) if delegation.read_instructions else ""
         ensure_system_prompt(session, prepared, None, project_instructions=instructions, permissions=assembly.permissions)
         # Approvals go to the same person and rules, but on the child's stream and

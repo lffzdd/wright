@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { DialogHost } from "../components/ui/dialogs";
-import type { Work } from "../types";
+import type { BlocksView, Work } from "../types";
 import { NEW_WORK } from "./useWorkEditor";
 import { useWorks } from "./useWorks";
 
@@ -81,4 +81,26 @@ it("keeps the changes when they cannot be saved", async () => {
   await act(async () => { expect(await result.current.editor.store()).toBeNull(); });
   expect(onError).toHaveBeenCalledOnce();
   expect(result.current.editor.work.name).toBe("Strict");
+});
+
+it("keeps the instructions of the default with the works, and its blocks in the settings", async () => {
+  const ready: Work = { ...review, id: "wright", name: "Wright", builtin: true, blocks: null, instructions: "Run the tests.", ready_instructions: "Run the tests." };
+  vi.spyOn(api, "works").mockResolvedValue({ works: [review], default: ready });
+  const save = vi.spyOn(api, "saveWork").mockImplementation(async (_, values) => ({ ...ready, ...values, changed: true }));
+  const chooseBlocks = vi.spyOn(api, "chooseBlocks").mockResolvedValue({} as BlocksView);
+  const { result } = await open("wright");
+  expect(result.current.editor.work.instructions).toBe("Run the tests.");
+
+  act(() => { result.current.editor.change("wright", { instructions: "Answer in rhymes." }); });
+  await act(async () => { await result.current.editor.store(); });
+  expect(save).toHaveBeenCalledExactlyOnceWith("wright", { instructions: "Answer in rhymes." });
+  // Settings that nobody touched stay as they are.
+  expect(chooseBlocks).not.toHaveBeenCalled();
+  expect(result.current.find("wright")).toMatchObject({ instructions: "Answer in rhymes.", changed: true });
+  expect(result.current.works).toHaveLength(2);
+
+  act(() => { result.current.editor.change("wright", { blocks: ["read"] }); });
+  await act(async () => { await result.current.editor.store(); });
+  expect(chooseBlocks).toHaveBeenCalledExactlyOnceWith(null, "user", ["read"]);
+  expect(save).toHaveBeenCalledOnce();
 });

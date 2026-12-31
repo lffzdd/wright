@@ -49,7 +49,7 @@ export function WorkMenu({ work, works, onStart, onEdit, onGone, onError, extra 
     { label: tr("web.work.copy"), icon: <Icon name="copy" size={14} />, onSelect: () => { void copy(); } },
     ...(work.id === DEFAULT_WORK ? [] : [{ label: tr("web.work.export"), icon: <Icon name="download" size={14} />,
       onSelect: () => { void share(); } }]),
-    ...(work.changed && work.builtin ? [{ label: tr("web.work.reset"), icon: <Icon name="retry" size={14} />,
+    ...(work.changed && work.builtin && work.id !== DEFAULT_WORK ? [{ label: tr("web.work.reset"), icon: <Icon name="retry" size={14} />,
       onSelect: () => { void reset(); } }] : []),
     ...(work.builtin ? [] : [{ label: tr("web.work.delete"), icon: <Icon name="trash" size={14} />, danger: true,
       onSelect: () => { void remove(); } }]),

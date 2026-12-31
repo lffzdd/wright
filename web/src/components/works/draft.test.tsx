@@ -98,13 +98,13 @@ it("does not offer to go back once the user has changed the instructions", async
 
 it("offers a draft only where there is a sentence and nothing to lose", () => {
   const onDraft = vi.fn();
-  const { rerender } = render(<InstructionsBrick work={{ ...empty, instructions: "" }} save={vi.fn()} drafting={false}
+  const { rerender } = render(<InstructionsBrick onRestore={() => undefined} work={{ ...empty, instructions: "" }} save={vi.fn()} drafting={false}
     onDraft={onDraft} />);
   expect((screen.getByRole("button") as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(screen.getByRole("textbox"), { target: { value: " Letters " } });
   fireEvent.click(screen.getByRole("button"));
   expect(onDraft).toHaveBeenCalledWith("Letters");
-  rerender(<InstructionsBrick work={empty} save={vi.fn()} drafting={false} />);
+  rerender(<InstructionsBrick onRestore={() => undefined} work={empty} save={vi.fn()} drafting={false} />);
   expect(screen.queryByRole("button")).toBeNull();
 });
 
@@ -117,4 +117,14 @@ it("begins the first schedule with what the draft says", async () => {
   await waitFor(() => expect(create).toHaveBeenCalledWith("p", expect.objectContaining({
     name: "Letters", prompt: "Answer the mail", trigger: { type: "cron", cron: "0 9 * * 1" }, work: "work-1",
   })));
+});
+
+it("offers the text it came with only while the instructions differ from it", () => {
+  const onRestore = vi.fn();
+  const ready = { ...empty, builtin: true, instructions: "Run the tests.", ready_instructions: "Run the tests.\n" };
+  const { rerender } = render(<InstructionsBrick work={ready} save={vi.fn()} drafting={false} onRestore={onRestore} />);
+  expect(screen.queryByRole("button")).toBeNull();
+  rerender(<InstructionsBrick work={{ ...ready, instructions: "" }} save={vi.fn()} drafting={false} onRestore={onRestore} />);
+  fireEvent.click(screen.getByRole("button", { name: "Back to the original" }));
+  expect(onRestore).toHaveBeenCalledOnce();
 });

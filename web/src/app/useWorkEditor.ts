@@ -4,7 +4,7 @@ import { confirmDialog } from "../components/ui/dialogs";
 import { useT } from "../i18n";
 import type { SettingScope, Work, WorkPatch } from "../types";
 
-/** What new conversations use unless another is picked. Its blocks and model are those of the settings. */
+/** What new conversations use unless another is picked. Its blocks are a setting, its instructions a file. */
 export const DEFAULT_WORK = "wright";
 /** One that is being made. No saved work can have this id. */
 export const NEW_WORK = "(new)";
@@ -75,7 +75,7 @@ export function useWorkEditor({ find, save, create, onError }: {
   const now = edited?.now;
   const weight = now && JSON.stringify([now.id, now.name, now.instructions, now.blocks, now.works]);
   useEffect(() => {
-    if (!weight || latest.current?.now.id === DEFAULT_WORK) return undefined;
+    if (!weight) return undefined;
     let current = true;
     const timer = window.setTimeout(() => {
       const asked = latest.current;
@@ -106,7 +106,10 @@ export function useWorkEditor({ find, save, create, onError }: {
     try {
       let made = of;
       if (of === DEFAULT_WORK) {
-        await api.chooseBlocks(asked?.place?.projectId ?? null, asked?.place?.scope ?? "user", asked?.now.blocks ?? null);
+        if ("instructions" in patch && !await save(of, { instructions: patch.instructions })) return null;
+        if ("blocks" in patch) {
+          await api.chooseBlocks(asked?.place?.projectId ?? null, asked?.place?.scope ?? "user", asked?.now.blocks ?? null);
+        }
       } else if (of === NEW_WORK) {
         const added = await create({ ...changedFields(blank(""), asked?.now ?? work), blocks: asked?.now.blocks ?? [] });
         if (!added) return null;

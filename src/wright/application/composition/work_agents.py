@@ -5,13 +5,17 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from ...core.logger import get_logger
 from ...domain.gateway.agent_definitions import IAgentDefinitions
 from ...domain.gateway.works import IWorks
 from ...domain.model.agent.definition import AgentDefinition, AgentEntry
 from ...domain.model.blocks import PROJECT
 from ...domain.model.tool_definition import Tool
-from ...domain.model.work import Work, WorkError
+from ...domain.model.work import DEFAULT_WORK, Work, WorkError
+from ...domain.prompt import work_section
 from ...utils.token_counter import estimate_tokens
+
+logger = get_logger(__name__)
 
 # Gives the tools that a work has.
 ToolsWith = Callable[[Work], Sequence[Tool]]
@@ -62,6 +66,21 @@ def fitted_works(works: IWorks | None, work: Work | None) -> tuple[Work, ...]:
     return tuple(found)
 
 
+def name_of(work: Work | None) -> str:
+    """What the user calls it; empty for the default, also where that is being tried out."""
+    return work.name if work is not None and work.id != DEFAULT_WORK else ""
+
+
+def default_instructions(works: IWorks | None) -> str:
+    """What an agent without a work is told."""
+    try:
+        return works.get(DEFAULT_WORK).instructions if works is not None else ""
+    except WorkError as exc:
+        logger.warning("the instructions of the default cannot be read: %s", exc)
+        shipped = works.shipped(DEFAULT_WORK) if works is not None else None
+        return shipped.instructions if shipped else ""
+
+
 _THERE_ARE = "The user put these agents here to do their kind of work for you:"
 _WHEN = (
     "When the request, or a part of it, is that kind of work, start the one it belongs to with spawn_agent, its name "
@@ -73,7 +92,7 @@ _WHEN = (
 def instruction_tokens(work: Work) -> int:
     """What its instructions cost in every request, without the lines that name the works fitted into it."""
     text = "\n".join(filter(None, (work.instructions.strip(), *((_THERE_ARE, _WHEN) if work.works else ()))))
-    return estimate_tokens(text) if text else 0
+    return estimate_tokens(work_section(name_of(work), text)) if text else 0
 
 
 def mention_tokens(work: Work) -> int:
@@ -96,4 +115,6 @@ def _described(work: Work) -> str:
     return work.description or " ".join(work.instructions.split())[:200]
 
 
-__all__ = ["WorkAgents", "fitted_works", "instruction_tokens", "instructions_with", "mention_tokens"]
+__all__ = [
+    "WorkAgents", "default_instructions", "fitted_works", "instruction_tokens", "instructions_with", "mention_tokens", "name_of",
+]

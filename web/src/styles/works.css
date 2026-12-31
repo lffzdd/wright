@@ -105,7 +105,9 @@
 .work-pictures > .icon-button { width: 32px; height: 32px; border-radius: 8px; }
 .work-pictures > [aria-pressed="true"] { background: var(--bg-active); color: var(--text); }
 
-.work-instructions { display: grid; grid-column: 1 / -1; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-card); font-size: 13px; }
+.work-instructions { position: relative; display: grid; grid-column: 1 / -1; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-card); font-size: 13px; }
+.work-instructions > label > span { justify-self: start; }
+.work-restore { position: absolute; top: 8px; right: 10px; }
 .work-instructions:focus-within { border-color: var(--accent); }
 .work-instructions > label { display: grid; gap: 2px; }
 .work-instructions textarea { min-height: 84px; max-height: 40vh; padding: 0; border: 0; background: none; color: var(--text-2); font: 400 13px/1.6 var(--font-sans); outline: none; resize: vertical; field-sizing: content; }

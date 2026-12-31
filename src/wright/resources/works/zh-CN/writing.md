@@ -3,7 +3,7 @@ name: 写作
 description: 起草和修改文字
 icon: pen
 color: violet
-blocks: [project, read, edit, files, web, knowledge, ask, no-habits]
+blocks: [project, read, edit, files, web, knowledge, ask]
 starters:
   - title: "改一段文字"
     prompt: "帮我改一段文字。先问我要原文，以及谁会读。"

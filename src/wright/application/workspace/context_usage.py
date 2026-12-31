@@ -90,6 +90,7 @@ _SYSTEM_KEYS = frozenset({"role", "tools", "rules"})
 # itself, which reads like the memory content rather than how to use it.
 _SYSTEM_HEADINGS = {
     "Long-term memory": "system_memory", "Project instructions": "system_project", "Skills": "skill_catalog",
+    "What you are for": "system_work",
     "Environment": "system_environment", MORE_TOOLS: "system_more_tools",
 }
 _LABEL_CHARS = 80

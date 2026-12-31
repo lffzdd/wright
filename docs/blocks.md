@@ -16,7 +16,7 @@ Open **Presets** in the sidebar, then **Default**: new conversations use it. Eve
 - On a touch screen, use the switches.
 - The order of the bricks is yours. It changes nothing else.
 
-The brick with a lock is always there: the ground rules, such as that only you give it instructions, when it asks you first and how it uses its tools. They also say how it answers, unless you say otherwise. Permissions, the sandbox and the check that keeps secrets from leaving are not blocks and cannot be taken off.
+The brick with a lock is always there: the **built-in rules**, such as that only you give it instructions, when it asks you first and how it uses its tools. They are the same for every preset; click the brick to read them. What you change is **Instructions** at the top of the board: what the agent is for, how it works and how it answers. **Default** and the presets that come with Wright have them written already. Once you change them, **Back to the original** appears. Permissions, the sandbox and the check that keeps secrets from leaving are not blocks and cannot be taken off.
 
 By default everything is on. For another set, copy a preset or make a new one. In the **…** menu of **Default** you can put everything on again, or use its blocks only for this project. Named sets from an earlier version are among the presets.
 
@@ -43,7 +43,6 @@ Changing blocks in the middle of a conversation costs a little more once: the pr
 
 - **Read files**: it sees only the text of short attachments. It cannot open other files, nor the rest of a long attachment.
 - **Change files**: it cannot change files directly. With commands it still can.
-- **Coding habits**: it is no longer told to read the code around a change, to keep to the style of the project and to run the tests. An agent that writes letters or articles does without. Without **Change files** the block does nothing and costs nothing.
 - **Run commands**: background commands go with it.
 - **Project instructions**: it does not see your own instructions, nor the `AGENTS.md` or `CLAUDE.md` of the project. An agent that does not change the project, such as one that answers letters, does well without them and costs less. The card names the files they come from.
 - **Memory**: nothing is recalled or saved, also not in the background. What is already saved stays.
@@ -61,4 +60,4 @@ When something you ask for needs a block that is missing, the agent says which o
 { "tools": { "blocks": ["coding", "memory"] } }
 ```
 
-`tools.blocks` takes the names of sets and blocks: `read`, `edit`, `habits`, `shell`, `project`, `plan`, `files`, `background`, `git`, `memory`, `skills`, `knowledge`, `agents`, `ask`, `schedule`, `web`, `browser`, `images`, `mcp`. Reading files, changing files, the coding habits, commands and the project instructions come along without being named; add `bare` to go without them, such as `["bare", "read", "web"]`. Add `no-habits` to go without the coding habits only. Memory and the knowledge base also need their own switch, `memory.enabled` and `knowledge.enabled`; the board turns it on for you. For one run: `WRIGHT_BLOCKS=minimal wright`.
+`tools.blocks` takes the names of sets and blocks: `read`, `edit`, `shell`, `project`, `plan`, `files`, `background`, `git`, `memory`, `skills`, `knowledge`, `agents`, `ask`, `schedule`, `web`, `browser`, `images`, `mcp`. Reading files, changing files, commands and the project instructions come along without being named; add `bare` to go without them, such as `["bare", "read", "web"]`. Memory and the knowledge base also need their own switch, `memory.enabled` and `knowledge.enabled`; the board turns it on for you. For one run: `WRIGHT_BLOCKS=minimal wright`.

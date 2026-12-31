@@ -20,7 +20,7 @@ from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.gateway.scheduling import RunExecution
 from ...domain.model.agent import AgentProfile
 from ...domain.model.agent.control import AgentControlError, AgentControlPlane
-from ...domain.model.blocks import HABITS, PROJECT, from_stored
+from ...domain.model.blocks import PROJECT, from_stored
 from ...domain.model.llm import UsageRecord
 from ...domain.model.llm.catalog import choose_protocol
 from ...domain.model.llm.model_errors import resolve_transport
@@ -58,7 +58,13 @@ from .memory_assembly import unattended_egress_guard
 from .session_tools import leaves_files_alone, tools_of
 from .settings import command_limits, load_settings
 from .stores import run_conversations
-from .work_agents import WorkAgents, fitted_works, instructions_with
+from .work_agents import (
+    WorkAgents,
+    default_instructions,
+    fitted_works,
+    instructions_with,
+    name_of,
+)
 from .works import works_store
 
 logger = get_logger(__name__)
@@ -490,12 +496,11 @@ def launch_job_run(
         "durable",
         max_steps=record.step_budget,
         allow_delegation=max_depth > 1,
-        work_name=work.name if work else "",
-        work_instructions=instructions_with(work, fitted if max_depth > 1 else ()),
+        work_name=name_of(work),
+        work_instructions=instructions_with(work, fitted if max_depth > 1 else ()) if work else default_instructions(works),
     )
     durable_prepared = replace(
         prepare_model_tools(child_session, child_tools, durable_profile), project=child_session.project_instructions,
-        habits=work is None or work.blocks is None or HABITS in work.blocks,
     )
     ensure_system_prompt(
         child_session, durable_prepared, None, project_instructions=instructions, permissions=child_assembly.permissions,
