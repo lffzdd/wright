@@ -32,7 +32,7 @@ export function InstructionsDrawer({ work, save, choice, onStore, onClose }: {
     {onStore && <button type="button" className="button primary" onClick={onStore}>{tr("web.work.save")}</button>}
   </>;
   return <Drawer title={name} head={head} onClose={onClose} className="block-drawer" footer={footer}>
-    <p>{tr("web.block.instructions.about")}{typeof ready === "string" && ` ${tr("web.block.instructions.ready")}`}</p>
+    <p>{tr("web.block.instructions.about")}{typeof ready === "string" && tr("web.block.instructions.ready")}</p>
     <textarea {...text} className="instructions-text" autoFocus rows={12} maxLength={20_000} aria-label={name}
       placeholder={tr("web.work.instructions_hint")} />
   </Drawer>;

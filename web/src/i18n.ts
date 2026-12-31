@@ -2371,7 +2371,7 @@ const EN: Record<string, string> = {
   "web.block.instructions": "Instructions",
   "web.block.instructions.hint": "What it is for, how it works and how it answers",
   "web.block.instructions.about": "What it is for, how it works and how it answers, in your own words. In every request.",
-  "web.block.instructions.ready": "It comes written; change what you like.",
+  "web.block.instructions.ready": " It comes written; change what you like.",
   "web.block.instructions.restore": "Back to the original",
   "web.block.model": "Model",
   "web.work.save": "Save",

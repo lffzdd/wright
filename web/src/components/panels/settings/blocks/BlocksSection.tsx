@@ -62,6 +62,9 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
   const others = view.blocks.filter(({ id }) => isWork(id));
   const cards = (shown: BlocksView["blocks"]) => <BlockCards blocks={blocks} view={{ ...view, blocks: shown }} on={on}
     lit={lit} away={held?.id ?? ""} disabled={disabled} onToggle={toggle} onOpen={setOpened} onGrab={grab} openSection={openSection} />;
+  const close = () => setOpened("");
+  // Where the instructions can be written, their brick opens that instead of its details.
+  const writing = opened === "instructions" && instructions;
   return <div className="blocks">
     <div className="blocks-top">
       <div className="blocks-weight">
@@ -81,12 +84,12 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
     {others.length > 0 && <>
       <h2 className="blocks-loose">{tr("web.work.others")}</h2>
       {cards(others)}</>}
-    {opened === "instructions" && instructions?.({
-      onClose: () => setOpened(""),
+    {writing && writing({
+      onClose: close,
       choice: <BlockChoice id={opened} on={on.includes(opened)} disabled={disabled} onToggle={toggle} />,
     })}
-    {opened && !(opened === "instructions" && instructions) && <BlockDrawer id={opened} blocks={blocks} on={on.includes(opened)} disabled={disabled} onToggle={toggle}
-      onClose={() => setOpened("")} openSection={openSection} />}
+    {opened && !writing && <BlockDrawer id={opened} blocks={blocks} on={on.includes(opened)} disabled={disabled}
+      onToggle={toggle} onClose={close} openSection={openSection} />}
   </div>;
 }
 

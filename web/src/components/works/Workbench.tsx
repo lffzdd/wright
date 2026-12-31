@@ -104,7 +104,8 @@ export function Workbench({
     servers: { chosen: work.servers, choose: (servers: string[]) => save({ servers }) },
     skills: { chosen: work.skills, choose: (skills: string[]) => save({ skills }) },
   };
-  const untouched = !work.builtin && !work.blocks?.some((id) => id !== "instructions") && !work.works.length && !works.drafts.of(work.id);
+  const bare = !work.blocks?.some((id) => id !== "instructions") && !work.works.length;
+  const untouched = !work.builtin && bare && !works.drafts.of(work.id);
   // Fields begin anew where a model or giving up changed them, also the one that the cursor is in.
   const version = `${work.id}-${works.drafts.count(work.id)}-${dropped}`;
   const instructions = ({ onClose, choice }: { onClose: () => void; choice: ReactNode }) => <InstructionsDrawer
@@ -139,8 +140,7 @@ export function Workbench({
       <div className="work-build">
         {own ? <WorkCard work={work} save={save} /> : <DefaultCard work={work} here={view?.source === "project"} />}
         <WorkBricksContext value={{ works: others, open: onEdit, choices: own ? choices : undefined }}>
-          <BlocksSection blocks={blocks} openSection={openSection} head={head}
-            instructions={instructions} />
+          <BlocksSection blocks={blocks} openSection={openSection} head={head} instructions={instructions} />
         </WorkBricksContext>
         {own && <StartersEditor key={version} work={work} save={save} />}
         {own && !editor.isNew && <WorkSchedules key={`${work.id}-${timing.times}`} work={work}
