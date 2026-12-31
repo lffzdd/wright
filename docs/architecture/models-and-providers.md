@@ -161,7 +161,13 @@ is asked in OpenAI's. Settings show the quality only where `image_qualities`
 says it changes something. A size the provider refuses is replaced once by the
 nearest one its error names, if the shape is close; a picture is never stretched.
 
-A sign-in does not do: OpenAI refuses image requests made with a ChatGPT plan.
+ChatGPT sign-in in Wright does not authorize image API calls. The two reserved image
+references `cli/codex` and `cli/agy` use the installed CLI's own login in a fresh
+local runtime. They declare external and network access and never select an API key
+on failure. The CLI receives only staged references and the image request. Codex
+returns image bytes on the matching App Server turn. Antigravity reports tool errors
+inside the event stream even on a successful turn. Only one valid image in the
+identified conversation directory is accepted. CLI usage is recorded as plan usage.
 
 ## Voice
 

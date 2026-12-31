@@ -55,7 +55,7 @@ sessions.
 | `logging.level` (what reaches the terminal; the full-screen TUI writes only to `~/.wright/logs/wright.log`, and the CLI shows log lines only when a level is set) | `DEBUG` … `CRITICAL` | `WARNING` | `WRIGHT_LOG_LEVEL` | no |
 | `logging.request_days` | integer ≥ 0 | 14 (0: record no requests) | `WRIGHT_REQUEST_LOG_DAYS` | no |
 | `keys.storage` | `keychain` \| `file` | `keychain` (the file where the system has none) | `WRIGHT_KEY_STORAGE` | no |
-| `images.model` | `provider/model` | empty (no images) | `WRIGHT_IMAGE_MODEL` | no |
+| `images.model` | `provider/model`, `cli/codex` or `cli/agy` | empty (no images) | `WRIGHT_IMAGE_MODEL` | no |
 | `images.quality` | `auto` \| `low` \| `medium` \| `high` | `auto` | `WRIGHT_IMAGE_QUALITY` | no |
 | `voice.model` | `provider/model` | empty (no spoken input) | `WRIGHT_VOICE_MODEL` | no |
 | `updates.check` | boolean | true | `WRIGHT_UPDATE_CHECK` | no |

@@ -24,6 +24,8 @@ const EXAMPLES: Record<ModelKind, string> = {
   rerank: "siliconflow/BAAI/bge-reranker-v2-m3",
 };
 
+const localImages = new Map([["cli/codex", "Codex CLI"], ["cli/agy", "Antigravity CLI"]]);
+
 const kindOf = (key: string) => MODEL_KINDS.find((kind) => KIND_ROLES[kind].includes(key)) as ModelKind;
 
 const listedOf = (overview: ModelOverview | undefined, kind: ModelKind) => overview?.[`${kind}_models`] ?? [];
@@ -47,24 +49,33 @@ export function KindModelPicker({ ctx, setting, label, value, optional = false, 
   const overview = ctx.runtime.view?.models;
   const kind = kindOf(setting);
   const listed = listedOf(overview, kind);
+  const localName = kind === "image" ? localImages.get(value) : undefined;
+  const localActions: MenuEntry[] = kind === "image" ? [
+    { section: tr("web.models.image_cli") },
+    ...Array.from(localImages, ([ref, name]) => ({ label: name, checked: value === ref, onSelect: () => apply(ref) })),
+    "separator",
+  ] : [];
   const byHand = async () => {
     const typed = await promptDialog({
       title: tr("web.models.by_hand"), message: tr("web.models.by_hand_hint", { example: EXAMPLES[kind] }), initial: value,
     });
     if (typed?.trim()) apply(typed.trim());
   };
+  const noModels = overview && !listed.length ? tr("web.models.none_yet") : undefined;
   return <ModelRolePicker label={label} value={value} empty={optional ? tr("web.models.unused") : ""} off
-    detail={overview && !listed.length ? tr("web.models.none_yet") : undefined} overview={overview}
-    choices={value ? [value, ...listed] : listed} none={whyNone(ctx, kind)} disabled={disabled} apply={apply}
+    displayName={localName} detail={localName ? tr("web.models.image_cli") : noModels} overview={overview}
+    choices={value && !localName ? [value, ...listed] : listed} none={whyNone(ctx, kind)}
+    disabled={disabled} apply={apply}
     onManage={() => ctx.openSection("models", "providers")}
-    actions={[{ label: tr("web.models.by_hand"), onSelect: () => { void byHand(); } }, ...actions]} />;
+    actions={[...localActions, { label: tr("web.models.by_hand"), onSelect: () => { void byHand(); } }, ...actions]} />;
 }
 
 /** The row for such a setting on the Models page. */
 export function kindModelEntry(ctx: SectionContext, key: string, group?: string, note?: string): Entry | null {
   const value = String(ctx.runtime.item(key)?.value ?? "");
   return ctx.row(key, {
-    advice: modelProblem(ctx, value) ?? (value ? note : undefined), showMenu: false, resetInControl: true,
+    advice: key === "images.model" && localImages.has(value)
+      ? ctx.tr("web.models.image_cli_hint") : modelProblem(ctx, value) ?? (value ? note : undefined), showMenu: false, resetInControl: true,
     control: ({ label, stored, disabled, apply, actions }) => <KindModelPicker ctx={ctx} setting={key} label={label}
       value={String(stored ?? value)} optional disabled={disabled} apply={apply} actions={actions} />,
   }, group);
@@ -76,7 +87,8 @@ export function imageEntries(ctx: SectionContext, group: string): Entry[] {
   const value = String(ctx.runtime.item("images.model")?.value ?? "");
   // A model typed in by hand may have the choice.
   const byHand = !overview?.image_models?.includes(value);
-  const quality = Boolean(value) && (byHand || Boolean(overview?.image_qualities?.[value]?.length));
+  const quality = Boolean(value) && !localImages.has(value)
+    && (byHand || Boolean(overview?.image_qualities?.[value]?.length));
   return present([kindModelEntry(ctx, "images.model", group), quality && ctx.row("images.quality", {}, group)]);
 }
 

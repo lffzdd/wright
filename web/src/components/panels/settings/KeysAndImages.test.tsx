@@ -98,3 +98,15 @@ it("says which keys did not move, and nothing where there is no keychain", () =>
   expect(screen.getByRole("alert").textContent).toContain("A_KEY (locked)");
   expect(keyStorageEntries(context({}, {}, kept("file", { keychain: "" })).ctx)).toEqual([]);
 });
+
+it("offers local image tools without a provider key or API quality setting", () => {
+  const { ctx, save } = context({ "images.model": "cli/codex" });
+  const rows = imageEntries(ctx, "media");
+  expect(rows).toHaveLength(1);
+  show(rows);
+  const button = screen.getByRole("button", { name: "Image model" });
+  expect(button.textContent).toContain("Codex CLI");
+  fireEvent.click(button);
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /Antigravity CLI/ }));
+  expect(save).toHaveBeenCalledWith("images.model", "cli/agy", "user");
+});

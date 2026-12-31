@@ -9,9 +9,9 @@ import { providerBrand } from "./providerBrand";
 
 /** Picks the model of one role, whatever its kind. `choices`: what can take it, by default the chat models. */
 export function ModelRolePicker({
-  label, value, empty, off = false, detail, overview, choices, none, disabled, apply, actions, onManage,
+  label, value, displayName, empty, off = false, detail, overview, choices, none, disabled, apply, actions, onManage,
 }: {
-  label: string; value: string; empty: string;
+  label: string; value: string; displayName?: string; empty: string;
   /** `empty` means that no model is used, not that it follows another. */
   off?: boolean; detail?: string; overview?: ModelOverview;
   choices?: string[];
@@ -23,7 +23,7 @@ export function ModelRolePicker({
 }) {
   const tr = useT();
   const current = resolveCatalogModel(overview, value);
-  const shown = value ? modelRows(overview, [value])[0] : undefined;
+  const shown = value && !displayName ? modelRows(overview, [value])[0] : undefined;
   const brand = shown?.providerId ? providerBrand(shown.providerId, shown.providerName) : null;
   const menuItems = (): MenuEntry[] => {
     const items: MenuEntry[] = [];
@@ -55,7 +55,7 @@ export function ModelRolePicker({
       {brand?.mark ?? <Icon name={noBrandIcon} size={12} />}
     </span>
     <span className="mp-main">
-      <span className="mp-name">{shown?.name ?? (empty || tr("web.runtime.empty"))}</span>
+      <span className="mp-name">{displayName ?? shown?.name ?? (empty || tr("web.runtime.empty"))}</span>
       <span className="mp-sub">{shown?.providerId ? [shown.providerName, modelHint(shown, tr)].filter(Boolean).join(" · ") : detail}</span>
     </span>
     <Icon name="chevDown" size={14} className="mp-caret" />

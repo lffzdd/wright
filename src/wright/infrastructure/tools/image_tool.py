@@ -13,17 +13,17 @@ from ...domain.model.llm.image_models import IMAGE_ASPECTS
 from ...domain.model.tool import CHOSEN_PROVIDER, AccessTarget, ToolAccess, ToolResult
 from ...domain.model.tool_definition import ALL_ROLES, Tool
 from ...domain.model.tool_names import GENERATE_IMAGE
-from ...domain.model.tool_runtime import ToolRuntime
+from ...domain.model.tool_runtime import ToolCancelledError, ToolRuntime
 from ..llm.image_api import (
     REQUEST_TIMEOUT,
     ImageError,
     ImageModel,
-    ImageReply,
     download_image,
     image_reply,
     image_request,
     resized_request,
 )
+from ..llm.image_cli import CliImageModel, generate_cli
 from ..storage.attachments import (
     MAX_ATTACHMENT_BYTES,
     AttachmentError,
@@ -45,9 +45,10 @@ MAX_IMAGES = 5
 _FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
 
 # The chosen model; ImageError says why there is none. Read for each call, so a choice made meanwhile counts.
-Choose = Callable[[], ImageModel]
+Backend = ImageModel | CliImageModel
+Choose = Callable[[], Backend]
 # Records the request in the usage ledger; the block sets ``reply`` on what it yields.
-Account = Callable[[ImageModel, str], AbstractContextManager[dict[str, Any]]]
+Account = Callable[[Backend, str], AbstractContextManager[dict[str, Any]]]
 
 _DESCRIPTION = """Generate an image from a description, or change existing images. Use it when the user wants a picture, \
 or the project needs one: an illustration, icon, texture, photo-like placeholder. Do not use it for charts, diagrams or \
@@ -58,10 +59,10 @@ have no file. Leave both out for a new image.
 - `file` saves the image in the project. Without it, the image is kept in the session's temporary folder and the result \
 says where, so it can be copied or changed later.
 - The user sees the image in the conversation. You see it too: check that it is what was asked for.
-- One call makes one image and costs the user money. Do not make variants nobody asked for."""
+- One call makes one image and uses plan allowance or incurs API charges. Do not make variants nobody asked for."""
 
 
-def _chosen(choose: Choose) -> ImageModel | None:
+def _chosen(choose: Choose) -> Backend | None:
     try:
         return choose()
     except ImageError:
@@ -98,6 +99,9 @@ def _input_images(args: dict[str, Any], runtime: ToolRuntime) -> list[tuple[byte
 
 def _generate(args: dict[str, Any], runtime: ToolRuntime, choose: Choose, account: Account) -> ToolResult:
     model = choose()
+    grant = getattr(runtime.execution, "grant", None)
+    if isinstance(model, ImageModel) and "external_unknown" in getattr(grant, "operations", ()):
+        raise ImageError("Image backend changed after authorization. Request approval again.")
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
         return ToolResult.fail("prompt must not be empty")
@@ -107,17 +111,26 @@ def _generate(args: dict[str, Any], runtime: ToolRuntime, choose: Choose, accoun
         return ToolResult.fail("file must end in .png, .jpg or .webp")
     aspect = str(args.get("aspect") or "")
     images = _input_images(args, runtime)
-    if images and not aspect and model.dialect == "siliconflow":
+    transparent = args.get("transparent_background") is True
+    if transparent and suffix in {".jpg", ".jpeg"}:
+        raise ImageError("Use PNG or WebP for a transparent background")
+    if transparent and not isinstance(model, CliImageModel):
+        raise ImageError("The transparent background option requires a CLI image backend")
+    if isinstance(model, ImageModel) and images and not aspect and model.dialect == "siliconflow":
         # The other providers keep the shape of what they change; here a square would come back.
         aspect = _shape(images[0][0])
     runtime.raise_if_cancelled()
     with account(model, runtime.capabilities.scope.session_id) as entry:
-        request = image_request(model, prompt, images, aspect)
-        response = _send(model, bool(images), request, runtime)
-        if resized := resized_request(request, response, aspect, model):
-            response = _send(model, bool(images), resized, runtime)
-        reply: ImageReply = image_reply(model, response)
+        if isinstance(model, CliImageModel):
+            reply = generate_cli(model, prompt, images, aspect, transparent, runtime)
+        else:
+            request = image_request(model, prompt, images, aspect)
+            response = _send(model, bool(images), request, runtime)
+            if resized := resized_request(request, response, aspect, model):
+                response = _send(model, bool(images), resized, runtime)
+            reply = image_reply(model, response)
         entry["reply"] = reply
+    runtime.raise_if_cancelled()
     data = checked_image(reply.data or download_image(reply.link, model, MAX_ATTACHMENT_BYTES))
     if wanted:
         data = image_as(data, _FORMATS[suffix])
@@ -185,18 +198,29 @@ def build_image_tool(choose: Choose, account: Account) -> Tool:
         inputs = _names(args.get("images"))
         saved = str(args.get("file") or "").strip()
         editing = bool(inputs or args.get("last_images"))
-        targets = [AccessTarget("provider", model.url(editing), "network_write", kind="url", http_method="POST")]
+        prompt = str(args.get("prompt") or "").strip()
+        if isinstance(model, CliImageModel):
+            targets = [AccessTarget("provider", model.model, "external_unknown"),
+                       AccessTarget("provider", model.model, "network_write")]
+            subject = model.subject(prompt)
+            flags = ()
+        else:
+            targets = [AccessTarget("provider", model.url(editing), "network_write", kind="url", http_method="POST")]
+            subject = prompt
+            flags = (CHOSEN_PROVIDER,)
         targets += [AccessTarget("images", name, "file_read", False, "file") for name in inputs]
         if saved:
             targets += [AccessTarget("file", saved, operation, False, "file") for operation in ("file_read", "file_write")]
         return ToolAccess(
-            frozenset(target.operation for target in targets), tuple(targets), subject=str(args.get("prompt") or ""),
-            risk_flags=(CHOSEN_PROVIDER,), reason="sends the description and images to the image model the user chose",
+            frozenset(target.operation for target in targets), tuple(targets), subject=subject,
+            risk_flags=flags, reason="sends the description and images to the image model the user chose",
         )
 
     def call(args: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
         try:
             return _generate(args, runtime, choose, account)
+        except ToolCancelledError:
+            raise
         except (ImageError, AttachmentError, OSError, RuntimeError, ValueError) as exc:
             return ToolResult.fail(str(exc), code=getattr(exc, "display_code", ""), params=getattr(exc, "display_params", None))
 
@@ -219,6 +243,7 @@ def build_image_tool(choose: Choose, account: Account) -> Tool:
                     "type": "integer", "minimum": 1, "maximum": MAX_IMAGES,
                     "description": "How many of the newest images in this conversation to change or combine",
                 },
+                "transparent_background": {"type": "boolean", "description": "Request real transparency (CLI only). Use PNG or WebP."},
                 "aspect": {"type": "string", "enum": list(IMAGE_ASPECTS), "description": "Width to height; the provider decides when left out"},
                 "file": {"type": "string", "description": "Where to save it in the project; ends in .png, .jpg or .webp"},
             },
