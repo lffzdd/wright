@@ -144,7 +144,7 @@ export default function App() {
   const showDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
   const workActions = useWorkActions({ works, page, clearChoices: drafts.chooseDraftPolicy,
     start: () => { settings.close(); showDraft(); list.remember(null); setRailOpen(false); },
-    show: showPage, onError: fail });
+    show: showPage, onError: fail, openSection: openPlace });
   const startDraft = () => { workActions.reset(); showDraft(); };
   const newDraft = () => { startDraft(); list.remember(null); };
 
@@ -218,7 +218,8 @@ export default function App() {
     shortcut={resolvedShortcut("sidebar", ui.shortcuts)} onToggle={toggleRail} />;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
-  const branchChip = <><SessionWork work={works.find((listed ?? state?.session)?.work)} {...workActions} runs={runs} />
+  const branchChip = <><SessionWork work={works.find((listed ?? state?.session)?.work)} choices={workActions.choices}
+    runs={runs} sessionId={state ? selected : null} actions={actions} onError={fail} />
     <SessionBranch session={state?.session} projectId={selectedProjectId || null}
       repo={project?.git} git={git} move={actions.move} onError={fail} /></>;
   const inspectorToggle = selected
@@ -237,14 +238,13 @@ export default function App() {
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
     draftKey={draftKey} draft={draft} updateDraft={updateDraft} view={settingsView}
     railToggle={railToggle} branchChip={branchChip} git={git.repo}
-    effort={drafts.draftPolicy.effort ?? works.effort} work={works.current} onEditWork={workActions.onEdit}
-    choices={workActions.choices} recent={{ sessions, openSession, runs }} onError={fail}
-    folders={folders}
+    effort={drafts.draftPolicy.effort ?? works.effort} work={works.current}
+    choices={workActions.choices} recent={{ sessions, openSession, runs }} onError={fail} folders={folders}
     composer={{
       ...draftComposer(drafts, projectKey() || null, defaultModel, settingsView, openSettings, works.current),
       sendWithModifier: ui.sendWithModifier, models,
       submit: (commandId, prompt, attachmentIds, documentIds, references, quotes) =>
-        actions.beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds, references, quotes),
+        works.begin(actions.beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds, references, quotes)),
     }} />;
   const sideSettings = {
     projectId: selectedProjectId || null, models, modelOverview: settingsView?.models,

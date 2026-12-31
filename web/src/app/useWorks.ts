@@ -3,6 +3,7 @@ import { api } from "../api";
 import { useT } from "../i18n";
 import type { ReasoningEffort, Work, WorkPatch } from "../types";
 import type { DraftPolicy } from "./useDrafts";
+import { useMixes } from "./useMixes";
 import { useWorkDrafts } from "./useWorkDrafts";
 import { DEFAULT_WORK, useWorkEditor } from "./useWorkEditor";
 
@@ -10,7 +11,9 @@ import { DEFAULT_WORK, useWorkEditor } from "./useWorkEditor";
 export function useWorks(booted: boolean, onError: (error: unknown) => void) {
   const tr = useT();
   const [saved, setSaved] = useState<Work[]>([]);
-  const [chosen, choose] = useState(DEFAULT_WORK);
+  const [chosen, setChosen] = useState(DEFAULT_WORK);
+  const mixes = useMixes();
+  const choose = (id: string) => { setChosen(id); mixes.choose(null); };
   const reload = useCallback(async () => {
     const answer = await api.works();
     setSaved(Array.isArray(answer?.works) ? answer.works : []);
@@ -56,9 +59,25 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
     effort: (current.effort || undefined) as ReasoningEffort | undefined,
     /** The drafts, with the work that a session made from them starts as. */
     asDraft: <T extends { draftPolicy: DraftPolicy }>(drafts: T): T => ({
-      ...drafts, draftPolicy: { ...drafts.draftPolicy, work: current.id === DEFAULT_WORK ? undefined : current.id },
+      ...drafts, draftPolicy: {
+        ...drafts.draftPolicy, work: current.id === DEFAULT_WORK ? undefined : current.id, blocks: mixes.mix?.blocks,
+      },
     }),
-    save, drafts, create,
+    save, drafts, create, mixes,
+    /** What it returns is whether the conversation began, and then the next one starts from its preset again. */
+    begin: async <T,>(turn: Promise<T>): Promise<T> => {
+      const outcome = await turn;
+      if (outcome === "accepted") mixes.used();
+      return outcome;
+    },
+    /** A preset like this one, with other blocks. Returns its id. */
+    keepAs: async (name: string, like: Work, blocks: string[]): Promise<string | null> => {
+      const { icon, color, instructions, model, effort, knowledge, servers, skills, starters } = like;
+      const fitted = blocks.includes("agents") ? like.works : [];
+      return (await create({
+        name, icon, color, instructions, model, effort, knowledge, servers, skills, starters, blocks, works: fitted,
+      }))?.id ?? null;
+    },
     /** Adds the work of a file that was looked at. */
     take: async (text: string): Promise<string> => {
       const { works: all, id } = await api.importWork(text);

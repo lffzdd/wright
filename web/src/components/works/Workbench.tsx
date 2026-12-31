@@ -24,7 +24,8 @@ import { WorkIcon } from "./WorkIcon";
 import { WorkMenu } from "./WorkMenu";
 import { boardOf, fromBoard, WorkBricksContext } from "./workBricks";
 import { WorkSchedules } from "./WorkSchedules";
-import { InstructionsBrick, StartersEditor, WorkCard } from "./WorkCard";
+import { StartersEditor } from "./StartersEditor";
+import { InstructionsBrick, WorkCard } from "./WorkCard";
 
 export type WorkbenchHost = {
   works: Works;
@@ -44,6 +45,8 @@ export type WorkbenchHost = {
   onError: (error: unknown) => void;
 };
 
+const SAVE_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘S" : "Ctrl+S";
+
 /** The first schedule of a work that a model put together, as far as its draft says. */
 const firstTime = (work: Work, cron = ""): ScheduleStart => ({
   name: work.name, prompt: work.starters[0]?.prompt ?? "",
@@ -60,6 +63,8 @@ export function Workbench({
   const { work } = editor;
   /** The work whose form for a time was asked for, and how often. */
   const [timing, setTiming] = useState({ id: "", times: 0 });
+  /** How often the changes were given up: fields begin anew then. */
+  const [dropped, setDropped] = useState(0);
   const own = work.id !== DEFAULT_WORK;
   const save = (values: WorkPatch) => { editor.change(work.id, values); };
   const run: Run = async (task) => {
@@ -98,9 +103,16 @@ export function Workbench({
     skills: { chosen: work.skills, choose: (skills: string[]) => save({ skills }) },
   };
   const untouched = !work.builtin && !work.blocks?.length && !work.works.length && !works.drafts.of(work.id);
+  // Fields begin anew where a model or giving up changed them, also the one that the cursor is in.
+  const version = `${work.id}-${works.drafts.count(work.id)}-${dropped}`;
   const head = own && <>
-    <InstructionsBrick key={work.id} work={work} save={save} drafting={works.drafts.busy(work.id)}
+    <InstructionsBrick key={version} work={work} save={save}
+      drafting={works.drafts.busy(work.id)}
       onDraft={untouched ? (wish) => { void works.drafts.make(work, wish, settings.projectId); } : undefined} />
+    <DraftNotes work={work} drafts={works.drafts} openSection={openSection}
+      onRefine={(wish) => works.drafts.refine(work, wish, settings.projectId)}
+      onSchedule={settings.projectId && !editor.isNew
+        ? () => setTiming({ id: work.id, times: timing.times + 1 }) : undefined} />
     <ModelBrick work={work} settings={settings} onModel={(model) => save({ model })} />
   </>;
   return <main className="conversation workbench" onKeyDown={(event) => {
@@ -115,26 +127,28 @@ export function Workbench({
       <span className="cap-topbar-sep" aria-hidden="true">/</span>
       <div className="task-heading crumbs"><h1>{work.name}</h1></div>
       <span className="spacer" />
-      {editor.dirty && <span className="hint" role="status">{tr("web.work.unsaved")}</span>}
       {!editor.isNew && <WorkMenu work={work} works={works} onStart={onStart} onEdit={onEdit} onError={onError}
         onGone={() => { editor.discard(); onManage(); }}
         extra={own ? [] : defaultEntries(tr, inSettings, Boolean(settings.projectId), editor.discard)} />}
-      <button type="button" className="button primary" disabled={!ready || editor.saving} onClick={() => { void store(); }}>
-        {tr(editor.isNew ? "web.work.create" : "web.work.save")}</button>
     </header>
     <div className="workbench-body">
       <div className="work-build">
         {own ? <WorkCard work={work} save={save} /> : <DefaultCard work={work} here={view?.source === "project"} />}
-        {own && <DraftNotes work={work} drafts={works.drafts} openSection={openSection}
-          onSchedule={settings.projectId && !editor.isNew
-            ? () => setTiming({ id: work.id, times: timing.times + 1 }) : undefined} />}
         <WorkBricksContext value={{ works: others, open: onEdit, choices: own ? choices : undefined }}>
           <BlocksSection blocks={blocks} openSection={openSection} head={head} />
         </WorkBricksContext>
-        {own && <StartersEditor key={`${work.id}-${Boolean(works.drafts.of(work.id))}`} work={work} save={save} />}
+        {own && <StartersEditor key={version} work={work} save={save} />}
         {own && !editor.isNew && <WorkSchedules key={`${work.id}-${timing.times}`} work={work}
           adding={timing.id === work.id ? firstTime(work, works.drafts.of(work.id)?.draft.cron) : undefined}
           projectId={settings.projectId} openSession={openSession} onError={onError} />}
+        {ready && <footer className="work-save">
+          <span className="hint" role="status">{editor.dirty && tr("web.work.unsaved")}</span>
+          {!editor.isNew && <button type="button" className="button" disabled={editor.saving}
+            onClick={() => { editor.discard(); setDropped(dropped + 1); }}>{tr("web.work.discard")}</button>}
+          <button type="button" className="button primary" disabled={editor.saving}
+            data-tip={SAVE_KEY} onClick={() => { void store(); }}>
+            {tr(editor.isNew ? "web.work.create" : "web.work.save")}</button>
+        </footer>}
       </div>
       <TryPane work={work} unsaved={editor.unsaved} onChange={save} drafts={drafts} settings={settings}
         model={work.model || defaultModel} />

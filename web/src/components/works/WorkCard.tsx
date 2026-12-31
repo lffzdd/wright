@@ -1,4 +1,4 @@
-import { Plus, Sparkle, X } from "@phosphor-icons/react";
+import { Sparkle } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useT } from "../../i18n";
 import type { Work, WorkPatch } from "../../types";
@@ -58,44 +58,5 @@ export function InstructionsBrick({ work, save, drafting, onDraft }: Edit & {
       onClick={() => onDraft(wish)}>
       {drafting ? <span className="spin" aria-hidden="true" /> : <Sparkle size={14} />}{tr("web.work.draft")}</button>
     </div>}
-  </div>;
-}
-
-const MOST = 6;
-
-/** The sentences on the front page that begin a conversation. */
-export function StartersEditor({ work, save }: Edit) {
-  const tr = useT();
-  const [rows, setRows] = useState(work.starters);
-  const change = (next: Work["starters"]) => {
-    setRows(next);
-    // One that is half written waits for its other half.
-    const whole = next.filter(({ title, prompt }) => title.trim() && prompt.trim());
-    if (JSON.stringify(whole) !== JSON.stringify(work.starters)) save({ starters: whole });
-  };
-  const edit = (index: number, values: Partial<Work["starters"][number]>) => change(
-    rows.map((row, at) => at === index ? { ...row, ...values } : row));
-  return <section className="work-starters">
-    <h2 className="blocks-loose">{tr("web.work.starters")}</h2>
-    <p className="hint">{tr("web.work.starters_hint")}</p>
-    {rows.map((row, index) => <StarterRow key={`${index}-${rows.length}`} row={row} onChange={(values) => edit(index, values)}
-      onRemove={() => change(rows.filter((_, at) => at !== index))} />)}
-    {rows.length < MOST && <button type="button" className="text-button work-add"
-      onClick={() => setRows([...rows, { title: "", prompt: "" }])}><Plus size={13} />{tr("web.work.starter_add")}</button>}
-  </section>;
-}
-
-function StarterRow({ row, onChange, onRemove }: {
-  row: Work["starters"][number]; onChange: (values: Partial<Work["starters"][number]>) => void; onRemove: () => void;
-}) {
-  const tr = useT();
-  const title = useDraftText(row.title, (text) => onChange({ title: text }));
-  const prompt = useDraftText(row.prompt, (text) => onChange({ prompt: text }));
-  return <div className="work-starter">
-    <input {...title} aria-label={tr("web.work.starter_title")} placeholder={tr("web.work.starter_title")}
-      maxLength={80} autoFocus={!row.title && !row.prompt} />
-    <input {...prompt} aria-label={tr("web.work.starter_prompt")} placeholder={tr("web.work.starter_prompt")} maxLength={4_000} />
-    <button type="button" className="icon-button" aria-label={tr("web.work.starter_remove")}
-      data-tip={tr("web.work.starter_remove")} onClick={onRemove}><X size={13} /></button>
   </div>;
 }

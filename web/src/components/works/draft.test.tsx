@@ -37,13 +37,40 @@ it("puts a work together from a sentence, says why, and goes back to the sentenc
   expect(made).toMatchObject({ name: "Letters", instructions: "You answer letters.", blocks: ["read"] });
 
   const openSection = vi.fn();
-  render(<DraftNotes work={made} drafts={result.current.drafts} openSection={openSection} />);
+  render(<DraftNotes work={made} drafts={result.current.drafts} openSection={openSection} onRefine={vi.fn()} />);
   for (const said of ["The rules are in files", "For a poster", "every Monday", "Which tone?"]) screen.getByText(said);
   fireEvent.click(screen.getByRole("button", { name: "Set up" }));
   expect(openSection).toHaveBeenCalledWith("models");
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Say it differently" })); });
   expect(result.current.editor.work).toMatchObject({ name: "Untitled preset", instructions: "Answer letters", blocks: [] });
   expect(result.current.drafts.of("work-1")).toBeUndefined();
+});
+
+it("changes what it made by the answers to its questions, shows what changed, and takes it back", async () => {
+  const { result } = await open(empty);
+  const ask = vi.spyOn(api, "draftWork").mockResolvedValueOnce(draft).mockResolvedValueOnce({
+    ...draft, work: { ...draft.work, instructions: "You answer letters.\n- Be warm.", blocks: ["read", "web"] },
+    reasons: [], when: "", cron: "", questions: [],
+  });
+  await act(() => result.current.drafts.make(empty, "Answer letters", null));
+  const { drafts, editor } = result.current;
+  const notes = () => <DraftNotes work={result.current.editor.work} drafts={result.current.drafts} openSection={vi.fn()}
+    onRefine={(wish) => drafts.refine(editor.work, wish, "p")} />;
+  const { rerender } = render(notes());
+  fireEvent.change(screen.getByRole("textbox", { name: "Which tone?" }), { target: { value: "Warm" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Have it changed" }), { target: { value: "Look things up" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Change it" })); });
+  expect(ask).toHaveBeenLastCalledWith("Which tone?\n→ Warm\n\nLook things up", "p", expect.objectContaining({
+    instructions: "You answer letters.", blocks: ["read"] }));
+  rerender(notes());
+  expect(result.current.editor.work.blocks).toEqual(["read", "web"]);
+  expect(screen.getByText("+Web and search")).toBeTruthy();
+  expect(document.querySelector(".rule-lines .add")?.textContent).toContain("Be warm.");
+  screen.getByText("every Monday");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Take it back" })); });
+  rerender(notes());
+  expect(result.current.editor.work).toMatchObject({ instructions: "You answer letters.", blocks: ["read"] });
+  screen.getByRole("textbox", { name: "Which tone?" });
 });
 
 it("keeps the name the user gave, and leaves the work alone when the model fails", async () => {
@@ -63,7 +90,8 @@ it("does not offer to go back once the user has changed the instructions", async
   const { result } = await open(empty);
   vi.spyOn(api, "draftWork").mockResolvedValue(draft);
   await act(() => result.current.drafts.make(empty, "Answer letters", null));
-  render(<DraftNotes work={{ ...empty, instructions: "Mine", blocks: [] }} drafts={result.current.drafts} openSection={vi.fn()} />);
+  render(<DraftNotes work={{ ...empty, instructions: "Mine", blocks: [] }} drafts={result.current.drafts} openSection={vi.fn()}
+    onRefine={vi.fn()} />);
   expect(screen.queryByRole("button", { name: "Say it differently" })).toBeNull();
   expect(screen.queryByText("The rules are in files")).toBeNull();
 });

@@ -7,7 +7,8 @@ import { useWorks } from "../../app/useWorks";
 import type { BlocksView, KnowledgeStatusView, McpConfigView, PluginRow, SkillSwitchesView, Work } from "../../types";
 import { DialogHost } from "../ui/dialogs";
 import { SharedWorkView } from "./SharedWorkView";
-import { StartersEditor, WorkCard } from "./WorkCard";
+import { StartersEditor } from "./StartersEditor";
+import { WorkCard } from "./WorkCard";
 import { boardOf, fromBoard, WorkBricksContext, type Pick } from "./workBricks";
 import { WorkPicks } from "./WorkPicks";
 import { WorkSchedules } from "./WorkSchedules";
@@ -92,18 +93,20 @@ describe("works", () => {
   it("keeps a half-written way to begin out of the file until it is whole", () => {
     const save = vi.fn();
     render(<StartersEditor work={review} save={save} />);
+    const type = (name: RegExp, value: string) => fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
     fireEvent.click(screen.getByRole("button", { name: "Add one" }));
-    const type = (index: number, value: string) => {
-      const box = screen.getAllByRole("textbox")[index];
-      fireEvent.change(box, { target: { value } });
-      fireEvent.blur(box);
-    };
-    type(2, "Tests");
+    type(/^Words on the button/, "Tests");
     expect(save).not.toHaveBeenCalled();
-    type(3, "Write tests");
-    expect(save).toHaveBeenCalledExactlyOnceWith({
-      starters: [{ title: "Diff", prompt: "Read the diff" }, { title: "Tests", prompt: "Write tests" }],
-    });
+    type(/^What it says/, "Write tests");
+    const diff = { title: "Diff", prompt: "Read the diff" };
+    expect(save).toHaveBeenCalledExactlyOnceWith({ starters: [diff, { title: "Tests", prompt: "Write tests" }] });
+    // Without words of its own the button shows how the sentence begins.
+    type(/^Words on the button/, "");
+    type(/^What it says/, "Write the tests. Then run them");
+    expect(save).toHaveBeenLastCalledWith({
+      starters: [diff, { title: "Write the tests", prompt: "Write the tests. Then run them" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Fold up" }));
+    expect(screen.getByRole("button", { name: "Write the tests" })).toBeTruthy();
   });
 });
 

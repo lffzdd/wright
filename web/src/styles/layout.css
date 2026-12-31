@@ -162,6 +162,7 @@
 }
 @container conversation (max-width: 639.9px) {
   .conversation-head .branch-pill { display: none; }
+  .conversation-head.topbar { gap: 4px; }
 }
 
 /* ── .crumbs ── */
@@ -183,6 +184,7 @@
 .conversation-head .run-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .conversation-head.topbar .rail-toggle { flex: none; margin: 0; }
 .conversation-head.topbar .spacer { flex: 1; min-width: 8px; }
+@container conversation (max-width: 639.9px) { .conversation-head.topbar .spacer { min-width: 0; } }
 
 /* ── .icon-button ── */
 .conversation-head.topbar .icon-button {

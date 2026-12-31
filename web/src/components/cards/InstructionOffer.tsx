@@ -1,11 +1,10 @@
 import { ArrowCounterClockwise, Check } from "@phosphor-icons/react";
-import { useContext, useMemo, useState } from "react";
+import { useContext, useState } from "react";
 import { WorksContext } from "../../app/useWorks";
 import { useT } from "../../i18n";
-import { parseDiff } from "../code/diff";
-import { computeWordDiff, renderDiffLine } from "../code/wordDiff";
 import { changed, changedLines, unchanged, type InstructionChange } from "../works/instructionChange";
 import { WorkIcon } from "../works/WorkIcon";
+import { ChangedLines } from "./ChangedLines";
 import { asRecord, textOf } from "./values";
 
 /** The change a call proposes, or null when it is another call or has no answer yet. */
@@ -56,17 +55,5 @@ export function InstructionOffer({ change, callId, enter }: {
           {tr(work ? "web.rule.outdated" : "web.rule.gone")}</span>}
       </div>
     </section>
-  </div>;
-}
-
-function ChangedLines({ patch }: { patch: string }) {
-  // The dash of a list next to the sign would read as another sign.
-  const lines = useMemo(() => parseDiff(patch).lines
-    .map((line) => ({ ...line, content: line.content.replace(/^(\s*)- /, "$1• ") })), [patch]);
-  const marks = useMemo(() => computeWordDiff(lines), [lines]);
-  return <div className="rule-lines">
-    {lines.map((line, index) => <p key={index} className={line.type}>
-      <span aria-hidden="true">{line.type === "add" ? "+" : "−"}</span>
-      <span>{renderDiffLine(line.content, undefined, marks.get(index), line.type)}</span></p>)}
   </div>;
 }

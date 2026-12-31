@@ -60,6 +60,7 @@ export function BlockCost({ block }: { block: BlockView }) {
   if (block.needs) return tr(`web.blocks.needs.${block.needs}`);
   if (block.unmeasured) return null;
   if (block.files && !block.files.length) return tr("web.blocks.files_none");
+  if (!block.tokens && block.tools.length) return tr("web.blocks.on_demand");
   const off = toolsOff(block.tools);
   const cost = shortTokens(block.tokens);
   return off ? `${tr("web.blocks.tools_off", { count: off })} · ${cost}` : cost;

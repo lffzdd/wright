@@ -122,6 +122,7 @@ class RuntimeManager:
         branch: str = "",
         model: str | None = None,
         work: str = "",
+        blocks: list[str] | None = None,
         prompt: str | None = None,
         resume: str | None = None,
         continue_latest: bool = False,
@@ -141,6 +142,7 @@ class RuntimeManager:
             branch=branch,
             model=model,
             work=work,
+            blocks=blocks,
             prompt=prompt,
             resume=resume,
             continue_latest=continue_latest,
@@ -204,6 +206,7 @@ class RuntimeManager:
         execution_mode: str | None = None,
         branch: str = "",
         work: str = "",
+        blocks: list[str] | None = None,
         trial: bool = False,
     ) -> SessionHandle | AttachedHandle:
         if trial:
@@ -254,6 +257,11 @@ class RuntimeManager:
                 handle.set_work(work)
                 if model:
                     handle.set_model(model)
+            except RuntimeManagerError as exc:
+                handle.submit_error = str(exc)
+        if blocks is not None and not resume and not continue_latest:
+            try:
+                handle.set_blocks(blocks)
             except RuntimeManagerError as exc:
                 handle.submit_error = str(exc)
         if (interaction_mode or permission_mode or execution_mode) and not resume and not continue_latest:

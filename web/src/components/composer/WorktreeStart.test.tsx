@@ -86,7 +86,7 @@ it("asks about commands of the repository, and only for a worktree", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Run them" }));
   await waitFor(() => expect(screen.queryByText("make ready")).toBeNull());
   expect(trust.mock.calls).toEqual([["p", true]]);
-  fireEvent.click(screen.getByRole("button", { name: "Where the session works" }));
+  fireEvent.click(screen.getByRole("button", { name: "Where it runs" }));
   fireEvent.click(screen.getByRole("menuitemradio", { name: /This checkout/ }));
   expect(screen.queryByRole("button", { name: "Branch the worktree starts from" })).toBeNull();
   expect(read).toHaveBeenCalledTimes(1);

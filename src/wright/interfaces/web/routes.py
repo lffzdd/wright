@@ -49,6 +49,8 @@ class SessionRequest(BaseModel):
     model: str | None = None
     # The work it runs as; empty for Wright as the settings make it.
     work: str = ""
+    # Blocks put on or taken off before it began, for this session only.
+    blocks: list[str] | None = Field(default=None, max_length=100)
     prompt: str | None = None
     resume: str | None = None
     continue_latest: bool = False
@@ -267,6 +269,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
                 branch=body.branch,
                 model=body.model,
                 work=body.work,
+                blocks=body.blocks,
                 prompt=body.prompt,
                 resume=body.resume,
                 continue_latest=body.continue_latest,

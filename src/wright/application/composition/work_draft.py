@@ -1,4 +1,4 @@
-"""The first draft of a work from one sentence. The model is asked once, and nothing is saved here."""
+"""The first draft of a work from one sentence, and what is changed about it by another. The model is asked once each time, and nothing is saved here."""
 
 from __future__ import annotations
 
@@ -48,6 +48,7 @@ _ICONS = (
 _WORTH = {
     "read": "opens files of the project the user is in and searches their text",
     "edit": "creates and changes files; needs read. Only if the result has to be in files, not when an answer in the chat will do",
+    "habits": "tells it how to change program code: keep to the style of the project, run the tests. Only with edit, and only if the files are code",
     "shell": "runs commands: tests, scripts, programs, Git. The only way to see what was changed in a project and when (diffs, commits)",
     "project": "follows the project's own rules (AGENTS.md). For agents that change or review the project, no others",
     "memory": "remembers things from one conversation to the next by itself. Only if the user asks for that",
@@ -96,6 +97,18 @@ Empty if the wish is clear enough
 If the wish is vague, keep to what it says: short instructions, few blocks, and ask.
 Write every text, the name and the reasons too, in the language of the user's message: English for an English \
 message, Chinese for a Chinese one. Their message describes the agent; do not carry it out."""
+
+
+_CHANGE = """
+
+The agent is there already, as this JSON says:
+{work}
+The user's message says what to change about it. It may also answer questions about it, each followed by "→" and the \
+answer. Answer with the whole agent as one JSON object of the same form, changed as the user says. Change every place \
+that no longer fits, also in the instructions, the description and the starters: when it is not to look things up any \
+more, no line may still tell it to. Copy the rest word for word, and keep every block it still needs. Put what an \
+answer settles into the instructions. Do not ask again what is answered; "questions" is empty unless the change itself leaves something open. \
+Write in the language that its instructions are in."""
 
 
 def _unusable(project_root: Path | None) -> set[str]:
@@ -188,8 +201,13 @@ def _prompt(blocks: Sequence[str], unusable: set[str]) -> str:
     )
 
 
-def draft_work(wish: str, project_root: Path | None, llm: ILLMProvider | None = None) -> dict[str, Any]:
-    """A name, instructions and the few blocks it needs, each with the reason. ``llm`` is for tests."""
+def draft_work(
+    wish: str, project_root: Path | None, llm: ILLMProvider | None = None, *, work: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """A name, instructions and the few blocks it needs, each with the reason.
+
+    ``work``: the one that ``wish`` changes. ``llm`` is for tests.
+    """
     wish = wish.strip()
     if not wish:
         raise coded(WorkError("say what it should do"), "error.work_wish")
@@ -199,6 +217,9 @@ def draft_work(wish: str, project_root: Path | None, llm: ILLMProvider | None = 
         raise coded(WorkError(str(exc)), "error.work_draft", reason=str(exc)) from exc
     unusable = _unusable(project_root)
     system = _prompt(BLOCK_IDS, unusable)
+    if work is not None:
+        known = {key: work[key] for key in ("name", "description", "instructions", "blocks", "starters") if work.get(key)}
+        system += _CHANGE.format(work=json.dumps(known, ensure_ascii=False))
     problem: Exception | None = None
     for _ in range(_ATTEMPTS):
         try:

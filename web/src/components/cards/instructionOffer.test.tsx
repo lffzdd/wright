@@ -39,6 +39,7 @@ it("adds, replaces and takes out, and goes back", () => {
 it("shows only the lines that differ", () => {
   expect(changedLines(text, text.replace("120", "60"))).toBe("-- Under 120 words.\n+- Under 60 words.");
   expect(changedLines("", "Sign.")).toBe("+Sign.");
+  expect(changedLines("A\nkeep\nB", "C\nkeep\nD")).toBe("-A\n+C\n-B\n+D");
 });
 
 function Host({ start, proposal }: { start: string; proposal: InstructionChange }) {

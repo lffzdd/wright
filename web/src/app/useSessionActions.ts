@@ -12,6 +12,7 @@ import { endingSchedules } from "./endingSchedules";
 import { isRun } from "./useRunOnScreen";
 import type { DraftPolicy, UpdateDraft } from "./useDrafts";
 import { withLocalFiles } from "./localFiles";
+import { DEFAULT_WORK } from "./useWorkEditor";
 import { useMessageRewrite } from "./useMessageRewrite";
 import type { useSessionList } from "./useSessionList";
 import type { useWorkspaces } from "./useWorkspaces";
@@ -88,6 +89,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
           interaction_mode: drafts.draftPolicy.interaction_mode,
           permission_mode: drafts.draftPolicy.permission_mode,
           ...(drafts.draftPolicy.work ? { work: drafts.draftPolicy.work } : {}),
+          ...(drafts.draftPolicy.blocks ? { blocks: drafts.draftPolicy.blocks } : {}),
           ...(drafts.draftPolicy.model ? { model: drafts.draftPolicy.model } : {}),
         });
         sessionId = created.session.session_id;
@@ -143,6 +145,14 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     } catch (error) {
       if (epoch.current === generation) setFatal(String(error));
     }
+  };
+
+  /** Goes on as another preset, from the next message on. */
+  const changeWork = async (sessionId: string, work: string) => {
+    const changed = await api.setSessionWork(sessionId, work === DEFAULT_WORK ? "" : work);
+    setState((current) => current && current.session.session_id === sessionId
+      ? { ...current, session: { ...current.session, ...changed } } : current);
+    await refreshSessions().catch(() => undefined);
   };
 
   const changeEffort = async (effort: ReasoningEffort) => {
@@ -311,7 +321,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
 
   return {
     move,
-    beginTurn, resumeSelected, changeModel, changeEffort, updatePolicy, startPlan, changeGoal,
+    beginTurn, resumeSelected, changeModel, changeEffort, changeWork, updatePolicy, startPlan, changeGoal,
     archiveSession, restoreSession,
     deleteSession, closeSession, renameSession, selectSession, findSession, messageActions,
   };

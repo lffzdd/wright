@@ -159,7 +159,7 @@ describe("visibleModels", () => {
 describe("draft environment", () => {
   it("offers the current checkout by default and an explicit isolated option", () => {
     render(<EnvironmentChoice sessionId="draft:project" draft={emptyDraft()} updateDraft={() => undefined} git />);
-    fireEvent.click(screen.getByRole("button", { name: "Where the session works" }));
+    fireEvent.click(screen.getByRole("button", { name: "Where it runs" }));
     expect(screen.getByRole("menuitemradio", { name: /This checkout/ }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("menuitemradio", { name: /Isolated execution/ }).hasAttribute("disabled")).toBe(false);
     expect(screen.queryByRole("dialog")).toBeNull();

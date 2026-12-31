@@ -46,15 +46,23 @@ export function unchanged(text: string, change: InstructionChange): string | nul
   return change.old ? text.replace(change.new, () => change.old) : without(text, change.new);
 }
 
-/** The lines that differ, as a patch. */
+/** The lines that differ, as a patch. Instructions are short, so every pair of lines can be compared. */
 export function changedLines(before: string, after: string): string {
   const [old, now] = [before.split("\n"), after.split("\n")];
-  let start = 0;
-  while (start < old.length && start < now.length && old[start] === now[start]) start++;
-  let end = 0;
-  const most = Math.min(old.length, now.length) - start;
-  while (end < most && old[old.length - 1 - end] === now[now.length - 1 - end]) end++;
-  const marked = (sign: string, lines: string[]) => lines.slice(start, lines.length - end)
-    .filter((line) => line.trim()).map((line) => sign + line);
-  return [...marked("-", old), ...marked("+", now)].join("\n");
+  // How many lines the two still have in common from here on.
+  const same = Array.from({ length: old.length + 1 }, () => new Array<number>(now.length + 1).fill(0));
+  for (let a = old.length - 1; a >= 0; a--) {
+    for (let b = now.length - 1; b >= 0; b--) {
+      same[a][b] = old[a] === now[b] ? same[a + 1][b + 1] + 1 : Math.max(same[a + 1][b], same[a][b + 1]);
+    }
+  }
+  const lines: string[] = [];
+  const mark = (sign: string, line: string) => { if (line.trim()) lines.push(sign + line); };
+  let [a, b] = [0, 0];
+  while (a < old.length || b < now.length) {
+    if (a < old.length && b < now.length && old[a] === now[b]) { a++; b++; }
+    else if (a < old.length && (b === now.length || same[a + 1][b] >= same[a][b + 1])) mark("-", old[a++]);
+    else mark("+", now[b++]);
+  }
+  return lines.join("\n");
 }

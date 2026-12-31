@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { useScheduledRuns, type ScheduledRuns } from "../../app/useScheduledRuns";
-import type { RunNews, SessionSummary, Work, WorksRecent } from "../../types";
+import type { BlocksView, RunNews, SessionSummary, Work, WorksRecent } from "../../types";
 import { UsageByWork } from "../panels/settings/UsageByWork";
 import { recentRows } from "./recentRows";
 import { SessionWork } from "./SessionWork";
@@ -180,13 +180,33 @@ describe("what a work did by itself", () => {
 });
 
 describe("SessionWork", () => {
-  it("leads from a conversation to the workbench of its work, and is not there for Wright itself", () => {
-    const onEdit = vi.fn();
-    const { container, rerender } = render(<SessionWork work={review} runs={noRuns()} onEdit={onEdit} />);
-    fireEvent.click(screen.getByRole("button", { name: "Edit “Review”" }));
-    expect(onEdit).toHaveBeenCalledWith("review");
-    rerender(<SessionWork work={{ ...review, id: "wright" }} runs={noRuns()} onEdit={onEdit} />);
-    expect(container.innerHTML).toBe("");
+  it("opens the board of the conversation, and what is changed there is for this one only", async () => {
+    const block = (id: string) => ({ id, group: "code", tokens: 10, prompt_tokens: 0, tools: [], switch: "", needs: "" });
+    const view = (chosen: string[]) => ({
+      blocks: [block("plan"), block("web")], on: chosen, chosen, usual: ["plan"], own: true,
+      basic: { tokens: 5, prompt_tokens: 5, tools: [] }, lookup: { tokens: 0, blocks: [] },
+    }) as unknown as BlocksView;
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    // Closed, so it is opened first.
+    const read = vi.spyOn(api, "sessionBlocks").mockRejectedValueOnce(new Error("closed")).mockResolvedValue(view(["plan"]));
+    const put = vi.spyOn(api, "setSessionBlocks").mockResolvedValue(view(["plan", "web"]));
+    const actions = { resumeSelected: vi.fn(async () => "s"), changeWork: vi.fn(async () => undefined) };
+    const choices = { works: [review], recent: [], mix: null, onPick: vi.fn(), onMix: vi.fn(), onManage: vi.fn() };
+    const whole = { ...review, blocks: ["plan"], works: [], knowledge: [], servers: [], skills: [] };
+    render(<SessionWork work={whole} runs={noRuns()} choices={choices} sessionId="s" actions={actions} onError={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Preset and blocks: Review" }));
+    const web = await screen.findByRole("button", { name: "Web and search" });
+    expect(actions.resumeSelected).toHaveBeenCalledOnce();
+    expect(web.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(web);
+    await waitFor(() => expect(web.getAttribute("aria-pressed")).toBe("true"));
+    expect(put).toHaveBeenLastCalledWith("s", ["plan", "web"]);
+    fireEvent.click(screen.getByRole("button", { name: "Undo changes" }));
+    await waitFor(() => expect(put).toHaveBeenLastCalledWith("s", null));
+    fireEvent.click(screen.getAllByRole("button", { name: "Review" })[0]);
+    await waitFor(() => expect(actions.changeWork).toHaveBeenCalledWith("s", "review"));
+    expect(choices.onMix).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(3);
   });
 });
 

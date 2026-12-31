@@ -3,7 +3,13 @@ import { api } from "../api";
 import type { Work, WorkDraft, WorkPatch } from "../types";
 
 /** What a model put together for a sentence, and how the work was before. */
-export type Drafted = { draft: WorkDraft; before: WorkPatch };
+export type Drafted = {
+  draft: WorkDraft; before: WorkPatch;
+  /** The draft that this one changed. */
+  last?: Drafted;
+};
+
+const countOf = (drafted?: Drafted): number => drafted ? 1 + countOf(drafted.last) : 0;
 
 /** The first drafts of works. They are changes like any other: nothing is saved by them. */
 export function useWorkDrafts({ change, untitled, onError }: {
@@ -18,13 +24,15 @@ export function useWorkDrafts({ change, untitled, onError }: {
   const forget = (id: string) => setDrafted((now) => ({ ...now, [id]: undefined }));
   return {
     busy: (id: string) => busy.includes(id),
+    /** Another number whenever a model changed it, or that was taken back. */
+    count: (id: string) => countOf(drafted[id]),
     of: (id: string): Drafted | undefined => drafted[id],
     forget,
     /** It has another id once it is saved. */
     move: (from: string, to: string) => {
       if (from !== to) setDrafted((now) => ({ ...now, [to]: now[from], [from]: undefined }));
     },
-    /** Put the work together from what it is to do. It happens once: from then on only the user changes it. */
+    /** Put the work together from what it is to do. From then on it changes only when the user says so. */
     make: async (work: Work, wish: string, projectId: string | null) => {
       const { id, name, description, icon, color, blocks, starters } = work;
       setBusy((now) => [...now, id]);
@@ -42,10 +50,35 @@ export function useWorkDrafts({ change, untitled, onError }: {
         setBusy((now) => now.filter((item) => item !== id));
       }
     },
-    /** Back to the sentence, to say it another way. */
+    /** Changes what is there by what the user says. Says whether it did. */
+    refine: async (work: Work, wish: string, projectId: string | null): Promise<boolean> => {
+      const { id, name, description, instructions, blocks, starters } = work;
+      setBusy((now) => [...now, id]);
+      try {
+        const before = { name, description, instructions, blocks, starters };
+        const draft = await api.draftWork(wish, projectId, { ...before, blocks: blocks ?? [] });
+        const { name: called, description: does, instructions: told, starters: begins } = draft.work;
+        // One that is not set up yet stays where it is still wanted.
+        const waits = draft.reasons.filter((reason) => !reason.ready && blocks?.includes(reason.id));
+        if (!change(id, {
+          name: called, description: does, instructions: told, starters: begins,
+          blocks: [...draft.work.blocks, ...waits.map((reason) => reason.id)],
+        })) return false;
+        setDrafted((now) => {
+          const last = now[id];
+          // When it starts is not a part of the work, so the model was not told.
+          const times = !draft.when && last ? { when: last.draft.when, cron: last.draft.cron } : {};
+          return { ...now, [id]: { draft: { ...draft, ...times }, before, last } };
+        });
+        return true;
+      } catch (error) { onError(error); return false; } finally {
+        setBusy((now) => now.filter((item) => item !== id));
+      }
+    },
+    /** Back to what was there before: the sentence, to say it another way, or the draft before this one. */
     undo: (id: string) => {
       const found = drafted[id];
-      if (found && change(id, found.before)) forget(id);
+      if (found && change(id, found.before)) setDrafted((now) => ({ ...now, [id]: found.last }));
     },
   };
 }

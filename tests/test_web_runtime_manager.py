@@ -568,6 +568,26 @@ def test_closed_local_session_can_be_replaced_without_losing_its_schedules(monke
     assert first_store.closed and second_store.closed
 
 
+def test_a_conversation_can_begin_with_blocks_of_its_own(monkeypatch, tmp_path):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("OPENAI_MODEL", "offline")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    use_local_provider(monkeypatch, models=("offline",))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    manager = RuntimeManager(workspace, base_args=argparse.Namespace())
+    try:
+        handle = manager.create(environment="local", work="ask", blocks=["plan"])
+        view = handle.blocks()
+        assert handle.submit_error is None and handle.summary()["work"] == "ask"
+        assert view["chosen"] == ["plan"] and view["own"]
+        # What it goes back to is what its preset has.
+        assert "web" in view["usual"] and handle.set_blocks(None)["chosen"] == view["usual"]
+        assert manager.create(environment="local", blocks=["no-such-block"]).submit_error
+    finally:
+        manager.shutdown()
+
+
 def test_reasoning_snapshot_preserves_order_without_duplicating_committed_steps(monkeypatch, tmp_path):
     monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     runtime = _fake_runtime("reasoning-order", tmp_path)

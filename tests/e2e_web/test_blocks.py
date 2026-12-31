@@ -60,7 +60,7 @@ def _drag_on(page, card, board, *, drop: bool = True) -> None:
 
 def _save(page, button: str = "Save") -> None:
     page.locator(".workbench").get_by_role("button", name=button, exact=True).click()
-    expect(page.locator(".workbench").get_by_role("button", name="Save", exact=True)).to_be_disabled()
+    expect(page.locator(".work-save")).to_have_count(0)
 
 
 def test_bricks_are_dragged_on_and_off(page):
@@ -155,7 +155,7 @@ def test_nothing_is_kept_of_a_preset_unless_it_is_saved(page, stack):
     # A new conversation is where one is chosen.
     page.get_by_role("button", name="New session").first.click()
     page.get_by_role("button", name="Choose a preset").click()
-    page.get_by_role("menuitemradio", name="Review").click()
+    page.locator(".session-board").get_by_role("button", name="Review", exact=True).click()
     expect(page.locator(".welcome-title")).to_contain_text("Review")
 
 

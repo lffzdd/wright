@@ -823,8 +823,10 @@ export type BlocksView = {
   locked?: string;
   /** The variable that decides which tools are off. */
   tools_locked?: string;
-  /** In a session: it has a set of its own. */
+  /** In a session: it has a set of its own, all of that set, and what it would have without one. */
   own?: boolean;
+  chosen?: string[];
+  usual?: string[];
 };
 
 /** One typed runtime setting, as GET /settings describes it. */

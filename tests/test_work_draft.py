@@ -56,6 +56,15 @@ def test_a_draft_has_only_blocks_that_work_and_says_why(project):  # noqa: F811
     assert len(WorkSettings("en").describe()["works"]) == before + 1
 
 
+def test_a_change_is_asked_for_with_what_is_there(project):  # noqa: F811
+    root, _ = project
+    model = Model(ANSWER)
+    draft_work("Which tone?\n→ warm", root, model, work={"name": "Letters", "instructions": "你写回信。", "blocks": ["read"], "description": ""})
+    system, user = model.asked[0]
+    assert user["content"].endswith("→ warm")
+    assert '{"name": "Letters", "instructions": "你写回信。", "blocks": ["read"]}' in system["content"]
+
+
 def test_what_goes_wrong_is_said(project):  # noqa: F811
     root, _ = project
     for model, code in (

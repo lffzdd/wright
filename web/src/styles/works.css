@@ -13,7 +13,7 @@
 .session-work { display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 160px; height: 24px; padding: 0 8px 0 3px; border: 0; border-radius: 6px; background: none; color: var(--text-2); font: 400 12px var(--font-sans); }
 .session-work:not(:disabled):hover { background: var(--bg-hover); color: var(--text); }
 .session-work .work-icon { width: 18px; height: 18px; }
-.session-work > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-work > span:not(.work-icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The runs of a schedule, beside the title of the one on screen. */
 .run-switch { display: inline-flex; flex: none; align-items: center; height: 26px; border: 1px solid var(--border-subtle); border-radius: 7px; }
 .run-switch .icon-button { width: 24px; height: 24px; border: 0; background: none; color: var(--text-2); }
@@ -48,11 +48,7 @@
 .work-sources label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-sources > .hint { margin: 8px 0 0; }
 
-.work-made-of { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 640px; margin: 0 0 20px; padding: 0; border: 0; background: none; }
 .work-chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--bg-card); color: var(--text-2); font: 400 12px var(--font-sans); }
-.work-chip.act { border-style: dashed; background: none; }
-.work-made-of:not(:disabled):hover .work-chip { border-color: var(--border-strong); }
-.work-made-of:hover .work-chip.act { color: var(--text); }
 
 /* What it did last, on its front page. */
 .work-recent { width: 100%; max-width: 640px; margin-bottom: 12px; text-align: left; }
@@ -81,7 +77,7 @@
 
 
 .workbench-body { container: bench / inline-size; display: flex; flex: 1; min-height: 0; }
-.work-build { flex: 1 1 58%; min-width: 0; overflow: auto; padding: 20px 24px 40px; }
+.work-build { flex: 1 1 58%; min-width: 0; overflow: auto; padding: 20px 24px 0; }
 .work-try { display: flex; flex: 1 1 42%; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); }
 .work-try > header { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 16px; flex: none; }
 .work-try h2, .blocks-loose { margin: 0; color: var(--text-2); font-size: var(--text-sm); font-weight: 500; }
@@ -118,7 +114,7 @@
 .work-wish > .hint { margin: 0; }
 .work-wish > .button { display: inline-flex; flex: none; align-items: center; gap: 6px; }
 
-.draft-notes { margin-bottom: 18px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); font-size: 13px; }
+.draft-notes { grid-column: 1 / -1; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); font-size: 13px; }
 .draft-notes > header { display: flex; align-items: center; gap: 8px; }
 .draft-notes h2 { flex: 1; margin: 0; font-size: 13px; font-weight: 500; }
 .draft-notes .text-button { display: inline-flex; align-items: center; gap: 5px; }
@@ -133,12 +129,7 @@
 .blocks-top { display: contents; }
 .blocks-weight { position: sticky; top: -20px; z-index: 2; margin: 0 -24px; padding: 8px 24px; background: var(--bg-main); }
 .blocks-loose { margin-top: 20px; }
-:is(.work-starters, .work-schedules) > .hint { margin: 2px 0 8px; font-size: var(--text-xs); }
-.work-starter { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.work-starter > input { min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border-subtle); border-radius: 7px; background: var(--bg-card); color: var(--text); font: 400 13px var(--font-sans); }
-.work-starter > input:first-child { flex: 0 1 150px; }
-.work-starter > input:nth-child(2) { flex: 1; }
-.work-add { display: inline-flex; align-items: center; gap: 5px; }
+.work-schedules > .hint { margin: 2px 0 8px; font-size: var(--text-xs); }
 .work-schedule { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 0 12px 0 0; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-card); }
 .work-schedule-open { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 10px 12px; border: 0; background: none; color: var(--text); font: 400 13px var(--font-sans); text-align: left; cursor: pointer; }
 .work-schedule-open b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
@@ -162,7 +153,11 @@
 }
 
 /* The title has the room first; the icon still leads to the workbench. */
-@media (max-width: 620px) { .session-work:has(+ .run-switch) > span:last-child { display: none; } }
+/* The title needs the room more: the icon opens the board too. */
+@container conversation (max-width: 959.9px) {
+  .session-work { padding-right: 3px; }
+  .session-work > :not(.work-icon) { display: none; }
+}
 
 /* ── test questions: the answers before and after a change ── */
 /* Two answers need the room; a narrow page has them below each other. */
@@ -214,3 +209,66 @@
 .work-entry-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
 .work-entry-text small { color: var(--text-2); font-size: 12.5px; }
 
+
+/* The blocks of one conversation: below the message box of a new one, and over an open one from its title. */
+.session-board { display: grid; gap: 12px; padding: 12px; }
+.environment-choice + .session-board { margin-top: 8px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-card); }
+.board-floating { position: fixed; z-index: var(--z-menu, 60); width: min(620px, calc(100vw - 16px)); max-height: calc(100vh - 70px); overflow: auto; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg-elev); box-shadow: var(--shadow-md); }
+.board-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.board-preset { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 220px; padding: 0 10px 0 5px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text-2); font-size: var(--text-sm); }
+.board-preset .work-icon { width: 18px; height: 18px; border-radius: 5px; }
+.board-preset > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-preset:hover { background: var(--bg-hover); color: var(--text); }
+.board-preset[aria-pressed="true"] { border-color: var(--border-strong); background: var(--bg-active); color: var(--text); }
+.board-recent { margin: 0 2px 0 8px; padding-left: 10px; border-left: 1px solid var(--border-subtle); color: var(--text-3); font-size: var(--text-xs); }
+/* The plate, with a stud in every corner between the places. */
+.board-pegs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(104px, 100%), 1fr)); gap: 6px; padding: 8px; border-radius: 10px; background: var(--bg-sub); }
+:lang(en) .board-pegs { grid-template-columns: repeat(auto-fill, minmax(min(136px, 100%), 1fr)); }
+.peg { --tone: var(--text-2); --wash: var(--bg-card); display: flex; align-items: center; gap: 6px; min-width: 0; height: 34px; padding: 0 9px; border: 1px dashed var(--border-strong); border-radius: 7px; background: none; color: var(--text-3); font: 400 12.5px var(--font-sans); text-align: left; transition: background .12s, border-color .12s, color .12s; }
+.peg[data-group="code"] { --tone: var(--tint-blue); --wash: var(--wash-blue); }
+.peg[data-group="knowledge"] { --tone: var(--tint-violet); --wash: var(--wash-violet); }
+.peg[data-group="teamwork"] { --tone: var(--tint-orange); --wash: var(--wash-orange); }
+.peg[data-group="online"] { --tone: var(--tint-green); --wash: var(--wash-green); }
+.peg > svg { flex: none; }
+.peg > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peg:hover { border-color: var(--tone); color: var(--text-2); }
+.peg[aria-pressed="true"] { border: 1px solid color-mix(in srgb, var(--tone) 34%, transparent); background: var(--wash); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--tone) 26%, transparent); color: var(--text); }
+.peg[aria-pressed="true"] > svg { color: var(--tone); }
+.peg[data-missing] { opacity: .55; }
+.peg:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (prefers-reduced-motion: no-preference) {
+  .peg[aria-pressed="true"] { animation: peg-press .16s ease-out; }
+  .peg:active { transform: scale(.97); }
+}
+@keyframes peg-press { 0% { transform: translateY(-4px); } 70% { transform: translateY(1px); } 100% { transform: none; } }
+.board-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 28px; }
+.board-weight { margin: 0 6px 0 4px; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.board-foot > .hint { margin: 0 4px; font-size: var(--text-xs); }
+.board-manage { margin-left: auto; }
+.board-name { display: inline-flex; gap: 6px; }
+.board-name > .input { width: 160px; height: 28px; }
+.board-name > .button { height: 28px; }
+
+.work-starters > h2 { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; }
+.starter-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 6px; }
+.starter-card { display: flex; align-items: center; gap: 7px; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-card); color: var(--text); font: 400 12.5px var(--font-sans); text-align: left; }
+.starter-card > svg { flex: none; color: var(--text-2); }
+.starter-card > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.starter-card:hover { border-color: var(--text-3); }
+.starter-card.new { border: 1px dashed var(--border-strong); background: none; color: var(--text-2); }
+.starter-form { display: grid; grid-column: 1 / -1; gap: 6px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg-card); }
+.starter-form > textarea { max-height: 30vh; padding: 0; border: 0; background: none; color: var(--text); font: 400 13px/1.6 var(--font-sans); outline: none; resize: none; field-sizing: content; }
+.starter-form > div { display: flex; align-items: center; gap: 4px; padding-top: 6px; border-top: 1px solid var(--border-subtle); }
+.starter-form input { flex: 1; min-width: 0; height: 26px; padding: 0; border: 0; background: none; color: var(--text); font: 400 12.5px var(--font-sans); outline: none; }
+/* Stays in reach below what is put together. */
+.work-build::after { content: ""; display: block; height: 24px; }
+.work-save { position: sticky; z-index: 2; bottom: 0; display: flex; align-items: center; gap: 8px; margin: 20px -24px -24px; padding: 10px 24px; border-top: 1px solid var(--border-subtle); background: var(--bg-main); }
+.work-save > .hint { flex: 1; margin: 0; }
+.draft-changed { display: grid; gap: 6px; margin-top: 8px; }
+.draft-changed > p { margin: 0; color: var(--text-2); font-size: var(--text-xs); white-space: pre-wrap; }
+.draft-refine { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.draft-refine > label { display: grid; gap: 4px; color: var(--text-2); }
+.draft-refine > div { display: flex; gap: 6px; }
+.draft-refine input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-main); color: var(--text); font: 400 12.5px var(--font-sans); outline: none; }
+.draft-refine input:focus { border-color: var(--accent); }
+.draft-refine .button { display: inline-flex; flex: none; align-items: center; gap: 6px; }

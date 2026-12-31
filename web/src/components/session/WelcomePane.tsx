@@ -14,7 +14,7 @@ import type { Draft } from "../composer/draft";
 import { draftEffort } from "../composer/effort";
 import type { ReasoningEffort, RuntimeSettingsView, Work } from "../../types";
 import { PickUp, usePickUp } from "./PickUp";
-import { WorkChoice, type WorkChoices } from "../works/WorkChoice";
+import { NewSessionBoard, WorkChoice, type WorkChoices } from "../works/WorkChoice";
 import { WorkFront, WorkStarters } from "../works/WorkFront";
 import { useWorkRecent, WorkRecent, type RecentSource } from "../works/WorkRecent";
 
@@ -41,12 +41,11 @@ function useComposerKey(owner: string): string {
 /** The new-session screen: the first prompt, its folder, and what is under way. Nothing is created until it is sent. */
 export function WelcomePane({
   draftKey, draft, updateDraft, railToggle, branchChip, git, folders, composer, view, effort, work,
-  choices, onEditWork, recent, onError,
+  choices, recent, onError,
 }: {
   /** Who will answer. */
   work: Work;
   choices?: WorkChoices;
-  onEditWork?: (id: string) => void;
   recent: RecentSource;
   onError: (error: unknown) => void;
   draftKey: string;
@@ -69,6 +68,7 @@ export function WelcomePane({
   const lately = useWorkRecent(work, composer.projectId ?? null, recent);
   const remembers = view?.settings?.find((item) => item.key === "memory.enabled")?.value !== false;
   const underWay = usePickUp(composer.projectId ?? null, !remembers);
+  const [board, setBoard] = useState(false);
   const own = work.id !== DEFAULT_WORK;
   const isolated = draft.environment === "worktree";
   const setup = useWorktreeSetup(composer.projectId ?? null, isolated);
@@ -92,7 +92,7 @@ export function WelcomePane({
       <div className="conversation-scroll">
         <div className="conversation-main">
           <div className="timeline welcome-pane empty">
-            {own ? <WorkFront work={work} onEdit={onEditWork && (() => onEditWork(work.id))} />
+            {own ? <WorkFront work={work} />
               : <h1 className="welcome-title">{tr("web.welcome_title")}</h1>}
             {composer.modelOverview && !chosen && !composer.models?.length
               && <ConnectModel onConnect={composer.onManageModels} />}
@@ -117,7 +117,10 @@ export function WelcomePane({
               />
               <EnvironmentChoice sessionId={draftKey} draft={draft} updateDraft={updateDraft}
                 git={git} folders={folders} setup={setup}
-                preset={choices && <WorkChoice work={work} {...choices} />} />
+                preset={choices && <WorkChoice work={work} mix={choices.mix} open={board}
+                  onToggle={() => setBoard(!board)} />} />
+              {choices && board && <NewSessionBoard {...choices} work={work} settings={view}
+                projectId={composer.projectId ?? null} />}
             </div>
           </div>
           <div className="timeline welcome-pane welcome-after">
