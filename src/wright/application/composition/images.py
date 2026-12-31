@@ -46,7 +46,7 @@ def account_for(ledger: UsageLedger, prices: PriceBook | None, budget: Callable[
 
     @contextmanager
     def account(model: ImageModel, session_id: str) -> Iterator[dict[str, Any]]:
-        price = prices.price_for(model.model) if prices is not None else None
+        price = prices.price_for(model.model, provider=model.provider) if prices is not None else None
         free = price is not None and not price.input and not price.output
         try:
             identity = ledger.begin(

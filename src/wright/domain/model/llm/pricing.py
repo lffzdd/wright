@@ -238,7 +238,10 @@ class PriceBook:
         if not key:
             return None
         candidates = name_and_bare(key)
-        # 1. User llm.prices overrides win over every other source.
+        # 1. User llm.prices overrides win over every other source, one for this provider first.
+        of_provider = self._overrides.get(f"{provider.strip().lower()}/{key}") if provider else None
+        if of_provider is not None:
+            return of_provider
         if key in self._overrides:
             return self._overrides[key]
         for candidate in candidates:

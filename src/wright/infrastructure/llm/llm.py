@@ -382,7 +382,8 @@ class LLMClient(ILLMProvider):
     def _cost_bound(self, model: str, output_limit: int) -> float | None:
         if self._plan_billed():
             return 0.0
-        price = self.price_book.price_for(model) if self.price_book else None
+        provider = self._route.provider if self._route else None
+        price = self.price_book.price_for(model, provider=provider) if self.price_book else None
         model_spec = ModelCatalog().model(model)
         # A configured context window can be lower than the provider enforces.
         # The hard budget only admits calls with a known upper bound.

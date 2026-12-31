@@ -72,6 +72,13 @@ def test_own_prices_add_models_and_replace_list_prices():
     assert book.cost("gpt-5", 1_000_000, 0, 1_000_000) == pytest.approx(1)
 
 
+def test_a_price_for_one_provider_counts_only_there():
+    book = PriceBook.from_entries(["relay/kimi-k3=1/2", "kimi-k3=3/15"])
+    assert book.price_for("kimi-k3", provider="relay") == ModelPrice(1, 2)
+    assert book.price_for("kimi-k3", provider="moonshot") == ModelPrice(3, 15)
+    assert book.cost("kimi-k3", 1_000_000, 0, provider="relay") == pytest.approx(1)
+
+
 @pytest.mark.parametrize("entry", ["kimi", "kimi=3", "kimi=a/b", "=1/2", "kimi=-1/2", "kimi=1/2/3/4"])
 def test_malformed_price_entries_are_rejected(entry):
     with pytest.raises(PriceError):
