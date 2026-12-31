@@ -13,10 +13,12 @@ const NAME_LENGTH = 40;
 /** Blocks in one frame, with a name above. In the upper area those that are off keep an empty place. */
 export function GroupFrame({ place, area, bench }: { place: BlockPlace; area: Area; bench: Bench }) {
   const { view, drag, disabled, columns } = bench;
+  const tr = useT();
   const name = useGroupName()(place);
   const rows = place.blocks.flatMap((id) => view.blocks.find((block) => block.id === id) ?? []);
   const isOn = ({ id }: BlockView) => view.on.includes(id);
-  const counted = area === "board" ? rows.filter(isOn) : rows;
+  const running = rows.filter(isOn);
+  const counted = area === "board" ? running : rows;
   const ready = rows.filter(({ needs }) => !needs).map(({ id }) => id);
   const hand = { kind: "group" as const, ids: place.blocks, from: area };
   const spot = drag?.spot;
@@ -33,6 +35,8 @@ export function GroupFrame({ place, area, bench }: { place: BlockPlace; area: Ar
         onRename={(next) => bench.arrange(columns.map((places) => places.map(
           (item) => item === place ? { ...item, name: next } : item)))}
         onSplit={() => bench.arrange(place.blocks.slice(1).reverse().reduce(alone, columns))} />
+      <span className="group-count" data-tip={tr("web.blocks.pack.count", { on: running.length, all: rows.length })}>
+        {running.length}/{rows.length}</span>
       <span className="block-cost">{shortTokens(counted.reduce((sum, { tokens }) => sum + tokens, 0))}</span>
       <div className="block-side" onPointerDown={(event) => event.stopPropagation()}>
         <Switch compact label={name} checked={area === "board"} disabled={disabled || !ready.length}
