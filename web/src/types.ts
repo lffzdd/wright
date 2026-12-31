@@ -830,6 +830,8 @@ export type BlocksView = {
   };
   /** The tool that says which block is missing. It is there while one of these is. */
   offer?: { tokens: number; blocks: string[] };
+  /** Whose costs they are. Empty when it is not known, and they are as high as they can be. */
+  model?: string;
   /** Column by column, from top to bottom. */
   layout?: BlockPlace[][];
   /** The user has put them in other places than those they come in. */

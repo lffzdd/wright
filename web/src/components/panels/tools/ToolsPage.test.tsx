@@ -84,7 +84,7 @@ function Page({ start, projectId, liveMcp }: {
   start: ToolsPlace; projectId: string | null; liveMcp?: ToolsHost["liveMcp"];
 }) {
   const [place, setPlace] = useState(start);
-  return <ToolsPage place={place} onPlace={setPlace} liveMcp={liveMcp} settingsShown={false}
+  return <ToolsPage place={place} onPlace={setPlace} liveMcp={liveMcp} settingsShown={false} defaultModel=""
     onRuntimeSaved={() => undefined}
     projectId={projectId} railToggle={null} onBack={() => undefined} />;
 }

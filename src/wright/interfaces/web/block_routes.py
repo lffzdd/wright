@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ...application.composition.blocks import BlockSettings
@@ -39,38 +39,44 @@ class ToolSwitchRequest(BaseModel):
 def add_block_routes(router: APIRouter, settings: str, auth: Any, root_dependency: Any) -> None:
     base = f"{settings}/blocks"
 
-    def run(root: Path | None, action: Callable[[BlockSettings], dict[str, Any]]) -> dict[str, Any]:
+    def board(root: Path | None = root_dependency, model: Annotated[str, Query(max_length=200)] = "") -> BlockSettings:
+        """The blocks with the costs of a model, by default that of the settings."""
+        return BlockSettings(root, model)
+
+    board_dependency = Depends(board)
+
+    def run(blocks: BlockSettings, action: Callable[[BlockSettings], dict[str, Any]]) -> dict[str, Any]:
         try:
-            return action(BlockSettings(root))
+            return action(blocks)
         except SettingsError as exc:
             raise HTTPException(status_code=400, detail=error_detail(exc)) from exc
 
     @router.get(base)
-    def read_blocks(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
-        return run(root, BlockSettings.describe)
+    def read_blocks(_: None = auth, board: BlockSettings = board_dependency) -> dict[str, Any]:
+        return run(board, BlockSettings.describe)
 
     @router.put(base)
-    def choose_blocks(body: BlocksRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
-        return run(root, lambda blocks: blocks.choose(body.scope, body.blocks))
+    def choose_blocks(body: BlocksRequest, _: None = auth, board: BlockSettings = board_dependency) -> dict[str, Any]:
+        return run(board, lambda blocks: blocks.choose(body.scope, body.blocks))
 
     @router.put(f"{base}/layout")
-    def arrange_blocks(body: LayoutRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+    def arrange_blocks(body: LayoutRequest, _: None = auth, board: BlockSettings = board_dependency) -> dict[str, Any]:
         columns = None if body.columns is None else [
             [BlockPlace(place.name, tuple(place.blocks)) for place in column] for column in body.columns
         ]
-        return run(root, lambda blocks: blocks.arrange(columns))
+        return run(board, lambda blocks: blocks.arrange(columns))
 
     @router.get(f"{base}/{{block_id}}/prompt")
-    def read_prompt(block_id: str, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
-        return run(root, lambda blocks: blocks.prompt(block_id))
+    def read_prompt(block_id: str, _: None = auth, board: BlockSettings = board_dependency) -> dict[str, Any]:
+        return run(board, lambda blocks: blocks.prompt(block_id))
 
     @router.put(f"{settings}/tools")
-    def switch_tools(body: ToolSwitchRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
-        return run(root, lambda blocks: blocks.switch_tools(body.names, body.on))
+    def switch_tools(body: ToolSwitchRequest, _: None = auth, board: BlockSettings = board_dependency) -> dict[str, Any]:
+        return run(board, lambda blocks: blocks.switch_tools(body.names, body.on))
 
     @router.get(f"{settings}/tools/{{name}}")
-    def read_tool(name: str, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
-        return run(root, lambda blocks: blocks.tool(name))
+    def read_tool(name: str, _: None = auth, board: BlockSettings = board_dependency) -> dict[str, Any]:
+        return run(board, lambda blocks: blocks.tool(name))
 
 
 __all__ = ["add_block_routes"]

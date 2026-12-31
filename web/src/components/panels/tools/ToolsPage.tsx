@@ -46,11 +46,13 @@ export type ToolsHost = {
   /** The settings can change what stands here. */
   settingsShown: boolean;
   onRuntimeSaved: (view: RuntimeSettingsView) => void;
+  /** What new conversations answer with. */
+  defaultModel: string;
 };
 
 /** Everything the agent can be given: what there is, whether it is on, and what it consists of. */
 export function ToolsPage({
-  place, onPlace, liveMcp, settingsShown, onRuntimeSaved, projectId, railToggle, sessionTitle, onBack,
+  place, onPlace, liveMcp, settingsShown, onRuntimeSaved, defaultModel, projectId, railToggle, sessionTitle, onBack,
 }: ToolsHost & { projectId: string | null; railToggle: ReactNode; sessionTitle?: string; onBack: () => void }) {
   const tr = useT();
   const { tab } = place;
@@ -62,7 +64,7 @@ export function ToolsPage({
   const files = useSkillFiles(projectId, run);
   const mcp = useMcpConfig(projectId, run);
   const plugins = usePlugins(run);
-  const blocks = useBlocks(projectId, run, () => { void runtime.reload(); });
+  const blocks = useBlocks(projectId, run, () => { void runtime.reload(); }, defaultModel);
   const skillsChanged = () => { files.reload(); switches.reload(); };
   const pluginsChanged = () => { plugins.reload(); skillsChanged(); };
   const install = usePluginInstall(pluginsChanged);

@@ -49,9 +49,9 @@ it("shows the whole source and keeps to it for the next tool", async () => {
 
 it("opens what a block says in the prompt", async () => {
   const ask = vi.spyOn(api, "blockPrompt").mockResolvedValue({ id: "shell", text: "Ask before deleting." });
-  render(<PromptRow id="shell" tokens={231} projectId="p" />);
+  render(<PromptRow id="shell" tokens={231} projectId="p" model="gpt-6-luna" />);
   expect(ask).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Instructions in the prompt" }));
   await screen.findByText("Ask before deleting.");
-  expect(ask).toHaveBeenCalledWith("p", "shell");
+  expect(ask).toHaveBeenCalledWith("p", "shell", "gpt-6-luna");
 });

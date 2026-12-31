@@ -120,7 +120,7 @@ export function WelcomePane({
                 preset={choices && <WorkChoice work={work} mix={choices.mix} open={board}
                   onToggle={() => setBoard(!board)} />} />
               {choices && board && <NewSessionBoard {...choices} work={work} settings={view}
-                projectId={composer.projectId ?? null} />}
+                projectId={composer.projectId ?? null} model={chosen ?? ""} />}
             </div>
           </div>
           <div className="timeline welcome-pane welcome-after">

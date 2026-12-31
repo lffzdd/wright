@@ -26,8 +26,9 @@ from ...domain.model.blocks import (
     read_layout,
     written_layout,
 )
-from ...domain.model.llm.catalog import choose_protocol
+from ...domain.model.llm.catalog import ModelRouteError
 from ...domain.model.llm.lookup_support import tool_lookup_way
+from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.settings import (
     SETTING_SPECS,
     SettingScope,
@@ -76,14 +77,15 @@ def chosen_blocks(settings: WrightSettings, *, with_knowledge: bool = False) -> 
     )
 
 
-def _tool_lookup(settings: WrightSettings) -> str:
-    """How the model a new session starts with loads rarely used tools."""
+def _model_and_lookup(settings: WrightSettings, wanted: str) -> tuple[str, str]:
+    """A model, or else the one of the settings, and how it loads rarely used tools. It may still need its key."""
     try:
-        route = model_directory().router(settings.llm).route(settings.llm.model)
-    except Exception:
-        # No model yet, or one that needs its key first.
-        return ""
-    return tool_lookup_way(route.base_url, route.model, choose_protocol(route, "auto"))
+        router = model_directory().router(settings.llm)
+        provider, model = router.resolve(wanted or settings.llm.model)
+    except (ModelRouteError, ProviderConfigError):
+        return "", ""
+    protocol = router.protocol(provider, router.state(provider).credential, model)
+    return model, tool_lookup_way(provider.base_url, model, protocol)
 
 
 class _MemoryText:
@@ -97,8 +99,10 @@ class _MemoryText:
 class BlockSettings:
     """The board of the settings page."""
 
-    def __init__(self, project_root: Path | None) -> None:
+    def __init__(self, project_root: Path | None, model: str = "") -> None:
         self._root = project_root
+        # Whose costs they are; without one that of the settings.
+        self._model = model
         self._service = settings_service(project_root)
 
     def describe(self) -> dict[str, Any]:
@@ -106,7 +110,7 @@ class BlockSettings:
         chosen = chosen_blocks(settings)
         skills = skill_switches(self._root)
         metas = list(skills.list_metas())
-        lookup = _tool_lookup(settings)
+        model, lookup = _model_and_lookup(settings, self._model)
         render = self._render(metas, lookup)
 
         def weigh(of: WrightSettings) -> dict[str, Any]:
@@ -133,6 +137,8 @@ class BlockSettings:
                     view["on"] = [name for name in chosen if name in {*view["on"], MCP}]
         return {
             **view,
+            # Empty when it is not known. Rarely used tools count in full then.
+            "model": model,
             # Where each is shown, in every project.
             "layout": [[asdict(place) for place in column] for column in read_layout(settings.tools.block_layout)],
             "own_layout": settings.sources.get("tools.block_layout", "default") != "default",
@@ -165,7 +171,7 @@ class BlockSettings:
             return {"id": block_id, "text": work_section("", _default().instructions)}
         settings = self._service.load()
         skills = skill_switches(self._root)
-        render = self._render(list(skills.list_metas()), _tool_lookup(settings))
+        render = self._render(list(skills.list_metas()), _model_and_lookup(settings, self._model)[1])
         return {"id": block_id, "text": prompt_of(block_id, self._tools(settings, skills), render, prepare=prepare_blocks)}
 
     def choose(self, scope: SettingScope, wanted: Sequence[str] | None) -> dict[str, Any]:

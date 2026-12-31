@@ -59,7 +59,8 @@ export function BlockDrawer({ id, blocks, on, disabled, onToggle, onClose, openS
     <ul className="tool-rows">
       {tools.map((tool) => <ToolRow key={tool.name} tool={tool} blocks={blocks} fixed />)}
       {block?.files ? <InstructionFiles files={block.files} />
-        : prompt_tokens > 0 && <PromptRow id={block ? id : "basic"} tokens={prompt_tokens} projectId={blocks.projectId} />}
+        : prompt_tokens > 0 && <PromptRow id={block ? id : "basic"} tokens={prompt_tokens}
+          projectId={blocks.projectId} model={blocks.model} />}
     </ul></>}
   </Drawer>;
 }

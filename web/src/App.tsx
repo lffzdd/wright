@@ -297,7 +297,7 @@ export default function App() {
         projectId={selectedProjectId || null} onBack={() => setPage(null)} onChanged={rail.refresh}
         openSession={openSession} bench={{ works, drafts, settings: sideSettings, defaultModel,
           settingsShown: settings.shown, openSection: openPlace, onError: fail }} actions={workActions}
-        tools={{ ...tools, liveMcp, settingsShown: settings.shown, onRuntimeSaved: runtimeSaved }} /> : <main className="conversation">
+        tools={{ ...tools, liveMcp, settingsShown: settings.shown, onRuntimeSaved: runtimeSaved, defaultModel }} /> : <main className="conversation">
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}

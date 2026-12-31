@@ -71,7 +71,7 @@ export function Workbench({
   const run: Run = async (task) => {
     try { return await task(); } catch (error) { onError(error); return undefined; }
   };
-  const inSettings = useBlocks(settings.projectId, run, () => undefined);
+  const inSettings = useBlocks(settings.projectId, run, () => undefined, work.model || defaultModel);
   const { view } = inSettings;
   useReloadOnChange(settingsShown, inSettings.reload);
   const others = works.works.filter(({ id }) => id !== work.id && id !== DEFAULT_WORK);

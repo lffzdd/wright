@@ -29,10 +29,10 @@ export function WorkChoice({ work, mix, open, onToggle }: {
 const unused = async () => undefined;
 
 /** The board of the next conversation, below its message box. */
-export function NewSessionBoard({ work, mix, projectId, settings, ...actions }: WorkChoices & {
-  work: Work; projectId: string | null; settings?: RuntimeSettingsView | null;
+export function NewSessionBoard({ work, mix, projectId, model, settings, ...actions }: WorkChoices & {
+  work: Work; projectId: string | null; model: string; settings?: RuntimeSettingsView | null;
 }) {
-  const { view, reload } = useBlocks(projectId, unused, () => undefined);
+  const { view, reload } = useBlocks(projectId, unused, () => undefined, model);
   // What a block needs may have been set up meanwhile.
   const weighs = weighsOnBlocks(settings ?? null);
   const before = useRef(weighs);

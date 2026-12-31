@@ -35,7 +35,7 @@ it("puts blocks on and off for the next conversation only, offers them again, an
   await waitFor(() => expect(result.current.works.works).toHaveLength(2));
   const page = () => <>
     <WorkChoice work={result.current.works.current} mix={result.current.works.mixes.mix} open onToggle={vi.fn()} />
-    <NewSessionBoard {...result.current.actions.choices} work={result.current.works.current} projectId="p" /></>;
+    <NewSessionBoard {...result.current.actions.choices} work={result.current.works.current} projectId="p" model="" /></>;
   const { rerender } = render(page());
   const click = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); rerender(page()); };
   const blocks = () => result.current.works.asDraft(policy).draftPolicy.blocks;

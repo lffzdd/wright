@@ -469,6 +469,22 @@ def _row(view, block_id):
     return next(row for row in view["blocks"] if row["id"] == block_id)
 
 
+def test_the_costs_are_those_of_the_model_that_is_used(project, monkeypatch):
+    root, settings = project
+    known = BlockSettings(root).describe()
+    listed = _row(known, "agents")["tokens"]
+    assert known["model"] == "gpt-6-luna"
+    # The page says which model, such as that of a preset or of the command line. It needs no key for that.
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    settings(llm={"model": ""})
+    asked = BlockSettings(root, "gpt-6-luna").describe()
+    assert asked["model"] == "gpt-6-luna" and _row(asked, "agents")["tokens"] == listed
+    # Without one the rarely used tools count in full, and the page can say so.
+    unknown = BlockSettings(root).describe()
+    assert unknown["model"] == "" and _row(unknown, "agents")["tokens"] > listed
+    assert BlockSettings(root, "from-nowhere").describe()["model"] == ""
+
+
 def test_a_single_tool_is_switched_off_and_still_listed(project, opened, monkeypatch):
     # Windows has no browser, and without Playwright it has one tool, which says how to install it.
     monkeypatch.setattr("wright.application.composition.toolset.why_unavailable", lambda: "")
