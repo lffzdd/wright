@@ -16,8 +16,8 @@ from wright.domain.model.settings import KnowledgeSettings
 from wright.domain.model.tool import ToolResult
 from wright.domain.model.tool_definition import Tool
 from wright.domain.prompt import (
-    DEFAULT_CODING_ROLE,
     DEFAULT_GENERAL_ROLE,
+    DEFAULT_ROLE,
     build_system_prompt,
     get_role_instruction,
 )
@@ -55,9 +55,9 @@ def test_runtime_config_defaults_and_cli_parsing(monkeypatch):
 
 
 def test_role_instruction_presets():
-    assert get_role_instruction("coding") == DEFAULT_CODING_ROLE
+    assert get_role_instruction("coding") == DEFAULT_ROLE
     assert get_role_instruction("general") == DEFAULT_GENERAL_ROLE
-    assert get_role_instruction("other") == DEFAULT_CODING_ROLE
+    assert get_role_instruction("other") == DEFAULT_ROLE
 
 
 def test_build_system_prompt_role_and_tool_advice():
@@ -68,7 +68,7 @@ def test_build_system_prompt_role_and_tool_advice():
         role_instruction=DEFAULT_GENERAL_ROLE,
     )
     assert DEFAULT_GENERAL_ROLE in prompt
-    assert DEFAULT_CODING_ROLE not in prompt
+    assert DEFAULT_ROLE not in prompt
     assert "Prefer edit for" not in prompt
 
     # Coding mode with edit and execute tools
@@ -80,9 +80,9 @@ def test_build_system_prompt_role_and_tool_advice():
     ]
     coding_prompt = build_system_prompt(
         coding_tools,
-        role_instruction=DEFAULT_CODING_ROLE,
+        role_instruction=DEFAULT_ROLE,
     )
-    assert DEFAULT_CODING_ROLE in coding_prompt
+    assert DEFAULT_ROLE in coding_prompt
     assert "Prefer edit for" in coding_prompt
 
 
@@ -96,7 +96,7 @@ def test_create_agent_respects_role_instruction(tmp_path):
     )
     system_content = session.message_records[0].message["content"]
     assert "You are a specialized math solver." in system_content
-    assert DEFAULT_CODING_ROLE not in system_content
+    assert DEFAULT_ROLE not in system_content
 
 
 def test_create_agent_respects_profile_role_instruction(tmp_path):
@@ -113,7 +113,7 @@ def test_create_agent_respects_profile_role_instruction(tmp_path):
     )
     system_content = session.message_records[0].message["content"]
     assert "You are a research analyst." in system_content
-    assert DEFAULT_CODING_ROLE not in system_content
+    assert DEFAULT_ROLE not in system_content
 
 
 def test_optional_knowledge_tools_explicit_switches():
@@ -153,7 +153,7 @@ def test_assemble_runtime_mode_and_rag(tmp_path, monkeypatch):
         assert "web_search" not in base_names
 
         content = rt_coding.session_state.message_records[0].message["content"]
-        assert DEFAULT_CODING_ROLE in content
+        assert DEFAULT_ROLE in content
         assert "Prefer edit for" in content
     finally:
         shutdown_runtime(rt_coding)
@@ -185,7 +185,7 @@ def test_assemble_runtime_mode_and_rag(tmp_path, monkeypatch):
 
         content = rt_general.session_state.message_records[0].message["content"]
         assert DEFAULT_GENERAL_ROLE in content
-        assert DEFAULT_CODING_ROLE not in content
+        assert DEFAULT_ROLE not in content
         assert "Prefer edit for" not in content
     finally:
         shutdown_runtime(rt_general)
