@@ -3,6 +3,7 @@ import { DEFAULT_FONT, RECOMMENDED, fontStack, measureFonts, type FontKind } fro
 import { useT } from "../../../i18n";
 import type { RuntimeSetting } from "../../../types";
 import type { MenuEntry } from "../../ui/Menu";
+import { ResetButton } from "../../ui/ResetButton";
 import { Select } from "../../ui/Select";
 import { RangeControl } from "./AppearanceControls";
 import { SettingRow, type FieldContext } from "./fields";
@@ -57,9 +58,8 @@ export function FontSetting({ kind, font, size, ctx }: {
   const sample: CSSProperties = { fontFamily: fontStack(kind, value), fontSize: preview };
   return <SettingRow item={font} ctx={ctx} advice={missing ? tr("web.fonts.missing") : undefined}
     control={({ label, disabled, apply }) => <div className="font-controls">
-      {changed.length > 0 && <button type="button" className="text-button"
-        aria-label={tr("web.fonts.reset_named", { name: label })}
-        onClick={() => changed.forEach((item) => save(item, item.default))}>{tr("web.fonts.reset")}</button>}
+      {changed.length > 0 && <ResetButton label={tr("web.fonts.reset_named", { name: label })}
+        tip={tr("web.fonts.reset")} onClick={() => changed.forEach((item) => save(item, item.default))} />}
       <FontSelect kind={kind} label={label} value={value} disabled={disabled} apply={apply} installed={installed} />
       <RangeControl label={tr(`web.setting.${size.key}`)} stored={size.value} disabled={size.env_override} actions={[]}
         apply={(next) => save(size, next)} min={Math.min(...sizes)} max={Math.max(...sizes)} step={1} unit="px"

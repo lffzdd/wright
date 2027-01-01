@@ -7,6 +7,7 @@ import {
 import { useT } from "../../../i18n";
 import { present, type Entry, type SectionContext } from "./entries";
 import type { ControlProps } from "./fields";
+import { ResetButton } from "../../ui/ResetButton";
 
 export function shortcutEntries(ctx: SectionContext): Entry[] {
   const sendKey = ctx.runtime.item("ui.send_key")?.value === "mod" ? "Mod+Enter" : "Enter";
@@ -73,10 +74,7 @@ function ShortcutEditor({ stored, disabled, apply, sendKey }: ControlProps & { s
     const isRecording = recording === name;
     const resetLabel = tr("web.shortcut.reset", { name: label });
     return <ShortcutRow label={label} error={conflict?.target === name ? conflict.text : undefined} key={name}>
-      {custom[name] && <button type="button" className="icon-button kb-reset" disabled={disabled}
-        aria-label={resetLabel} data-tip={resetLabel} onClick={() => reset(name)}>
-        <Icon name="undo" size={14} />
-      </button>}
+      {custom[name] && <ResetButton label={resetLabel} disabled={disabled} onClick={() => reset(name)} />}
       <button type="button"
         className={`button kb-btn${isRecording ? " rec" : ""}${custom[name] ? " custom" : ""}`}
         aria-label={`${label}: ${isRecording ? tr("web.shortcut.recording") : shortcutKeycaps(binding).join(" ")}`}
@@ -132,6 +130,6 @@ function ShortcutEditor({ stored, disabled, apply, sendKey }: ControlProps & { s
       {fixedRow("permission.choice.deny", "Esc")}
     </ShortcutGroup>
     {Object.keys(custom).length > 0 && <button type="button" className="button sbtn kb-reset-all" disabled={disabled}
-      onClick={() => { setConflict(null); save({}); }}><Icon name="undo" size={14} />{tr("web.shortcut.reset_all")}</button>}
+      onClick={() => { setConflict(null); save({}); }}><Icon name="retry" size={14} />{tr("web.shortcut.reset_all")}</button>}
   </div>;
 }

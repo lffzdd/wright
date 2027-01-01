@@ -14,6 +14,7 @@ import { columnsOf, dropped, type Area, type Hand, type Spot } from "./layout";
 import { UsageBar } from "./UsageBar";
 import type { BlocksState } from "./useBlocks";
 import { useBrickDrag, type Drag } from "./useBrickDrag";
+import { ResetButton } from "../../../ui/ResetButton";
 
 type SectionProps = { blocks: BlocksState; openSection: (section: Place) => void };
 
@@ -102,8 +103,8 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
     <div className="blocks-legend hint">
       {disabled ? <span>{tr("web.blocks.locked", { name: view.locked ?? "" })}</span>
         : <span className="for-mouse">{tr("web.blocks.how")}</span>}
-      {view.own_layout && <button type="button" className="text-button" data-tip={tr("web.blocks.pack.reset_tip")}
-        onClick={() => { void blocks.arrange(null); }}>{tr("web.blocks.pack.reset")}</button>}
+      {view.own_layout && <ResetButton label={tr("web.blocks.pack.reset")} tip={tr("web.blocks.pack.reset_tip")}
+        onClick={() => { void blocks.arrange(null); }} />}
     </div>
     <h2 className="blocks-loose">{tr("web.blocks.tray")}</h2>
     <BlockArea area="tray" label={tr("web.blocks.tray")} bench={bench} />

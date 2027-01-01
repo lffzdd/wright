@@ -139,9 +139,13 @@ export function useRuntimeSettings(
   // A different project starts from a blank page rather than the last one's values.
   useEffect(() => { setView(null); }, [projectId]);
 
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
   const save = async (key: string, value: unknown, scope: SettingScope) => {
     const request = ++generation.current;
-    const next = await run(() => api.setRuntimeSetting(projectId, { scope, key, value }));
+    // One after the other: each answer describes all the settings, and the last has to know of the ones before it.
+    const sent = sending.current.then(() => api.setRuntimeSetting(projectId, { scope, key, value }));
+    sending.current = sent.catch(() => undefined);
+    const next = await run(() => sent);
     const savedView = asView(next);
     if (!savedView) return false;
     if (request === generation.current) {

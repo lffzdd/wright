@@ -891,7 +891,7 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 @media (prefers-reduced-motion: no-preference) {
   .shortcut-editor .kb-btn.rec { animation: pulse 1.4s infinite; }
 }
-.shortcut-editor .kb-reset { width: 26px; height: 26px; }
+.shortcut-editor .reset-button { width: 26px; height: 26px; }
 .shortcut-editor .kb-reset-all { margin-top: 14px; }
 .configuration-bundle { padding: 0; border: 0; margin: 0; }
 .bundle-drawer {
@@ -991,11 +991,19 @@ html.dark .swatch { --c: var(--cd); }
   .settings .row-top:has(.font-controls) > .row-txt { flex: none; }
   .settings .row-top .row-ctl:has(.font-controls) { width: 100%; }
   .font-controls { width: 100%; justify-content: flex-start; }
-  .settings .font-controls .select-trigger.field-select { order: -1; width: 100%; }
-  .rng-marked { flex: 1; }
+  /* The font beside the arrow, the size on a line of its own. */
+  .settings .font-controls .select-trigger.field-select { order: -1; flex: 1 1 calc(100% - 42px); width: auto; }
+  .rng-marked { flex: 1 1 60%; }
   .settings .srow .font-controls .rng { width: 100%; }
 }
-.font-menu { max-width: min(340px, calc(100vw - 24px)); }
+/* A set width: rows out of view are not drawn, so their names cannot give one. */
+.menu.font-menu { width: min(300px, calc(100vw - 24px)); }
+/* The parts are long, so each has a line above it, and its name stays in view while it is scrolled. */
+.font-menu .menu-h {
+  position: sticky; top: 0; z-index: 1; margin-top: 6px; padding: 9px 7px 4px; border-top: 1px solid var(--border);
+  background: var(--bg-elev); font-size: 12px; font-weight: 600; color: var(--text-2);
+}
+.font-menu .menu-scroll { scroll-padding-top: 32px; }
 /* Hundreds of rows, each in a font of its own: only those in view are drawn. */
 .font-menu .menu-item { content-visibility: auto; contain-intrinsic-size: auto 32px; }
 .rng-v { font: 12px var(--font-mono); color: var(--text-2); width: 48px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }

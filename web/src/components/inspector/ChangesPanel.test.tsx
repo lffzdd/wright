@@ -439,6 +439,7 @@ describe("Reviewing a list of files", () => {
       render(panel());
       const detail = await screen.findByRole("region", { name: "Selected file" });
       expect(detail.querySelector(".diff-table")).toBeNull();
+      await waitFor(() => expect(seen).toBeDefined());
       act(() => seen?.());
       expect(detail.querySelector(".diff-table")).toBeTruthy();
     } finally { vi.unstubAllGlobals(); }
