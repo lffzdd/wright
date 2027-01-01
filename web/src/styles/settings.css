@@ -222,6 +222,7 @@
 .srow .settings-row-tools:empty { display: none; }
 @media (max-width: 720px) {
   .srow { flex-flow: row wrap; justify-content: space-between; gap: 10px 16px; }
+  .srow > .row-top { flex-wrap: wrap; gap: 10px 16px; }
   .srow .row-txt { flex: 1 1 200px; }
   .srow .row-ctl { width: auto; max-width: 100%; }
 }
