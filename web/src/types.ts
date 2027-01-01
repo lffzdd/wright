@@ -1298,12 +1298,14 @@ export type Reminder = {
 
 /** How a schedule went last, while nobody has looked at it. `count`: so many times it went wrong in a row. */
 export type RunNews = {
-  kind: "failed" | "refused" | "done";
+  kind: "failed" | "refused" | "asks" | "done";
   run_id: string;
   openable: boolean;
   error: string;
   refused: number;
   count: number;
+  /** What it could not go on without. */
+  question: string;
 };
 
 /** What a scheduled run was not allowed to do.
@@ -1311,7 +1313,7 @@ export type RunNews = {
 /** The schedule of a run and how its runs went, the newest first. */
 export type RunsBeside = {
   schedule: string; name: string; work: string;
-  runs: { id: string; status: string; at: number; openable: boolean; refused: number }[];
+  runs: { id: string; status: string; at: number; openable: boolean; refused: number; question: string }[];
 };
 
 export type RunRefusal = {
@@ -1330,7 +1332,9 @@ export type WorksRecent = {
   /** Every schedule that has run, with its last run. `at` is in seconds. */
   schedules: Array<{
     id: string; name: string; work: string;
-    run: { id: string; status: string; error: string; at: number; openable: boolean; refused: number };
+    run: {
+      id: string; status: string; error: string; at: number; openable: boolean; refused: number; question: string;
+    };
     news: RunNews | null;
   }>;
 };

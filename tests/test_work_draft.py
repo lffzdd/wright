@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from tests.test_blocks import project  # noqa: F401
+from wright.application.composition import work_draft
 from wright.application.composition.work_draft import _WORTH, draft_work, read_draft
 from wright.application.composition.works import WorkSettings
 from wright.domain.model.blocks import BLOCK_IDS
@@ -56,6 +58,11 @@ def test_a_draft_has_only_blocks_that_work_and_says_why(project):  # noqa: F811
     assert len(WorkSettings("en").describe()["works"]) == before + 1
 
 
+def test_what_changes_files_can_also_read_them():
+    draft = read_draft({**ANSWER, "blocks": [{"id": "edit", "why": "Saves the letters"}]}, set())
+    assert draft["work"]["blocks"] == ["instructions", "read", "edit"]
+
+
 def test_a_change_is_asked_for_with_what_is_there(project):  # noqa: F811
     root, _ = project
     model = Model(ANSWER)
@@ -63,6 +70,31 @@ def test_a_change_is_asked_for_with_what_is_there(project):  # noqa: F811
     system, user = model.asked[0]
     assert user["content"].endswith("→ warm")
     assert '{"name": "Letters", "instructions": "你写回信。", "blocks": ["read"]}' in system["content"]
+
+
+def test_the_model_that_is_in_use_drafts_also_when_the_settings_name_none(project, monkeypatch):  # noqa: F811
+    root, _ = project
+    asked = []
+
+    def route(llm, *_args, **_kwargs):
+        asked.append(llm.model)
+        return Model(ANSWER)
+
+    monkeypatch.setattr(work_draft.LLMClient, "for_route", route)
+    monkeypatch.setattr(work_draft, "model_directory", lambda: _Directory())
+    assert draft_work("letters", root, model="deepseek/deepseek-chat")["work"]["name"] == "Letters"
+    assert asked == ["deepseek/deepseek-chat"]
+
+
+class _Directory:
+    def router(self, _llm):
+        return self
+
+    def route(self, model):
+        return SimpleNamespace(model=model)
+
+    def price_book(self, _llm):
+        return None
 
 
 def test_what_goes_wrong_is_said(project):  # noqa: F811

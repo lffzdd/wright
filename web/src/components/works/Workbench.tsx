@@ -1,19 +1,18 @@
 import { ArrowLeft } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import type { useDrafts } from "../../app/useDrafts";
+import { firstSchedule } from "../../app/useWorkDrafts";
 import { DEFAULT_WORK } from "../../app/useWorkEditor";
 import type { Works } from "../../app/useWorks";
 import { useT } from "../../i18n";
 import type { Work, WorkPatch } from "../../types";
 import { buildComposerModelMenu, modelTriggerLeading } from "../composer/buildModelMenu";
 import { BlocksSection } from "../panels/settings/blocks/BlocksSection";
-import type { ScheduleStart } from "../panels/ScheduleForm";
 import { useBlocks, type BlocksState } from "../panels/settings/blocks/useBlocks";
 import { useReloadOnChange } from "../panels/settings/resources";
 import type { Place } from "../panels/settings/entries";
 import type { Run } from "../panels/settings/useRuntimeSettings";
 import type { SideSettings } from "../side/sideContext";
-import { readClock } from "../panels/trigger";
 import { Icon } from "../ui/Icon";
 import type { MenuEntry } from "../ui/Menu";
 import { Select } from "../ui/Select";
@@ -48,12 +47,6 @@ export type WorkbenchHost = {
 
 const SAVE_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘S" : "Ctrl+S";
 
-/** The first schedule of a work that a model put together, as far as its draft says. */
-const firstTime = (work: Work, cron = ""): ScheduleStart => ({
-  name: work.name, prompt: work.starters[0]?.prompt ?? "",
-  trigger: { type: "cron", cron: readClock(cron) ? cron : "0 9 * * *" },
-});
-
 /** Where a work is put together: what it is made of on the left, a conversation with it on the right. */
 export function Workbench({
   works, drafts, settings, defaultModel, railToggle, settingsShown, onManage,
@@ -62,8 +55,8 @@ export function Workbench({
   const tr = useT();
   const { editor } = works;
   const { work } = editor;
-  /** The work whose form for a time was asked for, and how often. */
-  const [timing, setTiming] = useState({ id: "", times: 0 });
+  /** The work that was created right here, and what its form for a time begins with, if one is still to be said. */
+  const [made, setMade] = useState<{ id: string; start?: ReturnType<typeof firstSchedule> }>({ id: "" });
   /** How often the changes were given up: fields begin anew then. */
   const [dropped, setDropped] = useState(0);
   const own = work.id !== DEFAULT_WORK;
@@ -89,10 +82,13 @@ export function Workbench({
       editor.change(work.id, { blocks: back ? null : on }, { projectId: settings.projectId, scope: inSettings.scope });
     },
   };
+  const model = work.model || defaultModel;
+  const drafted = editor.isNew ? works.drafts.of(work.id) : undefined;
   const store = async () => {
+    const start = drafted?.timed ? firstSchedule(work, drafted) : undefined;
     const id = await editor.store();
     if (id === null) return;
-    works.drafts.move(work.id, id);
+    if (editor.isNew) setMade({ id, start: start?.trigger ? undefined : start });
     if (id === DEFAULT_WORK) await inSettings.reload();
   };
   const ready = editor.isNew || editor.dirty;
@@ -102,22 +98,13 @@ export function Workbench({
     servers: { chosen: work.servers, choose: (servers: string[]) => save({ servers }) },
     skills: { chosen: work.skills, choose: (skills: string[]) => save({ skills }) },
   };
-  const bare = !work.blocks?.some((id) => id !== "instructions") && !work.works.length;
-  const untouched = !work.builtin && bare && !works.drafts.of(work.id);
+  const reasons = drafted && Object.fromEntries(drafted.draft.reasons.map(({ id, why }) => [id, why]));
   // Fields begin anew where a model or giving up changed them, also the one that the cursor is in.
   const version = `${work.id}-${works.drafts.count(work.id)}-${dropped}`;
   const instructions = ({ onClose, choice }: { onClose: () => void; choice: ReactNode }) => <InstructionsDrawer
     work={work} save={save} choice={choice} onClose={onClose}
     onStore={editor.dirty && !editor.isNew && !editor.saving ? () => { onClose(); void store(); } : undefined} />;
-  const head = own && <>
-    {untouched && <WishBox key={version} work={work} save={save} drafting={works.drafts.busy(work.id)}
-      onDraft={(wish) => { void works.drafts.make(work, wish, settings.projectId); }} />}
-    <DraftNotes work={work} drafts={works.drafts} openSection={openSection}
-      onRefine={(wish) => works.drafts.refine(work, wish, settings.projectId)}
-      onSchedule={settings.projectId && !editor.isNew
-        ? () => setTiming({ id: work.id, times: timing.times + 1 }) : undefined} />
-    <ModelBrick work={work} settings={settings} onModel={(model) => save({ model })} />
-  </>;
+  const head = own && <ModelBrick work={work} settings={settings} onModel={(chosen) => save({ model: chosen })} />;
   return <main className="conversation workbench" onKeyDown={(event) => {
     if (event.key.toLowerCase() !== "s" || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -137,12 +124,17 @@ export function Workbench({
     <div className="workbench-body">
       <div className="work-build">
         {own ? <WorkCard work={work} save={save} /> : <DefaultCard work={work} here={view?.source === "project"} />}
-        <WorkBricksContext value={{ works: others, open: onEdit, choices: own ? choices : undefined }}>
+        {editor.isNew && !drafted && <WishBox key={`wish-${version}`} work={work} save={save}
+          drafting={works.drafts.busy(work.id)}
+          onDraft={(wish) => { void works.drafts.make(work, wish, settings.projectId, model); }} />}
+        {drafted && <DraftNotes work={work} drafts={works.drafts} save={save} openSection={openSection}
+          timeless={!settings.projectId}
+          onRefine={(wish) => works.drafts.refine(work, wish, settings.projectId, model)} />}
+        <WorkBricksContext value={{ works: others, open: onEdit, reasons, choices: own ? choices : undefined }}>
           <BlocksSection blocks={blocks} openSection={openSection} head={head} instructions={instructions} />
         </WorkBricksContext>
-        {own && <StartersEditor key={version} work={work} save={save} />}
-        {own && !editor.isNew && <WorkSchedules key={`${work.id}-${timing.times}`} work={work}
-          adding={timing.id === work.id ? firstTime(work, works.drafts.of(work.id)?.draft.cron) : undefined}
+        {own && <StartersEditor key={`starters-${version}`} work={work} save={save} />}
+        {own && !editor.isNew && <WorkSchedules key={`${work.id}-${String(Boolean(made.start))}`} work={work} adding={made.start}
           projectId={settings.projectId} openSession={openSession} onError={onError} />}
         {ready && <footer className="work-save">
           <span className="hint" role="status">{editor.dirty && tr("web.work.unsaved")}</span>
@@ -152,9 +144,13 @@ export function Workbench({
             data-tip={SAVE_KEY} onClick={() => { void store(); }}>
             {tr(editor.isNew ? "web.work.create" : "web.work.save")}</button>
         </footer>}
+        {!ready && made.id === work.id && <footer className="work-save">
+          <span className="hint" role="status">{tr("web.work.created")}</span>
+          <button type="button" className="button primary" onClick={() => onStart(work.id)}>{tr("web.work.use")}</button>
+        </footer>}
       </div>
       <TryPane work={work} unsaved={editor.unsaved} onChange={save} drafts={drafts} settings={settings}
-        model={work.model || defaultModel} />
+        model={model} />
     </div>
   </main>;
 }

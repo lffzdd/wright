@@ -28,6 +28,7 @@ from ...domain.model.scheduling import JobRun
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
 from ...domain.model.work import DEFAULT_WORK, WorkError
+from ...domain.prompt import SCHEDULED_RUN_INSTRUCTION
 from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ...infrastructure.tools.mcp_client import McpManager
 from ..agent import (
@@ -500,10 +501,11 @@ def launch_job_run(
         max_steps=record.step_budget,
         allow_delegation=max_depth > 1,
         work_name=name_of(work),
-        work_instructions=told(
+        # Last, as the rules before it and the preset's own may say to ask.
+        work_instructions="\n\n".join(filter(None, (told(
             work, fitted if max_depth > 1 else (), default_instructions(works),
             None if work is not None and work.blocks is not None else INSTRUCTIONS in usual,
-        ),
+        ), SCHEDULED_RUN_INSTRUCTION))),
     )
     durable_prepared = replace(
         prepare_model_tools(child_session, child_tools, durable_profile), project=child_session.project_instructions,

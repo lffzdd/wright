@@ -11,7 +11,7 @@ type Tone = "ok" | "bad" | "wait";
 
 function toneOf(run: Run): Tone {
   if (run.status === "failed" || run.status === "unknown") return "bad";
-  return run.refused ? "wait" : "ok";
+  return run.refused || run.question ? "wait" : "ok";
 }
 
 /** Beside the title of a scheduled run: when it was, the ones before and after it, and all of them. */
@@ -26,9 +26,10 @@ export function RunSwitch({ runs: { onScreen, open: openRun } }: { runs: Schedul
   const step = (run: Run | undefined, label: string, icon: ReactNode) => <button type="button"
     className="icon-button" disabled={!run} aria-label={label} data-tip={label} data-tip-pos="bottom"
     onClick={() => { if (run) open(run.id); }}>{icon}</button>;
-  const became = (run: Run) => (
-    toneOf(run) === "wait" ? tr("web.work.news_refused") : tr(`web.panel.run_status.${run.status}`)
-  );
+  const became = (run: Run) => {
+    if (toneOf(run) !== "wait") return tr(`web.panel.run_status.${run.status}`);
+    return tr(run.refused ? "web.work.news_refused" : "web.work.news_asks");
+  };
   return <span className="run-switch">
     {step(earlier, tr("web.runs.earlier"), <CaretLeft size={12} />)}
     <MenuButton label={tr("web.runs.all", { name: onScreen.name })} className="run-switch-at" align="start"

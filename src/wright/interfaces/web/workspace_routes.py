@@ -19,7 +19,12 @@ from ...application.composition.old_reminders import move_old_reminders
 from ...application.composition.run_refusals import allow_refused, refusals_of_run
 from ...application.composition.settings import open_in_editor, skill_switches
 from ...application.composition.stores import open_autonomy_store, skill_store
-from ...application.composition.work_recent import recent_of_works, runs_beside, see_run
+from ...application.composition.work_recent import (
+    question_of,
+    recent_of_works,
+    runs_beside,
+    see_run,
+)
 from ...application.permission.defaults import PermissionDefaultsError
 from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session_runtime.errors import SessionServiceError
@@ -430,11 +435,14 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     @router.get("/workspaces/{registered_id}/schedules/{schedule_id}/runs")
     def project_schedule_runs(registered_id: str, schedule_id: str, request: Request) -> list[dict[str, Any]]:
         require(request)
+        root = resolve_project_root(manager, registered_id)
         try:
-            runs = list_runs(open_autonomy_store, resolve_project_root(manager, registered_id), schedule_id)
+            runs = list_runs(open_autonomy_store, root, schedule_id)
         except ScheduleApiError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        return [{**run, "openable": manager.can_open_run(registered_id, str(run["id"]))} for run in runs]
+        return [{
+            **run, "openable": manager.can_open_run(registered_id, str(run["id"])), "question": question_of(root, run),
+        } for run in runs]
 
     @router.get("/workspaces/{registered_id}/works/recent")
     def works_recent(registered_id: str, request: Request) -> dict[str, Any]:

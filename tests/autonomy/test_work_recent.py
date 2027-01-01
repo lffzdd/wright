@@ -14,6 +14,7 @@ from wright.application.session.directory import SessionDirectory
 from wright.application.workspace.schedule_api import LatestRuns, ScheduleApiError
 from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.model.tool import ToolResult
+from wright.domain.prompt import question_in
 from wright.infrastructure.persistence.autonomy_store import AutonomyStore
 from wright.infrastructure.tools import tools
 
@@ -55,6 +56,30 @@ def test_the_runs_of_a_schedule_stand_beside_each_other(runs, monkeypatch):  # n
     assert [(run["id"], run["status"], run["openable"]) for run in found["runs"]] == [(run_id, "failed", True)]
     with pytest.raises(ScheduleApiError):
         work_recent.runs_beside(runs.workspace, "run_none")
+
+
+def test_a_run_that_cannot_go_on_without_an_answer_says_so(runs, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(work_recent, "open_autonomy_store", lambda _root, _source: _Shared(runs.store))
+    model = _Replies(response(content="Two letters are ready.\n\n❓ Whose address is it?", calls=[]))
+    run_id = runs(model)
+    [row] = work_recent.recent_of_works(runs.workspace)["schedules"]
+    assert row["run"]["status"] == "completed" and row["run"]["question"] == "Whose address is it?"
+    assert (row["news"]["kind"], row["news"]["question"]) == ("asks", "Whose address is it?")
+    assert work_recent.runs_beside(runs.workspace, run_id)["runs"][0]["question"] == "Whose address is it?"
+    # As a conversation it is answered there.
+    directory = SessionDirectory(runs.workspace, base_args=argparse.Namespace())
+    try:
+        directory.relabel(run_id, "Kept")
+    finally:
+        directory.shutdown()
+    assert work_recent.recent_of_works(runs.workspace)["schedules"][0]["run"]["question"] == ""
+
+
+@pytest.mark.parametrize("answer, question", [
+    ("Done.\n**❓ Where to?**\n", "Where to?"), ("Not done. ❓ Where to?", "Where to?"), ("❓ Where to?\nSaved in letters/.", ""), ("Anything else?", ""), ("", ""),
+])
+def test_only_the_marked_last_line_is_a_question(answer, question):
+    assert question_in(answer) == question
 
 
 def _went(*ends):

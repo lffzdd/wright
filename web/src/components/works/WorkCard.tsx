@@ -37,7 +37,7 @@ export function WorkCard({ work, save }: Edit) {
 /** The longest text that a draft is made from. */
 const MAX_WISH = 4_000;
 
-/** What an empty one is to do, from which the rest can be put together. It is kept as the instructions. */
+/** What a new one is to do, from which the rest can be put together. It is kept as the instructions. */
 export function WishBox({ work, save, drafting, onDraft }: Edit & {
   drafting: boolean;
   onDraft: (wish: string) => void;

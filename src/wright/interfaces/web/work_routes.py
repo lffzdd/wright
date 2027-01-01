@@ -59,6 +59,8 @@ class WorkFile(BaseModel):
 class WorkWish(BaseModel):
     text: str = Field(max_length=MAX_WISH_CHARS)
     project_id: str = Field(default="", max_length=200)
+    # What new conversations answer with; empty for the one in the settings.
+    model: str = Field(default="", max_length=200)
     # What is on the workbench, where the text says what to change about it.
     work: WorkRequest | None = None
 
@@ -80,7 +82,8 @@ def add_work_routes(router: APIRouter, auth: Any, resolve_root: Callable[[str], 
     def draft(body: WorkWish, _: None = auth) -> dict[str, Any]:
         """What a model would put together for this wish. Nothing is saved."""
         root = resolve_root(body.project_id) if body.project_id else None
-        return answer(lambda wish: draft_work(wish, root, work=body.work.model_dump(exclude_unset=True) if body.work else None), body.text)
+        work = body.work.model_dump(exclude_unset=True) if body.work else None
+        return answer(lambda wish: draft_work(wish, root, work=work, model=body.model), body.text)
 
     @router.post("/works/preview")
     def preview(body: WorkPreview, _: None = auth) -> dict[str, Any]:

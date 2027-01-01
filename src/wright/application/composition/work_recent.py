@@ -8,6 +8,7 @@ from typing import Any
 
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.work import DEFAULT_WORK
+from ...domain.prompt import question_in
 from ..workspace import schedule_api
 from ..workspace.schedule_api import LatestRuns, latest_runs, mark_run_seen
 from .run_refusals import was_refused
@@ -31,7 +32,7 @@ def recent_of_works(project_root: Path) -> dict[str, Any]:
             "run": {
                 "id": run["id"], "status": run["status"], "error": run["error"],
                 "at": run["ended_at"] or run["started_at"] or run["created_at"],
-                **_kept(project_root, run, item.seen),
+                **_kept(project_root, run, item.seen), "question": question_of(project_root, run),
             },
             "news": _news(project_root, item),
         })
@@ -45,7 +46,7 @@ def runs_beside(project_root: Path, run_id: str) -> dict[str, Any]:
         "schedule": job["id"], "name": job["name"], "work": str(job["run_config"].get("work") or DEFAULT_WORK),
         "runs": [{
             "id": run["id"], "status": run["status"], "at": run["started_at"] or run["created_at"],
-            **_kept(project_root, run, {}),
+            **_kept(project_root, run, {}), "question": question_of(project_root, run),
         } for run in runs],
     }
 
@@ -54,6 +55,12 @@ def see_run(project_root: Path, run_id: str) -> None:
     """Someone looks at a run, so it is no news any more. Raises ScheduleApiError when there is none."""
     kept = run_conversations(project_root).exists(run_id)
     mark_run_seen(open_autonomy_store, project_root, run_id, _refused(project_root, run_id) if kept else 0)
+
+
+def question_of(project_root: Path, run: dict[str, Any]) -> str:
+    """What a run could not go on without. Once it is a conversation, that is where it is answered."""
+    question = question_in(str(run.get("result") or "")) if run["status"] == "completed" else ""
+    return "" if question and project_checkpoints(project_root).exists(run["id"]) else question
 
 
 def _news(project_root: Path, item: LatestRuns) -> dict[str, Any] | None:
@@ -67,7 +74,8 @@ def _news(project_root: Path, item: LatestRuns) -> dict[str, Any] | None:
     for run in ended:
         kept = _kept(project_root, run, item.seen)
         failed = run["status"] in {"failed", "unknown"}
-        kind = "failed" if failed else "refused" if kept["refused"] else "done"
+        question = question_of(project_root, run)
+        kind = "failed" if failed else "refused" if kept["refused"] else "asks" if question else "done"
         if news is not None and kind == "done":
             break
         if run["id"] in item.seen or kept["opened"]:
@@ -75,7 +83,7 @@ def _news(project_root: Path, item: LatestRuns) -> dict[str, Any] | None:
         if news is None:
             news = {
                 "kind": kind, "run_id": run["id"], "openable": kept["openable"], "error": run["error"],
-                "refused": kept["refused"], "count": 0,
+                "refused": kept["refused"], "count": 0, "question": question,
             }
             if kind == "done":
                 return news
@@ -105,4 +113,4 @@ def _refused(project_root: Path, run_id: str) -> int:
     return sum(was_refused(record.result) for record in session.tool_executions.values())
 
 
-__all__ = ["recent_of_works", "runs_beside", "see_run"]
+__all__ = ["question_of", "recent_of_works", "runs_beside", "see_run"]

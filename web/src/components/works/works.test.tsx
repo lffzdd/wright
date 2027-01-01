@@ -29,7 +29,7 @@ describe("works", () => {
     vi.spyOn(api, "works").mockResolvedValue({ works: [review] });
     vi.spyOn(api, "deleteWork").mockResolvedValue({ works: [] });
     const drafts: { draftPolicy: DraftPolicy } = { draftPolicy: { interaction_mode: "agent", permission_mode: "default" } };
-    const { result } = renderHook(() => useWorks(true, vi.fn()));
+    const { result } = renderHook(() => useWorks(true, vi.fn(), () => "p"));
     await waitFor(() => expect(result.current.works).toHaveLength(2));
     expect(result.current.current.id).toBe("wright");
     act(() => result.current.choose("review"));
@@ -43,7 +43,7 @@ describe("works", () => {
     vi.spyOn(api, "works").mockResolvedValue({ works: [review] });
     vi.spyOn(api, "saveWork").mockRejectedValue(new Error("disk full"));
     const onError = vi.fn();
-    const { result } = renderHook(() => useWorks(true, onError));
+    const { result } = renderHook(() => useWorks(true, onError, () => "p"));
     await waitFor(() => expect(result.current.works).toHaveLength(2));
     await act(() => result.current.save("review", { blocks: [] }));
     expect(onError).toHaveBeenCalledOnce();
@@ -52,7 +52,7 @@ describe("works", () => {
 
   it("lists the default first, opens the editor with a click, and begins from the menu", async () => {
     vi.spyOn(api, "works").mockResolvedValue({ works: [review] });
-    const { result } = renderHook(() => useWorks(true, vi.fn()));
+    const { result } = renderHook(() => useWorks(true, vi.fn(), () => "p"));
     await waitFor(() => expect(result.current.works).toHaveLength(2));
     const onStart = vi.fn();
     const onEdit = vi.fn();

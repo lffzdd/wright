@@ -41,7 +41,7 @@ function ofSession(session: SessionSummary): RecentRow {
 
 type Schedule = WorksRecent["schedules"][number];
 
-function outcome({ status, error, refused }: Schedule["run"]): Partial<RecentRow> {
+function outcome({ status, error, refused, question }: Schedule["run"]): Partial<RecentRow> {
   // The last run of a schedule stays in front until one goes well.
   if (status === "failed" || status === "unknown") {
     return { label: "web.work.recent_failed", tone: "bad", reason: error, rank: 1 };
@@ -52,6 +52,7 @@ function outcome({ status, error, refused }: Schedule["run"]): Partial<RecentRow
   }
   if (status === "cancelled") return { label: `web.panel.run_status.${status}` };
   if (refused) return { label: "web.work.recent_refused", count: refused, tone: "wait" };
+  if (question) return { label: "web.work.news_asks", tone: "wait", reason: question, rank: 0 };
   return {};
 }
 

@@ -5,10 +5,10 @@ import type { ReasoningEffort, Work, WorkPatch, WorksView } from "../types";
 import type { DraftPolicy } from "./useDrafts";
 import { useMixes } from "./useMixes";
 import { useWorkDrafts } from "./useWorkDrafts";
-import { DEFAULT_WORK, useWorkEditor } from "./useWorkEditor";
+import { DEFAULT_WORK, NEW_WORK, useWorkEditor } from "./useWorkEditor";
 
 /** The works, and the one a new conversation starts with: Wright itself unless another was just picked. */
-export function useWorks(booted: boolean, onError: (error: unknown) => void) {
+export function useWorks(booted: boolean, onError: (error: unknown) => void, projectKey: () => string) {
   const tr = useT();
   const [saved, setSaved] = useState<Work[]>([]);
   /** What the server says of the default; its name and blocks come from elsewhere. */
@@ -59,7 +59,12 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void) {
       return work;
     } catch (error) { onError(error); return null; }
   };
-  const editor = useWorkEditor({ find, save, create, onError });
+  const createDrafted = async (values: WorkPatch): Promise<Work | null> => {
+    const work = await create(values);
+    if (work) await drafts.settle(NEW_WORK, work, projectKey());
+    return work;
+  };
+  const editor = useWorkEditor({ find, save, create: createDrafted, onError });
   const drafts = useWorkDrafts({ change: editor.change, untitled: tr("web.work.untitled"), onError });
   return {
     works, current, find, choose, reload, editor,

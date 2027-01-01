@@ -23,6 +23,27 @@ SINGLE_RUN_INSTRUCTION = (
     "Do not say that one is still running; say how to start it."
 )
 
+# A scheduled run puts this before the question at the end of its answer when it cannot go on without one.
+QUESTION_MARK = "❓"
+SCHEDULED_RUN_INSTRUCTION = (
+    "This is a scheduled run: nobody is there to answer a question or to approve anything. "
+    "Decide open points yourself with a sensible default, also where your instructions say to ask, such as where a "
+    "result is saved or what a file is called, and say in your answer what you decided. Files the user is to get belong "
+    "in the working directory, not in the temporary folder, where nobody finds them. Do not guess at anything "
+    "destructive. Before you say that a file is missing, try to open it by its name; a search of contents does not show "
+    "it. When something that only the user can give or decide kept you from doing the work, do the rest and "
+    f"end your answer with one line that begins with {QUESTION_MARK} and asks for it, such as: {QUESTION_MARK} Which "
+    "address is this for? Without that line the run counts as done and the user does not learn that you need something. "
+    "Never add it when the work is done."
+)
+
+
+def question_in(answer: str) -> str:
+    """What a scheduled run could not go on without, as its answer says."""
+    last = (answer.strip().splitlines() or [""])[-1]
+    # Models often go on in the same line instead of beginning a new one.
+    return last.rpartition(QUESTION_MARK)[2].strip("*_ \ufe0f") if QUESTION_MARK in last else ""
+
 
 def get_role_instruction(mode: str = "coding") -> str:
     """Return default role instruction for given agent mode."""

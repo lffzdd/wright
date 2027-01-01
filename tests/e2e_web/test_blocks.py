@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from .conftest import ENABLED
@@ -70,8 +72,9 @@ def _drag_to(page, source, target, *, share: float = 0.5, drop: bool = True) -> 
 
 
 def _save(page, button: str = "Save") -> None:
-    page.locator(".workbench").get_by_role("button", name=button, exact=True).click()
-    expect(page.locator(".work-save")).to_have_count(0)
+    store = page.locator(".workbench").get_by_role("button", name=button, exact=True)
+    store.click()
+    expect(store).to_have_count(0)
 
 
 def test_blocks_are_dragged_on_and_off(page):
@@ -102,10 +105,11 @@ def test_blocks_are_dragged_on_and_off(page):
     _drag_to(page, _files(tray).locator("header"), fixed)
     expect(_files(board).locator(".block-card.on")).to_have_count(3)
     expect(_files(tray).locator(".block-card.on")).to_have_count(3)
-    # One of it alone turns grey in its place, above and below.
+    # One of it alone is gone above, and turns grey in its place below.
     edit = _files(board).locator("[data-brick=edit]")
     _drag_to(page, edit, tray)
-    expect(edit).not_to_contain_class("on")
+    expect(edit).to_have_count(0)
+    expect(_files(board).locator("[data-brick]")).to_have_count(2)
     expect(tray.locator("[data-brick=edit]")).not_to_contain_class("on")
     expect(_files(tray).locator("[data-brick]")).to_have_count(3)
     _save(page, "Create")
@@ -361,3 +365,31 @@ def test_single_tools_are_switched_on_the_tools_page_for_every_preset(page):
     _board(page)
     brick.get_by_role("button", name="Run commands").click()
     expect(drawer).not_to_contain_text("1 off")
+
+
+def test_a_sentence_makes_a_preset_that_starts_by_itself(page, stack):
+    answer = {
+        "name": "Letters", "description": "Answers letters", "icon": "mail", "instructions": "You answer letters.\n- Be short.",
+        "blocks": [{"id": "read", "why": "The rules are in files"}],
+        "starters": [{"title": "Answer", "prompt": "Answer the letters."}],
+        "when": "every Monday", "cron": "0 9 * * 1", "questions": ["Which tone?"],
+    }
+    stack.script([{"content": json.dumps(answer), "finish_reason": "stop", "aux": True}])
+    page.reload()  # the test before may leave a drawer open
+    page.get_by_role("navigation", name="Capabilities").get_by_role("button", name="Presets").click()
+    page.get_by_role("button", name="New preset").click()
+    wish = page.get_by_role("textbox", name="What should it do?")
+    wish.fill("Answer letters every Monday")
+    page.get_by_role("button", name="Put it together").click()
+    notes = page.get_by_role("region", name="Put together from what you said")
+    expect(notes.get_by_role("textbox", name="Instructions")).to_have_value(answer["instructions"])
+    expect(notes).to_contain_text("Mon at 09:00")
+    expect(wish).to_have_count(0)
+    # It stands above the board, where only what is on is shown.
+    assert notes.bounding_box()["y"] < page.locator(".blocks-weight").bounding_box()["y"]
+    expect(_files(page.get_by_role("group", name="What is on")).locator("[data-brick]")).to_have_count(1)
+    page.get_by_role("button", name="Create", exact=True).click()
+    expect(notes).to_have_count(0)
+    expect(page.locator(".work-schedule")).to_contain_text("Mon at 09:00")
+    page.get_by_role("button", name="Start using it").click()
+    expect(page.locator(".welcome-title")).to_contain_text("Letters")

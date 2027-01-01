@@ -35,7 +35,8 @@ function RunRow({ run, onOpen }: { run: ScheduleRun; onOpen: (id: string) => voi
   const result = String(run.result || "");
   const error = String(run.error || "");
   return <li>
-    <Tag tone={runTone(status)}>{tr(`web.panel.run_status.${status}`)}</Tag>
+    {run.question ? <Tag tone="warning" tip={String(run.question)}>{tr("web.work.news_asks")}</Tag>
+      : <Tag tone={runTone(status)}>{tr(`web.panel.run_status.${status}`)}</Tag>}
     {at && <span className="cap-row-time">{shortTime(at)}</span>}
     {Boolean(run.openable) && <button type="button" className="button run-open" onClick={() => onOpen(String(run.id))}>
       {tr("web.panel.open_run")}</button>}

@@ -20,7 +20,7 @@ export function WorkNews({ runs, onMore }: { runs: ScheduledRuns; onMore: () => 
       const often = news.count > 1 ? tr("web.work.news_count", { count: news.count }) : "";
       const refused = news.refused ? tr("web.work.recent_refused", { count: news.refused }) : undefined;
       return <div key={id} className="work-news" data-kind={news.kind}>
-        <button type="button" title={news.error || refused} onClick={() => { void runs.open(work, news); }}>
+        <button type="button" title={news.error || refused || news.question} onClick={() => { void runs.open(work, news); }}>
           <span>{name}</span><em>{tr(`web.work.news_${news.kind}`)}{often}</em>
         </button>
         <button type="button" className="icon-button" onClick={() => runs.see(news.run_id)}

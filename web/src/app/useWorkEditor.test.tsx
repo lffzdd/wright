@@ -22,7 +22,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 async function open(id: string) {
   const onError = vi.fn();
   render(<DialogHost />);
-  const { result } = renderHook(() => useWorks(true, onError));
+  const { result } = renderHook(() => useWorks(true, onError, () => "p"));
   await waitFor(() => expect(result.current.works).toHaveLength(2));
   act(() => result.current.editor.show(id));
   return { result, onError };

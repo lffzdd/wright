@@ -10,12 +10,14 @@ import { givenName, useGroupName } from "./useGroupName";
 
 const NAME_LENGTH = 40;
 
-/** A group. On the board it can be moved and taken off; in the tray it is also named and switched. */
+/** A group. The board has only those of it that are on, and there it can be moved and taken off.
+    The tray has all of it, and there it is also named and switched. */
 export function GroupFrame({ place, area, bench }: { place: BlockPlace; area: Area; bench: Bench }) {
   const { view, drag, disabled, columns } = bench;
   const name = useGroupName()(place);
   const rows = place.blocks.flatMap((id) => view.blocks.find((block) => block.id === id) ?? []);
   const running = rows.filter(({ id }) => view.on.includes(id));
+  const shown = area === "board" ? running : rows;
   const ready = rows.filter(({ needs }) => !needs).map(({ id }) => id);
   const hand = { kind: "group" as const, ids: place.blocks, from: area };
   const spot = drag?.spot?.area === area ? drag.spot : null;
@@ -36,7 +38,7 @@ export function GroupFrame({ place, area, bench }: { place: BlockPlace; area: Ar
         <Switch compact label={name} checked={running.length > 0} disabled={disabled || !ready.length}
           onChange={(on) => bench.toggle(on ? ready : place.blocks, on)} /></div>}
     </header>
-    {rows.map((block) => <Fragment key={block.id}>
+    {shown.map((block) => <Fragment key={block.id}>
       {spot?.before === block.id && slot}
       <BlockRow block={block} bench={bench} hand={{ kind: "inside", ids: [block.id], from: area }} />
     </Fragment>)}

@@ -85,7 +85,8 @@ Answer with one JSON object:
 - "icon": one of {icons}
 - "instructions": what the agent is told, addressed to it as "you". First its job in one sentence, then 2 to 6 short \
 lines that begin with "- ". Say how to do this job well: what to look at first, what the result looks like, what to do \
-when something is missing. For one that changes program code: keep to the style of the project and run its tests. Keep every wish of the user. Do not make up facts, names, rules, limits or file names the \
+when something is missing. It may work while nobody is there: settle small things, such as where results are saved \
+or what files are called, with a sensible default instead of telling it to ask. For one that changes program code: keep to the style of the project and run its tests. Keep every wish of the user. Do not make up facts, names, rules, limits or file names the \
 user did not give. Do not mention blocks, tools, permissions or the times at which it starts. No general advice such as being helpful or accurate.
 - "blocks": a list of {{"id": ..., "why": ...}}. "why" says in at most 15 words what in this job needs it
 - "starters": 2 or 3 of {{"title": a few words for a button, "prompt": a message the user could really send as it is}}. \
@@ -122,13 +123,14 @@ def _unusable(project_root: Path | None) -> set[str]:
     return waiting
 
 
-def _client(project_root: Path | None) -> ILLMProvider:
-    """The model that new conversations use, thinking briefly."""
+def _client(project_root: Path | None, model: str = "") -> ILLMProvider:
+    """The model that is asked for, or else the one in the settings, thinking briefly."""
     llm = load_settings(project_root).llm
-    if not llm.model:
+    model = model or llm.model
+    if not model:
         raise coded(WorkError("no model is set"), "error.no_model")
     directory = model_directory()
-    client = LLMClient.for_route(directory.router(llm).route(llm.model), stream=True)
+    client = LLMClient.for_route(directory.router(llm).route(model), stream=True)
     client.price_book = directory.price_book(llm)
     client.usage_ledger = usage_ledger()
     client.monthly_budget = monthly_model_budget
@@ -163,6 +165,9 @@ def read_draft(answer: Mapping[str, Any], unusable: set[str]) -> dict[str, Any]:
     for item in _items(answer.get("blocks")):
         if isinstance(item, Mapping) and item.get("id") in _WORTH:
             reasons.setdefault(str(item["id"]), _line(item.get("why"), 200))
+    if "edit" in reasons and "read" not in reasons:
+        # What it changes it has to see, and models forget to say so.
+        reasons = {"read": "", **reasons}
     when = _line(answer.get("when"), 100)
     if when:
         # Its times are set on the workbench. The block is for an agent that sets them itself.
@@ -202,17 +207,19 @@ def _prompt(blocks: Sequence[str], unusable: set[str]) -> str:
 
 
 def draft_work(
-    wish: str, project_root: Path | None, llm: ILLMProvider | None = None, *, work: Mapping[str, Any] | None = None,
+    wish: str, project_root: Path | None, llm: ILLMProvider | None = None, *,
+    work: Mapping[str, Any] | None = None, model: str = "",
 ) -> dict[str, Any]:
     """A name, instructions and the few blocks it needs, each with the reason.
 
-    ``work``: the one that ``wish`` changes. ``llm`` is for tests.
+    ``work``: the one that ``wish`` changes. ``model``: the one that new conversations use, which a start of Wright can
+    set beside the settings. ``llm`` is for tests.
     """
     wish = wish.strip()
     if not wish:
         raise coded(WorkError("say what it should do"), "error.work_wish")
     try:
-        client = llm or _client(project_root)
+        client = llm or _client(project_root, model)
     except (ModelRouteError, ProviderConfigError, SettingsError) as exc:
         raise coded(WorkError(str(exc)), "error.work_draft", reason=str(exc)) from exc
     unusable = _unusable(project_root)

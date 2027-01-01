@@ -19,11 +19,11 @@ const session = (id: string, extra: Partial<SessionSummary> = {}): SessionSummar
 });
 const schedule = (id: string, run: Partial<WorksRecent["schedules"][number]["run"]> = {}) => ({
   id, name: id, work: "review",
-  run: { id: `${id}-run`, status: "completed", error: "", at: 1_000, openable: true, refused: 0, ...run },
+  run: { id: `${id}-run`, status: "completed", error: "", at: 1_000, openable: true, refused: 0, question: "", ...run },
   news: null as RunNews | null,
 });
 const news = (kind: RunNews["kind"], extra: Partial<RunNews> = {}): RunNews => ({
-  kind, run_id: `${kind}-run`, openable: true, error: "", refused: 0, count: 1, ...extra,
+  kind, run_id: `${kind}-run`, openable: true, error: "", refused: 0, count: 1, question: "", ...extra,
 });
 const titles = (rows: ReturnType<typeof recentRows>) => rows.map((row) => row.title);
 
@@ -35,6 +35,11 @@ describe("what a work did last", () => {
     ], [schedule("broken", { status: "failed", error: "no connection" }), schedule("fine")]);
     expect(titles(rows)).toEqual(["asks", "broken", "new", "old"]);
     expect(rows[1]).toMatchObject({ label: "web.work.recent_failed", reason: "no connection" });
+  });
+
+  it("puts a run that waits for an answer in front", () => {
+    const rows = recentRows("review", "p", [session("new")], [schedule("letters", { question: "Where to?" })]);
+    expect(rows[0]).toMatchObject({ title: "letters", label: "web.work.news_asks", reason: "Where to?", tone: "wait" });
   });
 
   it("leaves out other works, other projects, and a run that is a conversation now", () => {
@@ -96,7 +101,7 @@ describe("a scheduled run on screen", () => {
   const beside = {
     schedule: "job0", name: "Weekly", work: "review",
     runs: ["run_3", "run_2", "run_1"].map((id, at) => (
-      { id, status: "completed", at: 1_000 - at, openable: true, refused: at === 1 ? 1 : 0 }
+      { id, status: "completed", at: 1_000 - at, openable: true, refused: at === 1 ? 1 : 0, question: "" }
     )),
   };
 

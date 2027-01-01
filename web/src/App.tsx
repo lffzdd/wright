@@ -110,7 +110,7 @@ export default function App() {
   const { settingsView, runtimeSaved, savePreference } = preferences;
   const booted = useConsoleBoot({ preferences, workspaces, list, drafts, setProject, setFatal });
   const { sessions, selected, browsing, refreshSessions } = list;
-  const works = useWorks(booted, fail);
+  const works = useWorks(booted, fail, workspaces.projectKey);
   usePartsAhead(booted, selected !== null);
   const ui = consoleSettings(settingsView);
   const defaultModel = useDefaultModel(project, settingsView);

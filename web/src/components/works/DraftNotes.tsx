@@ -1,27 +1,31 @@
-import { ArrowCounterClockwise, Clock, Sparkle, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, Clock, Sparkle } from "@phosphor-icons/react";
 import { useState, type FormEvent } from "react";
-import type { WorkDrafts } from "../../app/useWorkDrafts";
+import { firstSchedule, type WorkDrafts } from "../../app/useWorkDrafts";
 import { useT } from "../../i18n";
 import type { Work, WorkDraft, WorkPatch } from "../../types";
 import { ChangedLines } from "../cards/ChangedLines";
 import { BlockIcon } from "../panels/settings/blocks/BlockIcon";
 import { SETUP_SECTION } from "../panels/settings/blocks/setup";
+import { Switch } from "../panels/capability";
+import { describeTrigger } from "../panels/trigger";
 import type { Place } from "../panels/settings/entries";
 import { changedLines } from "./instructionChange";
+import { useDraftText } from "./useDraftText";
 
-/** Why a drafted work is as it is, what is left for the user to say or do, and the place to have it changed. */
-export function DraftNotes({ work, drafts, openSection, onRefine, onSchedule }: {
-  work: Work; drafts: WorkDrafts; openSection: (section: Place) => void;
+/** What a model wrote for a new work, when it starts by itself, and the place to have it changed.
+    The blocks that it chose stand on the board below. */
+export function DraftNotes({ work, drafts, save, openSection, onRefine, timeless }: {
+  /** Outside of every project nothing starts by itself. */
+  timeless: boolean;
+  work: Work; drafts: WorkDrafts; save: (values: WorkPatch) => void; openSection: (section: Place) => void;
   onRefine: (wish: string) => Promise<boolean>;
-  /** Opens the form for a time; missing without a project. */
-  onSchedule?: () => void;
 }) {
   const tr = useT();
   const found = drafts.of(work.id);
   if (!found) return null;
   const { reasons, when, questions, work: made } = found.draft;
-  // A block that was taken off since needs no reason, and one that was set up since is a click away.
-  const shown = reasons.filter(({ id, ready }) => !ready || work.blocks?.includes(id));
+  const waiting = reasons.filter(({ id, ready }) => !ready && SETUP_SECTION[id] && !work.blocks?.includes(id));
+  const schedule = timeless ? undefined : firstSchedule(work, found);
   const refined = Boolean(found.last);
   const title = tr(refined ? "web.work.refined" : "web.work.drafted");
   return <section className="draft-notes" aria-label={title}>
@@ -29,25 +33,27 @@ export function DraftNotes({ work, drafts, openSection, onRefine, onSchedule }: 
       {work.instructions === made.instructions && <button type="button" className="text-button"
         data-tip={refined ? undefined : tr("web.work.draft_undo_help")} onClick={() => { void drafts.undo(work.id); }}>
         <ArrowCounterClockwise size={13} />{tr(refined ? "web.rule.undo" : "web.work.draft_undo")}</button>}
-      <button type="button" className="icon-button" aria-label={tr("web.work.draft_close")}
-        data-tip={tr("web.work.draft_close")} onClick={() => drafts.forget(work.id)}><X size={13} /></button>
     </header>
     {refined && <Changed before={found.before} made={made} />}
-    <ul>
-      {!reasons.length && <li>{tr("web.work.draft_no_blocks")}</li>}
-      {shown.map(({ id, why, ready }) => {
-        const setup = SETUP_SECTION[id];
-        return <li key={id}><BlockIcon id={id} size={14} /><b>{tr(`web.block.${id}`)}</b><span>{why}</span>
-          {!ready && setup && !work.blocks?.includes(id) && <button type="button" className="button sbtn" onClick={() => openSection(setup)}>
-            {tr("web.blocks.set_up")}</button>}
-        </li>;
-      })}
-      {when && <li><Clock size={14} /><b>{tr("web.work.schedules")}</b><span>{when}</span>
-        {onSchedule && <button type="button" className="button sbtn" onClick={onSchedule}>
-          {tr("web.work.schedule_add")}</button>}</li>}
-    </ul>
+    <Written key={`${made.instructions}-${String(refined)}`} work={work} save={save} />
+    {(waiting.length > 0 || schedule) && <ul>
+      {schedule && <li><Clock size={14} /><b>{tr("web.work.schedules")}</b>
+        <span>{schedule.trigger ? describeTrigger(schedule.trigger, tr) : tr("web.work.draft_time_open", { when })}</span>
+        <Switch compact label={tr("web.work.schedules")} checked={found.timed}
+          onChange={(timed) => drafts.time(work.id, timed)} /></li>}
+      {waiting.map(({ id, why }) => <li key={id}><BlockIcon id={id} size={14} /><b>{tr(`web.block.${id}`)}</b><span>{why}</span>
+        <button type="button" className="button sbtn" onClick={() => openSection(SETUP_SECTION[id])}>
+          {tr("web.blocks.set_up")}</button></li>)}
+    </ul>}
     <Refine key={questions.join()} questions={questions} busy={drafts.busy(work.id)} onRefine={onRefine} />
   </section>;
+}
+
+/** The instructions, whole and to be changed where they stand. */
+function Written({ work, save }: { work: Work; save: (values: WorkPatch) => void }) {
+  const tr = useT();
+  const text = useDraftText(work.instructions, (instructions) => save({ instructions }));
+  return <textarea {...text} className="draft-text" rows={4} maxLength={20_000} aria-label={tr("web.block.instructions")} />;
 }
 
 /** The blocks that came and went, and the lines of the instructions. */

@@ -70,7 +70,7 @@ export function useScheduledRuns(
       // One that goes wrong again and again, unseen, was told of the first time.
       if (!news || news.count > 1 || before.has(news.run_id)) continue;
       const notice = new Notification(tr(`web.notifications.run_${news.kind}`, { name }), {
-        body: news.error || tr("web.work.recent_refused", { count: news.refused }),
+        body: news.error || news.question || tr("web.work.recent_refused", { count: news.refused }),
       });
       notice.onclick = () => { window.focus(); void open(work, news); };
     }

@@ -11,6 +11,8 @@ export type Pick = { chosen: string[]; choose: (ids: string[]) => void };
 type WorkBricks = {
   works: Work[];
   open?: (id: string) => void;
+  /** Why a model chose a block. */
+  reasons?: Record<string, string>;
   /** What the work on the bench has of the documents, the MCP servers and the skills. */
   choices?: { projectId: string | null; knowledge: Pick; servers: Pick; skills: Pick };
 };
@@ -36,7 +38,8 @@ export function useBrickWords(): (id: string) => { name: string; hint: string; a
     const work = id.startsWith(PREFIX) ? bricks?.works.find((item) => PREFIX + item.id === id) : undefined;
     if (work) return { name: work.name, hint: work.description, about: tr("web.work.fitted_about") };
     const chosen = id in CHOICE_OF ? bricks?.choices?.[CHOICE_OF[id]].chosen : undefined;
-    const hint = chosen?.length ? tr(`web.work.count.${id}`, { count: chosen.length }) : tr(`web.block.${id}.hint`);
+    const usual = bricks?.reasons?.[id] || tr(`web.block.${id}.hint`);
+    const hint = chosen?.length ? tr(`web.work.count.${id}`, { count: chosen.length }) : usual;
     return { name: tr(`web.block.${id}`), hint, about: tr(`web.block.${id}.about`) };
   };
 }

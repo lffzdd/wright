@@ -12,7 +12,7 @@ const push: RunRefusal = { id: "b", kind: "command", target: "git push", why: "e
 
 const newest = (id: string, status: string, refused = 0) => ({
   ...noRuns(), open: vi.fn(async () => undefined), schedules: [{
-  id: "job", name: "daily", work: "w", news: null, run: { id, status, error: "", at: 1, openable: true, refused },
+  id: "job", name: "daily", work: "w", news: null, run: { id, status, error: "", at: 1, openable: true, refused, question: "" },
 }] });
 
 function show(items: RunRefusal[], runs = newest("run_1", "completed", 1), runId = "run_1") {

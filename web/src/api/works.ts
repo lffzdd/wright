@@ -39,8 +39,8 @@ export const worksApi = {
   /** The work as one file to give to someone. */
   shareWork: (id: string) => json<{ file_name: string; text: string }>(`/api/v1/works/${encodeURIComponent(id)}/file`),
   /** What a model would put together from a sentence, or make of the one given. Nothing is saved. */
-  draftWork: (text: string, projectId: string | null, work?: WorkPatch) => json<WorkDraft>("/api/v1/works/draft", {
-    method: "POST", body: JSON.stringify({ text, project_id: projectId ?? "", work }),
+  draftWork: (text: string, projectId: string | null, model: string, work?: WorkPatch) => json<WorkDraft>("/api/v1/works/draft", {
+    method: "POST", body: JSON.stringify({ text, project_id: projectId ?? "", model, work }),
   }),
   readSharedWork: (text: string) => json<SharedWork>("/api/v1/works/read", { method: "POST", body: JSON.stringify({ text }) }),
   importWork: (text: string) => json<{ works: Work[]; id: string }>(

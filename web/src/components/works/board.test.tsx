@@ -28,7 +28,7 @@ it("puts blocks on and off for the next conversation only, offers them again, an
   const policy: { draftPolicy: DraftPolicy } = { draftPolicy: { interaction_mode: "agent", permission_mode: "default" } };
   const openSection = vi.fn();
   const { result } = renderHook(() => {
-    const works = useWorks(true, vi.fn());
+    const works = useWorks(true, vi.fn(), () => "p");
     return { works, actions: useWorkActions({
       works, page: null, clearChoices: vi.fn(), start: vi.fn(), show: vi.fn(), onError: vi.fn(), openSection }) };
   });
