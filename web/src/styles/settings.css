@@ -747,6 +747,8 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .entry-add { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; margin-left: -6px; }
 
 .srow.stack { flex-direction: column; align-items: stretch; gap: 12px; }
+/* One below the other, room kept for the width of the name would become height. */
+.srow.stack > .row-txt { flex: none; }
 .srow.dim { opacity: .45; pointer-events: none; }
 .srow.flash { animation: rowflash 1.4s var(--ease); }
 @keyframes rowflash { 0%, 100% { background: transparent; } 20%, 60% { background: var(--accent-soft); } }
