@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { DEFAULT_FONT, fontStack } from "./fonts";
 import { readShortcuts } from "./shortcuts";
 import type { RuntimeSettingsView } from "../types";
 
@@ -13,17 +14,26 @@ export function consoleSettings(view: RuntimeSettingsView | null) {
     approvalSound: values.get("ui.approval_sound") === true,
     accent: String(values.get("ui.accent") ?? "indigo"),
     messageSize: Number(values.get("ui.message_size") ?? 14),
-    monoFont: values.get("ui.mono_font") === "system" ? "system" : "jetbrains",
+    textFont: fontStack("text", String(values.get("ui.text_font") ?? DEFAULT_FONT.text)),
+    codeFont: fontStack("code", String(values.get("ui.mono_font") ?? DEFAULT_FONT.code)),
+    codeSize: Number(values.get("ui.code_size") ?? 13),
     shortcuts: readShortcuts(values.get("ui.shortcuts")),
     codeWrap: values.get("ui.code_wrap") === true,
   };
 }
 
-/** The accent, code font and reduced motion reach the stylesheets as attributes of the document. */
-export function useDocumentStyle({ accent, monoFont, reducedMotion }: ReturnType<typeof consoleSettings>) {
+/** The accent, fonts, code size and reduced motion reach the stylesheets through the document. */
+export function useDocumentStyle(
+  { accent, textFont, codeFont, codeSize, reducedMotion }: ReturnType<typeof consoleSettings>,
+) {
   useEffect(() => {
     document.documentElement.dataset.accent = accent;
-    document.documentElement.dataset.mono = monoFont;
     document.documentElement.toggleAttribute("data-calm", reducedMotion);
-  }, [accent, monoFont, reducedMotion]);
+  }, [accent, reducedMotion]);
+  useEffect(() => {
+    const { style } = document.documentElement;
+    style.setProperty("--font-message", textFont);
+    style.setProperty("--font-mono", codeFont);
+    style.setProperty("--code-size", `${codeSize}px`);
+  }, [textFont, codeFont, codeSize]);
 }

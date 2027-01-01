@@ -25,6 +25,7 @@ from ...application.composition.settings import (
     check_mcp_connection,
     config_files,
     configuration_bundle,
+    installed_fonts,
     load_settings,
     mcp_config_service,
     memory_summary,
@@ -455,6 +456,10 @@ def _add_hook_routes(
 
 
 def _add_user_routes(router: APIRouter, auth: Any) -> None:
+    @router.get("/settings/fonts")
+    def read_fonts(_: None = auth) -> dict[str, Any]:
+        return {"families": installed_fonts()}
+
     @router.get("/settings/secrets")
     def read_secrets(_: None = auth) -> dict[str, Any]:
         return secrets_service().describe()

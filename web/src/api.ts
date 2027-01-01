@@ -107,6 +107,7 @@ export const api = {
   // Without a project only the user settings file is in play.
   runtimeSettings: (projectId: string | null) => json<RuntimeSettingsView>(settingsPath(projectId)),
   setRuntimeSetting: (projectId: string | null, body: { scope: SettingScope; key: string; value: unknown }) => json<RuntimeSettingsView>(settingsPath(projectId), { method: "PUT", body: JSON.stringify(body) }),
+  fonts: () => json<{ families: string[] }>("/api/v1/settings/fonts"),
   secrets: () => json<SecretsView>("/api/v1/settings/secrets"),
   chatgptLogin: () => json<ChatGPTLogin>("/api/v1/settings/chatgpt/login", { method: "POST", body: JSON.stringify({}) }),
   chatgptLogout: () => json<{ connected: boolean; sharing: boolean; email: string; usage_url: string }>(

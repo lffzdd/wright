@@ -73,6 +73,7 @@ function globalResponse(
     "/api/v1/workspaces": boot.workspaces,
     "/api/v1/commands": boot.commands,
     "/api/v1/settings": boot.runtime_settings,
+    "/api/v1/settings/fonts": { families: [] },
     "/api/v1/settings/release": boot.release,
     "/api/v1/settings/usage": boot.usage,
     "/api/v1/settings/secrets": boot.secrets,

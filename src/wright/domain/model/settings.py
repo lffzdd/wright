@@ -288,8 +288,12 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
                 description="Web accent color."),
     SettingSpec("ui.message_size", "choice", "14", env=("WRIGHT_UI_MESSAGE_SIZE",), choices=("12", "13", "14", "15", "16", "17", "18"),
                 description="Web message font size in pixels."),
-    SettingSpec("ui.mono_font", "choice", "jetbrains", env=("WRIGHT_UI_MONO_FONT",), choices=("jetbrains", "system"),
-                description="Web monospaced font for code and output."),
+    SettingSpec("ui.text_font", "str", "inter", env=("WRIGHT_UI_TEXT_FONT",),
+                description="Font of the messages in Web: inter, system, or the name of an installed font."),
+    SettingSpec("ui.mono_font", "str", "jetbrains", env=("WRIGHT_UI_MONO_FONT",),
+                description="Font of code, diffs and the terminal in Web: jetbrains, system, or the name of an installed font."),
+    SettingSpec("ui.code_size", "choice", "13", env=("WRIGHT_UI_CODE_SIZE",), choices=("11", "12", "13", "14", "15", "16", "17", "18"),
+                description="Size of code, diffs and the terminal in Web, in pixels."),
     SettingSpec("ui.code_wrap", "bool", False, env=("WRIGHT_UI_CODE_WRAP",), description="Wrap long lines in Web code blocks."),
     SettingSpec("ui.terminal_dock", "choice", "right", env=("WRIGHT_UI_TERMINAL_DOCK",), choices=("right", "bottom"),
                 description="Location of the shell output panel."),
@@ -506,7 +510,9 @@ class UiSettings:
     terminal_notifications: str = "auto"
     accent: str = "indigo"
     message_size: str = "14"
+    text_font: str = "inter"
     mono_font: str = "jetbrains"
+    code_size: str = "13"
     code_wrap: bool = False
     terminal_dock: str = "right"
     file_editor: str = "auto"

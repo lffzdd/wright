@@ -7,7 +7,9 @@ import { getLocale } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
 import { Segmented, Switch } from "../capability";
 import { SettingsEnvRow, SettingsFileRow, type SettingsFile } from "./AdvancedDetails";
-import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
+import { AccentSwatches } from "./AppearanceControls";
+import { FontSetting } from "./FontSetting";
+import type { FontKind } from "../../../app/fonts";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { BackgroundCard } from "./BackgroundCard";
 import { HooksCard } from "./HooksCard";
@@ -78,7 +80,13 @@ export function generalEntries(ctx: SectionContext): Entry[] {
 
 export function appearanceEntries(ctx: SectionContext): Entry[] {
   const { tr, appearance } = ctx;
-  const messageSize = ctx.runtime.item("ui.message_size");
+  const fontEntry = (kind: FontKind, fontKey: string, sizeKey: string): Entry | null => {
+    const font = ctx.runtime.item(fontKey), size = ctx.runtime.item(sizeKey);
+    return font && size ? {
+      id: fontKey, group: "text", terms: `${settingTerms(tr, font)} ${settingTerms(tr, size)}`,
+      node: <FontSetting kind={kind} font={font} size={size} ctx={ctx.field} />,
+    } : null;
+  };
   return present([
     {
       id: "theme", group: "theme", terms: `${tr("web.theme")} ${tr("web.theme.light")} ${tr("web.theme.dark")}`,
@@ -104,11 +112,8 @@ export function appearanceEntries(ctx: SectionContext): Entry[] {
     },
     ctx.row("ui.accent", { control: (props) =>
       <AccentSwatches {...props} effective={String(ctx.runtime.item("ui.accent")?.value ?? "indigo")} /> }, "theme"),
-    messageSize && {
-      id: messageSize.key, group: "text", terms: settingTerms(tr, messageSize),
-      node: <MessageSizeSetting key={ctx.projectId ?? ""} item={messageSize} ctx={ctx.field} />,
-    },
-    ctx.row("ui.mono_font", {}, "text"),
+    fontEntry("text", "ui.text_font", "ui.message_size"),
+    fontEntry("code", "ui.mono_font", "ui.code_size"),
     ctx.row("ui.code_wrap", {}, "text"),
     ctx.row("ui.file_editor", {
       control: ({ label, stored, disabled, apply }) => {

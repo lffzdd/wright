@@ -93,9 +93,12 @@ environment accept `1/true/yes/on` and `0/false/no/off`.
 
 Web preferences in `settings.json` use the `ui` section. The user layer holds
 `send_key`, `restore_session`, `notifications`, `approval_sound`, `accent`,
-`message_size`, `mono_font`, `code_wrap`, `terminal_dock`, `file_editor`, `reduce_motion`
+`text_font`, `message_size`, `mono_font`, `code_size`, `code_wrap`, `terminal_dock`, `file_editor`, `reduce_motion`
 and `shortcuts`. `file_editor` picks the code editor that Web opens files in; `auto` takes the one in
 `$VISUAL` or `$EDITOR` when it has a window, or else the first one installed.
+`text_font` and `mono_font` are `inter` or `jetbrains` (both come with Wright), `system`, or the name of a font. The page
+asks `GET /settings/fonts` for the families on the computer Wright runs on, and offers those the browser can draw.
+A font that is missing falls back to the default. Safari hides fonts that a person installed, so it offers fewer.
 See `.env.example` for their environment overrides. `ui.terminal_notifications`
 (`auto`, `bell` or `off`) is for the CLI and TUI: how they call you when a turn ends or waits
 for you while the terminal is not in view. User-only

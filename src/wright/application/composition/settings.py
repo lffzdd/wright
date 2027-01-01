@@ -49,6 +49,7 @@ from ...infrastructure.persistence.model_list_cache import JsonModelListCache
 from ...infrastructure.persistence.model_metadata_cache import JsonModelMetadataCache
 from ...infrastructure.runtime import LocalExecutionBackend
 from ...infrastructure.runtime.file_opener import SystemFileOpener
+from ...infrastructure.runtime.fonts import installed_font_families
 from ...infrastructure.storage.plugins import PluginLibrary
 from ...infrastructure.storage.shared_folders import SharedFolders
 from ...infrastructure.storage.skill_registry import SkillRegistry
@@ -109,6 +110,10 @@ def settings_service(project_root: Path | None) -> SettingsService:
         chatgpt=chatgpt_service(),
         file_opener=SystemFileOpener(),
     )
+
+
+def installed_fonts() -> list[str]:
+    return installed_font_families()
 
 
 def secrets_service() -> SecretsService:

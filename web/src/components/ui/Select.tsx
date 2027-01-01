@@ -20,7 +20,7 @@ export type SelectOption = { value: string; label: string; hint?: string; icon?:
 export function Select({
   value, options = [], onChange, ariaLabel, labelledBy, title, disabled = false,
   className = "", wide = false, placeholder, actions = [], menuHeader, menuHeaderAction, menuFooter,
-  align = "start", placement = "auto", matchWidth = false, menuItems, valueLabel, valueSuffix, leading,
+  align = "start", placement = "auto", matchWidth = false, menuItems, menuClass = "", menuKey, search, onPrepare, valueLabel, valueSuffix, leading,
 }: {
   value: string;
   options?: SelectOption[];
@@ -41,6 +41,13 @@ export function Select({
   matchWidth?: boolean | "exact";
   /** Full menu rows (e.g. grouped models). When set, `options` is only used for the trigger fallback. */
   menuItems?: MenuEntry[];
+  menuClass?: string;
+  /** A new one opens the menu anew, for rows that came later and need another place. */
+  menuKey?: string;
+  /** What the field says that narrows the rows by name. */
+  search?: string;
+  /** The menu may open soon: time to read what it will show. */
+  onPrepare?: () => void;
   valueLabel?: string;
   /** Shown in full after the value, which gives way when there is little room. */
   valueSuffix?: string;
@@ -55,7 +62,7 @@ export function Select({
   const current = options.find((option) => option.value === value);
   const items = menuItems ?? [...toMenuItems(options, value, onChange), ...actions];
   const shown = valueLabel ?? current?.label ?? placeholder ?? value;
-  const open = () => { if (trigger.current) setAnchor(rectOf(trigger.current)); };
+  const open = () => { onPrepare?.(); if (trigger.current) setAnchor(rectOf(trigger.current)); };
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); open(); }
   };
@@ -71,6 +78,7 @@ export function Select({
       title={title}
       disabled={disabled}
       onKeyDown={onKeyDown}
+      onPointerEnter={onPrepare}
       onClick={(event) => {
         event.stopPropagation();
         if (anchor) setAnchor(null); else open();
@@ -82,6 +90,8 @@ export function Select({
       <Icon name="chevDown" className="select-caret" size={14} />
     </button>
     {anchor && <MenuPopover
+      key={menuKey}
+      search={search}
       anchor={anchor}
       anchorRef={trigger}
       align={align}
@@ -91,7 +101,7 @@ export function Select({
       placement={placement}
       matchWidth={matchWidth}
       wide={wide}
-      className="select-popover"
+      className={`select-popover${menuClass ? ` ${menuClass}` : ""}`}
       label={ariaLabel}
       onClose={close}
       items={items}

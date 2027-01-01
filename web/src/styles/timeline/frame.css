@@ -243,5 +243,5 @@
 .own-command code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font: var(--text-sm)/1.5 var(--font-mono); color: var(--text-primary); }
 .own-command-outcome { flex: none; font-size: var(--text-xs); color: var(--muted); }
 .own-command.failed .own-command-outcome { color: var(--danger); }
-.own-command > pre { max-height: 320px; margin: 0; padding: 8px 12px; overflow: auto; border-top: 1px solid var(--border-subtle); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-xs)/1.55 var(--font-mono); color: var(--text-secondary); }
+.own-command > pre { max-height: 320px; margin: 0; padding: 8px 12px; overflow: auto; border-top: 1px solid var(--border-subtle); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--code-size)/1.55 var(--font-mono); color: var(--text-secondary); }
 .own-command > .hint { margin: 0; padding: 0 12px 8px; font-size: var(--text-xs); }

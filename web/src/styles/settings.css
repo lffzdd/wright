@@ -800,7 +800,7 @@ button.knowledge-source-main:focus-visible { outline: 2px solid var(--accent); o
 .tp.half .tp-sb { width: 36%; }
 
 .fs-prev {
-  font-size: var(--msg-fs, 14px); color: var(--text-2); background: var(--bg-sub);
+  margin: 0; white-space: pre-wrap; color: var(--text-2); background: var(--bg-sub);
   border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; line-height: 1.6;
 }
 .fs-prev code {
@@ -976,6 +976,28 @@ html.dark .swatch { --c: var(--cd); }
 }
 .rng:active::-webkit-slider-thumb { transform: scale(1.12); }
 .rng:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 0 1.5px var(--accent); }
+.rng-marked { position: relative; display: flex; align-items: center; flex: none; }
+/* Where the middle of the thumb stands at that value. */
+.rng-marked::after {
+  content: ""; position: absolute; top: calc(50% + 9px); left: calc(8px + (100% - 16px) * var(--at)); width: 2px; height: 5px;
+  margin-left: -1px; border-radius: 1px; background: var(--text-3); pointer-events: none;
+}
+.font-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; }
+.settings .font-controls .select-trigger.field-select { width: 200px; }
+.settings .srow .font-controls .rng { width: 110px; }
+.font-controls .rng-v { width: 36px; }
+@media (max-width: 700px) {
+  .settings .row-top:has(.font-controls) { flex-direction: column; align-items: stretch; gap: 8px; }
+  .settings .row-top:has(.font-controls) > .row-txt { flex: none; }
+  .settings .row-top .row-ctl:has(.font-controls) { width: 100%; }
+  .font-controls { width: 100%; justify-content: flex-start; }
+  .settings .font-controls .select-trigger.field-select { order: -1; width: 100%; }
+  .rng-marked { flex: 1; }
+  .settings .srow .font-controls .rng { width: 100%; }
+}
+.font-menu { max-width: min(340px, calc(100vw - 24px)); }
+/* Hundreds of rows, each in a font of its own: only those in view are drawn. */
+.font-menu .menu-item { content-visibility: auto; contain-intrinsic-size: auto 32px; }
 .rng-v { font: 12px var(--font-mono); color: var(--text-2); width: 48px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
 
 

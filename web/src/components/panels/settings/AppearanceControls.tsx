@@ -1,8 +1,7 @@
 import type { CSSProperties } from "react";
 import { Icon } from "../../ui/Icon";
 import { useT } from "../../../i18n";
-import type { RuntimeSetting } from "../../../types";
-import { SettingRow, type ControlProps, type FieldContext } from "./fields";
+import type { ControlProps } from "./fields";
 import { useDraft } from "./useDraft";
 
 const ACCENTS = ["indigo", "blue", "teal", "orange", "rose", "graphite"] as const;
@@ -22,16 +21,18 @@ export function AccentSwatches({ label, stored, disabled, apply, effective = "in
 }
 
 export function RangeControl({
-  label, stored, disabled, apply, min, max, step, fallback, unit, say, onPreview,
+  label, stored, disabled, apply, min, max, step, fallback, unit, say, mark, onPreview,
 }: ControlProps & {
-  min: number; max: number; step: number; fallback: number; unit?: "px" | "%"; say?: (value: number) => string; onPreview?: (value: number) => void;
+  min: number; max: number; step: number; fallback: number; unit?: "px" | "%"; say?: (value: number) => string;
+  /** A value to show on the track, such as the default. */
+  mark?: number; onPreview?: (value: number) => void;
 }) {
   const current = Number(stored ?? fallback);
   const [value, setValue] = useDraft(current);
   const save = () => { if (value !== current) apply(String(value)); };
-  return <>
-    <input type="range" className="rng" aria-label={label} value={value} min={min} max={max} step={step}
-      aria-valuetext={say?.(value)} style={{ "--p": `${(value - min) / (max - min) * 100}%` } as CSSProperties}
+  const share = (at: number) => (at - min) / (max - min);
+  const range = <input type="range" className="rng" aria-label={label} value={value} min={min} max={max} step={step}
+      aria-valuetext={say?.(value)} style={{ "--p": `${share(value) * 100}%` } as CSSProperties}
       disabled={disabled} onChange={(event) => {
         const next = Number(event.target.value);
         setValue(next);
@@ -39,21 +40,10 @@ export function RangeControl({
       }} onBlur={save}
       onPointerUp={save} onKeyUp={(event) => {
         if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) save();
-      }} />
+      }} />;
+  return <>
+    {mark === undefined ? range
+      : <span className="rng-marked" style={{ "--at": share(mark) } as CSSProperties}>{range}</span>}
     <output className="rng-v">{say ? say(value) : `${value}${unit ?? ""}`}</output>
   </>;
-}
-
-/** Message size slider with Loom's live `.fs-prev` sample below the row. */
-export function MessageSizeSetting({ item, ctx }: { item: RuntimeSetting; ctx: FieldContext }) {
-  const tr = useT();
-  const fallback = Number(item.value ?? 14);
-  const [preview, setPreview] = useDraft(fallback);
-  return <SettingRow item={item} ctx={ctx} control={(props) =>
-    <RangeControl {...props} min={12} max={18} step={1} unit="px" fallback={fallback} onPreview={setPreview} />}>
-    <div className="fs-prev" style={{ "--msg-fs": `${preview}px` } as CSSProperties}>
-      {tr("web.settings.message_size_preview_before")}<code>refreshToken()</code>
-      {tr("web.settings.message_size_preview_after")}
-    </div>
-  </SettingRow>;
 }

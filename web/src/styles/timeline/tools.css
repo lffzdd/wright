@@ -52,7 +52,7 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .tool-card-body .term-body { line-height: 1.55; }
 .tool-card-body > .sandbox-denial, .tool-card-body > .hint, .tool-card-body > .empty-small { margin: 0; padding: 8px 10px; }
 .tool-card-body { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); }
-.tool-card-body .cv-body { padding: 6px 0; font: 12px/1.7 var(--font-mono); }
+.tool-card-body .cv-body { padding: 6px 0; font: var(--code-size)/1.7 var(--font-mono); }
 .tool-card-body .cv-row:hover, .tool-card-body .cv-row:hover .cv-num { background: var(--hover); }
 /* Code without a line-number gutter (JSON results) lines up with the card's text, not its border. */
 .tool-card-body .cv-row > .cv-src:first-child { padding-left: 12px; }
@@ -71,7 +71,7 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .tool-card-body .diff-text { white-space: pre; }
 .tool-card-body .diff-add .diff-mark { color: var(--ok); }
 .tool-card-body .diff-del .diff-mark { color: var(--danger); }
-.tool-card-body .dir-tree { padding: 6px 14px; font: 12px/1.7 var(--font-mono); color: var(--text-secondary); }
+.tool-card-body .dir-tree { padding: 6px 14px; font: var(--code-size)/1.7 var(--font-mono); color: var(--text-secondary); }
 .tool-card-body .glob-list { padding: 6px 0; color: var(--text-secondary); }
 .tool-card-body .glob-list div { display: flex; align-items: center; gap: 8px; padding: 2px 14px; }
 .tool-card-body .term-cmd ~ .term-body, .tool-card-body .term-cmd ~ * .term-body { padding: 0; max-height: none; background: transparent !important; font: inherit; color: var(--text-primary); }
@@ -88,7 +88,7 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
-  font: 12px / 1.65 var(--font-mono);
+  font: var(--code-size) / 1.65 var(--font-mono);
   color: var(--text-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -179,7 +179,7 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .reasoning-body.fade-end { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); }
 /* Terminal output and diffs share one quiet code surface. */
 .term-cmd { overflow-wrap: anywhere; background: var(--term-bg); }
-.dir-tree { padding: 6px 0; max-height: 260px; overflow: auto; font: var(--text-xs)/1.7 var(--font-mono); font-size: 12px; }
+.dir-tree { padding: 6px 0; max-height: 260px; overflow: auto; font: var(--code-size)/1.7 var(--font-mono); }
 .dir-entry { display: flex; align-items: center; gap: 6px; padding: 2px 10px; color: var(--text-secondary); }
 .dir-entry svg { flex-shrink: 0; color: var(--text-muted); }
 .dir-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
@@ -191,7 +191,7 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 /* ── .tool-card-body ── */
 .tool-card-body mark:not(.diff-word-add, .diff-word-del) { background: color-mix(in srgb, var(--warning) 28%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
 /* Code: one component for read results, search hits and the Files preview. */
-.cv { position: relative; overflow: auto; background: var(--cv-bg); font: 12px/1.6 var(--font-mono); tab-size: 4; color: var(--text-primary); outline: none; }
+.cv { position: relative; overflow: auto; background: var(--cv-bg); font: var(--code-size)/1.6 var(--font-mono); tab-size: 4; color: var(--text-primary); outline: none; }
 .cv:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
 .term-body.test-failure-output { color: var(--term-fg); }
 
@@ -729,7 +729,7 @@ a.web-hit-title:hover { color: var(--accent); }
   .tool-card-body > .tool-toolbar { opacity: 1; }
 }
 
-.tool-card-body .diff-body { background: transparent !important; padding: 6px 0; font: 12px/1.7 var(--font-mono); width: max-content; min-width: 100%; }
+.tool-card-body .diff-body { background: transparent !important; padding: 6px 0; font: var(--code-size)/1.7 var(--font-mono); width: max-content; min-width: 100%; }
 
 .tool-card-body .diff-add { --diff-row-bg: color-mix(in srgb, var(--ok) 11%, var(--bg-card)); background: var(--add-bg); }
 
@@ -749,7 +749,7 @@ a.web-hit-title:hover { color: var(--accent); }
 
 .so-label { margin-bottom: 2px; color: var(--text-muted); font: var(--text-2xs) var(--font-mono); text-transform: lowercase; }
 
-.so-text { margin: 0; font: var(--text-xs)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.so-text { margin: 0; font: var(--code-size)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .tool-card .path, .command { font-size: 12.5px; }
 

@@ -20,6 +20,12 @@ function shellTheme() {
   };
 }
 
+/** The font of code. Prompt themes draw icons from Nerd Fonts; one the system has fills them in. */
+const shellFont = () => ({
+  fontFamily: `${cssVar("--font-mono")}, "Symbols Nerd Font Mono", "MesloLGS NF", "MesloLGS Nerd Font"`,
+  fontSize: Number.parseFloat(cssVar("--code-size")) || 13,
+});
+
 /** One interactive shell: xterm.js on the terminal's WebSocket. Output from before the page opened is replayed. */
 export function ShellView({ shell, active, takesFocus = true, input, onEnded, onBusy }: {
   shell: UserTerminal;
@@ -63,9 +69,8 @@ export function ShellView({ shell, active, takesFocus = true, input, onEnded, on
       const node = host.current;
       if (disposed || !node) return;
       const term = new Terminal({
-        cursorBlink: true, fontSize: 12, lineHeight: 1.25, scrollback: 5000,
-        // Prompt themes draw icons from Nerd Fonts; use one when the system has it.
-        fontFamily: `${cssVar("--font-mono")}, "Symbols Nerd Font Mono", "MesloLGS NF", "MesloLGS Nerd Font"`,
+        cursorBlink: true, lineHeight: 1.25, scrollback: 5000,
+        ...shellFont(),
         // Programs pick colours for a dark window; yellow on the light theme could not be read.
         theme: shellTheme(), minimumContrastRatio: 4.5, allowProposedApi: false,
       });
@@ -107,9 +112,19 @@ export function ShellView({ shell, active, takesFocus = true, input, onEnded, on
       const typing = term.onData((data) => { queued.current.push(data); flush(); });
       const observer = new ResizeObserver(() => resize());
       observer.observe(node);
-      // The theme follows the page's light/dark class and accent.
-      const themeWatch = new MutationObserver(() => { term.options.theme = shellTheme(); });
-      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-accent"] });
+      // The theme follows the page's light/dark class and accent, and the letters its code font and size.
+      const followFont = () => {
+        const { fontFamily, fontSize } = shellFont();
+        if (term.options.fontFamily === fontFamily && term.options.fontSize === fontSize) return;
+        // Letters are measured when the font is set, so one that comes with the page has to be loaded by then.
+        document.fonts.load(`${fontSize}px ${fontFamily}`).catch(() => undefined).then(() => {
+          if (disposed) return;
+          Object.assign(term.options, shellFont());
+          resize();
+        }).catch(() => undefined);
+      };
+      const themeWatch = new MutationObserver(() => { term.options.theme = shellTheme(); followFont(); });
+      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-accent", "style"] });
       cleanup = () => {
         observer.disconnect(); themeWatch.disconnect(); typing.dispose();
         ws.onclose = null; ws.close(); term.dispose();

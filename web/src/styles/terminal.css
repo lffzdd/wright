@@ -131,7 +131,7 @@ span.agent-command-text { font: var(--text-sm) var(--font-sans); }
 .agent-command-output {
   max-height: 280px; margin: 0; overflow: auto; padding: 10px 14px;
   border-top: 1px solid var(--border); background: var(--term-bg); color: var(--term-fg);
-  font: 12px/1.6 var(--font-mono); white-space: pre-wrap; word-break: break-all;
+  font: var(--code-size)/1.6 var(--font-mono); white-space: pre-wrap; word-break: break-all;
 }
 
 .agent-command-full { color: var(--text-3); }

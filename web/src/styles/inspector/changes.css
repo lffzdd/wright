@@ -13,7 +13,7 @@ html.light .diff-header {
   border: 1px solid transparent; background: transparent; border-radius: var(--radius-sm); padding: 4px 6px; color: var(--text-secondary);
 }
 .change-list button.selected { background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-primary); }
-.diff-table { width: 100%; border-collapse: collapse; font: var(--text-xs)/1.5 var(--font-mono); }
+.diff-table { width: 100%; border-collapse: collapse; font: var(--code-size)/1.5 var(--font-mono); }
 .diff-gutter, .diff-marker { color: var(--faint); user-select: none; padding: 0 6px; }
 .diff-table-wrap { overflow: auto; max-height: 52vh; }
 
@@ -62,8 +62,9 @@ html.light .diff-header {
 .changes-panel .diff-actions { display: flex; gap: 6px; flex: none; }
 .changes-panel .changes-detail, .changes-panel .changes-file-item > .changes-detail { margin: 0; padding: 0; border: 0; animation: none; }
 .changes-panel .diff-table-wrap { max-height: none; overflow-x: auto; }
-.changes-panel .diff-table { width: 100%; border-collapse: collapse; font: 12px/1.65 var(--font-mono); }
-.changes-panel .draw-when-near { height: calc(var(--lines) * 12px * 1.65); }
+/* Room for four digits. */
+.changes-panel .diff-table { --ln: calc(var(--code-size) * 2.4 + 16px); width: 100%; border-collapse: collapse; font: var(--code-size)/1.65 var(--font-mono); }
+.changes-panel .draw-when-near { height: calc(var(--lines) * var(--code-size) * 1.65); }
 .changes-panel .diff-table td { padding: 0 10px 0 0; vertical-align: top; white-space: pre; border: 0; }
 .changes-panel .diff-table tr.add { background: var(--diff-add); }
 .changes-panel .diff-table tr.add .ln { background: color-mix(in srgb, var(--ok) 20%, var(--bg-elev)); color: var(--green); }
@@ -311,15 +312,15 @@ html.light .diff-header {
 }
 
 .changes-panel .diff-table .ln {
-  position: sticky; z-index: 1; width: 40px; min-width: 40px; max-width: 40px; box-sizing: border-box;
+  position: sticky; z-index: 1; width: var(--ln); min-width: var(--ln); max-width: var(--ln); box-sizing: border-box;
   padding: 0 8px; text-align: right; color: color-mix(in srgb, var(--text-3) 82%, transparent);
   background: var(--bg-elev); user-select: none;
 }
 .changes-panel .diff-table .diff-gutter-old { left: 0; }
-.changes-panel .diff-table .diff-gutter-new { left: 40px; }
+.changes-panel .diff-table .diff-gutter-new { left: var(--ln); }
 
 .changes-panel .diff-table .sign {
-  position: sticky; left: 80px; z-index: 1; width: 16px; min-width: 16px; box-sizing: border-box;
+  position: sticky; left: calc(var(--ln) * 2); z-index: 1; width: 16px; min-width: 16px; box-sizing: border-box;
   padding: 0 0 0 4px; user-select: none; color: var(--text-3); background: var(--bg-elev);
 }
 

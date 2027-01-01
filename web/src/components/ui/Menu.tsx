@@ -14,6 +14,10 @@ export type MenuAction = {
   hint?: string;
   danger?: boolean;
   disabled?: boolean;
+  /** Other words the search finds it by. */
+  terms?: string;
+  /** The CSS fonts to write the label in. */
+  face?: string;
   /** At the end of the row, such as its shortcut. */
   end?: ReactNode;
   /** Set for single-choice menus; renders a radio item. */
@@ -126,7 +130,7 @@ export function MenuPopover({
   };
   const wanted = query.trim().toLowerCase();
   const found = wanted
-    ? items.filter((item) => item !== "separator" && "label" in item && item.label.toLowerCase().includes(wanted))
+    ? items.filter((item) => item !== "separator" && "label" in item && `${item.label} ${item.terms ?? ""}`.toLowerCase().includes(wanted))
     : items;
   const typed = query.trim();
   const isNew = typed && !items.some((item) => item !== "separator" && "label" in item && item.label === typed);
@@ -184,7 +188,7 @@ export function MenuItem({ item, role, onClick, end }: {
   const className = `menu-item${item.danger ? " danger" : ""}${item.hint ? " has-hint" : ""}`;
   const contents = <>
     {item.icon ? <span className="menu-icon ic">{item.icon}</span> : null}
-    <span className="menu-copy mi-main"><span className="menu-label">{item.label}</span>
+    <span className="menu-copy mi-main"><span className="menu-label" style={item.face ? { fontFamily: item.face } : undefined}>{item.label}</span>
       {item.hint && <small className="menu-hint">{item.hint}</small>}</span>
     {item.checked && <span className="menu-check mi-check"><Icon name="check" size={14} strokeWidth={2.2} /></span>}
     {end}

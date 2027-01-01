@@ -92,7 +92,7 @@
 .msg-card-head { justify-content: space-between; gap: 8px; padding-bottom: 5px; margin-bottom: 4px; border-bottom: 1px solid var(--border-subtle); font-size: var(--text-xs); }
 
 /* ── .msg-body ── */
-.msg-body { margin: 0; }
+.msg-body { margin: 0; font-family: var(--font-message); }
 .msg-body .markdown-body { font-size: inherit; line-height: inherit; }
 .msg-body .markdown-body p, .msg-body .markdown-body ul, .msg-body .markdown-body ol { margin-bottom: 12px; }
 /* Wider than the gap between wrapped lines, so items stay apart. */
@@ -174,7 +174,7 @@ html.light .code-block pre code {
   padding: 6px 10px;
   background: color-mix(in srgb, var(--bg-card-secondary) 50%, transparent);
 }
-.markdown-body pre, .code-block pre { margin: 0; overflow: auto; font: var(--text-sm)/1.5 var(--font-mono); }
+.markdown-body pre, .code-block pre { margin: 0; overflow: auto; font: var(--code-size)/1.5 var(--font-mono); }
 
 /* ── Diagrams and formulas ── */
 .code-block .diagram { overflow: auto; padding: 14px; text-align: center; }
@@ -184,7 +184,7 @@ html.light .code-block pre code {
 .formula.as-written { font: 0.9em var(--font-mono); white-space: pre-wrap; }
 
 /* ── .code-block ── */
-.code-block pre { padding: 12px 14px; font-size: 12.5px; line-height: 1.65; }
+.code-block pre { padding: 12px 14px; font-size: var(--code-size); line-height: 1.65; }
 /* Replies read as the page. */
 .markdown-body strong { font-weight: 600; }
 .markdown-body li:has(> .task-check, > p > .task-check) { list-style: none; }
