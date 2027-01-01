@@ -277,7 +277,10 @@ MORE_TOOLS = "More tools"
 # A server can have hundreds. Those past this many are still found by what they do.
 _NAMES_PER_GROUP = 30
 # What the names alone do not say, for groups an agent otherwise takes as something it cannot do.
-_ABOUT_GROUP = {"schedule": "reminders; work at a later time, again and again, or whenever a file or a web page changes"}
+_ABOUT_GROUP = {
+    "schedule": "reminders; work at a later time, again and again, or whenever a file or a web page changes",
+    "other": "the only way to make a preset (预设), an agent of the user's own, also one that starts at set times",
+}
 
 
 def _more_tools(names: Sequence[str]) -> str:

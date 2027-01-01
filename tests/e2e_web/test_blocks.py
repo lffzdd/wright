@@ -393,3 +393,29 @@ def test_a_sentence_makes_a_preset_that_starts_by_itself(page, stack):
     expect(page.locator(".work-schedule")).to_contain_text("Mon at 09:00")
     page.get_by_role("button", name="Start using it").click()
     expect(page.locator(".welcome-title")).to_contain_text("Letters")
+
+
+def test_a_preset_asked_for_in_a_conversation_opens_put_together(page, stack):
+    made = {
+        "name": "Weekly mail", "description": "Writes it", "icon": "mail", "instructions": "You write the weekly mail.",
+        "blocks": [], "starters": [{"title": "Write", "prompt": "Write it."}], "when": "", "cron": "", "questions": [],
+    }
+    wish = "Write the weekly mail"
+    stack.script([
+        {"when": "make me a preset", "finish_reason": "tool_calls", "tool_calls": [
+            {"id": "p1", "name": "suggest_preset", "arguments": json.dumps({"wish": wish})}]},
+        {"when": "make me a preset", "content": "You can go on there.", "finish_reason": "stop"},
+        {"when": wish, "content": json.dumps(made), "finish_reason": "stop", "aux": True},
+    ])
+    page.reload()
+    page.get_by_role("button", name="New session").click()
+    page.get_by_role("textbox", name="Message").fill("make me a preset")
+    page.keyboard.press("Enter")
+    card = page.get_by_role("region", name="New preset")
+    expect(card).to_contain_text(wish)
+    expect(page.get_by_text("You can go on there.")).to_be_visible()
+    card.get_by_role("button", name="Put it together").click()
+    notes = page.get_by_role("region", name="Put together from what you said")
+    expect(notes.get_by_role("textbox", name="Instructions")).to_have_value(made["instructions"])
+    page.get_by_role("button", name="Create", exact=True).click()
+    expect(page.get_by_role("button", name="Start using it")).to_be_visible()

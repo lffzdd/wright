@@ -45,7 +45,7 @@ from wright.utils.token_counter import estimate_tokens
 BASIC = {"read", "write", "edit", "shell", "shell_output", "shell_kill", *({"grep"} if sys.platform == "win32" else ())}
 # What a set has that does not say otherwise.
 FILES = ("instructions", *IMPLIED)
-ALWAYS = {"read_result", "tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions"}
+ALWAYS = {"read_result", "tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions", "suggest_preset"}
 
 
 def test_every_tool_is_in_one_block_or_always_there():
@@ -143,8 +143,8 @@ def opened(project):
 
 
 def _names(runtime):
-    """Without the tools that only show the user something: a missing block, a change to the instructions."""
-    return {schema["name"] for schema in runtime.agent.tool_schemas} - {"suggest_blocks", "suggest_instructions"}
+    """Without the tools that only show the user something: a missing block, a change to the instructions, a new preset."""
+    return {schema["name"] for schema in runtime.agent.tool_schemas} - {"suggest_blocks", "suggest_instructions", "suggest_preset"}
 
 
 def _suggested(runtime):
@@ -630,3 +630,14 @@ def test_a_block_shows_what_it_adds_to_the_prompt(project):
     assert estimate_tokens(board.prompt("basic")["text"]) == pytest.approx(view["basic"]["prompt_tokens"], abs=5)
     with pytest.raises(ValueError, match="unknown block"):
         board.prompt("wings")
+
+
+def test_a_preset_asked_for_in_a_conversation_is_only_begun(opened):
+    runtime = opened()
+    offered = {tool.name: tool for tool in runtime.session_tools.prepared.tools}
+    result = offered["suggest_preset"].call({"wish": " Answers letters every Monday "}, None)
+    assert result.data["wish"] == "Answers letters every Monday" and "do not say that it is created" in result.data["note"]
+    assert offered["suggest_preset"].call({}, None).data["wish"] == ""
+    # Alone it would bring along the tools for looking it up.
+    SessionService(runtime).set_blocks(["bare"])
+    assert "suggest_preset" not in {tool.name for tool in runtime.session_tools.prepared.tools}

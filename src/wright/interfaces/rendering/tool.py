@@ -37,7 +37,8 @@ def shown_call(name: str, arguments: Any) -> tuple[str, dict[str, Any]]:
 
 def call_name(name: str) -> str:
     """The tool in the words of a reader."""
-    known = {"spawn_agent": "agent.name", "update_plan": "tool.plan_name", "report_findings": "tool.findings_name", "suggest_blocks": "tool.suggest_name", "suggest_instructions": "tool.instructions_name"}
+    known = {"spawn_agent": "agent.name", "update_plan": "tool.plan_name", "report_findings": "tool.findings_name", "suggest_blocks": "tool.suggest_name", "suggest_instructions": "tool.instructions_name",
+             "suggest_preset": "tool.preset_name"}
     return t(known[name]) if name in known else name
 
 
@@ -124,6 +125,8 @@ def outcome(name: str, data: Any, display: Any = None) -> Outcome:
     if name == "suggest_instructions" and "new" in data:
         change = " → ".join(filter(None, (str(data.get("old") or ""), str(data["new"]) or "∅")))
         return Outcome(t("tool.instructions", change=change))
+    if name == "suggest_preset" and "wish" in data:
+        return Outcome(" ".join(filter(None, (str(data["wish"]), t("tool.preset")))))
     if name == "ask_user" and isinstance(data.get("answer"), str):
         return Outcome(shortened(" ".join(data["answer"].split()), 60), Text(data["answer"]), quiet=True)
     known = _command(data) if name in {"shell", "shell_output"} and ("output" in data or left_running(data)) else _listing(data) or _read(data)

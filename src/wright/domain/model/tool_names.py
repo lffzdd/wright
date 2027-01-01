@@ -37,6 +37,7 @@ SUBMIT_RESULT = "submit_result"
 REPORT_FINDINGS = "report_findings"
 SUGGEST_BLOCKS = "suggest_blocks"
 SUGGEST_INSTRUCTIONS = "suggest_instructions"
+SUGGEST_PRESET = "suggest_preset"
 GENERATE_IMAGE = "generate_image"
 KNOWLEDGE_SEARCH = "knowledge_search"
 READ_RESULT = "read_result"
@@ -67,7 +68,8 @@ BUILTIN_TOOL_NAMES = frozenset({
     "create_pull_request", "create_schedule", "edit", "generate_image", "git_push", "glob", "grep", "knowledge_search",
     "list_schedules", "load_skill", "memory_forget",
     "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "merge_agent", "message_agent", "notebook_edit", "read", "read_result",
-    "report_findings", "shell", "shell_kill", "shell_output", "spawn_agent", "submit_result", "suggest_blocks", "suggest_instructions", "tool_search", "update_plan", "update_schedule",
+    "report_findings", "shell", "shell_kill", "shell_output", "spawn_agent", "submit_result", "suggest_blocks", "suggest_instructions",
+    "suggest_preset", "tool_search", "update_plan", "update_schedule",
     "wait_agent", "web_fetch", "web_search", "write",
 })
 
@@ -100,7 +102,8 @@ FILE_SAFE_TOOLS = frozenset({
     "ask_user", "browser_act", "browser_eval", BROWSER_OPEN, "browser_read", "browser_screenshot", CALL_TOOL,
     CODE_LOOKUP, GENERATE_IMAGE, "glob", "grep",
     KNOWLEDGE_SEARCH, "load_skill", "memory_forget", "memory_read", "memory_search", "memory_space",
-    "memory_update", "memory_write", READ, READ_RESULT, REPORT_FINDINGS, SUGGEST_BLOCKS, SUGGEST_INSTRUCTIONS, TOOL_SEARCH,
+    "memory_update", "memory_write", READ, READ_RESULT, REPORT_FINDINGS, SUGGEST_BLOCKS, SUGGEST_INSTRUCTIONS,
+    SUGGEST_PRESET, TOOL_SEARCH,
     UPDATE_PLAN, WEB_FETCH, "web_search",
     # They only plan work. What is planned waits for the directory itself, as far as it needs it.
     "cancel_schedule", "create_schedule", "list_schedules", "update_schedule",
@@ -160,6 +163,7 @@ __all__ = [
     "SUBMIT_RESULT",
     "SUGGEST_BLOCKS",
     "SUGGEST_INSTRUCTIONS",
+    "SUGGEST_PRESET",
     "WIDER_TOOL_NAMES",
     "WRITE",
     "api_tool_name",

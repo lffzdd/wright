@@ -141,7 +141,8 @@ export default function App() {
 
   const openInEditor = useOpenInEditor(selected, state?.session.project_id, settingsView?.editors, setToast);
   const showDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
-  const workActions = useWorkActions({ works, page, clearChoices: drafts.chooseDraftPolicy,
+  const workActions = useWorkActions({ works, projectKey, model: defaultModel, page,
+    clearChoices: drafts.chooseDraftPolicy,
     start: () => { settings.close(); showDraft(); list.remember(null); setRailOpen(false); },
     show: showPage, onError: fail, openSection: openPlace });
   const startDraft = () => { workActions.reset(); showDraft(); };
@@ -250,7 +251,7 @@ export default function App() {
     sendWithModifier: ui.sendWithModifier, onManageModels: () => openSettings("models"), onViewChanges: () => showInspectorTab("changes"),
   };
   return <div className="app-viewport" data-code-wrap={ui.codeWrap || undefined}
-    style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}><CodeWrapContext value={ui.codeWrap}><WorksContext value={works}>
+    style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}><CodeWrapContext value={ui.codeWrap}><WorksContext value={workActions.inside}>
     <SideChatScope mainId={selected} live={browsing === "live" && Boolean(state)} drafts={drafts} toMain={toComposer}
       showSide={(id) => showInspectorTab(`aside:${id}`)} showMain={uncover}
       onFilesChanged={git.refreshNow} onError={fail} onMissing={() => setToast(tr("web.quote.missing"))}

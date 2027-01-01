@@ -8,12 +8,15 @@ import type { Place } from "../components/panels/settings/entries";
 import type { WorkChoices } from "../components/works/WorkChoice";
 import type { DraftPolicy } from "./useDrafts";
 import type { Mix } from "./useMixes";
-import { DEFAULT_WORK, NEW_WORK } from "./useWorkEditor";
-import type { Works } from "./useWorks";
+import { blank, DEFAULT_WORK, NEW_WORK } from "./useWorkEditor";
+import type { Works, WorksInside } from "./useWorks";
 
 /** What the works in the settings and on the front page do. */
-export function useWorkActions({ works, page, clearChoices, start, show, onError, openSection }: {
+export function useWorkActions({ works, projectKey, model, page, clearChoices, start, show, onError, openSection }: {
   works: Works;
+  projectKey: () => string;
+  /** What new conversations answer with, which also puts a new preset together. */
+  model: string;
   page: string | null;
   /** What was picked in the composer was for the work before. */
   clearChoices: (body: Partial<DraftPolicy>) => void;
@@ -36,16 +39,30 @@ export function useWorkActions({ works, page, clearChoices, start, show, onError
   const onMix = (next: Mix | null) => { if (next) take(next.work); mixes.choose(next); };
   const { mix, recent } = mixes;
   const choices: WorkChoices = { works: works.works, mix, recent, onPick: take, onMix, onManage };
+  const inside: WorksInside = { find: works.find, save: works.save };
   // Putting a preset together needs room, and changes what runs on the computer.
-  if (onPhone()) return { choices, onStart, reset, onManage };
+  if (onPhone()) return { choices, inside, onStart, reset, onManage };
   choices.openSection = openSection;
   const { editor } = works;
+  const open = async (id: string) => {
+    if (!await editor.leave()) return false;
+    editor.show(id);
+    show("workbench");
+    return true;
+  };
   const onEdit = (id: string) => {
-    if (id === editor.id) { show("workbench"); return; }
-    void editor.leave().then((left) => { if (left) { editor.show(id); show("workbench"); } });
+    if (id === editor.id) show("workbench"); else void open(id);
   };
   choices.onSave = (name, like, blocks) => works.keepAs(name, like, blocks);
   const onNew = () => { works.drafts.forget(NEW_WORK); onEdit(NEW_WORK); };
+  /** One that was asked for in a conversation, put together at once. */
+  inside.begin = async (wish: string) => {
+    if (!await open(NEW_WORK)) return;
+    works.drafts.forget(NEW_WORK);
+    if (!wish) return;
+    editor.change(NEW_WORK, { instructions: wish });
+    await works.drafts.make(blank(tr("web.work.untitled")), wish, projectKey() || null, model);
+  };
   const onImport = async (file: File) => {
     try {
       const text = await file.text();
@@ -55,7 +72,7 @@ export function useWorkActions({ works, page, clearChoices, start, show, onError
       if (await confirmDialog({ title, body, confirmLabel: tr("web.work.import_add") })) onEdit(await works.take(text));
     } catch (error) { onError(error); }
   };
-  return { choices, onStart, reset, onManage, onEdit, onNew, onImport };
+  return { choices, inside, onStart, reset, onManage, onEdit, onNew, onImport };
 }
 
 /** Whatever led away from the workbench, what is not saved there is asked about; to stay is to go back to it. */

@@ -127,5 +127,5 @@ def test_root_tools(tmp_path, monkeypatch):
         "shell_output", "shell_kill",
         *(() if sys.platform == "win32" else {
             "browser_open", "browser_act", "browser_read", "browser_screenshot", "browser_eval"}),
-        "create_schedule", "update_schedule", "list_schedules", "cancel_schedule",
+        "create_schedule", "update_schedule", "list_schedules", "cancel_schedule", "suggest_preset",
     }

@@ -34,7 +34,7 @@ _SETTLE_SECONDS = 0.3
 _MAX_REFUSED = 10
 _ENDED = frozenset({"completed", "failed", "cancelled", "unknown"})
 # They only show the user something, so nothing is missing from the answer without them.
-_ONLY_SHOWN = frozenset({"suggest_blocks", "suggest_instructions", "update_plan"})
+_ONLY_SHOWN = frozenset({"suggest_blocks", "suggest_instructions", "suggest_preset", "update_plan"})
 
 
 def _not_done(state: Any, hub: RefusingHub) -> list[dict[str, str]]:

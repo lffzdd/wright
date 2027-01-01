@@ -10,6 +10,7 @@ import { findingsOf } from "../review/findings";
 import { ReviewCard } from "../review/ReviewCard";
 import { BlockOffer, suggestedBlocks } from "./BlockOffer";
 import { InstructionOffer, proposedChange } from "./InstructionOffer";
+import { PresetOffer, proposedPreset } from "./PresetOffer";
 import { StatusGlyph, cardStatus } from "./toolHead";
 import { QuestionRecord } from "./QuestionRecord";
 import { compactToolBody, directoryEntryCount, looksLikeTestFailure, matchCount, searchMatches, webHits } from "./ToolBodies";
@@ -318,6 +319,8 @@ export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, ent
   }
   const change = item.phase === "failed" ? null : proposedChange(tool.name, tool.data);
   if (change) return <InstructionOffer key={item.id} change={change} callId={tool.call_id} enter={enter} />;
+  const wish = item.phase === "failed" ? null : proposedPreset(tool.name, tool.data);
+  if (wish !== null) return <PresetOffer key={item.id} wish={wish} callId={tool.call_id} enter={enter} />;
   const data = tool.data && typeof tool.data === "object" ? tool.data as Record<string, unknown> : null;
   const findings = item.phase === "failed" ? null : findingsOf(tool.display);
   if (findings) {
@@ -344,6 +347,8 @@ export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: b
   }
   const change = tool.phase === "failed" ? null : proposedChange(tool.name, tool.data);
   if (change) return <InstructionOffer key={tool.call_id} change={change} callId={tool.call_id} enter={enter} />;
+  const wish = tool.phase === "failed" ? null : proposedPreset(tool.name, tool.data);
+  if (wish !== null) return <PresetOffer key={tool.call_id} wish={wish} callId={tool.call_id} enter={enter} />;
   const findings = tool.phase === "failed" ? null : findingsOf(tool.display);
   if (findings) {
     return <ReviewCard key={tool.call_id} callId={tool.call_id} findings={findings} sessionId={sessionId}

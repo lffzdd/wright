@@ -105,6 +105,14 @@
 - 草稿不含权限、模型和装进去的预设。颜色取用得最少的一种。
 - 界面上的理由只留在页面内存里（`useWorkDrafts`），不存进预设。
 
+## 在会话里新建预设
+
+用户在对话里说“帮我建一个预设”时，模型用 `suggest_preset`（`infrastructure/tools/work_tools.py`）出一张卡片，什么也不建。点了卡片就打开新建预设页，并用那句话拼好（`useWorkActions` 的 `inside.begin`）；没说要做什么就打开空白的。创建只在那一页，编辑的地方只有一个。手机上没有工作台，卡片只说去电脑上拼。
+
+- 以前没有这个工具，模型会写一个 Markdown 文件，再说“已创建”。
+- 它按需加载，平时只在“More tools”里占一行，那行写明这是做预设的唯一办法：不写清楚，带时间的话会变成直接建定时任务。
+- 没有别的按需工具时不带它，免得为它多带 `tool_search`。子 Agent、定时任务和一次性运行没有人可以点，也没有。
+
 ## 在会话里改工作要求
 
 工具是 `suggest_instructions`（`infrastructure/tools/work_tools.py`），一次提一处：`old` 换成 `new`，没有 `old` 是加一行，`new` 为空是去掉。

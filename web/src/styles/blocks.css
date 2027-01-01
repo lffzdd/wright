@@ -161,6 +161,7 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .block-offer-foot:empty { display: none; }
 .rule-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .rule-head > b { font-weight: 500; }
+.preset-wish { margin: 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rule-lines { display: grid; gap: 2px; line-height: 1.6; }
 .rule-lines > p { display: flex; gap: 8px; margin: 0; padding: 2px 8px; border-radius: 4px; overflow-wrap: anywhere; }
 .rule-lines > .add { background: var(--add-bg); }

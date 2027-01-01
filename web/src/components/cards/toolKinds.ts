@@ -38,7 +38,7 @@ const BUILTIN_TOOL_KEYS: Record<string, string> = {
   update_plan: "update_plan", plan: "update_plan",
   web_search: "web_search", web_fetch: "web_fetch", http_request: "http_request",
   submit_result: "submit_result", report_findings: "report_findings", suggest_blocks: "suggest_blocks",
-  suggest_instructions: "suggest_instructions", generate_image: "generate_image",
+  suggest_instructions: "suggest_instructions", suggest_preset: "suggest_preset", generate_image: "generate_image",
   spawn_agent: "spawn_agent", message_agent: "message_agent", merge_agent: "merge_agent", ask_user: "ask_user",
   memory_search: "memory_search", search_memory: "memory_search",
   memory_save: "memory_save", save_memory: "memory_save",

@@ -104,5 +104,7 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void, pro
 }
 export type Works = ReturnType<typeof useWorks>;
 
-/** The works, for what stands deep inside a conversation. */
-export const WorksContext = createContext<Pick<Works, "find" | "save"> | null>(null);
+/** The works, for what stands deep inside a conversation. `begin` puts a new one together from what it is to do;
+    a phone has no room for that. */
+export type WorksInside = Pick<Works, "find" | "save"> & { begin?: (wish: string) => Promise<void> };
+export const WorksContext = createContext<WorksInside | null>(null);

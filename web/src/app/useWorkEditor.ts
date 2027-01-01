@@ -25,7 +25,7 @@ export function changedFields(before: Work, now: Work): WorkPatch {
   return Object.fromEntries(FIELDS.filter((key) => !same(before[key], now[key])).map((key) => [key, now[key]]));
 }
 
-const blank = (name: string): Work => ({
+export const blank = (name: string): Work => ({
   id: NEW_WORK, name, description: "", icon: "cube", color: "gray", instructions: "", instruction_tokens: 0, model: "",
   effort: "", blocks: ["instructions"], works: [], knowledge: [], servers: [], skills: [], mention_tokens: 0, builtin: false,
   changed: false, starters: [],

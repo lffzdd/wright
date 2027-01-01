@@ -30,7 +30,7 @@ it("puts blocks on and off for the next conversation only, offers them again, an
   const { result } = renderHook(() => {
     const works = useWorks(true, vi.fn(), () => "p");
     return { works, actions: useWorkActions({
-      works, page: null, clearChoices: vi.fn(), start: vi.fn(), show: vi.fn(), onError: vi.fn(), openSection }) };
+      works, projectKey: () => "p", model: "", page: null, clearChoices: vi.fn(), start: vi.fn(), show: vi.fn(), onError: vi.fn(), openSection }) };
   });
   await waitFor(() => expect(result.current.works.works).toHaveLength(2));
   const page = () => <>

@@ -38,7 +38,10 @@ from ...domain.model.work import DEFAULT_WORK, Work, WorkError, from_snapshot
 from ...infrastructure.tools.block_tools import suggest_blocks_tool
 from ...infrastructure.tools.knowledge import knowledge_tool_for
 from ...infrastructure.tools.mcp_client import McpManager
-from ...infrastructure.tools.work_tools import suggest_instructions_tool
+from ...infrastructure.tools.work_tools import (
+    suggest_instructions_tool,
+    suggest_preset_tool,
+)
 from ..agent import prepare_model_tools, shell_searches
 from ..agent.components import PreparedTools
 from ..agent.subagent import with_agents
@@ -278,6 +281,9 @@ class SessionTools:
         # What is to hold for the default from now on goes into memory.
         if self._suggests and name_of(self._work) and INSTRUCTIONS in self._active:
             tools = [*tools, suggest_instructions_tool(self._told)]
+        # Alone it is not worth the tools for looking it up.
+        if self._suggests and any(tool.defer_to_model for tool in tools_of(tools, self._active, self._work)):
+            tools = [*tools, suggest_preset_tool]
         return prepare_blocks(self._session, tools, self._active, self._work, self._fitted, self._instructions)
 
     def _told(self) -> tuple[str, str]:
