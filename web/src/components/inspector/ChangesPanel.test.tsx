@@ -404,6 +404,46 @@ describe("Reviewing a list of files", () => {
     expect((await row("a.txt")).closest(".diff-file")?.classList.contains("is-collapsed")).toBe(true);
   });
 
+  it("asks again only for an open diff that is out of date and did not come with the list", async () => {
+    git([listed("a.txt", patch().patch), listed("long.txt")]);
+    vi.mocked(api.patch).mockResolvedValue({ ...patch(), path: "long.txt" });
+    render(panel());
+    await waitFor(() => expect(screen.getAllByRole("region", { name: "Selected file" })).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: /M\s*long.txt/ }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
+    const refreshed = async () => {
+      const before = vi.mocked(api.changes).mock.calls.length;
+      fireEvent.click(screen.getByRole("button", { name: "Refresh changes" }));
+      await waitFor(() => expect(vi.mocked(api.changes).mock.calls.length).toBe(before + 2));
+      await act(async () => { await Promise.resolve(); });
+    };
+    await refreshed();
+    expect(api.patch).toHaveBeenCalledTimes(1);
+
+    vi.mocked(api.changes).mockImplementation(async (_id, scope) => ({ ...summary("r2"), scope,
+      changes: scope === "staged" ? [] : [listed("a.txt", patch().patch), listed("long.txt")] }));
+    await refreshed();
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.patch).mock.calls.map((call) => call[1])).toEqual(["long.txt", "long.txt"]);
+  });
+
+  it("draws a diff only once it is about to come into view, and keeps it then", async () => {
+    let seen: (() => void) | undefined;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private tell: (entries: Array<{ isIntersecting: boolean }>) => void) {}
+      observe() { seen = () => this.tell([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    try {
+      git([listed("a.txt", patch().patch)]);
+      render(panel());
+      const detail = await screen.findByRole("region", { name: "Selected file" });
+      expect(detail.querySelector(".diff-table")).toBeNull();
+      act(() => seen?.());
+      expect(detail.querySelector(".diff-table")).toBeTruthy();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("shows the last turn and the whole branch for reading only", async () => {
     vi.mocked(api.review).mockResolvedValue({ changes: [{ path: "turn.txt", kind: "modify", patch: patch().patch }] });
     render(panel());

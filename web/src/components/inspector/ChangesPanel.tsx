@@ -11,6 +11,7 @@ import { useT } from "../../i18n";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import type { ChangeAction, ChangePatch, ChangesSummary, GitChangeScope, ViewState } from "../../types";
 import { ChangeFold } from "./ChangeFold";
+import { DrawWhenNear } from "./DrawWhenNear";
 import { undoQuestion } from "./undoQuestion";
 import { ChangeFeedbackForm } from "./ChangeFeedbackForm";
 import { BranchBar, type Ask } from "./branch/BranchBar";
@@ -19,7 +20,7 @@ import { useWake } from "./wake";
 import { CommitBar } from "./CommitBar";
 import { RowStats } from "./RowStats";
 import { layoutRows } from "./changeTree";
-import { firstLine, kindLetter, splitPath, sumStats, type Group, type Row } from "./changeRows";
+import { diffLines, firstLine, kindLetter, splitPath, sumStats, type Group, type Row } from "./changeRows";
 import {
   errorText, gitGroups, groupsOf, keyOf, sameFile, useChangeListing, type ChangeView, type PatchState, type Selection,
 } from "./useChangeListing";
@@ -227,8 +228,12 @@ export function ChangesPanel({
       ? (line: DiffFeedbackLine) => setFeedback({ group, path: row.path, line })
       : undefined;
     const notes = group === "staged" && partial(row) ? null : review.notesFor(row.path, patch.patch);
-    return <>{notes?.above}<DiffViewer embedded renderNotes={notes?.under} patch={patch.patch} filename={row.path}
-      renderHunkActions={hunkActionsFor(group, row, patch, stale)} onLineFeedback={onLineFeedback} /></>;
+    // A note of the review scrolls to itself, so its diff has to be there.
+    return <>{notes?.above}
+      <DrawWhenNear lines={diffLines(patch.patch)} now={Boolean(notes?.under)}>
+        <DiffViewer embedded renderNotes={notes?.under} patch={patch.patch} filename={row.path}
+      renderHunkActions={hunkActionsFor(group, row, patch, stale)} onLineFeedback={onLineFeedback} />
+      </DrawWhenNear></>;
   };
 
   const diffBody = (group: Group, row: Row) => {

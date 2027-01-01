@@ -416,23 +416,45 @@ def _combined_diffs(root: Path, scope: str, base: str, rows: list[dict]) -> dict
     return diffs
 
 
+_PLAIN_PATH = re.compile(r"[\w./+@=,-]+", re.ASCII)
+
+
+def _new_file_diff(path: str, target: Path) -> bytes | None:
+    """The diff Git shows for a new text file, without starting Git. ``None`` for a name Git may quote."""
+    if not _PLAIN_PATH.fullmatch(path):
+        return None
+    mode = b"100755" if target.stat().st_mode & 0o111 else b"100644"
+    name = path.encode()
+    head = b"diff --git a/%s b/%s\nnew file mode %s\n" % (name, name, mode)
+    data = target.read_bytes()
+    if not data:
+        return head
+    lines = data.removesuffix(b"\n").split(b"\n")
+    count = b"1,%d" % len(lines) if len(lines) > 1 else b"1"
+    body = b"".join(b"+%s\n" % line for line in lines)
+    end = b"" if data.endswith(b"\n") else b"\\ No newline at end of file\n"
+    return head + b"--- /dev/null\n+++ b/%s\n@@ -0,0 +%s @@\n" % (name, count) + body + end
+
+
 def _patch_data(root: Path, row: dict, scope: str, batch: _Batch) -> dict:
     path = row["path"]
     target, size, binary, truncated = _measure(root, row, scope, batch)
     raw = b""
     if row.get("untracked"):
         if target.is_file() and not binary and not truncated:
-            raw = _run(
-                root,
-                "diff",
-                "--no-index",
-                "--no-ext-diff",
-                "--no-color",
-                "--",
-                "/dev/null",
-                path,
-                allowed=(0, 1),
-            )
+            raw = _new_file_diff(path, target)
+            if raw is None:
+                raw = _run(
+                    root,
+                    "diff",
+                    "--no-index",
+                    "--no-ext-diff",
+                    "--no-color",
+                    "--",
+                    "/dev/null",
+                    path,
+                    allowed=(0, 1),
+                )
     elif not truncated:
         raw = batch.diffs.get(path)
         if raw is None:
@@ -476,7 +498,10 @@ def list_changes(context: ProjectContext, scope: str = "working", patches: bool 
 def _listing(
     context: ProjectContext, scope: str, wanted: str | None = None, *, patches: bool = False,
 ) -> tuple[dict[str, Any], str | None]:
-    """The changes, and the patch of the ``wanted`` path. Then the files must hold still while it is read."""
+    """The changes, or only the ``wanted`` path with its patch. Then the files must hold still while it is read.
+
+    The revision is the same either way: it is of the files, not of their diffs.
+    """
     scope = _scope(scope)
     root = context.execution_root
     prefix = _prefix(root)
@@ -492,7 +517,10 @@ def _listing(
         }, None
     status = _status_rows(root, prefix)
     before = _fingerprint(root, status) if wanted is not None or patches else ""
-    base, compared = _branch_base(root) if scope == "branch" else (_base(root), "index" if scope == "unstaged" else "HEAD")
+    if scope == "branch":
+        base, compared = _branch_base(root)
+    else:
+        base, compared = ("", "index") if scope == "unstaged" else (_base(root), "HEAD")
     rows = _diff_rows(root, scope, base)
     status_map = {row["path"]: row for row in status}
     if scope != "staged":
@@ -503,6 +531,7 @@ def _listing(
     merged = [
         {**status_map.get(original["path"], {}), **original}
         for original in sorted(rows, key=lambda item: item["path"])
+        if wanted is None or original["path"] == wanted
     ]
     batch = _Batch.load(root, merged, scope, prefix, base)
     diffable = []

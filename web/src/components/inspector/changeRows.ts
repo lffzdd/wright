@@ -17,6 +17,8 @@ export function firstLine(patch?: string): number | undefined {
   const before = lines.slice(start + 1).findIndex((line) => !line.startsWith(" "));
   return from + Math.max(0, before);
 }
+/** How many lines a diff takes up, without the lines about the file before its first change. */
+export const diffLines = (patch: string) => patch.slice(Math.max(0, patch.search(/^@@ /m))).trimEnd().split("\n").length;
 /** Git reports untracked files as "??"; they read as additions. */
 export const kindLetter = (status: string) => status[0] === "?" ? "A" : (status[0] || "M");
 export const sumStats = (rows: Array<{ additions?: number | null; deletions?: number | null }>) => rows.reduce(

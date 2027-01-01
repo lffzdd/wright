@@ -7,10 +7,12 @@ export type ChangeView = "git" | "turn" | "session" | "branch";
 export type Selection = { group: Group; path: string };
 type GroupListing = { revision?: string; rows: Row[] };
 type Listing = {
+  /** Counts the lists that were read, so each diff is known to be from before or after this one. */
+  round?: number;
   owner: string; view: ChangeView; git?: boolean; baseline?: string; groups: Partial<Record<Group, GroupListing>>;
 };
-/** One open file's diff. `refresh` is the listing refresh it was fetched for, so a refresh refetches it. */
-export type PatchState = { refresh: number; loading: boolean; value?: ChangePatch; error?: string };
+/** One open file's diff, and the `round` of the list it was fetched for. */
+export type PatchState = { round: number; loading: boolean; value?: ChangePatch; error?: string };
 
 // Staged first, as it is what a commit will contain.
 export const gitGroups: GitChangeScope[] = ["staged", "unstaged"];
@@ -60,6 +62,7 @@ export function useChangeListing({ sessionId, view, sessionBusy, onListed }: {
   const [expanded, setExpanded] = useState<Selection[]>([]);
   const [patches, setPatches] = useState<Record<string, PatchState>>({});
   const generation = useRef(0);
+  const rounds = useRef(0);
   const seen = useRef(new Set<string>());
   const wasBusy = useRef(false);
 
@@ -83,11 +86,12 @@ export function useChangeListing({ sessionId, view, sessionBusy, onListed }: {
     const listed = new Set(rows.map((item) => keyOf(item.selection)));
     const fresh = rows.filter((item) => item.row.patch && !seen.current.has(keyOf(item.selection)));
     listed.forEach((key) => seen.current.add(key));
-    setListing(result);
+    const round = ++rounds.current;
+    setListing({ ...result, round });
     setLoading(false);
     setPatches((current) => ({ ...current, ...Object.fromEntries(rows.filter((item) => item.row.patch)
       .map(({ selection, row, part }): [string, PatchState] => [keyOf(selection), {
-        refresh, loading: false,
+        round, loading: false,
         value: { path: row.path, patch: row.patch!, revision: part?.revision, binary: false, truncated: false },
       }])) }));
     setExpanded((open) => {
@@ -110,27 +114,32 @@ export function useChangeListing({ sessionId, view, sessionBusy, onListed }: {
     return () => { current = false; };
   }, [sessionId, view, refresh]);
 
-  // Fetch each open file's diff once per listing refresh; an old diff stays on screen while it reloads.
+  // Fetch an open file's diff when the list did not bring it and the one here is from before the files changed.
+  // Until the new list says so the old ones stay, and while one loads its old text stays on screen.
   const expandedKey = expanded.map(keyOf).join("\u0001");
   // `patches` is read, not watched: a fetch result must not start another fetch.
   const fetchPatches = useEffectEvent(() => {
+    if (!listing || listing.owner !== sessionId || listing.view !== view) return;
     const owner = generation.current;
+    const { round = 0, groups } = listing;
     for (const selection of expanded) {
       const key = keyOf(selection);
-      if (patches[key]?.refresh === refresh) continue;
-      setPatches((current) => ({ ...current, [key]: { refresh, loading: true, value: current[key]?.value } }));
-      // A reply for an older refresh, or another session, changes nothing.
+      const held = patches[key];
+      const revision = groups[selection.group]?.revision;
+      if (held?.round === round || (revision && held?.value?.revision === revision)) continue;
+      setPatches((current) => ({ ...current, [key]: { round, loading: true, value: current[key]?.value } }));
+      // A reply for an older list, or another session, changes nothing.
       const settle = (done: { value?: ChangePatch; error?: string }) => {
         if (generation.current !== owner) return;
-        setPatches((current) => current[key]?.refresh === refresh
-          ? { ...current, [key]: { refresh, loading: false, ...done } }
+        setPatches((current) => current[key]?.round === round
+          ? { ...current, [key]: { round, loading: false, ...done } }
           : current);
       };
       request(sessionId, selection).then((value) => settle({ value }))
         .catch((reason) => settle({ error: errorText(reason) }));
     }
   });
-  useEffect(() => fetchPatches(), [expandedKey, sessionId, refresh]);
+  useEffect(() => fetchPatches(), [expandedKey, listing]);
 
   return {
     owned: listing?.owner === sessionId && listing.view === view ? listing : null,

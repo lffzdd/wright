@@ -63,6 +63,7 @@ html.light .diff-header {
 .changes-panel .changes-detail, .changes-panel .changes-file-item > .changes-detail { margin: 0; padding: 0; border: 0; animation: none; }
 .changes-panel .diff-table-wrap { max-height: none; overflow-x: auto; }
 .changes-panel .diff-table { width: 100%; border-collapse: collapse; font: 12px/1.65 var(--font-mono); }
+.changes-panel .draw-when-near { height: calc(var(--lines) * 12px * 1.65); }
 .changes-panel .diff-table td { padding: 0 10px 0 0; vertical-align: top; white-space: pre; border: 0; }
 .changes-panel .diff-table tr.add { background: var(--diff-add); }
 .changes-panel .diff-table tr.add .ln { background: color-mix(in srgb, var(--ok) 20%, var(--bg-elev)); color: var(--green); }

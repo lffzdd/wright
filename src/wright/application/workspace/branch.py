@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ...common.errors import coded, error_display
-from ...core.git import remote_addresses
+from ...core.git import reading_config_once, remote_addresses
 from ...domain.model.publication import PublicationError, PublicationRequest
 from ...domain.model.pull_request import PullRequest
 from ..memory.llm_util import run_side_query
@@ -95,6 +95,11 @@ def _uncommitted(root: Path) -> int:
 
 def branch_state(service: Any) -> dict[str, Any]:
     """Where the branch stands, from this computer alone."""
+    with reading_config_once():
+        return _branch_state(service)
+
+
+def _branch_state(service: Any) -> dict[str, Any]:
     branch = _read(service.runtime.project_context)
     if branch is None:
         return {"branch": ""}
