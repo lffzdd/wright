@@ -1,3 +1,4 @@
+import { CaretDown } from "@phosphor-icons/react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { mixOf, type Mix } from "../../app/useMixes";
 import { fixedTokens } from "../../blocks";
@@ -6,6 +7,7 @@ import type { BlocksView, BlockView, Work } from "../../types";
 import { BlockIcon } from "../panels/settings/blocks/BlockIcon";
 import { setupOf } from "../panels/settings/blocks/setup";
 import type { Place } from "../panels/settings/entries";
+import { MenuButton, type MenuEntry } from "../ui/Menu";
 import { useMixWords } from "./mixWords";
 import { boardOf, isWork } from "./workBricks";
 import { WorkIcon } from "./WorkIcon";
@@ -23,7 +25,7 @@ export type BoardActions = {
 };
 
 /** What one conversation is done with: a preset, and any block of it put on or taken off with one click. */
-export function SessionBoard({ work, view, base, blocks, note, ...actions }: BoardActions & {
+export function SessionBoard({ work, view, base, blocks, note, compact = false, ...actions }: BoardActions & {
   work: Work;
   /** Null until it is known; a phone never learns it, and picks a preset only. */
   view: BlocksView | null;
@@ -31,6 +33,8 @@ export function SessionBoard({ work, view, base, blocks, note, ...actions }: Boa
   base: string[];
   blocks: string[];
   note?: ReactNode;
+  /** With little room the presets are in a menu, and what the blocks weigh is told elsewhere. */
+  compact?: boolean;
 }) {
   const tr = useT();
   const { works, recent, onPick, onMix, onManage } = actions;
@@ -40,7 +44,7 @@ export function SessionBoard({ work, view, base, blocks, note, ...actions }: Boa
   const mix = mixOf(work.id, base, blocks, unusable);
   const put = (next: string[]) => onMix(mixOf(work.id, base, next, unusable));
   return <div className="session-board">
-    <div className="board-presets" role="group" aria-label={tr("web.work.choose")}>
+    {!compact && <div className="board-presets" role="group" aria-label={tr("web.work.choose")}>
       {works.map((item) => <button type="button" key={item.id} className="board-preset" aria-pressed={item.id === work.id}
         data-tip={item.description || undefined} onClick={() => onPick(item.id)}>
         <WorkIcon work={item} /><span>{item.name}</span></button>)}
@@ -48,20 +52,40 @@ export function SessionBoard({ work, view, base, blocks, note, ...actions }: Boa
       {known.map((item) => <button type="button" key={`${item.work} ${item.blocks.join()}`} className="board-preset"
         data-tip={words(item).all} onClick={() => onMix(item)}>
         <WorkIcon work={works.find(({ id }) => id === item.work)} /><span>{words(item).short}</span></button>)}
-    </div>
+    </div>}
     {view && <Pegs view={view} blocks={blocks} work={work} openSection={actions.openSection}
       onToggle={(id) => put(
         blocks.includes(id) ? blocks.filter((other) => other !== id) : [...blocks, id])} />}
     <div className="board-foot">
-      {view && <Weight view={view} work={work} works={works} blocks={blocks} />}
+      {view && !compact && <Weight view={view} work={work} works={works} blocks={blocks} />}
       {mix && <button type="button" className="text-button" onClick={() => onMix(null)}>{tr("web.board.undo")}</button>}
       {view && blocks.some((id) => !unusable.includes(id))
         && <button type="button" className="text-button" onClick={() => put([])}>{tr("web.board.clear")}</button>}
       {mix && actions.onSave && <KeepAsPreset onSave={(name) => actions.onSave?.(name, work, blocks)} />}
       {note && <span className="hint">{note}</span>}
-      <button type="button" className="text-button board-manage" onClick={onManage}>{tr("web.work.manage")}</button>
+      {compact ? <PresetMenu {...{ work, works, onPick, onMix, onManage, words }} recent={known} />
+        : <button type="button" className="text-button board-manage" onClick={onManage}>{tr("web.work.manage")}</button>}
     </div>
   </div>;
+}
+
+function PresetMenu({ work, works, recent, words, onPick, onMix, onManage }: Pick<
+  BoardActions, "works" | "recent" | "onPick" | "onMix" | "onManage"
+> & { work: Work; words: ReturnType<typeof useMixWords> }) {
+  const tr = useT();
+  const items: MenuEntry[] = works.map((item) => ({
+    label: item.name, icon: <WorkIcon work={item} />, checked: item.id === work.id, onSelect: () => onPick(item.id),
+  }));
+  if (recent.length) {
+    items.push({ section: tr("web.board.recent") }, ...recent.map((mix) => ({
+      label: words(mix).short, icon: <WorkIcon work={works.find(({ id }) => id === mix.work)} />,
+      onSelect: () => onMix(mix),
+    })));
+  }
+  items.push("separator", { label: tr("web.work.manage"), onSelect: onManage });
+  return <MenuButton label={tr("web.board.switch")} className="text-button board-manage" items={items}>
+    {tr("web.board.switch")} <CaretDown size={9} weight="bold" />
+  </MenuButton>;
 }
 
 function Weight({ view, work, works, blocks }: { view: BlocksView; work: Work; works: Work[]; blocks: string[] }) {

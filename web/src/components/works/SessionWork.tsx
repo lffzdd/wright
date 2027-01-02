@@ -20,35 +20,58 @@ type OpenSession = {
   onError: (error: unknown) => void;
 };
 
-/** What answers in a conversation, and whether its blocks are its own. It opens the board. */
-export function SessionWork({ session, find, choices, ...open }: OpenSession & {
+/** The preset of a conversation, and what its board needs. */
+export type SessionPreset = OpenSession & {
   session: Pick<SessionSummary, "session_id" | "work" | "blocks"> | null;
   find: (id?: string) => Work | undefined;
   choices: WorkChoices;
-}) {
-  const tr = useT();
+};
+
+/** What answers in a conversation, beside its title. It opens the board over the conversation. */
+export function SessionWork(preset: SessionPreset) {
   const [shown, setShown] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const close = useCallback((back: boolean) => { setShown(false); if (back) button.current?.focus(); }, []);
+  return <>
+    <PresetButton ref={button} preset={preset} shown={shown} onToggle={() => setShown(!shown)} />
+    {shown && <Floating anchor={button} onClose={close}><PresetBoard preset={preset} /></Floating>}
+  </>;
+}
+
+/** Names the preset, and says whether the conversation has blocks of its own. */
+export function PresetButton({ ref, preset: { session, find }, shown, onToggle }: {
+  ref?: RefObject<HTMLButtonElement | null>; preset: SessionPreset; shown: boolean; onToggle: () => void;
+}) {
+  const tr = useT();
   const work = session && find(session.work);
   if (!work) return null;
   const own = session.blocks;
   const mark = own && tr(own.length ? "web.board.own" : "web.board.bare");
-  return <>
-    <button ref={button} type="button" className="session-work" aria-expanded={shown} data-changed={Boolean(own) || undefined}
-      aria-label={tr("web.board.of", { name: work.name })} data-tip={shown ? undefined : tr("web.board.open_tip")}
-      data-tip-pos="bottom" onClick={() => setShown(!shown)}>
-      <WorkIcon work={work} /><span>{work.name}{mark && ` · ${mark}`}</span><CaretDown size={9} weight="bold" />
-    </button>
-    {shown && <Floating anchor={button} onClose={close}>
-      <OpenSessionBoard key={session.session_id} work={work} choices={choices} sessionId={session.session_id}
-        {...open} />
-    </Floating>}
-  </>;
+  return <button ref={ref} type="button" className="session-work" aria-expanded={shown}
+    data-changed={Boolean(own) || undefined} aria-label={tr("web.board.of", { name: work.name })}
+    data-tip={shown ? undefined : tr("web.board.open_tip")} data-tip-pos="bottom" onClick={onToggle}>
+    <WorkIcon work={work} /><span>{work.name}{mark && ` · ${mark}`}</span><CaretDown size={9} weight="bold" />
+  </button>;
 }
 
+/** The board of an open conversation. */
+export function PresetBoard({ preset: { session, find, ...open }, ...place }: BoardPlace & { preset: SessionPreset }) {
+  const work = session && find(session.work);
+  return work && <OpenSessionBoard key={session.session_id} work={work} sessionId={session.session_id}
+    {...open} {...place} />;
+}
+
+type BoardPlace = {
+  /** In the side panel, which is narrow and tells itself what a request holds. */
+  compact?: boolean;
+  /** Before something is put on or taken off. */
+  onChange?: () => void;
+};
+
 /** The board of a conversation that goes on. What is changed there counts from its next message on. */
-function OpenSessionBoard({ work, choices, sessionId, actions, onError }: OpenSession & {
+function OpenSessionBoard({
+  work, choices, sessionId, actions, onError, compact, onChange,
+}: OpenSession & BoardPlace & {
   sessionId: string; work: Work; choices: WorkChoices;
 }) {
   const tr = useT();
@@ -67,14 +90,17 @@ function OpenSessionBoard({ work, choices, sessionId, actions, onError }: OpenSe
     return () => { current = false; };
   }, []);
   const read = () => api.sessionBlocks(live.current.id);
-  const run = (task: () => Promise<BlocksView>) => task().then(setView, (error) => {
-    onError(error);
-    read().then(setView, () => undefined);
-  });
+  const run = (task: () => Promise<BlocksView>) => {
+    onChange?.();
+    return task().then(setView, (error) => {
+      onError(error);
+      read().then(setView, () => undefined);
+    });
+  };
   const setWork = async (id: string) => { await actions.changeWork(live.current.id, id); return read(); };
   const base = view?.usual ?? work.blocks ?? [];
   return <SessionBoard {...choices} work={work} view={view} base={base} blocks={view?.chosen ?? base}
-    note={tr("web.board.from_next")}
+    compact={compact} note={tr("web.board.from_next")}
     onPick={(id) => run(() => setWork(id))}
     onMix={(mix) => run(async () => {
       if (mix && mix.work !== work.id) await setWork(mix.work);

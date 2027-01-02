@@ -218,9 +218,9 @@ export default function App() {
     shortcut={resolvedShortcut("sidebar", ui.shortcuts)} onToggle={toggleRail} />;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
-  const preset = <SessionWork session={state ? { ...state.session, ...listed } : null} find={works.find}
-    choices={workActions.choices} actions={actions} onError={fail} />;
-  const branchChip = <>{preset}<RunSwitch runs={runs} /><SessionBranch session={state?.session}
+  const preset = { session: state && { ...state.session, ...listed }, find: works.find,
+    choices: workActions.choices, actions, onError: fail };
+  const branchChip = <><SessionWork {...preset} /><RunSwitch runs={runs} /><SessionBranch session={state?.session}
     projectId={selectedProjectId || null} repo={project?.git} git={git} move={actions.move} onError={fail} /></>;
   const inspectorToggle = selected
     ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) } : undefined;

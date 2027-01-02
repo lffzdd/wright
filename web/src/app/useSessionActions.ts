@@ -1,5 +1,5 @@
 import { modelFields } from "../components/composer/effort";
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import { useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { api, ApiError } from "../api";
 import { useT } from "../i18n";
 import type { FileReference, GoalAction, ReasoningEffort, SessionSummary, ViewState } from "../types";
@@ -147,20 +147,29 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     }
   };
 
+  const asked = useRef(0);
+  /** What the next request holds now that it is put together differently. */
+  const refreshContext = async (sessionId: string) => {
+    const question = ++asked.current;
+    const { context_breakdown } = await api.sessionPanels(sessionId);
+    if (question !== asked.current) return;
+    setState((current) => current?.session.session_id === sessionId ? { ...current, context_breakdown } : current);
+  };
+  const putTogether = async (sessionId: string, changed: Partial<SessionSummary>) => {
+    setState((current) => current?.session.session_id === sessionId
+      ? { ...current, session: { ...current.session, ...changed } } : current);
+    await Promise.allSettled([refreshSessions(), refreshContext(sessionId)]);
+  };
+
   /** Goes on as another preset, from the next message on. */
   const changeWork = async (sessionId: string, work: string) => {
-    const changed = await api.setSessionWork(sessionId, work === DEFAULT_WORK ? "" : work);
-    setState((current) => current && current.session.session_id === sessionId
-      ? { ...current, session: { ...current.session, ...changed } } : current);
-    await refreshSessions().catch(() => undefined);
+    await putTogether(sessionId, await api.setSessionWork(sessionId, work === DEFAULT_WORK ? "" : work));
   };
 
   /** Other blocks for this conversation only, from the next message on; null for those of its preset. */
   const changeBlocks = async (sessionId: string, blocks: string[] | null) => {
     const view = await api.setSessionBlocks(sessionId, blocks);
-    setState((current) => current && current.session.session_id === sessionId
-      ? { ...current, session: { ...current.session, blocks: view.own ? view.chosen : null } } : current);
-    await refreshSessions().catch(() => undefined);
+    await putTogether(sessionId, { blocks: view.own ? view.chosen : null });
     return view;
   };
 

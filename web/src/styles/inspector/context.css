@@ -64,6 +64,10 @@ html.dark .ctx-c-output_reserve { --ctx: #525866; }
 .ctx-section { display: flex; flex-direction: column; min-width: 0; }
 /* Sections are told apart by their headings and space, not rules: 10px here plus the panel gap of 18px. */
 .ctx-section + .ctx-section { margin-top: 10px; }
+/* The board of the preset, opened above the numbers it changes. */
+.ctx-board { margin: 6px 0 8px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); }
+.ctx-board .session-board { gap: 8px; padding: 8px; }
+.ctx-changed > b { color: var(--text-primary); font-weight: 600; }
 
 /* ── .ctx-hero ── */
 .ctx-hero { display: flex; align-items: center; gap: 16px; --level: var(--accent); }

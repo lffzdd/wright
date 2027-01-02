@@ -1,6 +1,6 @@
 import { useCallback,
   useEffect, useEffectEvent, useRef, useState,
-  type KeyboardEvent as ReactKeyboardEvent, type ReactNode,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { api } from "../../api";
 import type { Shortcut } from "../../app/shortcuts";
@@ -21,6 +21,7 @@ import { SideList } from "../side/SideList";
 import { SidePanel } from "../side/SidePanel";
 import { useSidePanels } from "../side/useSidePanels";
 import { ChangesPanel } from "./ChangesPanel";
+import type { SessionPreset } from "../works/SessionWork";
 import { ContextPanel } from "./ContextPanel";
 import { FilePreview } from "./FilePreview";
 import { FilesPanel, isWorkUse } from "./FilesPanel";
@@ -71,8 +72,8 @@ export function Inspector({
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
   state: ViewState;
-  /** Names the preset and opens its board; stands at the top of the context. */
-  preset?: ReactNode;
+  /** What answers here; it can be changed at the top of the context. */
+  preset?: SessionPreset;
   sessionId: string;
   open: boolean;
   narrow?: boolean;

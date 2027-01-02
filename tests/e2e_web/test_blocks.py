@@ -419,3 +419,31 @@ def test_a_preset_asked_for_in_a_conversation_opens_put_together(page, stack):
     expect(notes.get_by_role("textbox", name="Instructions")).to_have_value(made["instructions"])
     page.get_by_role("button", name="Create", exact=True).click()
     expect(page.get_by_role("button", name="Start using it")).to_be_visible()
+
+
+def test_blocks_change_in_the_context_panel_and_the_numbers_follow(page, stack):
+    stack.script([{"when": "hello there", "content": "Hello.", "finish_reason": "stop"}])
+    page.reload()
+    page.get_by_role("button", name="New session").click()
+    page.get_by_role("textbox", name="Message").fill("hello there")
+    page.keyboard.press("Enter")
+    expect(page.get_by_text("Hello.", exact=True)).to_be_visible()
+    page.locator(".context-ring").first.click()
+    panel = page.locator(".context-panel")
+    fixed = panel.locator(".ctx-group.fixed .ctx-group-head .ctx-legend-tokens")
+    before = fixed.inner_text()
+    panel.locator(".session-work").click()
+    board = panel.locator(".session-board")
+    expect(page.locator(".board-floating")).to_have_count(0)
+    block = board.get_by_role("button", name="Memory", exact=True)
+    expect(block).to_have_attribute("aria-pressed", "true")
+    block.click()
+    # No message was sent: the next request is smaller already.
+    expect(fixed).to_contain_text("→")
+    old, new = (int(part.replace(",", "")) for part in fixed.inner_text().split("→"))
+    assert new < old
+    board.get_by_role("button", name="Switch preset").click()
+    expect(page.get_by_role("menuitemradio", name="Default")).to_be_visible()
+    page.keyboard.press("Escape")
+    block.click()
+    expect(fixed).to_have_text(before)

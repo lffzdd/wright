@@ -14,7 +14,7 @@ Type into the box in the middle of the page. The folder it works in is right bel
 
 Click the ring beside the send button. **Context** opens on the right and shows how much each part takes; click the ring again to close it. Point at a part to see why it is there and which memories Wright brought in by itself, or click it to read it word for word.
 
-The preset stands at the top, as it does beside the title. Click it to pick another one or to put blocks on and off for this conversation; the change counts from your next message on.
+The preset stands at the top, as it does beside the title. Click it to open the blocks right there and put them on or off for this conversation: the numbers below follow at once. The change counts from your next message on. In a conversation that is already going, some models save less than a new one would, because what was said at the start stays to keep the cache.
 
 ## Follow a task
 

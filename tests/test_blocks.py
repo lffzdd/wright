@@ -300,6 +300,11 @@ def test_one_conversation_changes_its_blocks_and_keeps_them(project, opened):
     assert service.summary()["blocks"] is None
     assert view["preset"] == "all" and not view["own"] and runtime.agent.memory is not None
     assert _deserialize_session(_serialize_session(state)).blocks is None
+    # None of them is not the same as those of the preset.
+    service.set_blocks([])
+    assert _fixed(service) < before / 2
+    service.set_blocks(None)
+    assert _fixed(service) == before
 
 
 def test_a_turn_keeps_the_blocks_it_began_with(opened):

@@ -1,12 +1,13 @@
 import { formatTokens } from "../../numbers";
 import { ArrowsInSimple, ArrowUpRight, CaretRight, ListMagnifyingGlass } from "@phosphor-icons/react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { ContextBreakdown, ContextCategory, ContextDetail, ContextDetailQuery, ContextGroup, ContextItem, ContextPoint, ContextRequest, ContextTurn, McpServerView, MessageTarget, ViewState } from "../../types";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { ContextDetailView, exact, Shade, TURN_PARTS, TurnLegend } from "./ContextDetail";
 import { ContextRequestDialog } from "./ContextRequest";
+import { PresetBoard, PresetButton, type SessionPreset } from "../works/SessionWork";
 import { McpTrouble } from "./McpTrouble";
 
 type Usage = ViewState["usage"];
@@ -78,8 +79,8 @@ export function ContextPanel({
   usage: Usage;
   historyOnly: boolean;
   model?: string;
-  /** Names the preset, which decides most of what every request holds, and opens its board. */
-  preset?: ReactNode;
+  /** It decides most of what every request holds, so its board opens here, above the numbers. */
+  preset?: SessionPreset;
   mcpServers?: McpServerView[];
   /** Puts a slash command in the composer; the person still sends it. */
   onCommand?: (command: string) => void;
@@ -105,6 +106,8 @@ export function ContextPanel({
   const [allTurns, setAllTurns] = useState(false);
   /** The full-request dialog, optionally scrolled to one item. */
   const [request, setRequest] = useState<{ focus?: string; section?: string } | null>(null);
+  /** The board of the preset while it is open, with what every request held before something was changed there. */
+  const [board, setBoard] = useState<{ before?: number } | null>(null);
   const total = breakdown?.total ?? 0;
   const billed = usage.total_tokens;
   const servers = mcpServers ?? [];
@@ -165,6 +168,7 @@ export function ContextPanel({
     // Kept in the order the server lists them, which is the order of the request.
     items: [...categories, ...past].filter((item) => groupOf(item) === group && item.tokens > 0),
   }));
+  const fixedNow = grouped[0].items.reduce((sum, item) => sum + item.tokens, 0);
   const filled = grouped.flatMap((entry) => entry.items);
   // Segments are sized against the limit, so the free space stays visible.
   const scale = limit && limit >= total ? limit : total || 1;
@@ -179,8 +183,10 @@ export function ContextPanel({
   return <div className="context-panel">
     {total > 0 && <section className="ctx-section" aria-label={tr("web.token_breakdown")}>
       <div className="section-label"><span>{tr("web.context.window")}</span><span className="ctx-label-end">{!anchor && (breakdown?.preview || !breakdown?.exact) ? <span className="section-count" title={tr(breakdown?.preview ? "web.context.preview" : "web.estimate")}>{tr("web.context.estimated")}</span> : null}
-        {preset}
+        {preset && <PresetButton preset={preset} shown={board !== null} onToggle={() => setBoard(board ? null : {})} />}
         {openRequest ? <button type="button" className="icon-button ctx-request-open" title={tr("web.context.open_request")} aria-label={tr("web.context.open_request")} onClick={openRequest}><ListMagnifyingGlass size={14} aria-hidden="true" /></button> : null}</span></div>
+      {preset && board && <div className="ctx-board"><PresetBoard compact preset={preset}
+        onChange={() => setBoard((now) => now && { before: now.before ?? fixedNow })} /></div>}
       <div className={`ctx-hero ${level}${openRequest ? " clickable" : ""}`} role={openRequest ? "button" : undefined} tabIndex={openRequest ? 0 : undefined}
         aria-label={openRequest ? tr("web.context.open_request_hint") : undefined} title={openRequest ? tr("web.context.open_request_hint") : undefined}
         onClick={openRequest} onKeyDown={openRequest ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openRequest(); } } : undefined}>
@@ -213,7 +219,8 @@ export function ContextPanel({
         return <div key={group} className={`ctx-group ${group}${open ? " open" : ""}`}>
           {single ? <div className="ctx-group-head" title={tr("web.context_group.reserve_hint")}><span>{tr(`web.context_group.${group}`)}</span><span className="ctx-group-fill" /><span className="ctx-legend-tokens">{formatTokens(sum)}</span></div>
             : <button type="button" className="ctx-group-head" aria-expanded={open} onClick={() => setOpenGroups({ ...openGroups, [group]: !open })}>
-              <CaretRight size={11} className="ctx-caret" aria-hidden="true" /><span>{tr(`web.context_group.${group}`)}</span><GroupBar items={items} sum={sum} /><span className="ctx-legend-tokens">{formatTokens(sum)}</span>
+              <CaretRight size={11} className="ctx-caret" aria-hidden="true" /><span>{tr(`web.context_group.${group}`)}</span><GroupBar items={items} sum={sum} />
+              <Changed from={group === "fixed" ? board?.before : undefined} to={sum} />
             </button>}
           {/* The turn legend shares the switch's line, so both views' rows start at the same height. */}
           {open && group === "conversation" && breakdown?.turns && <div className="ctx-view-row">
@@ -300,6 +307,14 @@ function CategoryRow({ category, label, total, max, onOpen }: {
   return <li className="ctx-cat">
     <button type="button" className="ctx-cat-head" title={title} onClick={onOpen}>{head}<CaretRight size={11} className="ctx-caret" aria-hidden="true" /></button>
   </li>;
+}
+
+/** The tokens of a group, and what they were before the blocks were changed. */
+function Changed({ from, to }: { from?: number; to: number }) {
+  const tr = useT();
+  if (from === undefined || from === to) return <span className="ctx-legend-tokens">{formatTokens(to)}</span>;
+  return <span className="ctx-legend-tokens ctx-changed" title={tr("web.context.changed_tip")}>
+    {exact.format(from)} → <b>{exact.format(to)}</b></span>;
 }
 
 /** A group's categories as one thin stacked bar. */

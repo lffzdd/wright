@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { setLocale } from "../../i18n";
-import type { ContextBreakdown, McpServerView, ViewState } from "../../types";
+import type { BlocksView, ContextBreakdown, McpServerView, ViewState, Work } from "../../types";
 import { ContextPanel } from "./ContextPanel";
 
 const usage = (extra: Partial<ViewState["usage"]> = {}): ViewState["usage"] => ({
@@ -301,10 +301,40 @@ describe("in plain words", () => {
     expect(row.querySelector("button")).toBeNull();
   });
 
-  it("has the preset at the top", () => {
-    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false}
-      preset={<button>Default</button>} />);
-    expect(screen.getByRole("button", { name: "Default" }).closest(".section-label")?.textContent).toContain("Context window");
+  it("opens the board of the preset above the numbers, which say what a change there did", async () => {
+    const block = (id: string) => ({ id, group: "code", tokens: 10, prompt_tokens: 0, tools: [], switch: "", needs: "" });
+    const view = (chosen: string[]) => ({
+      blocks: [block("plan"), block("web")], on: chosen, chosen, usual: ["plan", "web"], own: false,
+      basic: { tokens: 5, prompt_tokens: 5, tools: [] }, lookup: { tokens: 0, blocks: [] },
+    }) as unknown as BlocksView;
+    vi.spyOn(api, "sessionBlocks").mockResolvedValue(view(["plan", "web"]));
+    const changeBlocks = vi.fn(async () => view(["plan"]));
+    const work = { id: "", name: "Default", icon: "cube", color: "gray", blocks: null, works: [] } as unknown as Work;
+    const preset = {
+      session: { session_id: "s", work: "", blocks: null }, find: () => work, onError: vi.fn(),
+      choices: { works: [work], recent: [], mix: null, onPick: vi.fn(), onMix: vi.fn(), onManage: vi.fn() },
+      actions: { resumeSelected: vi.fn(async () => "s"), changeWork: vi.fn(async () => undefined), changeBlocks },
+    };
+    const holding = (tokens: number): ContextBreakdown => ({
+      ...breakdown, categories: [{ id: "tool_schemas", group: "fixed", tokens, share: 0, count: 1, items: [] }],
+    });
+    const panel = (tokens: number) => <ContextPanel breakdown={holding(tokens)} usage={usage()} historyOnly={false}
+      preset={preset} />;
+    const { rerender } = render(panel(4492));
+    const fixed = () => document.querySelector(".ctx-group.fixed .ctx-legend-tokens")?.textContent;
+    fireEvent.click(screen.getByRole("button", { name: "Preset and blocks: Default" }));
+    // In the panel, not over it.
+    const web = await screen.findByRole("button", { name: "Web and search" });
+    expect(web.closest(".context-panel")).toBeTruthy();
+    fireEvent.click(web);
+    await waitFor(() => expect(changeBlocks).toHaveBeenCalledWith("s", ["plan"]));
+    rerender(panel(4337));
+    expect(fixed()).toBe("4,492 → 4,337");
+    // Put back, there is nothing to tell.
+    rerender(panel(4492));
+    expect(fixed()).toBe("4.5K");
+    fireEvent.click(screen.getByRole("button", { name: "Preset and blocks: Default" }));
+    expect(screen.queryByRole("button", { name: "Web and search" })).toBeNull();
   });
 });
 

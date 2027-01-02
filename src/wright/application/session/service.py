@@ -1234,7 +1234,7 @@ class SessionService:
         key = (
             len(getattr(state, "message_records", ()) or ()),
             tuple(getattr(state, "disabled_mcp_servers", ()) or ()),
-            tuple(getattr(state, "blocks", None) or ("",)),
+            repr(getattr(state, "blocks", None)),
             repr(getattr(state, "work", None)),
             repr(plan.snapshot()) if plan is not None and hasattr(plan, "snapshot") else "",
             getattr(self.runtime.llm, "context_limit", None),
