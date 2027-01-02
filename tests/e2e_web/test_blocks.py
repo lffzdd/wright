@@ -209,25 +209,25 @@ def test_every_place_below_takes_a_block(page):
 
     # Above a group and below it, not only into it.
     drag(plan, online, top=4)
-    assert order() == ["plan", "web browser", "mcp", "images"]
+    assert order() == ["plan", "web browser", "images"]
     drag(plan, online, below=-4)
-    assert order() == ["web browser", "plan", "mcp", "images"]
+    assert order() == ["web browser", "plan", "images"]
     # The empty room below all columns belongs to them.
     drag(plan, tray, below=40)
-    assert order() == ["web browser", "mcp", "images", "plan"]
+    assert order() == ["web browser", "images", "plan"]
     # One that is not set up yet can be arranged all the same.
     images = tray.locator("[data-brick=images]")
     expect(images).not_to_contain_class("on")
     drag(images, online, top=4)
-    assert order() == ["images", "web browser", "mcp", "plan"]
+    assert order() == ["images", "web browser", "plan"]
     # In the details: the groups, and for one on its own another block to begin a group with.
     plan.get_by_role("button", name="Task plan").click()
     drawer = page.locator(".block-drawer")
     drawer.get_by_role("button", name="Group", exact=True).click()
-    expect(page.get_by_role("menuitemradio")).to_have_text(["None", "Files", "Memory and documents", "Online"])
+    expect(page.get_by_role("menuitemradio")).to_have_text(["None", "Files", "Memory and documents", "Extensions", "Online"])
     page.keyboard.press("Escape")
     drawer.get_by_role("button", name="Group with another").click()
-    page.get_by_role("menuitem", name="Skills", exact=True).click()
+    page.get_by_role("menuitem", name="Run commands", exact=True).click()
     expect(tray.locator(".group-frame [data-brick=plan]")).to_be_visible()
     expect(drawer.get_by_role("button", name="Group with another")).to_have_count(0)
     page.keyboard.press("Escape")

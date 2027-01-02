@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../../api";
+import { useInTurn } from "../../../../app/useInTurn";
 import { withTools } from "../../../../blocks";
 import type { BlockPlace, BlocksView, RuntimeSettingsView, SettingScope } from "../../../../types";
 import { messageOf } from "../resources";
@@ -12,6 +13,7 @@ export function useBlocks(projectId: string | null, run: Run, onSaved: () => voi
   const [view, setView] = useState<BlocksView | null>(null);
   const [error, setError] = useState("");
   const latest = useRef(0);
+  const inTurn = useInTurn();
   const reload = useCallback(async () => {
     const request = ++latest.current;
     try {
@@ -26,7 +28,7 @@ export function useBlocks(projectId: string | null, run: Run, onSaved: () => voi
 
   const apply = async (edit: () => Promise<BlocksView>) => {
     const request = ++latest.current;
-    const next = await run(edit);
+    const next = await inTurn(() => run(edit));
     if (request !== latest.current) return;
     if (next) setView(next);
     else await reload();

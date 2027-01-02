@@ -186,8 +186,8 @@ BlockLayout = tuple[tuple[BlockPlace, ...], ...]
 # As ``tools.block_layout`` stores it: the column, and the blocks there from top to bottom.
 DEFAULT_LAYOUT = (
     "1/@files: read edit files", "1/shell", "1/git",
-    "2/@knowledge: project memory knowledge", "2/skills",
-    "3/@online: web browser", "3/mcp", "3/images",
+    "2/@knowledge: project memory knowledge", "2/@extensions: skills mcp",
+    "3/@online: web browser", "3/images",
     "4/instructions", "4/plan", "4/ask", "4/agents", "4/schedule",
 )
 LAYOUT_COLUMNS = 4

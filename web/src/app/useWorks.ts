@@ -8,6 +8,7 @@ import type { DraftPolicy } from "./useDrafts";
 import { useMixes } from "./useMixes";
 import { useWorkDrafts } from "./useWorkDrafts";
 import { DEFAULT_WORK, NEW_WORK, useWorkEditor } from "./useWorkEditor";
+import { useInTurn } from "./useInTurn";
 
 /** The works, and the one a new conversation starts with: Wright itself unless another was just picked. */
 export function useWorks(booted: boolean, onError: (error: unknown) => void, projectKey: () => string) {
@@ -38,6 +39,8 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void, pro
   const find = (id?: string) => works.find((work) => work.id === (id || DEFAULT_WORK));
   const current = find(chosen) ?? works[0];
 
+  const inTurn = useInTurn();
+
   const put = (work: Work) => {
     if (work.id === DEFAULT_WORK) return setBase(work);
     return setSaved((now) => (
@@ -58,7 +61,7 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void, pro
   /** Where the blocks of a preset stand. It is no change of the preset, so it is kept at once. */
   const arrange = async (id: string, layout: BlockPlace[][] | null) => {
     if (layout) setSaved((now) => now.map((work) => work.id === id ? { ...work, layout, own_layout: true } : work));
-    try { put(await api.saveWork(id, { layout })); } catch (error) {
+    try { put(await inTurn(() => api.saveWork(id, { layout }))); } catch (error) {
       onError(error);
       await reload().catch(() => undefined);
     }

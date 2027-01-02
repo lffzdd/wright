@@ -607,7 +607,9 @@ def test_places_and_groups_of_the_default_are_kept_for_every_project(project):
     def every(view):
         return sorted(name for column in ids(view) for blocks in column for name in blocks)
 
-    assert [place["name"] for column in came["layout"] for place in column if place["name"]] == ["@files", "@knowledge", "@online"]
+    assert [place["name"] for column in came["layout"] for place in column if place["name"]] == [
+        "@files", "@knowledge", "@extensions", "@online",
+    ]
     assert every(came) == sorted(BLOCK_IDS) and not came["own_layout"]
     # A block has one place, an unknown one none, and one alone is no group. What is left out goes below the others.
     view = board.arrange([
