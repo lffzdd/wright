@@ -14,6 +14,8 @@ from typing import Any, Literal
 from uuid import uuid4
 
 InteractionKind = Literal["permission", "ask_user"]
+# False means the durable request was already ended. An exception is retryable.
+ResolutionWriter = Callable[[str, InteractionKind, dict[str, Any]], bool | None]
 
 
 def decision_record(kind: InteractionKind, answer: Any, payload: dict[str, Any]) -> dict[str, Any]:
@@ -47,6 +49,11 @@ class InteractionRequest:
     state: str = "pending"
     # Asked in the process that runs the session. Its mailbox decides; here it is only shown.
     mirrored: bool = False
+    cancel_requested: bool = False
+    on_cancelled: Callable[[InteractionRequest], None] | None = None
+
+
+CancelledRequests = tuple[list[InteractionRequest], ResolutionWriter | None]
 
 
 class InteractionMailbox:
@@ -59,7 +66,7 @@ class InteractionMailbox:
         self._requests: dict[str, InteractionRequest] = {}
         self._closed = False
         self._on_requested: Callable[[str, InteractionKind, dict[str, Any]], None] | None = None
-        self._on_resolved: Callable[[str, InteractionKind, dict[str, Any]], None] | None = None
+        self._on_resolved: ResolutionWriter | None = None
 
     @property
     def closed(self) -> bool:
@@ -69,7 +76,7 @@ class InteractionMailbox:
     def set_persistence(
         self,
         on_requested: Callable[[str, InteractionKind, dict[str, Any]], None],
-        on_resolved: Callable[[str, InteractionKind, dict[str, Any]], None],
+        on_resolved: ResolutionWriter,
     ) -> None:
         with self._lock:
             self._on_requested = on_requested
@@ -79,27 +86,49 @@ class InteractionMailbox:
         with self._lock:
             return any(item.state == "pending" for item in self._requests.values())
 
-    def begin(self, kind: InteractionKind, payload: dict[str, Any]) -> InteractionRequest | None:
-        """Register a request. None means fail closed without waiting."""
-
-        item = InteractionRequest(kind=kind, payload=dict(payload))
+    def begin(
+        self, kind: InteractionKind, payload: dict[str, Any], *,
+        announce: Callable[[InteractionRequest], None] | None = None,
+    ) -> InteractionRequest | None:
+        """Persist before showing the request. Never call a store or publisher under the lock."""
+        item = InteractionRequest(kind=kind, payload=dict(payload), state="registering")
         with self._lock:
             if self._closed or not self.delivers:
                 return None
-            self._pending.append(item)
             self._requests[item.request_id] = item
             callback = self._on_requested
-        if callback is not None:
-            try:
+        try:
+            if callback is not None:
                 callback(item.request_id, kind, audit_payload(dict(payload)))
-            except Exception:
-                with self._lock:
-                    self._requests.pop(item.request_id, None)
-                    self._pending = deque(
-                        pending for pending in self._pending
-                        if pending.request_id != item.request_id
-                    )
-                raise
+        except Exception:
+            with self._lock:
+                self._requests.pop(item.request_id, None)
+            raise
+
+        # A stop can arrive during either callback. Defer its resolution until
+        # the insert and any announcement are ordered before it.
+        with self._lock:
+            show = not item.cancel_requested and announce is not None
+            if show:
+                item.state = "announcing"
+        try:
+            if show and announce is not None:
+                announce(item)
+        except Exception:
+            with self._lock:
+                item.cancel_requested = True
+            raise
+        finally:
+            cancelled = None
+            with self._lock:
+                if item.state in {"registering", "announcing"}:
+                    if item.cancel_requested:
+                        cancelled = self._take_cancelled_unlocked([item])
+                    else:
+                        item.state = "pending"
+                        self._pending.append(item)
+            if cancelled is not None:
+                self._wake_cancelled(cancelled, item.on_cancelled)
         return item
 
     def mirror(self, request_id: str, kind: InteractionKind, payload: dict[str, Any]) -> bool:
@@ -158,23 +187,34 @@ class InteractionMailbox:
                     return item
             return None
 
-    def resolve(self, request_id: str, answer: Any) -> bool:
+    def resolve(
+        self, request_id: str, answer: Any, *, on_stale: Callable[[InteractionRequest], None] | None = None,
+    ) -> bool:
         with self._lock:
             item = self._requests.get(request_id)
-            if item is None or item.state != "pending" or item.mirrored:
+            if item is None or item.state not in {"pending", "announcing"} or item.mirrored or item.cancel_requested:
                 return False
             item.state = "committing"
             callback = self._on_resolved
         record = decision_record(item.kind, answer, item.payload)
         if callback is not None:
             try:
-                callback(request_id, item.kind, record)
+                if callback(request_id, item.kind, record) is False:
+                    with self._lock:
+                        self._take_cancelled_unlocked([item])
+                        self._pending = deque(entry for entry in self._pending if entry is not item)
+                    # Already terminal in the ledger. Withdraw the card without a second write.
+                    self._wake_cancelled(([item], None), on_stale)
+                    return False
             except Exception:
                 with self._lock:
-                    if item.state == "committing":
+                    if not item.cancel_requested:
                         item.state = "pending"
                         if item not in self._pending:
                             self._pending.append(item)
+                        return False
+                    cancelled = self._take_cancelled_unlocked([item])
+                self._wake_cancelled(cancelled, item.on_cancelled)
                 return False
         with self._lock:
             if item.state != "committing":
@@ -193,7 +233,7 @@ class InteractionMailbox:
             return [
                 {**item.payload, "request_id": request_id, "kind": item.kind}
                 for request_id, item in self._requests.items()
-                if item.state in {"pending", "committing"}
+                if item.state in {"announcing", "pending", "committing"}
             ]
 
     def cancel(
@@ -218,13 +258,22 @@ class InteractionMailbox:
         before_wake: Callable[[InteractionRequest], None] | None = None,
     ) -> list[InteractionRequest]:
         with self._lock:
-            pending = [item for item in self._requests.values() if item.state == "pending" and not item.mirrored]
+            pending = []
+            for item in self._requests.values():
+                if item.mirrored:
+                    continue
+                if item.state == "pending":
+                    pending.append(item)
+                else:
+                    # A successful commit wins. A failed one may no longer return to pending.
+                    item.cancel_requested = True
+                    item.on_cancelled = before_wake
             self._pending = deque(item for item in self._pending if item.mirrored)
             cancelled = self._take_cancelled_unlocked(pending)
         self._wake_cancelled(cancelled, before_wake)
         return pending
 
-    def _take_cancelled_unlocked(self, items: list[InteractionRequest]):
+    def _take_cancelled_unlocked(self, items: list[InteractionRequest]) -> CancelledRequests:
         for item in items:
             item.answer = "deny" if item.kind == "permission" else None
             item.state = "cancelled"
@@ -232,7 +281,9 @@ class InteractionMailbox:
         return items, self._on_resolved
 
     @staticmethod
-    def _wake_cancelled(cancelled, before_wake: Callable[[InteractionRequest], None] | None) -> None:
+    def _wake_cancelled(
+        cancelled: CancelledRequests, before_wake: Callable[[InteractionRequest], None] | None,
+    ) -> None:
         pending, callback = cancelled
         for item in pending:
             if callback is not None:
@@ -242,9 +293,14 @@ class InteractionMailbox:
                     )
                 except Exception:
                     pass
-            if before_wake is not None:
-                before_wake(item)
-            item.done.set()
+            try:
+                if before_wake is not None:
+                    before_wake(item)
+            except Exception:
+                # A disconnected viewer must not strand this or any other waiter.
+                pass
+            finally:
+                item.done.set()
 
     def close(self, *, before_wake: Callable[[InteractionRequest], None] | None = None) -> None:
         with self._lock:

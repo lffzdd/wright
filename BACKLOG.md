@@ -5,6 +5,10 @@
 
 ## 验证
 
+### Python 3.10 的依赖检查可能误报 markdown_it
+- 在 macOS 的 Python 3.10.20 环境，`markdown-it-py` 已安装且能导入，但 `importlib.metadata.packages_distributions()` 未返回 `markdown_it` 的发行包映射。`tests/test_declared_dependencies.py` 在 `fb5268e0` 也能复现。按锁文件建的 Python 3.12 环境通过。
+- 本轮审计覆盖授权、并发与恢复，保留现有依赖检查。下次维护打包或最低版本 CI 时，检查缺少顶层模块元数据时的发行包识别，仍需能检出真正未声明的依赖。
+
 ### Flash 偶尔省略代码引用的行号
 - 现状：DeepSeek Flash 的 chat 协议在 `reference` 场景中调用了 grep，最终回复未通过 `settings.py:4` 引用检查。两次独立复跑通过。`gpt-6-luna` 在 2026-12-26 也出现一次，随后 4 次全过。
 - 为什么没做：提醒链路没有改动代码引用格式，现有矩阵只输出检查失败原因。
@@ -111,6 +115,18 @@
 - 什么时候做：新增内容的估算误差影响到折叠或压缩的时机时；或 Anthropic 传输稳定后，只对 Anthropic 模型用 count_tokens 精确计分类
 
 ## Web UI
+
+### 点 @ 文件的标签，看不到文件在哪
+- 现状：输入框里的文件标签点了没有反应，只移动光标。发出去以后点，右侧会打开文件内容，但上面的文件树不展开、也不选中这个文件（如 `src/calc.py`，`src` 仍是收起的）。
+- 为什么没做：用户 2027-01-02 提出，先记下。
+- 什么时候做：下次改输入框或文件面板时。输入框里也要能点开文件；打开时文件树展开到它并选中。
+- 相关：`web/src/components/composer/messageEditor.ts`、`web/src/components/cards/MentionChip.tsx`
+
+### 点 @ 会话的标签，打开的详情样式不行
+- 现状：抽屉里只有标题、一段写给模型看的英文原文（带临时文件路径）和“打开会话”，其余是空白。看不出那个会话讲了什么。
+- 为什么没做：用户 2027-01-02 提出，先记下，样子还没定。
+- 什么时候做：和上一条一起。先想清楚点开时想看什么（多半是那个会话的内容），“告诉模型的话”放到次要位置。
+- 相关：`web/src/components/cards/MentionChip.tsx` 的 `MentionDrawer`
 
 ### 空闲提炼期间重连，页面会一直显示“运行中”
 - 现状：会话空闲一段时间后，`SessionRunner` 会清掉 `agent_idle` 去提炼记忆，但不发布状态事件。页面恰好在这期间刷新或重连，快照里的状态就是 `running`，提炼结束后也没有事件纠正，执行方式等按钮一直禁用，直到下一回合或再次刷新

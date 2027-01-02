@@ -27,6 +27,7 @@ from ...core.logger import get_logger
 from ...domain.model.agent.control import AgentControlPlane
 from ...domain.model.scheduling import JobRun
 from ...domain.model.tool_definition import Tool
+from ...domain.model.workspace.project import ProjectContext
 from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
 from ...infrastructure.storage.artifacts import ArtifactStore
@@ -37,6 +38,7 @@ from ...infrastructure.tools.mcp_client import (
 from ..agent import AgentBackgroundRuntime
 from ..execution.directory import (
     DirectoryExecutionCoordinator,
+    DirectoryLease,
     DirectoryWaitCancelled,
 )
 from ..execution.services import RuntimeServices
@@ -80,6 +82,7 @@ class ApplicationHost:
         self,
         *,
         workspace_dir: Path,
+        project_context: ProjectContext | None = None,
         store: AutonomyStore,
         llm: LLMClient,
         base_tools: Sequence[Tool],
@@ -92,6 +95,9 @@ class ApplicationHost:
         directory_coordinator: DirectoryExecutionCoordinator | None = None,
     ) -> None:
         self.workspace_dir = workspace_dir.resolve()
+        self.project_context = project_context or ProjectContext.local(self.workspace_dir)
+        if self.project_context.execution_root != self.workspace_dir or store.workspace_dir != self.workspace_dir:
+            raise ValueError("host, task store and execution directory must agree")
         self.store = store
         self.llm = copy(llm)
         self.base_tools = tuple(base_tools)
@@ -111,6 +117,8 @@ class ApplicationHost:
         self._lock = threading.RLock()
         self._state = "new"
         self._closed = threading.Event()
+        self._launches = threading.Condition(self._lock)
+        self._launching: set[str] = set()
         self._project_lock: FileLock | None = None
         self._runs_jobs = False
         self._watch_thread: threading.Thread | None = None
@@ -306,78 +314,94 @@ class ApplicationHost:
             if self._state != "running":
                 return
             coordinator = self._coordinator
+            self._launching.add(run_id)
         if coordinator is None:
-            self._launch(run_id, scheduler)
-            return
-        threading.Thread(
-            target=self._launch_when_directory_free,
-            args=(run_id, scheduler, coordinator),
-            name=f"wright-directory-{run_id[:8]}",
-            daemon=True,
-        ).start()
-
-    def _launch_when_directory_free(
-        self,
-        run_id: str,
-        scheduler: JobScheduler,
-        coordinator: DirectoryExecutionCoordinator,
-    ) -> None:
-        if run_leaves_files_alone(self._stores[scheduler.session_id], run_id, self.every_tool, self.mcp_manager):
-            self._launch(run_id, scheduler)
+            self._launch_when_directory_free(run_id, scheduler, coordinator)
             return
         try:
-            lease = coordinator.acquire(
-                self.workspace_dir,
-                kind="automation",
-                holder_id=run_id,
-                session_id=scheduler.session_id,
-                label=f"automation run {run_id}",
-                cancel=self._stop,
-            )
-        except DirectoryWaitCancelled:
-            try:
-                self._stores[scheduler.session_id].cancel_run(
-                    run_id, "application host closed before the run started",
-                )
-            except Exception:
-                return
-            return
-        self._launch(run_id, scheduler, lease=lease)
-
-    def _launch(
-        self,
-        run_id: str,
-        scheduler: JobScheduler,
-        lease: object | None = None,
-    ) -> None:
-        store = self._stores[scheduler.session_id]
-        try:
-            mcp_tools = self.mcp_manager.start()
-            launch_job_run(
-                run_id=run_id,
-                execution=store,
-                workspace_dir=self.workspace_dir,
-                control_plane=self.control_plane,
-                scheduler=scheduler,
-                llm=self.llm,
-                base_tools=(*self.base_tools, *mcp_tools),
-                every_tool=(*self.every_tool, *mcp_tools),
-                permission_service=self.permission_service,
-                background_runtime=self.background,
-                services=replace(
-                    self.services, durable_store=store, job_scheduler=scheduler,
-                ),
-                directory_coordinator=self._coordinator,
-                directory_lease=lease,
-            )
+            threading.Thread(
+                target=self._launch_when_directory_free,
+                args=(run_id, scheduler, coordinator),
+                name=f"wright-directory-{run_id[:8]}",
+                daemon=True,
+            ).start()
         except Exception as exc:
             try:
-                scheduler.finish_run(
-                    run_id, status="failed", error=f"host launch failed: {exc}"
+                self._launch_failed(run_id, scheduler, exc)
+            finally:
+                self._end_launch(run_id)
+
+    def _end_launch(self, run_id: str) -> None:
+        with self._launches:
+            self._launching.discard(run_id)
+            self._launches.notify_all()
+
+    def _launch_when_directory_free(
+        self, run_id: str, scheduler: JobScheduler, coordinator: DirectoryExecutionCoordinator | None,
+    ) -> None:
+        store = self._stores[scheduler.session_id]
+        lease: DirectoryLease | None = None
+        try:
+            if coordinator is not None and not run_leaves_files_alone(store, run_id, self.every_tool, self.mcp_manager):
+                lease = coordinator.acquire(
+                    self.workspace_dir, kind="automation", holder_id=run_id,
+                    session_id=run_id, label=f"automation run {run_id}", cancel=self._stop,
                 )
-            except Exception:
-                pass
-            self._publish("AUTONOMY_ERROR", f"host launch failed: {exc}")
+            if self._stop.is_set():
+                return
+            if self._launch(run_id, scheduler, lease):
+                lease = None  # The worker now owns it.
+        except DirectoryWaitCancelled:
+            # Shutdown leaves the dispatched row for the next host.
+            return
+        except Exception as exc:
+            self._launch_failed(run_id, scheduler, exc)
+        finally:
+            try:
+                if lease is not None:
+                    lease.release()
+            finally:
+                self._end_launch(run_id)
+
+    def _launch(self, run_id: str, scheduler: JobScheduler, lease: DirectoryLease | None = None) -> bool:
+        """Return whether a submitted worker took ownership of the lease."""
+        store = self._stores[scheduler.session_id]
+        mcp_tools = self.mcp_manager.start()
+        if self._stop.is_set():
+            return False
+        launch = launch_job_run(
+            run_id=run_id,
+            execution=store,
+            workspace_dir=self.workspace_dir,
+            project_context=self.project_context,
+            control_plane=self.control_plane,
+            scheduler=scheduler,
+            llm=self.llm,
+            base_tools=(*self.base_tools, *mcp_tools),
+            every_tool=(*self.every_tool, *mcp_tools),
+            permission_service=self.permission_service,
+            background_runtime=self.background,
+            services=replace(
+                self.services, durable_store=store, job_scheduler=scheduler,
+            ),
+            directory_coordinator=self._coordinator,
+            directory_lease=lease,
+        )
+        return launch is not None
+
+    def _launch_failed(self, run_id: str, scheduler: JobScheduler, exc: Exception) -> None:
+        store = self._stores[scheduler.session_id]
+        error = f"host launch failed: {exc}"
+        try:
+            if not store.fail_dispatch(run_id, owner_id=scheduler.host_id, error=error):
+                run = store.get_run(run_id)
+                if run.status != "running" or run.owner_id != scheduler.host_id:
+                    return
+                scheduler.finish_run(run_id, status="failed", error=error)
+            scheduler.notify_changed()
+        except Exception:
+            logger.exception("could not record launch failure of %s", run_id)
+        self._publish("AUTONOMY_ERROR", error)
 
     def _publish(self, event: str, payload: object) -> None:
         if self._on_event is not None:
@@ -425,7 +449,11 @@ class ApplicationHost:
             schedulers = tuple(self._schedulers.values())
         for scheduler in schedulers:
             scheduler.close(timeout=grace_seconds)
-        if self.background.shutdown(self.control_plane, grace_seconds=grace_seconds):
+        # A launcher can still be in an MCP handshake before the executor knows
+        # about it. Keep the host lock and store alive through that handoff.
+        with self._launches:
+            ready = self._launches.wait_for(lambda: not self._launching, timeout=grace_seconds)
+        if ready and self.background.shutdown(self.control_plane, grace_seconds=grace_seconds):
             self._finish_close()
             return True
         # Do not tear down the durable store beneath an unavoidable synchronous
@@ -440,6 +468,9 @@ class ApplicationHost:
         return False
 
     def _wait_then_finish_close(self) -> None:
+        with self._launches:
+            self._launches.wait_for(lambda: not self._launching)
+        self.background.shutdown(self.control_plane, grace_seconds=0)
         self.background.wait_for_idle()
         self._finish_close()
 

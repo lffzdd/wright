@@ -41,6 +41,12 @@ class _InteractionsMixin(_StoreBase):
             )
             return cursor.rowcount == 1
 
+    def has_pending_interactions(self, scope: str) -> bool:
+        with self._read():
+            return self._conn.execute(
+                "SELECT 1 FROM pending_interactions WHERE scope = ? AND status = 'pending' LIMIT 1", (scope,),
+            ).fetchone() is not None
+
     def terminate_pending_interactions(
         self, scope: str, *, reason: str, now: float | None = None
     ) -> int:

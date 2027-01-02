@@ -600,7 +600,12 @@ def _go_on_by_schedule(rt: WrightRuntime, loops: SessionLoops, run_id: str) -> N
                 status = "cancelled"
             error = ""
         finally:
-            loops.finish(run_id, status=status, result=_last_answer(rt, first_message), error=error)
+            # Conversation tools are recorded on the turn, not in the durable worker journal.
+            turn = rt.session_state.current_run()
+            loops.finish(
+                run_id, status=status, result=_last_answer(rt, first_message), error=error,
+                used_tools=turn is None or bool(turn.tool_execution_ids),
+            )
     except Exception:
         logger.exception("a schedule of the conversation failed: %s", run_id)
     finally:
@@ -818,7 +823,7 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
             except DirectoryWaitCancelled:
                 return False
         try:
-            launch_job_run(
+            launch = launch_job_run(
                 run_id=str(payload),
                 execution=services.durable_store,
                 root_session=session_state,
@@ -833,8 +838,13 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
                 directory_coordinator=coordinator,
                 directory_lease=lease,
             )
+            if launch is not None:
+                lease = None
         except Exception:
             logger.exception("durable task dispatch failed: %s", payload)
+        finally:
+            if lease is not None:
+                lease.release()
         return False
 
     if event_type == "DURABLE_RUN_FINISHED":

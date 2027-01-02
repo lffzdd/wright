@@ -28,6 +28,7 @@ from ...domain.model.scheduling import JobRun
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
 from ...domain.model.work import DEFAULT_WORK, WorkError
+from ...domain.model.workspace.project import ProjectContext
 from ...domain.prompt import SCHEDULED_RUN_INSTRUCTION
 from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ...infrastructure.tools.mcp_client import McpManager
@@ -282,6 +283,7 @@ def launch_job_run(
     execution: RunExecution,
     root_session: Session | None = None,
     workspace_dir=None,
+    project_context: ProjectContext | None = None,
     control_plane: AgentControlPlane | None = None,
     scheduler: JobScheduler,
     llm: ILLMProvider,
@@ -299,18 +301,14 @@ def launch_job_run(
     """Construct an isolated job-run session on the REPL thread and return.
 
     The worker runs in the shared background pool. Callers must not wait.
-    A directory lease passed in stays held until that worker finishes.
+    A successful launch transfers the caller's lease to the worker. On
+    failure or an empty return the caller still owns it.
     ``every_tool`` are those of all blocks: a work that does the run picks its own.
     ``execution`` is only the run log for this launch, not the job catalog.
     """
 
-    def release_directory() -> None:
-        if directory_lease is not None:
-            directory_lease.release()
-
     run = execution.get_run(run_id)
     if run.status != "dispatched":
-        release_directory()
         return None
     configured_steps = run.run_config.get("max_steps")
     if configured_steps is not None:
@@ -323,7 +321,6 @@ def launch_job_run(
         except WorkError as exc:
             # Not done by another in its place, which may have tools this one goes without.
             scheduler.finish_run(run_id, status="failed", error=f"work unavailable: {exc}")
-            release_directory()
             return None
         if work.blocks is not None:
             base_tools = tools_of(base_tools if every_tool is None else every_tool, work.blocks, work)
@@ -340,7 +337,6 @@ def launch_job_run(
         run_llm = client_for_model(llm, str(run.run_config.get("model") or (work.model if work else "")))
     except ValueError as exc:
         scheduler.finish_run(run_id, status="failed", error=f"model unavailable: {exc}")
-        release_directory()
         return None
     run_llm = client_for_work(run_llm, work_id or DEFAULT_WORK)
     if work is not None and work.effort:
@@ -355,7 +351,6 @@ def launch_job_run(
             )
         except ValueError as exc:
             scheduler.finish_run(run_id, status="failed", error=f"model unavailable: {exc}")
-            release_directory()
             return None
     control = control_plane or (
         root_session.control_plane if root_session is not None else AgentControlPlane()
@@ -377,7 +372,6 @@ def launch_job_run(
             status="failed",
             error=f"AgentControlError: {exc}",
         )
-        release_directory()
         raise
 
     if record.status != "running":
@@ -386,7 +380,6 @@ def launch_job_run(
             status="failed",
             error=record.error or "control plane did not start durable task",
         )
-        release_directory()
         return None
 
     permission_workflow = AuthorizationWorkflow()
@@ -425,7 +418,11 @@ def launch_job_run(
         execution_mode=inherited_mode,
         session_id=run_id,
     )
-    child_session.project_root = root_session.project_root if root_session is not None else workspace_dir
+    if project_context is not None:
+        child_session.project_root = project_context.project_root
+        child_session.relocate(project_context)
+    else:
+        child_session.project_root = root_session.project_root if root_session is not None else workspace_dir
     child_session.work = None if work is None else work.snapshot()
     if work is not None and work.blocks is not None:
         child_session.project_instructions = PROJECT in work.blocks
@@ -583,7 +580,8 @@ def launch_job_run(
         finally:
             if token is not None:
                 reset_directory_work(token)
-            release_directory()
+            if directory_lease is not None:
+                directory_lease.release()
             durable_commands.close()
             # Before the run counts as finished, so whoever sees that can open it.
             _keep_conversation(child_session, run.job_name, error)
@@ -624,7 +622,6 @@ def launch_job_run(
         )
     except Exception as exc:
         durable_commands.close()
-        release_directory()
         control.finish_task(
             record.id, status="failed", steps_used=0, error=str(exc)
         )

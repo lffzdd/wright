@@ -184,7 +184,10 @@ class _CommandsMixin(_StoreBase):
                 (status, _dump(result), run_id, run_id, now, scope, command_id),
             )
             if cursor.rowcount != 1:
-                raise AutonomyNotFoundError(f"unknown command_id: {command_id}")
+                existing = self.get_command(scope, command_id)
+                if existing["status"] == status == "cancelled":
+                    return existing  # cancelled durably while waiting for the directory
+                raise AutonomyStoreError(f"command {command_id} already ended as {existing['status']}")
         return self.get_command(scope, command_id)
 
     def get_command(self, scope: str, command_id: str) -> dict[str, Any]:

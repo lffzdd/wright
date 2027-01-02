@@ -15,6 +15,7 @@ from ..application.session.mailbox import (
     InteractionKind,
     InteractionMailbox,
     InteractionRequest,
+    ResolutionWriter,
     decision_record,
 )
 
@@ -39,20 +40,23 @@ class InteractionBroker:
     def set_persistence(
         self,
         on_requested: Callable[[str, InteractionKind, dict[str, Any]], None],
-        on_resolved: Callable[[str, InteractionKind, dict[str, Any]], None],
+        on_resolved: ResolutionWriter,
     ) -> None:
         self._mailbox.set_persistence(on_requested, on_resolved)
 
     def request(self, kind: InteractionKind, payload: dict[str, Any], *, validator=None, cancelled=None) -> Any:
-        item = self._mailbox.begin(kind, payload)
+        def announce(request: InteractionRequest) -> None:
+            self._publish("interaction.requested", {**payload, "request_id": request.request_id, "kind": kind})
+
+        item = self._mailbox.begin(kind, payload, announce=announce)
         if item is None:
             return "deny" if kind == "permission" else None
-        try:
-            self._publish("interaction.requested", {**payload, "request_id": item.request_id, "kind": kind})
-        except Exception:
-            self._mailbox.cancel(item.request_id)
-            raise
-        self._arrived()
+        if not item.done.is_set():
+            try:
+                self._arrived()
+            except Exception:
+                self._mailbox.cancel(item.request_id, before_wake=self._publish_cancelled)
+                raise
         return self._mailbox.wait(
             item, validator=validator, resolve=self.resolve, cancelled=cancelled,
             cancel=lambda request_id: self._mailbox.cancel(request_id, before_wake=self._publish_cancelled),
@@ -64,7 +68,7 @@ class InteractionBroker:
         }
         current = pending.get(request_id, {})
         kind = str(current.get("kind") or "permission")
-        resolved = self._mailbox.resolve(request_id, answer)
+        resolved = self._mailbox.resolve(request_id, answer, on_stale=self._publish_cancelled)
         if not resolved:
             return False
         record = decision_record(kind, answer, current)  # type: ignore[arg-type]

@@ -92,17 +92,23 @@ class FileDirectoryTurns(DirectoryTurns):
         return _FileTicket(self, execution_root, ticket)
 
     def used_elsewhere(self, execution_root: str) -> DirectoryUser | None:
-        if not self._path(execution_root).is_file():
+        path = self._path(execution_root)
+        if not path.is_file() and not path.with_suffix(".active").is_file():
             return None
         me = _sign_of_life(self.directory)
         with self._queue(execution_root) as queue:
             return next((_user(item) for item in queue if item["process"] != me.token), None)
 
-    def ahead(self, root: str, ticket: dict[str, Any]) -> DirectoryUser | None:
+    def ahead(self, root: str, ticket: dict[str, Any], active: FileLock) -> DirectoryUser | None:
         with self._queue(root) as queue:
             if ticket not in queue:  # the file was removed by hand; join again at the end
                 queue.append(ticket)
-            return None if queue[0] == ticket else _user(queue[0])
+            if queue[0] != ticket:
+                return _user(queue[0])
+            # Hold through execution. A missing or damaged queue may only be
+            # rebuilt when no process has already begun its turn.
+            active.acquire()
+            return None
 
     def leave(self, root: str, ticket_id: str) -> None:
         with self._queue(root) as queue:
@@ -130,13 +136,19 @@ class FileDirectoryTurns(DirectoryTurns):
     def _read(path: Path) -> list[dict[str, Any]]:
         try:
             value = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
+        except (FileNotFoundError, ValueError):
+            value = None
         items = value.get("queue") if isinstance(value, dict) else None
-        return [
-            item for item in items or []
-            if isinstance(item, dict) and all(isinstance(item.get(key), str) for key in ("id", "process", "label"))
-        ]
+        if isinstance(items, list) and all(
+            isinstance(item, dict) and all(isinstance(item.get(key), str) for key in ("id", "process", "label"))
+            and item["process"] and all(char.isalnum() or char == "-" for char in item["process"])
+            for item in items
+        ):
+            return items
+        # This check runs under the queue lock, as does admission. Other I/O
+        # errors propagate: a temporary read failure must never erase the queue.
+        with FileLock(path.with_suffix(".active"), blocking=False):
+            return []
 
     def _write(self, path: Path, root: str, queue: list[dict[str, Any]]) -> None:
         descriptor, name = tempfile.mkstemp(prefix=".turns-", dir=self.directory)
@@ -159,14 +171,16 @@ class _FileTicket(DirectoryTicket):
         self._turns = turns
         self._root = root
         self._ticket = ticket
+        self._active = FileLock(turns._path(root).with_suffix(".active"), blocking=False)
         self._left = False
 
     def blocked_by(self) -> DirectoryUser | None:
-        return self._turns.ahead(self._root, self._ticket)
+        return self._turns.ahead(self._root, self._ticket, self._active)
 
     def leave(self) -> None:
         if not self._left:
             self._left = True
+            self._active.release()
             self._turns.leave(self._root, self._ticket["id"])
 
 

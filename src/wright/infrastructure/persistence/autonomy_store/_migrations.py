@@ -25,7 +25,7 @@ class _MigrationsMixin(_StoreBase):
 
     def _initialize_schema(self) -> None:
         version = int(self._conn.execute("PRAGMA user_version").fetchone()[0])
-        if version not in {0, 1, 2, 3, 4, 5, 6, 7, self.SCHEMA_VERSION}:
+        if version not in {0, 1, 2, 3, 4, 5, 6, 7, 8, self.SCHEMA_VERSION}:
             raise AutonomyStoreError(
                 f"unsupported autonomy DB version: {version}"
             )
@@ -99,6 +99,8 @@ class _MigrationsMixin(_StoreBase):
             self._migrate_v7()
         if version < 8:
             self._migrate_v8()
+        if version < 9:
+            self._migrate_v9()
         self._add_seen_runs()
         self._conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
 
@@ -308,3 +310,23 @@ class _MigrationsMixin(_StoreBase):
         columns = {str(row["name"]) for row in self._conn.execute("PRAGMA table_info(automations)").fetchall()}
         if "action" not in columns:
             self._conn.execute("ALTER TABLE automations ADD COLUMN action TEXT NOT NULL DEFAULT 'new'")
+
+    def _migrate_v9(self) -> None:
+        """Runs keep their delivery route and instructions when the definition is edited."""
+        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(durable_runs)")}
+        if "action" in columns:
+            return
+        self._run_script("""
+            ALTER TABLE durable_runs ADD COLUMN action TEXT NOT NULL DEFAULT 'new';
+            ALTER TABLE durable_runs ADD COLUMN prompt TEXT NOT NULL DEFAULT '';
+            ALTER TABLE durable_runs ADD COLUMN automation_name TEXT NOT NULL DEFAULT '';
+            ALTER TABLE durable_runs ADD COLUMN recovery_policy TEXT NOT NULL DEFAULT 'manual';
+            ALTER TABLE durable_runs ADD COLUMN retry_delay_seconds REAL NOT NULL DEFAULT 30;
+            UPDATE durable_runs SET (action, prompt, automation_name, recovery_policy, retry_delay_seconds) =
+                (SELECT action, prompt, name, recovery_policy, retry_delay_seconds FROM automations
+                 WHERE id = durable_runs.automation_id);
+            -- Old in-conversation failures have no record proving that no tool ran.
+            UPDATE durable_runs SET status = 'failed', ended_at = CAST(strftime('%s','now') AS REAL),
+                error = 'Previous conversation failed; tool activity unknown, not retried'
+                WHERE action = 'here' AND status = 'waiting_retry';
+        """)

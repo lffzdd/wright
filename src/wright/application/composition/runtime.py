@@ -416,25 +416,38 @@ def _bind_interaction_persistence(
     if callable(bind_persistence):
         interaction_scope = f"session:{session_state.session_id}"
 
+        # Project the committed state, even when two decisions commit concurrently.
+        status_lock = threading.RLock()
+
+        def publish_status() -> None:
+            try:
+                with status_lock:
+                    waiting = autonomy_store.has_pending_interactions(interaction_scope)
+                    publisher_reader().publish(
+                        "session.status_changed",
+                        session_status(
+                            session_state.session_id, lifecycle="open",
+                            execution="waiting_for_input" if waiting else "running",
+                            queue_reason="waiting for permission or a reply" if waiting else "",
+                        ),
+                    )
+            except Exception:
+                # Delivery cannot undo a committed answer or orphan a new request.
+                logger.warning("could not publish interaction status", exc_info=True)
+
         def record_interaction(request_id, kind, payload) -> None:
             active = session_state.active_run()
             autonomy_store.record_interaction(
                 interaction_scope, request_id, kind=str(kind), payload=payload,
                 run_id=active.run_id if active is not None else "",
             )
-            publisher_reader().publish(
-                "session.status_changed",
-                session_status(
-                    session_state.session_id, lifecycle="open", execution="waiting_for_input",
-                    queue_reason="waiting for permission or a reply",
-                ),
-            )
+            publish_status()
 
-        def resolve_interaction(request_id, _kind, resolution) -> None:
+        def resolve_interaction(request_id, _kind, resolution) -> bool:
             status = str(resolution.get("status") or "resolved")
             if status not in {"approved", "denied", "cancelled", "resolved"}:
                 status = "cancelled"
-            autonomy_store.resolve_interaction(
+            committed = autonomy_store.resolve_interaction(
                 interaction_scope,
                 request_id,
                 resolution={
@@ -444,13 +457,8 @@ def _bind_interaction_persistence(
                 },
                 status=status,
             )
-            publisher_reader().publish(
-                "session.status_changed",
-                session_status(
-                    session_state.session_id, lifecycle="open", execution="running",
-                    queue_reason="",
-                ),
-            )
+            publish_status()
+            return committed
 
         bind_persistence(record_interaction, resolve_interaction)
 
@@ -974,6 +982,7 @@ def assemble_runtime(
     if constructed_application_host is None:
         constructed_application_host = ApplicationHost(
             workspace_dir=workspace_dir,
+            project_context=project_context,
             store=autonomy_store,
             llm=llm_client,
             # Host builds its own MCP wrappers and never retains tools bound

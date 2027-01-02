@@ -129,8 +129,7 @@ def schedule_retry(
     """Whether a failed or interrupted run may be queued again.
 
     The caller decides what counts as a blocking effect. Finishing a run
-    blocks on any tool that left ``intended``. Crash recovery blocks only on
-    tools that had already started. Both refuse to replay those effects.
+    and recovering it both block on any tool that left ``intended``.
     """
 
     return (

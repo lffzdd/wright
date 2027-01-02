@@ -12,7 +12,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from ..core.file_lock import FileLock
+from ..core.logger import get_logger
 from ..core.paths import user_permission_settings_path, wright_home
+
+logger = get_logger(__name__)
 
 _LOCK = threading.RLock()
 _STATE = threading.local()
@@ -131,7 +134,7 @@ def _write_log(path: Path, data: dict) -> None:
     _replace(path, json.dumps(data, sort_keys=True).encode())
 
 
-def _recover_log(path: Path) -> None:
+def _recover_log(path: Path) -> str:
     try:
         data = json.loads(path.read_bytes())
         if data.get('version') != 1 or data.get('state') not in {'PREPARED', 'COMMITTED'} or not isinstance(data.get('files'), list):
@@ -154,6 +157,7 @@ def _recover_log(path: Path) -> None:
             raise PermissionRecoveryError('Permission transaction recovery failed', errors)
         path.unlink()
         _sync_directory(path.parent)
+        return data['state']
     except Exception as exc:
         raise PermissionRecoveryError(f'Cannot recover permission transaction {path.name}: {exc}', getattr(exc, 'errors', ())) from exc
 
@@ -213,9 +217,16 @@ def unit_of_work():
             # A failure writing COMMITTED can have completed the rename. The
             # on-disk state determines recovery; never invent a second outcome.
             try:
-                _recover_log(log)
+                if _recover_log(log) == 'COMMITTED':
+                    return
             except Exception as recovery:
                 raise PermissionRecoveryError('Commit and recovery failed', [exc, recovery]) from exc
             raise
-        log.unlink()
-        _sync_directory(directory)
+        # COMMITTED is the point of no return. Cleanup failures must not
+        # make callers roll back only their in-memory half. The next transaction
+        # must still complete recovery before it can read or write anything.
+        try:
+            log.unlink()
+            _sync_directory(directory)
+        except OSError:
+            logger.warning("could not clean up committed permission transaction %s", log.name, exc_info=True)

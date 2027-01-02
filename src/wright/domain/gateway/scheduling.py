@@ -195,7 +195,8 @@ class ConversationJobs(Protocol):
     def start_here(self, run_id: str, *, now: float | None = None) -> JobRun | None: ...
 
     def finish_here(
-        self, run_id: str, *, status: str, result: str = "", error: str = "", now: float | None = None
+        self, run_id: str, *, status: str, result: str = "", error: str = "", now: float | None = None,
+        used_tools: bool = False,
     ) -> JobRun: ...
 
     def recover_here(self) -> None: ...

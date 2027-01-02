@@ -816,6 +816,12 @@ class SessionDirectory:
                 if self._closing or root in self._hosts:
                     return
             context = ProjectContext(project_root=self.project_root, execution_root=root)
+            # Managed worktrees are named after their owning session. Preserve
+            # that environment when reviving its schedules without an open UI.
+            if root != self.project_root and root == self.worktrees.path_of(root.name) and self.checkpoints.exists(root.name):
+                saved = self._saved_context(root.name)
+                if saved.execution_root == root and saved.project_root == self.project_root:
+                    context = saved
             model = (getattr(self.base_args, "model", None) or "").strip() or None
             config = replace(self._runtime_config(context=context, model=model, resume=None), no_session_persistence=True, start=None)
             runtime = self._assemble(
@@ -1448,6 +1454,8 @@ class SessionDirectory:
         if old.environment == environment:
             raise SessionDirectoryError("the session works there already", kind="conflict")
         worktree = self.worktrees.path_of(session_id)
+        if old.environment == "worktree" and old.execution_root != worktree:
+            raise SessionDirectoryError("only the owning session can move this worktree", kind="conflict")
         fresh = environment == "worktree" and not worktree.is_dir() and not old.branch_name
         with self._holding(session_id, self.project_root, worktree):
             if environment == "local":
@@ -1590,6 +1598,12 @@ class SessionDirectory:
             if context.branch_name:
                 self.worktrees.remove_left_behind(session_id)
             return self.worktrees.archive(context)
+        if root != self.worktrees.path_of(session_id):
+            # A continued scheduled run can use its source worktree without owning it.
+            return ArchiveResult(
+                removed=False, retained=True, reason="worktree belongs to another session",
+                path=root, branch_name=context.branch_name,
+            )
         if users:
             raise SessionDirectoryError(
                 "worktree is still used by an open session", kind="busy",

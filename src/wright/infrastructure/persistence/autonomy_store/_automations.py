@@ -45,8 +45,8 @@ def _action(action: str, trigger: TriggerSpec, session_id: str) -> str:
 
 
 # What goes on in a conversation waits for that conversation to be open, not for a scheduler.
-_NEEDS_SCHEDULER = """a.action != 'here' AND (a.status = 'active' OR EXISTS (
-    SELECT 1 FROM durable_runs r WHERE r.automation_id = a.id
+_NEEDS_SCHEDULER = """((a.action != 'here' AND a.status = 'active') OR EXISTS (
+    SELECT 1 FROM durable_runs r WHERE r.automation_id = a.id AND r.action != 'here'
     AND r.status IN ('queued', 'dispatched', 'running', 'waiting_retry')))"""
 
 
@@ -169,9 +169,9 @@ class _AutomationsMixin(_StoreBase):
     def has_active_job(self) -> bool:
         with self._read():
             row = self._conn.execute(
-                """SELECT 1 FROM automations
-                   WHERE session_id = ? AND status = 'active' AND action != 'here' LIMIT 1""",
-                (self.session_id,),
+                f"""SELECT 1 FROM automations a WHERE session_id = ? AND workspace_dir = ?
+                    AND {_NEEDS_SCHEDULER} LIMIT 1""",
+                (self.session_id, str(self.workspace_dir)),
             ).fetchone()
         return row is not None
 

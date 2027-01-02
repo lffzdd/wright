@@ -20,7 +20,7 @@ from ._helpers import (
 )
 
 # The runs that a scheduler host works on. The others are taken in _deliveries.py.
-_OF_HOST = "automation_id IN (SELECT id FROM automations WHERE action = 'new')"
+_OF_HOST = "action = 'new' AND automation_id IN (SELECT id FROM automations WHERE workspace_dir = ?)"
 
 
 class _RunsMixin(_StoreBase):
@@ -67,8 +67,8 @@ class _RunsMixin(_StoreBase):
             parameters = (*parameters, created_at, created_at, row_id)
         with self._read():
             rows = self._conn.execute(
-                f"""SELECT r.*, a.name AS automation_name, a.prompt AS prompt, a.action AS action
-                    FROM durable_runs r JOIN automations a ON a.id = r.automation_id
+                f"""SELECT r.*
+                    FROM durable_runs r
                     WHERE {predicate}
                     ORDER BY r.created_at DESC, r.id DESC
                     LIMIT ?""",
@@ -95,7 +95,7 @@ class _RunsMixin(_StoreBase):
                          AND status IN ('queued', 'waiting_retry')
                          AND scheduled_for <= ?
                        ORDER BY scheduled_for, created_at LIMIT 1""",
-                    (self.session_id, now),
+                    (self.session_id, str(self.workspace_dir), now),
                 ).fetchone()
                 if row is None:
                     return None
@@ -138,27 +138,37 @@ class _RunsMixin(_StoreBase):
                 f"""SELECT COUNT(*) AS n FROM durable_runs
                    WHERE session_id = ? AND {_OF_HOST}
                      AND status IN ('dispatched', 'running')""",
-                (self.session_id,),
+                (self.session_id, str(self.workspace_dir)),
             ).fetchone()
         return int(row["n"])
+
+    def fail_dispatch(self, run_id: str, *, owner_id: str, error: str) -> bool:
+        """Release a failed dispatch without inventing a worker attempt or overriding a cancellation."""
+        with self._write():
+            return self._conn.execute(
+                f"""UPDATE durable_runs SET status = 'failed', ended_at = ?, error = ?
+                    WHERE id = ? AND session_id = ? AND {_OF_HOST}
+                      AND status = 'dispatched' AND owner_id = ?""",
+                (time.time(), error[:4_000], run_id, self.session_id, str(self.workspace_dir), owner_id),
+            ).rowcount == 1
 
     def start_run(
         self, run_id: str, *, owner_id: str = "", now: float | None = None
     ) -> JobRun:
         now = time.time() if now is None else float(now)
+        owner_id = str(owner_id)[:200]
         with self._write():
             cursor = self._conn.execute(
-                """UPDATE durable_runs
+                f"""UPDATE durable_runs
                    SET status = 'running', attempt = attempt + 1,
-                       started_at = ?, ended_at = NULL
+                       started_at = ?, ended_at = NULL, owner_id = CASE WHEN owner_id = '' THEN ? ELSE owner_id END
                    WHERE id = ? AND session_id = ? AND status = 'dispatched'
+                     AND {_OF_HOST}
                      AND (? = '' OR owner_id = '' OR owner_id = ?)""",
-                (now, run_id, self.session_id, str(owner_id)[:200], str(owner_id)[:200]),
+                (now, owner_id, run_id, self.session_id, str(self.workspace_dir), owner_id, owner_id),
             )
             if cursor.rowcount != 1:
                 current = self.get_run(run_id)
-                if current.status == "running":
-                    return current
                 raise AutonomyStoreError(
                     f"run {run_id} cannot start from {current.status}"
                 )
@@ -232,6 +242,7 @@ class _RunsMixin(_StoreBase):
         status: str,
         result: str = "",
         error: str = "",
+        used_tools: bool = False,
         owner_id: str = "",
         now: float | None = None,
     ) -> JobRun:
@@ -249,7 +260,9 @@ class _RunsMixin(_StoreBase):
                 raise AutonomyStoreError(f"run {run_id} cannot finish from {current.status}")
             if owner_id and current.owner_id and current.owner_id != owner_id:
                 raise AutonomyStoreError("run is owned by another host")
-            job = self.get_job(current.job_id)
+            policy = self._conn.execute(
+                "SELECT recovery_policy, retry_delay_seconds FROM durable_runs WHERE id = ?", (run_id,),
+            ).fetchone()
             effects = self._conn.execute(
                 "SELECT status FROM durable_tool_executions WHERE run_id = ?",
                 (run_id,),
@@ -270,10 +283,10 @@ class _RunsMixin(_StoreBase):
             # Without a per-tool idempotency contract, repeating a whole Run
             # after any tool executed can repeat already committed effects.
             should_retry = status == "failed" and schedule_retry(
-                recovery_policy=job.recovery_policy,
+                recovery_policy=policy["recovery_policy"],
                 attempt=current.attempt,
                 max_retries=current.max_retries,
-                blocked_by_effects=any(row["status"] != "intended" for row in effects),
+                blocked_by_effects=used_tools or any(row["status"] != "intended" for row in effects),
             )
             if should_retry:
                 self._conn.execute(
@@ -281,7 +294,7 @@ class _RunsMixin(_StoreBase):
                        SET status = 'waiting_retry', scheduled_for = ?,
                            started_at = NULL, ended_at = NULL, result = '', error = ?
                        WHERE id = ?""",
-                    (now + job.retry_delay_seconds, str(error)[:4_000], run_id),
+                    (now + policy["retry_delay_seconds"], str(error)[:4_000], run_id),
                 )
             else:
                 self._conn.execute(
@@ -292,6 +305,13 @@ class _RunsMixin(_StoreBase):
                         status, now, str(result)[:8_000], str(error)[:4_000], run_id,
                     ),
                 )
+                if current.action == "here":
+                    job = self.get_job(current.job_id)
+                    if job.action == "here" and job.trigger.type == "interval" and job.trigger.every_seconds:
+                        self._conn.execute(
+                            "UPDATE automations SET next_run_at = ? WHERE id = ? AND status = 'active'",
+                            (now + job.trigger.every_seconds, job.id),
+                        )
         return self.get_run(run_id)
 
     def recover_interrupted(
@@ -308,10 +328,12 @@ class _RunsMixin(_StoreBase):
             dispatched = self._conn.execute(
                 f"""SELECT id FROM durable_runs
                    WHERE session_id = ? AND status = 'dispatched' AND {_OF_HOST}""",
-                (self.session_id,),
+                (self.session_id, str(self.workspace_dir)),
             ).fetchall()
             for row in dispatched:
                 run_id = str(row["id"])
+                if run_id in protected:
+                    continue
                 self._conn.execute(
                     """UPDATE durable_runs SET status = 'queued', error = ?
                        WHERE id = ?""",
@@ -322,17 +344,15 @@ class _RunsMixin(_StoreBase):
                 )
                 recovered.append(run_id)
             rows = self._conn.execute(
-                """SELECT r.id, r.attempt, r.max_retries, a.recovery_policy,
-                          a.retry_delay_seconds
-                   FROM durable_runs r JOIN automations a ON a.id = r.automation_id
-                   WHERE r.session_id = ? AND r.status = 'running' AND a.action = 'new'""",
-                (self.session_id,),
+                f"""SELECT id, attempt, max_retries, recovery_policy, retry_delay_seconds, cancel_requested
+                    FROM durable_runs WHERE session_id = ? AND status = 'running' AND {_OF_HOST}""",
+                (self.session_id, str(self.workspace_dir)),
             ).fetchall()
             for row in rows:
                 run_id = str(row["id"])
                 if run_id in protected:
                     continue
-                started_effects = self._conn.execute(
+                self._conn.execute(
                     """UPDATE durable_tool_executions
                        SET status = 'unknown', ended_at = ?, result_json = ?
                        WHERE run_id = ? AND status = 'started'""",
@@ -341,12 +361,22 @@ class _RunsMixin(_StoreBase):
                         _dump({"error": "host stopped after tool start; outcome unknown"}),
                         run_id,
                     ),
-                ).rowcount
+                )
+                effects = self._conn.execute(
+                    "SELECT status FROM durable_tool_executions WHERE run_id = ? AND status != 'intended'", (run_id,),
+                ).fetchall()
+                if row["cancel_requested"] and not any(effect["status"] == "unknown" for effect in effects):
+                    self._conn.execute(
+                        "UPDATE durable_runs SET status = 'cancelled', ended_at = ?, error = cancel_reason WHERE id = ?",
+                        (now, run_id),
+                    )
+                    recovered.append(run_id)
+                    continue
                 can_retry = schedule_retry(
                     recovery_policy=row["recovery_policy"],
                     attempt=int(row["attempt"]),
                     max_retries=int(row["max_retries"]),
-                    blocked_by_effects=bool(started_effects),
+                    blocked_by_effects=bool(effects),
                 )
                 if can_retry:
                     self._conn.execute(
@@ -387,13 +417,16 @@ class _RunsMixin(_StoreBase):
             """INSERT INTO durable_runs (
                 id, automation_id, session_id, trigger_type,
                 trigger_payload_json, status, attempt, max_retries,
-                scheduled_for, created_at, occurrence_key, run_config_json
-            ) VALUES (?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?)
-            ON CONFLICT DO NOTHING""",
+                scheduled_for, created_at, occurrence_key, run_config_json,
+                action, prompt, automation_name, recovery_policy, retry_delay_seconds
+            ) VALUES (?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(automation_id, occurrence_key) WHERE occurrence_key != '' DO NOTHING""",
             (
                 run_id, automation.id, automation.session_id, automation.trigger.type,
                 _dump(trigger_payload), automation.max_retries,
                 scheduled_for, now, occurrence_key, _dump(automation.run_config),
+                automation.action, automation.prompt, automation.name, automation.recovery_policy,
+                automation.retry_delay_seconds,
             ),
         )
         if cursor.rowcount == 0:
@@ -407,8 +440,8 @@ class _RunsMixin(_StoreBase):
 
     def _run_query(self, predicate: str, parameters: tuple[Any, ...]):
         return self._conn.execute(
-            f"""SELECT r.*, a.name AS automation_name, a.prompt AS prompt, a.action AS action
-                FROM durable_runs r JOIN automations a ON a.id = r.automation_id
+            f"""SELECT r.*
+                FROM durable_runs r
                 WHERE {predicate}
                 ORDER BY r.created_at DESC""",
             parameters,

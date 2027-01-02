@@ -7,7 +7,7 @@ from typing import Any
 
 from ....domain.model.scheduling import JobDefinition, ends_at, next_run_after
 from ._base import AutonomyStoreError, _StoreBase
-from ._helpers import _dump, _hash_payload, _load_object
+from ._helpers import _dump, _load_object
 
 
 class _SchedulingMixin(_StoreBase):
@@ -16,12 +16,12 @@ class _SchedulingMixin(_StoreBase):
         now = time.time() if now is None else float(now)
         created: list[str] = []
         with self._write():
-            created += self._materialize_timed_locked("1 = 1", now)
+            created += self._materialize_timed_locked("workspace_dir = ?", now, (str(self.workspace_dir),))
             rows = self._conn.execute(
                 """SELECT * FROM automations
-                   WHERE session_id = ? AND status = 'active' AND trigger_type = 'file_change'
+                   WHERE session_id = ? AND workspace_dir = ? AND status = 'active' AND trigger_type = 'file_change'
                    ORDER BY created_at""",
-                (self.session_id,),
+                (self.session_id, str(self.workspace_dir)),
             ).fetchall()
             for row in rows:
                 job = self._job_from_row(row)
@@ -47,7 +47,7 @@ class _SchedulingMixin(_StoreBase):
                         "before": job.trigger_state,
                         "after": snapshot,
                     },
-                    occurrence_key=f"file:{snapshot.get('mtime_ns')}:{snapshot.get('size')}",
+                    occurrence_key="",  # the baseline advances in this same transaction
                     now=now,
                 ))
 
@@ -100,14 +100,14 @@ class _SchedulingMixin(_StoreBase):
             self._flush_pending_events_locked(created, now)
         return created
 
-    def _materialize_timed_locked(self, which: str, now: float) -> list[str]:
+    def _materialize_timed_locked(self, which: str, now: float, parameters: tuple[str, ...] = ()) -> list[str]:
         created: list[str] = []
         rows = self._conn.execute(
             f"""SELECT * FROM automations
                 WHERE session_id = ? AND status = 'active' AND next_run_at <= ? AND {which}
                   AND trigger_type IN ('once', 'interval', 'cron')
                 ORDER BY created_at""",
-            (self.session_id, now),
+            (self.session_id, now, *parameters),
         ).fetchall()
         for row in rows:
             job = self._job_from_row(row)
@@ -155,11 +155,11 @@ class _SchedulingMixin(_StoreBase):
         with self._read():
             rows = self._conn.execute(
                 """SELECT * FROM automations
-                   WHERE session_id = ? AND status = 'active'
+                   WHERE session_id = ? AND workspace_dir = ? AND status = 'active'
                      AND trigger_type = 'web_change'
                      AND next_run_at <= ?
                    ORDER BY next_run_at LIMIT 20""",
-                (self.session_id, now),
+                (self.session_id, str(self.workspace_dir), now),
             ).fetchall()
         return [self._job_from_row(row) for row in rows]
 
@@ -177,9 +177,9 @@ class _SchedulingMixin(_StoreBase):
         with self._write():
             row = self._conn.execute(
                 """SELECT * FROM automations
-                   WHERE id = ? AND session_id = ? AND status = 'active'
+                   WHERE id = ? AND session_id = ? AND workspace_dir = ? AND status = 'active'
                      AND trigger_type = 'web_change'""",
-                (job_id, self.session_id),
+                (job_id, self.session_id, str(self.workspace_dir)),
             ).fetchone()
             if row is None:
                 return None
@@ -202,7 +202,7 @@ class _SchedulingMixin(_StoreBase):
                         "before": previous,
                         "after": snapshot,
                     },
-                    occurrence_key=f"web:{_hash_payload(snapshot)}",
+                    occurrence_key="",  # a later change can return to this exact content
                     now=now,
                 )
             self._conn.execute(
@@ -225,9 +225,9 @@ class _SchedulingMixin(_StoreBase):
         with self._write():
             row = self._conn.execute(
                 """SELECT * FROM automations
-                   WHERE id = ? AND session_id = ? AND status = 'active'
+                   WHERE id = ? AND session_id = ? AND workspace_dir = ? AND status = 'active'
                      AND trigger_type = 'web_change'""",
-                (job_id, self.session_id),
+                (job_id, self.session_id, str(self.workspace_dir)),
             ).fetchone()
             if row is None:
                 return

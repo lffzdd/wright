@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 from typing import Any
 
@@ -81,8 +80,6 @@ def _bounded_history_payload(value: dict[str, Any]) -> dict[str, Any]:
     result = trim(value)
     return result if isinstance(result, dict) else {"value": result}
 
-def _hash_payload(value: dict[str, Any]) -> str:
-    return hashlib.sha256(_dump(value).encode("utf-8")).hexdigest()[:32]
 
 def _safe_run_config(value: dict[str, Any]) -> dict[str, Any]:
     """Persist configuration snapshots, never credential values.

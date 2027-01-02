@@ -12,7 +12,7 @@ import itertools
 import json
 import threading
 import time
-from collections import deque
+from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -267,8 +267,8 @@ class SessionService:
         self._lock = threading.RLock()
         # Commands of the repository that would have made a new worktree ready, had somebody approved them.
         self.unapproved_setup: list[str] = []
-        self._commands: set[str] = set()
-        self._command_order: deque[str] = deque(maxlen=2_000)
+        # Ephemeral sessions need the same duplicate control replies as the ledger.
+        self._commands: OrderedDict[str, str] = OrderedDict()
         self._queued: dict[str, dict[str, Any]] = {}
         self._unclaimed = ""  # a queued message the running turn could not take
         # Short numbers people type to pick a queued message. Never given out twice,
@@ -341,9 +341,12 @@ class SessionService:
         return self.runner.state == "closed"
 
     def start(self) -> None:
-        self._recover_durable_commands()
-        restore_goal(self.runtime)
-        self.runner.start()
+        # The directory and the terminal can both call start on the same service.
+        with self._lock:
+            if self.runner.state == "new":
+                self._recover_durable_commands()
+                restore_goal(self.runtime)
+            self.runner.start()
 
     @property
     def _command_scope(self) -> str:
@@ -409,30 +412,32 @@ class SessionService:
         if self.runner.state in {"closing", "closed"}:
             raise SessionClosedError("session is closed")
 
-    def _remember_command(self, command_id: str) -> bool:
-        with self._lock:
-            if command_id in self._commands:
-                return False
-            if len(self._command_order) == self._command_order.maxlen:
-                self._commands.discard(self._command_order.popleft())
-            self._commands.add(command_id)
-            self._command_order.append(command_id)
-            return True
-
     def _accept_command(self, command_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         """Persist a command id before it is allowed to affect a session."""
         store = getattr(self.runtime, "autonomy_store", None)
         if store is None:
-            return {}, self._remember_command(command_id)
+            with self._lock:
+                if command_id in self._commands:
+                    return {"status": self._commands[command_id]}, False
+                if len(self._commands) >= 2_000:
+                    self._commands.popitem(last=False)
+                # Only a durable "accepted" row can be offered again after a lost enqueue.
+                self._commands[command_id] = "pending"
+                return {}, True
         try:
-            record, fresh = store.accept_command(
-                self._command_scope, command_id, payload
-            )
+            return store.accept_command(self._command_scope, command_id, payload)
         except Exception as exc:
             raise SessionServiceError(f"command was not durably accepted: {exc}") from exc
-        if fresh:
-            self._remember_command(command_id)
-        return record, fresh
+
+    def _complete_control(self, command_id: str, accepted: bool, result: dict[str, Any]) -> None:
+        status = "completed" if accepted else "failed"
+        store = getattr(self.runtime, "autonomy_store", None)
+        if store is not None:
+            store.complete_command(self._command_scope, command_id, result, status=status)
+        else:
+            with self._lock:
+                if command_id in self._commands:
+                    self._commands[command_id] = status
 
     def _queue_input(
         self,
@@ -1013,6 +1018,12 @@ class SessionService:
         })
         cancelled_queued = 0
         if fresh:
+            store = getattr(self.runtime, "autonomy_store", None)
+            waiting = self._waiting_message()
+            if waiting and store is not None:
+                store.cancel_command(
+                    self._command_scope, waiting["command_id"], reason="stopped before execution",
+                )
             self.runtime.cancellation_event.set()
             if getattr(self.runtime.session_state, "goal", None) is not None:
                 pause_goal(self.runtime, "stopped")
@@ -1025,13 +1036,11 @@ class SessionService:
                     self._cancelled.update(self._queued)
                     cancelled_queued = len(self._queued)
                     targets = tuple(self._queued)
-                store = getattr(self.runtime, "autonomy_store", None)
                 if store is not None:
                     for target in targets:
                         store.cancel_command(
                             self._command_scope, target, reason="cancelled with current execution"
                         )
-            store = getattr(self.runtime, "autonomy_store", None)
             if store is not None:
                 store.complete_command(
                     self._command_scope, command_id,
@@ -1084,7 +1093,7 @@ class SessionService:
         self._require_accepting_input()
         if not command_id or not target_command_id:
             raise SessionServiceError("command_id and target_command_id are required")
-        _record, fresh = self._accept_command(command_id, {
+        record, fresh = self._accept_command(command_id, {
             "command": "turn.cancel_queued", "target_command_id": target_command_id,
         })
         with self._lock:
@@ -1093,29 +1102,31 @@ class SessionService:
                 self._cancelled.add(target_command_id)
         waiting = self._waiting_message() if fresh and not queued else None
         ends_wait = waiting is not None and waiting["command_id"] == target_command_id
-        if ends_wait:
-            # Its turn has not started; ending the wait drops it, and _consume records that.
-            self.runtime.cancellation_event.set()
         if fresh:
             store = getattr(self.runtime, "autonomy_store", None)
-            if store is not None:
-                if queued:
-                    store.cancel_command(
-                        self._command_scope, target_command_id, reason="cancelled before execution"
-                    )
-                store.complete_command(
-                    self._command_scope, command_id,
-                    {"target_command_id": target_command_id, "cancelled": queued or ends_wait},
-                    status="completed" if queued or ends_wait else "failed",
+            # A message waiting for the directory is already claimed. Make the
+            # cancellation durable before waking the waiter or acknowledging it.
+            if store is not None and (queued or ends_wait):
+                cancelled = store.cancel_command(
+                    self._command_scope, target_command_id, reason="cancelled before execution"
                 )
-        queued = queued or ends_wait
-        event_type = "command.accepted" if queued or not fresh else "command.rejected"
+                if ends_wait and cancelled is None:
+                    ends_wait = False
+            if ends_wait:
+                with self._lock:
+                    if self._active_command == target_command_id:
+                        self.runtime.cancellation_event.set()
+            queued = queued or ends_wait
+            self._complete_control(command_id, queued, {"target_command_id": target_command_id, "cancelled": queued})
+        else:
+            queued = record.get("status") == "completed"
+        event_type = "command.accepted" if queued else "command.rejected"
         return self.publisher.publish(event_type, {
             "command_id": command_id,
             "command": "turn.cancel_queued",
             "target_command_id": target_command_id,
             "duplicate": not fresh,
-            "reason": "" if queued or not fresh else "queued instruction is no longer pending",
+            "reason": "" if queued else "queued instruction is no longer pending",
         }).to_dict()
 
     def respond_interaction(
@@ -1124,27 +1135,23 @@ class SessionService:
         self._require_accepting_input()
         if not command_id:
             raise SessionServiceError("command_id is required")
-        _record, fresh = self._accept_command(command_id, {
+        record, fresh = self._accept_command(command_id, {
             "command": "interaction.respond", "request_id": request_id,
             "answer_sha256": self._answer_digest(answer),
         })
         resolver = getattr(self.interactions, "resolve", None)
         resolved = bool(resolver(request_id, answer)) if fresh and callable(resolver) else False
         if fresh:
-            store = getattr(self.runtime, "autonomy_store", None)
-            if store is not None:
-                store.complete_command(
-                    self._command_scope, command_id,
-                    {"request_id": request_id, "resolved": resolved},
-                    status="completed" if resolved else "failed",
-                )
-        event_type = "command.accepted" if resolved or not fresh else "command.rejected"
+            self._complete_control(command_id, resolved, {"request_id": request_id, "resolved": resolved})
+        else:
+            resolved = record.get("status") == "completed"
+        event_type = "command.accepted" if resolved else "command.rejected"
         return self.publisher.publish(event_type, {
             "command_id": command_id,
             "command": "interaction.respond",
             "request_id": request_id,
             "duplicate": not fresh,
-            "reason": "" if resolved or not fresh else "interaction is no longer pending",
+            "reason": "" if resolved else "interaction is no longer pending",
         }).to_dict()
 
     def set_model(self, model: str) -> dict[str, Any]:
@@ -2035,20 +2042,20 @@ class SessionService:
                     {"command_id": command_id, "command": "turn.submit", "reason": "queued instruction cancelled before start"},
                 )
                 return False
-            store = getattr(self.runtime, "autonomy_store", None)
-            if store is not None:
-                claimed = store.claim_command(
-                    self._command_scope, command_id, self._consumer_id
-                )
-                # The person's own command has effects at once, so a crash must not run it again.
-                if claimed is None or (shell and not store.start_command(
-                    self._command_scope, command_id, self._consumer_id, run_id=""
-                )):
-                    return False
-            if shell:
-                with self._lock:
-                    self._starting = None
+        owns_command = False
         try:
+            if command_id:
+                store = getattr(self.runtime, "autonomy_store", None)
+                if store is not None:
+                    if store.claim_command(self._command_scope, command_id, self._consumer_id) is None:
+                        return False
+                    # The person's own command has effects at once, so a crash must not run it again.
+                    if shell and not store.start_command(self._command_scope, command_id, self._consumer_id, run_id=""):
+                        return False
+                owns_command = True
+                if shell:
+                    with self._lock:
+                        self._starting = None
             stop = self._event_processor(self.runtime, event_type, payload)
             if command_id:
                 try:
@@ -2070,7 +2077,7 @@ class SessionService:
                     self._schedule_title()
             return stop
         except Exception as exc:
-            if command_id:
+            if owns_command:
                 store = getattr(self.runtime, "autonomy_store", None)
                 if store is not None:
                     try:

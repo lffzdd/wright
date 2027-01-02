@@ -138,6 +138,8 @@ class DirectoryExecutionCoordinator:
         self._turns = turns
         # The ticket of the work that holds each directory, until its last lease is released.
         self._tickets: dict[str, DirectoryTicket] = {}
+        # Local queue heads reserve a place before the cross-process ticket is ready.
+        self._admitted: set[str] = set()
         self._lock = threading.RLock()
         self._holders: dict[str, dict[str, DirectoryLease]] = {}
         self._queues: dict[str, deque[_Waiter]] = {}
@@ -175,6 +177,7 @@ class DirectoryExecutionCoordinator:
                     parent_lease_id=None, label=label,
                 )
                 if ticket is None:
+                    self._admitted.add(root)
                     return lease
                 self._tickets[root] = ticket
             else:
@@ -186,9 +189,13 @@ class DirectoryExecutionCoordinator:
                 self._waiters[(session_id, holder_id)] = waiter
                 reason = waiter.reason
         if not free:
-            if on_queued is not None:
-                on_queued(reason)
-            lease = self._wait_here(root, waiter, cancel)
+            try:
+                if on_queued is not None:
+                    on_queued(reason)
+                lease = self._wait_here(root, waiter, cancel)
+            except BaseException:
+                self._drop_waiter(root, waiter)
+                raise
         return self._wait_elsewhere(root, lease, ticket, cancel, on_queued)
 
     def _wait_elsewhere(
@@ -220,6 +227,10 @@ class DirectoryExecutionCoordinator:
                         on_queued(reason)
                 if waiter.ready.wait(_TURN_POLL_SECONDS):  # only cancel_waiters sets it
                     raise DirectoryWaitCancelled(lease.holder_id)
+            with self._lock:
+                if waiter is not None and (waiter.cancelled or (cancel is not None and cancel.is_set())):
+                    raise DirectoryWaitCancelled(lease.holder_id)
+                self._admitted.add(root)
             return lease
         except BaseException:
             self.release(lease.lease_id)
@@ -233,19 +244,14 @@ class DirectoryExecutionCoordinator:
         holder_id, session_id = waiter.holder_id, waiter.session_id
         while not waiter.ready.wait(timeout=0.05):
             if cancel is not None and cancel.is_set():
-                self._drop_waiter(root, waiter)
                 raise DirectoryWaitCancelled(holder_id)
-        leaked: DirectoryLease | None = None
         with self._lock:
             self._waiters.pop((session_id, holder_id), None)
-            if waiter.cancelled or waiter.lease is None:
-                leaked = waiter.lease
-                waiter.lease = None
-            else:
-                return waiter.lease
-        if leaked is not None:
-            self.release(leaked.lease_id)
-        raise DirectoryWaitCancelled(holder_id)
+            if waiter.cancelled or waiter.lease is None or (cancel is not None and cancel.is_set()):
+                raise DirectoryWaitCancelled(holder_id)
+            if waiter.ticket is None:
+                self._admitted.add(root)
+            return waiter.lease
 
     def retain(
         self,
@@ -264,7 +270,7 @@ class DirectoryExecutionCoordinator:
 
         with self._lock:
             parent = self._by_id.get(parent_lease_id)
-            if parent is None:
+            if parent is None or parent.execution_root not in self._admitted:
                 raise RuntimeError("parent directory lease is no longer held")
             return self._grant_locked(
                 parent.execution_root, kind=kind, holder_id=holder_id,
@@ -279,7 +285,7 @@ class DirectoryExecutionCoordinator:
         root = _normalize(execution_root)
         with self._lock:
             held = next((lease for lease in self._holders.get(root, {}).values() if lease.session_id == beside), None)
-            if held is not None:
+            if held is not None and root in self._admitted:
                 return self._grant_locked(
                     root, kind=kind, holder_id=holder_id, session_id=session_id, parent_lease_id=held.lease_id, label=label,
                 )
@@ -298,6 +304,7 @@ class DirectoryExecutionCoordinator:
                     self._holders.pop(lease.execution_root, None)
             if self._holders.get(lease.execution_root):
                 return
+            self._admitted.discard(lease.execution_root)
             _leave(self._tickets.pop(lease.execution_root, None))
             queue = self._queues.get(lease.execution_root)
             if not queue:
@@ -422,7 +429,7 @@ class DirectoryExecutionCoordinator:
         if not parent_lease_id:
             return None
         parent = self._by_id.get(parent_lease_id)
-        if parent is None or parent.execution_root != root:
+        if parent is None or parent.execution_root != root or root not in self._admitted:
             return None
         return parent
 

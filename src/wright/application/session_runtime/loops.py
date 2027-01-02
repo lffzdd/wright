@@ -115,10 +115,10 @@ class SessionLoops:
             self._working = run_id if run is not None else ""
         return run
 
-    def finish(self, run_id: str, *, status: str, result: str = "", error: str = "") -> None:
+    def finish(self, run_id: str, *, status: str, result: str = "", error: str = "", used_tools: bool = False) -> None:
         with self._lock:
             self._working = ""
-        self._jobs.finish_here(run_id, status=status, result=result, error=error)
+        self._jobs.finish_here(run_id, status=status, result=result, error=error, used_tools=used_tools)
 
     def runtime_event(self, run: JobRun) -> dict[str, Any]:
         """What the agent is told when its turn comes."""
