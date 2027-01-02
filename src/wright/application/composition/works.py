@@ -62,12 +62,12 @@ def work_layouts() -> WorkLayouts:
     return WorkLayouts(user_works_dir() / "layouts.json")
 
 
-def layout_view(stored: Sequence[str]) -> dict[str, Any]:
-    """Where each block is shown, column by column."""
+def layout_view(stored: Sequence[str], start: Sequence[str] = DEFAULT_LAYOUT) -> dict[str, Any]:
+    """Where each block is shown, column by column. ``start``: the arrangement it can go back to."""
     layout = read_layout(stored)
     return {
         "layout": [[asdict(place) for place in column] for column in layout],
-        "own_layout": layout != read_layout(DEFAULT_LAYOUT),
+        "own_layout": layout != read_layout(start),
     }
 
 
@@ -132,12 +132,14 @@ class WorkSettings:
 
     def _seen(self, work: Work, layouts: Mapping[str, tuple[str, ...]] | None = None) -> dict[str, Any]:
         layouts = layouts or self._layouts()
-        return {**_view(work, self._works.shipped(work.id)), **layout_view(layouts.get(work.id, layouts[""]))}
+        # The default goes back to how Wright came, every other one to how the default is arranged now.
+        start = DEFAULT_LAYOUT if work.id == DEFAULT_WORK else layouts[DEFAULT_WORK]
+        return {**_view(work, self._works.shipped(work.id)), **layout_view(layouts.get(work.id, layouts[""]), start)}
 
     def _arrange(self, work_id: str, columns: Sequence[Sequence[BlockPlace]] | None) -> None:
-        """Show the blocks of this preset in these places. None is how they come."""
-        stored = DEFAULT_LAYOUT if columns is None else stored_layout(columns)
-        work_layouts().put(work_id, stored, _shared_layout())
+        """Show the blocks of this preset in these places. None is as in the default."""
+        shared = _shared_layout()
+        work_layouts().put(work_id, shared if columns is None else stored_layout(columns), shared)
 
     def adopt_block_sets(self) -> None:
         """Named sets of blocks were a second kind of work. The user's become works; what a variable gives stays as it is."""
@@ -169,12 +171,9 @@ class WorkSettings:
                 values = {key: value for key, value in values.items() if key == "instructions"}
             # Where the blocks are shown is no change of the preset.
             made = self._works.save(_changed(before, values)) if values or work_id is None else before
-            if arranged and made.id != DEFAULT_WORK:
+            # A new one is shown as the default is arranged while it is made, and begins with that.
+            if made.id != DEFAULT_WORK and (arranged or work_id is None):
                 self._arrange(made.id, columns)
-            elif work_id is None:
-                # As the default is arranged now, which is how a new one is shown while it is made.
-                shared = _shared_layout()
-                work_layouts().put(made.id, shared, shared)
             return self._seen(made)
         except WorkError as exc:
             raise coded(exc, "error.work", reason=str(exc)) from exc

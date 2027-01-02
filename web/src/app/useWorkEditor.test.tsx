@@ -55,6 +55,13 @@ it("leaves no trace of a new one that nobody touched, and creates one when asked
   expect(result.current.editor).toMatchObject({ id: "mine", isNew: false, dirty: false, visit });
 });
 
+it("weighs a new one that has no name yet", async () => {
+  const { result } = await open(NEW_WORK);
+  act(() => { result.current.editor.change(NEW_WORK, { instructions: "Be kind." }); });
+  await waitFor(() => expect(result.current.editor.work.instruction_tokens).toBe(3));
+  expect(api.previewWork).toHaveBeenCalledExactlyOnceWith(NEW_WORK, { name: "Untitled preset", instructions: "Be kind." });
+});
+
 it("asks about changes on the way out: stay, drop or save", async () => {
   const save = vi.spyOn(api, "saveWork").mockResolvedValue({ ...review, name: "Strict" });
   const { result } = await open("review");

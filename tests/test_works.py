@@ -521,8 +521,13 @@ def test_each_has_an_arrangement_of_its_own(project):  # noqa: F811
     coding = next(row for row in works.describe()["works"] if row["id"] == "coding")
     assert groups(coding) == [["edit", "git"]] and not coding["changed"] and coding["own_layout"]
 
-    factory = works.save(one, {"layout": None})
-    assert not factory["own_layout"] and len(groups(factory)) == 3
+    # Back to how a new one begins, which is as the default is arranged now and not as Wright came.
+    back = works.save(one, {"layout": None})
+    assert groups(back) == [["ask", "git"]] and not back["own_layout"]
+    fresh = works.save(None, {"name": "Fresh", "blocks": ["read"]})
+    reset = works.save(None, {"name": "Reset", "blocks": ["read"], "layout": None})
+    assert groups(fresh) == groups(reset) == [["ask", "git"]] and not fresh["own_layout"] and not reset["own_layout"]
+    assert works.describe()["default"]["own_layout"]
     made = works.save(None, {"name": "Copy", "blocks": ["read"], "layout": pair("plan", "ask")})
     assert seen(made["id"]) == [["plan", "ask"]]
     works.delete(made["id"])

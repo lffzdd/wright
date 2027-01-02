@@ -42,7 +42,7 @@ class WorkRequest(BaseModel):
     servers: list[str] | None = Field(default=None, max_length=200)
     skills: list[str] | None = Field(default=None, max_length=200)
     starters: list[StarterBody] | None = Field(default=None, max_length=6)
-    # Where the workbench shows its blocks. null is how they come.
+    # Where the workbench shows its blocks. null is as in the default.
     layout: LayoutColumns | None = None
 
     def given(self) -> dict[str, Any]:

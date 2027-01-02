@@ -31,6 +31,11 @@ export const blank = (name: string): Work => ({
   changed: false, starters: [],
 });
 
+/** What the server needs to know of it before it is saved. A new one always goes with its name. */
+const unsavedFields = ({ before, now }: Edited): WorkPatch => ({
+  ...(now.id === NEW_WORK ? { name: now.name } : {}), ...changedFields(before, now),
+});
+
 const PREVIEW_MS = 300;
 
 /** The work on the workbench. Changes stay here until they are saved, and leaving asks about them. */
@@ -80,7 +85,7 @@ export function useWorkEditor({ find, save, create, onError }: {
     const timer = window.setTimeout(() => {
       const asked = latest.current;
       if (!asked) return;
-      api.previewWork(asked.now.id, changedFields(asked.before, asked.now)).then((seen) => {
+      api.previewWork(asked.now.id, unsavedFields(asked)).then((seen) => {
         const { current: still } = latest;
         if (!current || still?.now.id !== asked.now.id) return;
         const { instruction_tokens, mention_tokens } = seen;
@@ -147,7 +152,7 @@ export function useWorkEditor({ find, save, create, onError }: {
   return {
     id, visit, work, dirty, saving, isNew: id === NEW_WORK, change, store, leave, show,
     /** What is changed and not saved; null when nothing is, except of one that is nowhere yet. */
-    unsaved: dirty || id === NEW_WORK ? { ...(id === NEW_WORK ? { name: work.name } : {}), ...values } : null,
+    unsaved: dirty || id === NEW_WORK ? unsavedFields(edited ?? { before: work, now: work }) : null,
     discard: () => put(null),
   };
 }
