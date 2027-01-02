@@ -295,7 +295,9 @@ def test_one_conversation_changes_its_blocks_and_keeps_them(project, opened):
     state = runtime.session_state
     assert _deserialize_session(_serialize_session(state)).blocks == [*BASICS, "web", "plan"]
 
+    assert service.summary()["blocks"] == [*BASICS, "web", "plan"]
     view = service.set_blocks(None)
+    assert service.summary()["blocks"] is None
     assert view["preset"] == "all" and not view["own"] and runtime.agent.memory is not None
     assert _deserialize_session(_serialize_session(state)).blocks is None
 

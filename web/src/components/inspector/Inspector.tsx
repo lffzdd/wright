@@ -1,6 +1,6 @@
 import { useCallback,
   useEffect, useEffectEvent, useRef, useState,
-  type KeyboardEvent as ReactKeyboardEvent,
+  type KeyboardEvent as ReactKeyboardEvent, type ReactNode,
 } from "react";
 import { api } from "../../api";
 import type { Shortcut } from "../../app/shortcuts";
@@ -63,7 +63,7 @@ type JumpOrigin = {
 };
 
 export function Inspector({
-  onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
+  onPermissionSettings, respondToApproval, state, preset, sessionId, open, narrow = false, focusPath = null, focusLine,
   focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onCommand, onReference, showCall,
   showMessage, terminal = null, keepTerminalTabs = false, onTerminal, uncommitted = null, onFilesChanged, view,
   shortcuts,
@@ -71,6 +71,8 @@ export function Inspector({
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
   state: ViewState;
+  /** Names the preset and opens its board; stands at the top of the context. */
+  preset?: ReactNode;
   sessionId: string;
   open: boolean;
   narrow?: boolean;
@@ -165,7 +167,7 @@ export function Inspector({
     useWorkspaceFiles(sessionId, historyOnly, {
       root: state.session.execution_root, ownerId: state.session.project_id, recoverable: state.session.recoverable,
     });
-  const loaders = useContextLoaders(sessionId, wake);
+  const loaders = useContextLoaders(sessionId);
   const files = useSessionFiles(state);
   const { grants, setGrants, error: permissionsError } = useGrants(sessionId, state, shows("permissions") && !goneNote);
   const [changes, setChanges] = useUncommitted({ sessionId, state, uncommitted, readChanges,
@@ -368,13 +370,10 @@ export function Inspector({
     })}
     {kept.includes("context") && <div {...pane("context")}>
       <ContextPanel breakdown={breakdown} usage={state.usage} historyOnly={historyOnly} model={state.session.model}
-        mcpServers={state.mcp_servers} onCommand={onCommand ?? onFeedback}
-        onToggleMcp={(name, enabled) => api.setMcpServer(sessionId, name, enabled)}
+        preset={preset} mcpServers={state.mcp_servers} onCommand={onCommand ?? onFeedback}
         onReconnectMcp={(name) => api.reconnectMcpServer(sessionId, name)}
-        onTrustMcp={(name) => api.trustMcpServer(sessionId, name, true)}
         onShowCall={showCall} onShowMessage={showMessage} sessionId={sessionId}
-        loadDetail={loaders.loadDetail} loadRequest={loaders.loadRequest}
-        loadSkills={loaders.loadSkills} onToggleSkill={loaders.onToggleSkill} />
+        loadDetail={loaders.loadDetail} loadRequest={loaders.loadRequest} />
     </div>}
     <PanelDocking panes={panesRef} layout={tabs.layout} onMove={tabs.move} onResize={tabs.resize} />
     </div></FileContext.Provider></WakeContext.Provider>

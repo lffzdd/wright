@@ -156,11 +156,13 @@
   .work-try { flex: none; height: 70vh; border-top: 1px solid var(--border); border-left: 0; }
 }
 
-/* The title has the room first; the icon still leads to the workbench. */
 /* The title needs the room more: the icon opens the board too. */
 @container conversation (max-width: 959.9px) {
   .session-work { padding-right: 3px; }
   .session-work > :not(.work-icon) { display: none; }
+  /* Without its words, a dot says that the blocks were changed. */
+  .session-work[data-changed] .work-icon { position: relative; }
+  .session-work[data-changed] .work-icon::after { content: ""; position: absolute; top: -2px; right: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 }
 
 /* ── test questions: the answers before and after a change ── */

@@ -1,7 +1,5 @@
 import { useT } from "../../i18n";
 import type { ContextBreakdown } from "../../types";
-import { MenuButton } from "../ui/Menu";
-import { useCarried } from "./carried";
 
 export const compactTokens = (value: number | null | undefined) => {
   if (typeof value !== "number") return "unknown";
@@ -15,17 +13,16 @@ const RING = 94.25;
  * Restored's hollow progress ring. Progress is an inline stroke offset — CSS
  * `stroke-dashoffset` would override an SVG attribute and freeze the ring empty.
  * Native `title` clips at the composer corner, so the usage line is a hover tip.
- * A click says in plain words what the last request took along, and why.
  */
-export function ContextRing({ breakdown, onDetails }: {
+export function ContextRing({ breakdown, shown = false, onToggle }: {
   breakdown: ContextBreakdown;
-  /** Opens every item with its content. */
-  onDetails?: () => void;
+  /** Whether the side panel shows what the context holds, which a click opens and closes. */
+  shown?: boolean;
+  onToggle?: () => void;
 }) {
   const tr = useT();
   const total = breakdown.calibrated_used ?? breakdown.used ?? breakdown.total ?? 0;
   const { limit } = breakdown;
-  const carried = useCarried(breakdown, onDetails);
   const percent = limit ? Math.min(100, Math.round((total / limit) * 100)) : 0;
   let tone = "";
   if (percent >= 90) tone = "full";
@@ -40,16 +37,17 @@ export function ContextRing({ breakdown, onDetails }: {
     "aria-valuenow": percent,
     "aria-label": label,
   };
-  return <MenuButton className={`ctx-ring context-ring context-ring-button ${tone}`.trim()} label={title} wide
-    menuClass="carried" header={tr("web.carried.title", { used: used.used, percent })} items={carried}>
-    <span className="context-ring-meter" {...meter}>
-      <svg viewBox="0 0 36 36" width="18" height="18" aria-hidden="true">
-        <circle className="ring-bg context-ring-track" cx="18" cy="18" r="15" />
-        <circle className="ring-fg context-ring-fill" cx="18" cy="18" r="15"
-          style={{ strokeDashoffset: RING * (1 - percent / 100) }} />
-      </svg>
-      {tone ? <span className="ctx-pct" aria-hidden="true">{percent}%</span> : null}
-      <span className="ctx-ring-tip" role="tooltip">{title}</span>
-    </span>
-  </MenuButton>;
+  const ring = <span className="context-ring-meter" {...meter}>
+    <svg viewBox="0 0 36 36" width="18" height="18" aria-hidden="true">
+      <circle className="ring-bg context-ring-track" cx="18" cy="18" r="15" />
+      <circle className="ring-fg context-ring-fill" cx="18" cy="18" r="15"
+        style={{ strokeDashoffset: RING * (1 - percent / 100) }} />
+    </svg>
+    {tone ? <span className="ctx-pct" aria-hidden="true">{percent}%</span> : null}
+    <span className="ctx-ring-tip" role="tooltip">{title}</span>
+  </span>;
+  const look = `ctx-ring context-ring ${tone}`.trim();
+  if (!onToggle) return <span className={look}>{ring}</span>;
+  return <button type="button" className={`${look} context-ring-button`} aria-label={title} aria-expanded={shown}
+    onClick={onToggle}>{ring}</button>;
 }

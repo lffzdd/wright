@@ -14,7 +14,7 @@ import { useConsoleBoot } from "./app/useConsoleBoot";
 import { useConsolePreferences } from "./app/useConsolePreferences";
 import { LOCAL_DRAFT, useDrafts } from "./app/useDrafts";
 import { useFolders } from "./app/useFolders";
-import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
+import { contextToggle, useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
 import { useGitStatus } from "./app/useGitStatus";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
 import { resolvedShortcut } from "./app/shortcuts";
@@ -33,6 +33,7 @@ import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
 import { useWorkActions } from "./app/useWorkActions";
 import { useWorks, WorksContext } from "./app/useWorks";
+import { RunSwitch } from "./components/works/RunSwitch";
 import { SessionWork } from "./components/works/SessionWork";
 import { WorkNews } from "./components/works/WorkNews";
 import { hasDraftContent, withFileReference } from "./components/composer/draft";
@@ -80,7 +81,7 @@ export default function App() {
   const {
     railOpen, setRailOpen, sidebarWidth, setSidebarWidth, commitSidebarWidth, inspectorOpen, inspectorView,
     narrowInspector, setNarrowInspector, compactViewport, inspectorCompact, openInspector, closeInspector,
-    toggleInspector,
+    toggleInspector, inspectorShown,
   } = layout;
   const appearance = useAppearance();
   const [panel, setPanel] = useState<Panel>(null);
@@ -125,9 +126,8 @@ export default function App() {
     draftsRef: drafts.draftsRef, updateDraft, setFatal,
   });
   const { openFileAt, openSubagent, showInspectorTab } = useInspectorLinks(selected, focus, openInspector);
-  const inspectorShown = inspectorCompact ? inspectorOpen && narrowInspector : inspectorOpen;
-  const terminal = useTerminalPanel(ui.terminalDock, inspectorCompact, terminalHost(
-    { open: inspectorShown && !page, tab: inspectorView.tab, close: closeInspector }, showInspectorTab));
+  const sidePanel = { open: inspectorShown && !page, tab: inspectorView.tab, close: closeInspector };
+  const terminal = useTerminalPanel(ui.terminalDock, inspectorCompact, terminalHost(sidePanel, showInspectorTab));
   const shellsBusy = useShellsBusy(phone ? null : selectedProjectId || null, Boolean(state) && !terminal.open);
   const git = useGitStatus({ state, projectId: booted ? selectedProjectId || null : null, shellsBusy,
     launch: workspaces.projectKey() === workspaces.launchId.current ? project : null });
@@ -218,10 +218,10 @@ export default function App() {
     shortcut={resolvedShortcut("sidebar", ui.shortcuts)} onToggle={toggleRail} />;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
-  const branchChip = <><SessionWork work={works.find((listed ?? state?.session)?.work)} choices={workActions.choices}
-    runs={runs} sessionId={state ? selected : null} actions={actions} onError={fail} />
-    <SessionBranch session={state?.session} projectId={selectedProjectId || null}
-      repo={project?.git} git={git} move={actions.move} onError={fail} /></>;
+  const preset = <SessionWork session={state ? { ...state.session, ...listed } : null} find={works.find}
+    choices={workActions.choices} actions={actions} onError={fail} />;
+  const branchChip = <>{preset}<RunSwitch runs={runs} /><SessionBranch session={state?.session}
+    projectId={selectedProjectId || null} repo={project?.git} git={git} move={actions.move} onError={fail} /></>;
   const inspectorToggle = selected
     ? { shown: inspectorShown, toggle: toggleInspector, shortcut: resolvedShortcut("inspector", ui.shortcuts) } : undefined;
   // On narrow screens the inspector covers the conversation.
@@ -335,7 +335,7 @@ export default function App() {
               key={state.session.session_id}
               sendWithModifier={ui.sendWithModifier}
               sessionId={state.session.session_id}
-              context={typeof breakdown?.total === "number" && <ContextRing breakdown={breakdown} onDetails={() => showInspectorTab("context")} />}
+              context={typeof breakdown?.total === "number" && <ContextRing breakdown={breakdown} {...contextToggle(sidePanel, showInspectorTab)} />}
               projectId={projectKey() || null} mcpServers={state.mcp_servers}
               deferUploads={browsing === "preview"}
               connection={composerConnection(state, browsing === "preview")}
@@ -374,7 +374,7 @@ export default function App() {
       {!page && state && selected && inspectorOpen && !inspectorCompact && <InspectorResizeHandle
         width={inspectorWidth} max={inspectorMax}
         onWidthChange={setInspectorWidth} onCommit={commitInspectorWidth} />}
-      {!page && state && selected ? <OpenEditorContext value={openInEditor}><OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
+      {!page && state && selected ? <OpenEditorContext value={openInEditor}><OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} preset={preset} onPermissionSettings={() => openSettings("permissions")}
         respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected}
         open={inspectorShown} narrow={inspectorCompact && narrowInspector} close={closeInspector} view={inspectorView}
         focusPath={focus.fileFocus?.path} focusLine={focus.fileFocus?.line} focusRequest={focus.fileFocus?.request}

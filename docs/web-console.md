@@ -12,7 +12,9 @@ Type into the box in the middle of the page. The folder it works in is right bel
 
 ## See what it took along
 
-Click the ring beside the send button. It lists what the last request carried, why each part is there and how much it takes, and names the memories Wright brought in by itself. The last line shows everything word for word.
+Click the ring beside the send button. **Context** opens on the right and shows how much each part takes; click the ring again to close it. Point at a part to see why it is there and which memories Wright brought in by itself, or click it to read it word for word.
+
+The preset stands at the top, as it does beside the title. Click it to pick another one or to put blocks on and off for this conversation; the change counts from your next message on.
 
 ## Follow a task
 

@@ -89,6 +89,8 @@ export type WorkDraft = {
 export type SessionSummary = {
   /** The work it runs as; empty for Wright as the settings make it. */
   work?: string;
+  /** Blocks of its own; null where it has those of the work. */
+  blocks?: string[] | null;
   session_id: string;
   project_id?: string;
   project_root?: string;
@@ -489,8 +491,6 @@ export type RecordedRequest = ContextRequest & {
   };
 };
 
-/** A skill on disk and whether the model is offered it. */
-export type SkillView = { id: string; name: string; description: string; enabled: boolean };
 
 /** One tool's share of a tool category: how many calls and their tokens. */
 export type ContextToolSum = { label: string; count: number; tokens: number };

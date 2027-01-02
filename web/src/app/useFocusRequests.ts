@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { useLocalPageLinks } from "../components/inspector/localPage";
-import type { InspectorTab } from "../components/inspector/panelTabs";
+import type { InspectorTab, TabId } from "../components/inspector/panelTabs";
 
 export type CallFocus = {
   sessionId: string; callId?: string; contextId?: string; tocId?: string; agentTaskId?: string; request: number;
@@ -82,4 +82,12 @@ export function useInspectorLinks(
   const openPage = useCallback((url: string) => showInspectorTab(`page:${url}`), [showInspectorTab]);
   useLocalPageLinks(selected ? openPage : null);
   return { openFileAt, openSubagent, showInspectorTab };
+}
+
+/** The ring opens the side panel at what the context holds, and closes it when that is on screen. */
+export function contextToggle(
+  panel: { open: boolean; tab: TabId; close: () => void }, showTab: (tab: "context") => void,
+) {
+  const shown = panel.open && panel.tab === "context";
+  return { shown, onToggle: () => (shown ? panel.close() : showTab("context")) };
 }

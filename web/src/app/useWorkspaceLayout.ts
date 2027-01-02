@@ -125,12 +125,15 @@ export function useWorkspaceLayout() {
 
   const inspectorView = { ...inspectorTabs, onTab: showInspectorTabs };
 
+  // On a narrow screen it is there only once it was asked for.
+  const inspectorShown = inspectorOpen && (narrowInspector || !inspectorCompact);
+
   return {
     railOpen, setRailOpen,
     sidebarOpen, setSidebarOpen, sidebarRows, chooseSidebarRows,
     sidebarWidth: shownSidebar, setSidebarWidth, commitSidebarWidth, toggleRail,
     inspectorOpen, setInspectorOpen, inspectorWidth: shownInspector, setInspectorWidth, commitInspectorWidth,
-    inspectorView,
+    inspectorView, inspectorShown,
     narrowInspector, setNarrowInspector, compactViewport, inspectorCompact, visibility,
     openInspector, closeInspector, toggleInspector, applyPreferences,
   };

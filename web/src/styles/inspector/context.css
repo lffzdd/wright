@@ -63,7 +63,7 @@ html.dark .ctx-c-output_reserve { --ctx: #525866; }
 /* Context tab: usage ring, stacked bar and per-category rows. */
 .ctx-section { display: flex; flex-direction: column; min-width: 0; }
 /* Sections are told apart by their headings and space, not rules: 10px here plus the panel gap of 18px. */
-.ctx-section + .ctx-section, .ctx-section + .ctx-note { margin-top: 10px; }
+.ctx-section + .ctx-section { margin-top: 10px; }
 
 /* ── .ctx-hero ── */
 .ctx-hero { display: flex; align-items: center; gap: 16px; --level: var(--accent); }
@@ -160,7 +160,7 @@ button.ctx-item { cursor: pointer; }
 .ctx-stats > div + div::before { content: "·"; margin: 0 8px; color: var(--text-muted); }
 .ctx-stats dt { color: var(--text-muted); }
 .ctx-stats dd { margin: 0; font: 500 var(--text-xs) var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text-primary); }
-/* MCP servers as compact lists with status dots. */
+/* MCP servers that cannot be used. */
 .mcp-list { list-style: none; margin: 0; padding: 12px 14px; display: flex; flex-direction: column; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); }
 
 /* ── .mcp-row ── */
@@ -172,10 +172,7 @@ button.ctx-item { cursor: pointer; }
 .mcp-row-detail p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mcp-row-detail .mcp-row-error { color: var(--danger); }
 .mcp-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 0; border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); }
-.mcp-row:first-child { padding-top: 0; border-top: 0; }
-.mcp-row:last-child { padding-bottom: 0; }
-.mcp-row.connected .status-dot { background: var(--ok); }
-.mcp-row.auth_required .status-dot, .mcp-row.disconnected .status-dot { background: var(--warning); }
+.mcp-row.auth_required .status-dot { background: var(--warning); }
 .mcp-row.failed .status-dot { background: var(--danger); }
 .mcp-row .mono { font: var(--text-xs) var(--font-mono); }
 .mcp-row-body { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
@@ -284,11 +281,6 @@ div.ctx-group-head { padding-left: 23px; }
 .section-label .ctx-label-end { display: inline-flex; align-items: center; gap: 6px; }
 .ctx-request-open { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; }
 .ctx-request-open:hover { background: var(--bg-card-hover); color: var(--text-primary); }
-/* An MCP server row opens its tool definitions in the full request. */
-button.mcp-row-show { display: block; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 6px; background: transparent; font: inherit; text-align: left; cursor: pointer; }
-button.mcp-row-show:hover { background: var(--bg-card-hover); }
-.mcp-row-show-icon { margin-left: 6px; vertical-align: -1px; color: var(--text-muted); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
-button.mcp-row-show:hover .mcp-row-show-icon, button.mcp-row-show:focus-visible .mcp-row-show-icon { opacity: 1; }
 
 /* ── Full request dialog ── */
 .ctx-request-backdrop { position: fixed; inset: 0; z-index: var(--z-dialog); display: grid; place-items: center; padding: 4vh 4vw; background: var(--backdrop-soft); animation: fade-in var(--dur-fast) var(--ease-out); }
@@ -347,7 +339,6 @@ button.ctx-item:hover { background: var(--bg-card-hover); }
 
 .ctx-action.ghost { border-color: transparent; background: transparent; color: var(--text-secondary); }
 
-.ctx-note p { margin: 6px 0 0; }
 
 .mcp-row .muted { font: var(--text-2xs) var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text-muted); }
 

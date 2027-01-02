@@ -47,15 +47,10 @@ export function useGrants(sessionId: string, state: ViewState, shown: boolean) {
   return { grants, setGrants, error };
 }
 
-/** Where a session's skills and context details are read; stable per session, so each is fetched once. */
-export function useContextLoaders(sessionId: string, wake: () => Promise<unknown>) {
+/** Where a session's context details are read; stable per session, so each is fetched once. */
+export function useContextLoaders(sessionId: string) {
   const loadDetail = useCallback(
     (query: Parameters<typeof api.contextDetail>[1]) => api.contextDetail(sessionId, query), [sessionId]);
   const loadRequest = useCallback((raw?: boolean) => api.contextRequest(sessionId, raw), [sessionId]);
-  const loadSkills = useCallback(() => api.skills(sessionId).then((result) => result.skills), [sessionId]);
-  const onToggleSkill = useCallback(async (id: string, enabled: boolean) => {
-    await wake();
-    return (await api.setSkill(sessionId, id, enabled)).skills;
-  }, [sessionId, wake]);
-  return { loadDetail, loadRequest, loadSkills, onToggleSkill };
+  return { loadDetail, loadRequest };
 }

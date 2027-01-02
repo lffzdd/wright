@@ -1,13 +1,13 @@
 import { formatTokens } from "../../numbers";
 import { ArrowsInSimple, ArrowUpRight, CaretRight, ListMagnifyingGlass } from "@phosphor-icons/react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
-import type { ContextBreakdown, ContextCategory, ContextDetail, ContextDetailQuery, ContextGroup, ContextItem, ContextPoint, ContextRequest, ContextTurn, McpServerView, MessageTarget, SkillView, ViewState } from "../../types";
+import type { ContextBreakdown, ContextCategory, ContextDetail, ContextDetailQuery, ContextGroup, ContextItem, ContextPoint, ContextRequest, ContextTurn, McpServerView, MessageTarget, ViewState } from "../../types";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { ContextDetailView, exact, Shade, TURN_PARTS, TurnLegend } from "./ContextDetail";
 import { ContextRequestDialog } from "./ContextRequest";
-import { McpSection, SkillsSection } from "./ContextSources";
+import { McpTrouble } from "./McpTrouble";
 
 type Usage = ViewState["usage"];
 type ConversationView = "type" | "turn";
@@ -71,20 +71,19 @@ const LEGACY_GROUPS: Record<string, ContextGroup> = {
 const groupOf = (category: ContextCategory): ContextGroup => category.group ?? LEGACY_GROUPS[category.id] ?? "conversation";
 
 export function ContextPanel({
-  breakdown, usage, historyOnly, model, mcpServers, onCommand, onToggleMcp, onReconnectMcp, onTrustMcp,
-  onShowCall, onShowMessage, loadDetail,
-  loadRequest, sessionId, loadSkills, onToggleSkill,
+  breakdown, usage, historyOnly, model, preset, mcpServers, onCommand, onReconnectMcp,
+  onShowCall, onShowMessage, loadDetail, loadRequest, sessionId,
 }: {
   breakdown?: ContextBreakdown | null;
   usage: Usage;
   historyOnly: boolean;
   model?: string;
+  /** Names the preset, which decides most of what every request holds, and opens its board. */
+  preset?: ReactNode;
   mcpServers?: McpServerView[];
   /** Puts a slash command in the composer; the person still sends it. */
   onCommand?: (command: string) => void;
-  onToggleMcp?: (name: string, enabled: boolean) => Promise<unknown>;
   onReconnectMcp?: (name: string) => Promise<unknown>;
-  onTrustMcp?: (name: string) => Promise<unknown>;
   /** Scrolls the conversation to a tool call. */
   onShowCall?: (callId: string) => void;
   /** Scrolls the conversation to a reply or reasoning, else to the turn's prompt. */
@@ -95,8 +94,6 @@ export function ContextPanel({
   loadRequest?: (raw?: boolean) => Promise<ContextRequest>;
   /** Keys what the full-request dialog remembers between openings. */
   sessionId?: string;
-  loadSkills?: () => Promise<SkillView[]>;
-  onToggleSkill?: (id: string, enabled: boolean) => Promise<SkillView[]>;
 }) {
   const tr = useT();
   const commands = usePanelCommands(Boolean(onCommand) && !historyOnly);
@@ -120,6 +117,10 @@ export function ContextPanel({
     return translated === key ? id.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()) : translated;
   };
   const categories = breakdown?.categories ?? [];
+  // Between turns the next request is estimated, which has not recalled anything yet: the last one's stands in.
+  const last = breakdown?.recalled;
+  const held = categories.some(({ id, tokens }) => id === last?.id && tokens > 0);
+  const past = last && last.tokens > 0 && !held ? [last] : [];
   const turns = breakdown?.turns ?? [];
   // A tool call has its own card; a reply or reasoning its own row, with the
   // turn's prompt as the fallback when that row is not on screen.
@@ -162,7 +163,7 @@ export function ContextPanel({
   const grouped = GROUPS.map((group) => ({
     group,
     // Kept in the order the server lists them, which is the order of the request.
-    items: categories.filter((item) => groupOf(item) === group && item.tokens > 0),
+    items: [...categories, ...past].filter((item) => groupOf(item) === group && item.tokens > 0),
   }));
   const filled = grouped.flatMap((entry) => entry.items);
   // Segments are sized against the limit, so the free space stays visible.
@@ -178,6 +179,7 @@ export function ContextPanel({
   return <div className="context-panel">
     {total > 0 && <section className="ctx-section" aria-label={tr("web.token_breakdown")}>
       <div className="section-label"><span>{tr("web.context.window")}</span><span className="ctx-label-end">{!anchor && (breakdown?.preview || !breakdown?.exact) ? <span className="section-count" title={tr(breakdown?.preview ? "web.context.preview" : "web.estimate")}>{tr("web.context.estimated")}</span> : null}
+        {preset}
         {openRequest ? <button type="button" className="icon-button ctx-request-open" title={tr("web.context.open_request")} aria-label={tr("web.context.open_request")} onClick={openRequest}><ListMagnifyingGlass size={14} aria-hidden="true" /></button> : null}</span></div>
       <div className={`ctx-hero ${level}${openRequest ? " clickable" : ""}`} role={openRequest ? "button" : undefined} tabIndex={openRequest ? 0 : undefined}
         aria-label={openRequest ? tr("web.context.open_request_hint") : undefined} title={openRequest ? tr("web.context.open_request_hint") : undefined}
@@ -228,7 +230,7 @@ export function ContextPanel({
             : <ul className="ctx-legend">
               {items.map((item) => <CategoryRow key={item.id} category={item} label={label(item.id)} total={total}
                 max={Math.max(...items.map((entry) => entry.tokens))}
-                onOpen={() => setSelected({ category: item.id })} />)}
+                onOpen={past.includes(item) ? undefined : () => setSelected({ category: item.id })} />)}
             </ul>)}
         </div>;
       })}
@@ -247,14 +249,28 @@ export function ContextPanel({
           {costText(usage.cost_usd, usage.prompt_tokens, tr("web.context.no_charge"))}</dd></div>
       </dl>
     </section>}
-    {servers.length > 0 && <McpSection servers={servers} onToggle={historyOnly ? undefined : onToggleMcp}
-      onReconnect={historyOnly ? undefined : onReconnectMcp} onTrust={historyOnly ? undefined : onTrustMcp}
-      onShow={openRequest && categories.some((item) => item.id === "mcp_schemas") ? (name) => setRequest({ focus: `mcp:${name}` }) : undefined} />}
-    {loadSkills ? <SkillsSection load={loadSkills} onToggle={onToggleSkill}
-      loaded={new Set((categories.find((item) => item.id === "loaded_skills")?.items ?? []).map((item) => item.label))} /> : null}
-    {breakdown?.note && total > 0 && <details className="perm-fold ctx-note"><summary>{tr("web.context.how")}</summary><p className="hint">{breakdown.note}</p></details>}
+    <McpTrouble servers={servers} onReconnect={historyOnly ? undefined : onReconnectMcp} />
     {dialog}
   </div>;
+}
+
+/** Named at most; the detail pane has them all. */
+const NAMES = 3;
+
+type Translate = ReturnType<typeof useT>;
+
+/** Why a category is in the request, in plain words; nothing for one without. */
+function whyOf(id: string, tr: Translate): string {
+  const key = `web.context_why.${id}`;
+  const why = tr(key);
+  return why === key ? "" : why;
+}
+
+/** What Wright brought in by itself: the memories by name. */
+function namesIn({ items = [] }: ContextCategory, tr: Translate): string[] {
+  const names = [...new Set(items.flatMap((item) => item.names ?? []))];
+  const more = names.length - NAMES;
+  return [...names.slice(0, NAMES).map((name) => `· ${name}`), more > 0 ? tr("web.context.names_more", { count: more }) : ""];
 }
 
 /** One category; opens the detail pane with all of its items. */
@@ -264,8 +280,10 @@ function CategoryRow({ category, label, total, max, onOpen }: {
   total: number;
   /** The heaviest category in the same group, which fills the row. */
   max: number;
-  onOpen: () => void;
+  /** Missing where the next request does not hold it. */
+  onOpen?: () => void;
 }) {
+  const tr = useT();
   const head = <>
     <Shade value={category.tokens} max={max} />
     <span className={`ctx-dot ctx-c-${category.id}`} aria-hidden="true" />
@@ -273,9 +291,12 @@ function CategoryRow({ category, label, total, max, onOpen }: {
     {category.count && category.count > 1 ? <span className="ctx-count">{category.count}</span> : null}
     <span className="ctx-legend-tokens">{formatTokens(category.tokens)}</span>
   </>;
-  const title = `${exact.format(category.tokens)} tok · ${percent(total ? category.tokens / total : 0)}`;
-  // Only the reply reserve has nothing to list.
-  if (!category.items?.length && !category.count) return <li className="ctx-cat" title={title}><div className="ctx-cat-head">{head}</div></li>;
+  const title = [
+    whyOf(category.id, tr), ...namesIn(category, tr),
+    `${exact.format(category.tokens)} tok · ${percent(total ? category.tokens / total : 0)}`,
+  ].filter(Boolean).join("\n");
+  // The reply reserve has nothing to list.
+  if (!onOpen || (!category.items?.length && !category.count)) return <li className="ctx-cat" title={title}><div className="ctx-cat-head">{head}</div></li>;
   return <li className="ctx-cat">
     <button type="button" className="ctx-cat-head" title={title} onClick={onOpen}>{head}<CaretRight size={11} className="ctx-caret" aria-hidden="true" /></button>
   </li>;

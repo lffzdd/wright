@@ -1547,6 +1547,8 @@ class SessionService:
             "user_goal": self._title(state),
             "model": state.model_name,
             "work": (state.work or {}).get("id", ""),
+            # Its own ones, where they are not those of the work.
+            "blocks": getattr(state, "blocks", None),
             **effort_view(llm, state.model_name),
             "interaction_mode": state.authorization.interaction_mode,
             "permission_mode": state.authorization.permission_mode,

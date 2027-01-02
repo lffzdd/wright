@@ -5,7 +5,7 @@ import { knowledgeApi } from "./api/knowledge";
 import { json, readFailure, settingsPath, signIn } from "./api/request";
 import type {
   BranchView, Reminder,
-  ChatGPTLogin, ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView,
+  ChatGPTLogin, ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest,
   ChangeActionResult, ChangePatch, ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope,
   GitStatus, Grants, HookRun, HooksView, ModelUsageView, PermissionDefaultsView, BackgroundView, PhoneInvitation,
   RemoteView, ProjectHooksView, UserBrowserView, WorktreeSetupView, ProviderForm, ProviderStatus, ReasoningEffort,
@@ -272,8 +272,6 @@ export const api = {
   stopBackground: (sessionId: string, taskId: string) => json<{ stopped: boolean }>(
     `/api/v1/sessions/${sessionId}/background/${encodeURIComponent(taskId)}/stop`, { method: "POST" }),
   recordedRequest: (sessionId: string, requestId: string) => json<RecordedRequest>(`/api/v1/sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`),
-  skills: (sessionId: string) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills`),
-  setSkill: (sessionId: string, skillId: string, enabled: boolean) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills/${encodeURIComponent(skillId)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
   /** The side conversations of a session in which something was asked. */
   sides: (sessionId: string) => json<{ sides: SideSummary[] }>(`/api/v1/sessions/${sessionId}/sides`),
   /** Opens one, or starts it under the id given here. */

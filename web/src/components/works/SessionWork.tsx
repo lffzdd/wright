@@ -2,11 +2,9 @@ import { CaretDown } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../../api";
-import type { ScheduledRuns } from "../../app/useScheduledRuns";
 import { useT } from "../../i18n";
-import type { BlocksView, Work } from "../../types";
+import type { BlocksView, SessionSummary, Work } from "../../types";
 import { placeMenu } from "../ui/menuPosition";
-import { RunSwitch } from "./RunSwitch";
 import { SessionBoard } from "./SessionBoard";
 import type { WorkChoices } from "./WorkChoice";
 import { WorkIcon } from "./WorkIcon";
@@ -17,27 +15,35 @@ type OpenSession = {
     /** Opens a conversation that is only shown. */
     resumeSelected: () => Promise<string>;
     changeWork: (sessionId: string, work: string) => Promise<unknown>;
+    changeBlocks: (sessionId: string, blocks: string[] | null) => Promise<BlocksView>;
   };
   onError: (error: unknown) => void;
 };
 
-/** Beside the title of a conversation: what answers, which opens its board, and which run it is. */
-export function SessionWork({ work, runs, choices, sessionId, ...session }: OpenSession & {
-  work?: Work; runs: ScheduledRuns; choices: WorkChoices; sessionId: string | null;
+/** What answers in a conversation, and whether its blocks are its own. It opens the board. */
+export function SessionWork({ session, find, choices, ...open }: OpenSession & {
+  session: Pick<SessionSummary, "session_id" | "work" | "blocks"> | null;
+  find: (id?: string) => Work | undefined;
+  choices: WorkChoices;
 }) {
   const tr = useT();
-  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const close = useCallback((back: boolean) => { setOpen(false); if (back) button.current?.focus(); }, []);
+  const close = useCallback((back: boolean) => { setShown(false); if (back) button.current?.focus(); }, []);
+  const work = session && find(session.work);
+  if (!work) return null;
+  const own = session.blocks;
+  const mark = own && tr(own.length ? "web.board.own" : "web.board.bare");
   return <>
-    {work && sessionId && <button ref={button} type="button" className="session-work" aria-expanded={open}
-      aria-label={tr("web.board.of", { name: work.name })} data-tip={open ? undefined : tr("web.board.open_tip")}
-      data-tip-pos="bottom" onClick={() => setOpen(!open)}>
-      <WorkIcon work={work} /><span>{work.name}</span><CaretDown size={9} weight="bold" />
-    </button>}
-    {open && work && sessionId && <Floating anchor={button} onClose={close}>
-      <OpenSessionBoard key={sessionId} work={work} choices={choices} sessionId={sessionId} {...session} /></Floating>}
-    <RunSwitch runs={runs} />
+    <button ref={button} type="button" className="session-work" aria-expanded={shown} data-changed={Boolean(own) || undefined}
+      aria-label={tr("web.board.of", { name: work.name })} data-tip={shown ? undefined : tr("web.board.open_tip")}
+      data-tip-pos="bottom" onClick={() => setShown(!shown)}>
+      <WorkIcon work={work} /><span>{work.name}{mark && ` · ${mark}`}</span><CaretDown size={9} weight="bold" />
+    </button>
+    {shown && <Floating anchor={button} onClose={close}>
+      <OpenSessionBoard key={session.session_id} work={work} choices={choices} sessionId={session.session_id}
+        {...open} />
+    </Floating>}
   </>;
 }
 
@@ -74,7 +80,7 @@ function OpenSessionBoard({ work, choices, sessionId, actions, onError }: OpenSe
       if (mix && mix.work !== work.id) await setWork(mix.work);
       // At once; what the server says about it comes after.
       setView((now) => now && { ...now, chosen: mix?.blocks ?? now.usual ?? now.chosen });
-      return api.setSessionBlocks(live.current.id, mix?.blocks ?? null);
+      return actions.changeBlocks(live.current.id, mix?.blocks ?? null);
     })}
     onSave={choices.onSave && (async (name, like, blocks) => {
       const made = await choices.onSave?.(name, like, blocks) ?? null;

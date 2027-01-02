@@ -155,6 +155,15 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     await refreshSessions().catch(() => undefined);
   };
 
+  /** Other blocks for this conversation only, from the next message on; null for those of its preset. */
+  const changeBlocks = async (sessionId: string, blocks: string[] | null) => {
+    const view = await api.setSessionBlocks(sessionId, blocks);
+    setState((current) => current && current.session.session_id === sessionId
+      ? { ...current, session: { ...current.session, blocks: view.own ? view.chosen : null } } : current);
+    await refreshSessions().catch(() => undefined);
+    return view;
+  };
+
   const changeEffort = async (effort: ReasoningEffort) => {
     const sessionId = await resumeSelected();
     const { reasoning_effort } = await api.setEffort(sessionId, effort);
@@ -321,7 +330,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
 
   return {
     move,
-    beginTurn, resumeSelected, changeModel, changeEffort, changeWork, updatePolicy, startPlan, changeGoal,
+    beginTurn, resumeSelected, changeModel, changeEffort, changeWork, changeBlocks, updatePolicy, startPlan, changeGoal,
     archiveSession, restoreSession,
     deleteSession, closeSession, renameSession, selectSession, findSession, messageActions,
   };

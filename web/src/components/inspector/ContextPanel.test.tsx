@@ -111,7 +111,7 @@ describe("context categories", () => {
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} />);
     fireEvent.click(screen.getByRole("button", { name: /Sent every request/ }));
     expect([...document.querySelectorAll(".ctx-group.fixed .ctx-legend-label")].map((item) => item.textContent))
-      .toEqual(["System prompt", "Tools", "MCP tools"]);
+      .toEqual(["Rules and instructions", "Tools", "MCP tools"]);
   });
 
   it("remembers the order picked for a category", async () => {
@@ -120,14 +120,14 @@ describe("context categories", () => {
     ] });
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} loadDetail={loadDetail} />);
     fireEvent.click(screen.getByRole("button", { name: /Sent every request/ }));
-    fireEvent.click(screen.getByRole("button", { name: /System prompt/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Rules and instructions/ }));
     // The system prompt reads top to bottom, so it opens in order.
     expect(screen.getByRole("radio", { name: "In order" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("radio", { name: "Largest" }));
     cleanup();
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} loadDetail={loadDetail} />);
     fireEvent.click(screen.getByRole("button", { name: /Sent every request/ }));
-    fireEvent.click(screen.getByRole("button", { name: /System prompt/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Rules and instructions/ }));
     expect(screen.getByRole("radio", { name: "Largest" }).getAttribute("aria-checked")).toBe("true");
     await screen.findByText("2 items");
   });
@@ -150,7 +150,7 @@ describe("context categories", () => {
     const dialog = await screen.findByRole("dialog", { name: "Current context" });
     expect(loadRequest).toHaveBeenCalledWith();
     await screen.findAllByText("Turn 1 · fix the bug");
-    expect([...dialog.querySelectorAll(".ctx-request-toc-label")].map((item) => item.textContent)).toEqual(["System prompt", "Turn 1 · fix the bug"]);
+    expect([...dialog.querySelectorAll(".ctx-request-toc-label")].map((item) => item.textContent)).toEqual(["Rules and instructions", "Turn 1 · fix the bug"]);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search the request" }), { target: { value: "passed" } });
     expect(screen.getByText("1 matches")).toBeTruthy();
     expect(dialog.querySelectorAll(".ctx-request-main .ctx-item")).toHaveLength(1);
@@ -163,7 +163,7 @@ describe("context categories", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
 
     // From an item in a category: the dialog opens with that item expanded.
-    fireEvent.click(screen.getByRole("button", { name: /Tool results/ }));
+    fireEvent.click(screen.getByRole("button", { name: /What it looked up/ }));
     await screen.findByText("1 item");
     fireEvent.click(screen.getByRole("button", { name: "Show in full request" }));
     await screen.findByRole("dialog");
@@ -173,7 +173,7 @@ describe("context categories", () => {
   it("keeps what every request carries folded until asked", () => {
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} />);
     expect(screen.queryByRole("button", { name: /^Tools/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /Tool results/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /What it looked up/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Sent every request/ }));
     expect(screen.getByRole("button", { name: /MCP tools/ })).toBeTruthy();
   });
@@ -187,7 +187,7 @@ describe("context categories", () => {
       parts: { text: 40, reasoning: 0, tool_calls: 0, tool_results: 0 } }] };
     render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} onShowMessage={onShowMessage}
       loadDetail={loadDetail} />);
-    fireEvent.click(screen.getByRole("button", { name: /Tool results/ }));
+    fireEvent.click(screen.getByRole("button", { name: /What it looked up/ }));
     fireEvent.click(await screen.findByRole("button", { name: /ReplyAll done/ }));
     fireEvent.click(screen.getByRole("button", { name: "Show in conversation" }));
     expect(onShowMessage).toHaveBeenCalledWith({ contextId: "m2:text", tocId: "m1" });
@@ -201,9 +201,9 @@ describe("context categories", () => {
     ] });
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} onShowCall={onShowCall}
       loadDetail={loadDetail} />);
-    fireEvent.click(screen.getByRole("button", { name: /Tool results/ }));
+    fireEvent.click(screen.getByRole("button", { name: /What it looked up/ }));
     expect(loadDetail).toHaveBeenCalledWith({ category: "tool_output" });
-    expect(screen.getByRole("heading", { name: "Tool results" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What it looked up" })).toBeTruthy();
     expect([...document.querySelectorAll(".ctx-tool-sum")].map((chip) => chip.textContent)).toEqual(["shell ×9 · 34K", "read_file ×3 · 1K"]);
     await screen.findByText("2 items");
     const rows = () => [...document.querySelectorAll(".ctx-detail-list .ctx-item")].map((row) => row.textContent);
@@ -218,12 +218,12 @@ describe("context categories", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show in conversation" }));
     expect(onShowCall).toHaveBeenCalledWith("call-1");
     fireEvent.click(screen.getByRole("button", { name: "Context" }));
-    expect(screen.getByRole("button", { name: /Tool results/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /What it looked up/ })).toBeTruthy();
   });
 
   it("falls back to the largest items when the full list cannot be fetched", () => {
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly />);
-    fireEvent.click(screen.getByRole("button", { name: /Tool results/ }));
+    fireEvent.click(screen.getByRole("button", { name: /What it looked up/ }));
     expect(screen.getByText(/Full content is available while the session is open/)).toBeTruthy();
     expect(document.querySelectorAll(".ctx-detail-list .ctx-item")).toHaveLength(2);
     expect(document.querySelector(".ctx-detail-list button.ctx-item")).toBeNull();
@@ -278,95 +278,74 @@ describe("context categories", () => {
   });
 });
 
-describe("skills", () => {
-  it("lists skills with a switch and saves the change", async () => {
-    const loadSkills = vi.fn().mockResolvedValue([
-      { id: "release-check", name: "release-check", description: "before a release", enabled: true },
-      { id: "triage", name: "triage", description: "", enabled: false },
-    ]);
-    const onToggleSkill = vi.fn().mockResolvedValue([
-      { id: "release-check", name: "release-check", description: "before a release", enabled: false },
-      { id: "triage", name: "triage", description: "", enabled: false },
-    ]);
-    const loaded: ContextBreakdown = { ...breakdown, categories: [...breakdown.categories!, { id: "loaded_skills", group: "conversation", tokens: 500, share: 0.01, items: [{ label: "triage", tokens: 500, loaded: true }] }] };
-    render(<ContextPanel breakdown={loaded} usage={usage()} historyOnly={false} loadSkills={loadSkills}
-      onToggleSkill={onToggleSkill} />);
-    const toggle = await screen.findByRole("switch", { name: "Turn release-check on or off" });
-    expect(document.querySelector(".ctx-skills .section-count")?.textContent).toBe("1/2");
-    // A skill turned off after it was loaded still has its body in the conversation.
-    expect(screen.getByText("off · body still in context")).toBeTruthy();
-    fireEvent.click(toggle);
-    expect(onToggleSkill).toHaveBeenCalledWith("release-check", false);
-    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+describe("in plain words", () => {
+  it("says why a part is there, and names what was remembered", () => {
+    const names = ["Deploys go out on Friday", "b", "c", "d"];
+    const recalled: ContextBreakdown = { ...breakdown, categories: [
+      { id: "recalled_memory", group: "conversation", tokens: 300, share: 0.01, count: 1, items: [
+        { label: "Recalled facts", key: "recalled_facts", tokens: 300, count: 4, names },
+      ] },
+    ] };
+    render(<ContextPanel breakdown={recalled} usage={usage()} historyOnly={false} />);
+    expect(screen.getByRole("button", { name: /Remembered/ }).getAttribute("title"))
+      .toMatch(/^Bears on what you just wrote\n· Deploys go out on Friday\n· b\n· c\n· 1 more\n300 tok/);
   });
 
-  it("is there for a saved session too", async () => {
-    const loadSkills = vi.fn().mockResolvedValue([]);
-    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly loadSkills={loadSkills} />);
-    await waitFor(() => expect(loadSkills).toHaveBeenCalled());
+  it("still tells between turns what the last request recalled, which the next does not hold yet", () => {
+    const recalled = { id: "recalled_memory", group: "conversation" as const, tokens: 300, share: 0, count: 1, items: [
+      { label: "Recalled facts", key: "recalled_facts", tokens: 300, count: 1, names: ["Deploys go out on Friday"] },
+    ] };
+    render(<ContextPanel breakdown={{ ...breakdown, recalled }} usage={usage()} historyOnly={false} />);
+    const row = screen.getByText("Remembered").closest("li")!;
+    expect(row.title).toContain("· Deploys go out on Friday");
+    expect(row.querySelector("button")).toBeNull();
+  });
+
+  it("has the preset at the top", () => {
+    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false}
+      preset={<button>Default</button>} />);
+    expect(screen.getByRole("button", { name: "Default" }).closest(".section-label")?.textContent).toContain("Context window");
   });
 });
 
 describe("MCP servers", () => {
-  const servers: McpServerView[] = [
+  const fine: McpServerView[] = [
     { name: "github", status: "connected", tool_count: 14, tokens: 3200, toggleable: true },
-    { name: "postgres", status: "connected", tool_count: 6 },
+    { name: "slow", status: "connecting", tool_count: 0 },
+    { name: "gone", status: "disconnected", tool_count: 3, reason: "lost", error: "closed" },
+  ];
+  const broken: McpServerView[] = [
+    { name: "files", status: "failed", tool_count: 0, reason: "command_not_found", error: "command not found: npxx" },
+    { name: "typo", status: "failed", tool_count: 0, reason: "config", error: "mcp.json: args must be a list" },
     { name: "browser", status: "auth_required", tool_count: 9, error: "token expired" },
   ];
 
-  it("is absent until the server sends the list", () => {
-    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} />);
+  it("are not mentioned while they work", () => {
+    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} mcpServers={fine} />);
     expect(screen.queryByText("MCP servers")).toBeNull();
   });
 
-  it("lists each server with its tools, context cost and state", () => {
-    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} mcpServers={servers}
-      onToggleMcp={vi.fn()} />);
-    const rows = [...document.querySelectorAll(".mcp-row")];
-    expect(rows.map((row) => row.textContent)).toEqual(["github 14 tools · ~3.2K", "postgres 6 tools", "browser 9 tools · needs sign-in again"]);
-    expect(rows[2].classList.contains("auth_required")).toBe(true);
-    expect(rows[2].getAttribute("title")).toBe("token expired");
-    // A server that needs signing in again is not counted as in use.
-    expect(document.querySelector(".ctx-mcp .section-count")?.textContent).toBe("2/3");
-  });
-
-  it("offers a switch only for servers that accept one, and reports a failed change", async () => {
-    const onToggle = vi.fn().mockRejectedValue(new Error("not supported"));
-    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} mcpServers={servers}
-      onToggleMcp={onToggle} />);
-    expect(screen.getAllByRole("switch")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("switch", { name: "Enable github" }));
-    expect(onToggle).toHaveBeenCalledWith("github", false);
-    expect((await screen.findByRole("alert")).textContent).toBe("not supported");
-  });
-
-  it("says why a server is not usable, what to do, and connects it again", async () => {
-    const onReconnect = vi.fn().mockResolvedValue({});
+  it("says why one is not usable, what to do, and connects it again", async () => {
+    const onReconnect = vi.fn().mockRejectedValue(new Error("still down"));
     render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false}
-      onReconnectMcp={onReconnect} mcpServers={[
-      { name: "slow", status: "connecting", tool_count: 0 },
-      { name: "files", status: "failed", tool_count: 0, reason: "command_not_found", error: "command not found: npxx" },
-      { name: "typo", status: "failed", tool_count: 0, reason: "config", error: "mcp.json: args must be a list" },
-      { name: "gone", status: "disconnected", tool_count: 3, reason: "lost", error: "closed" },
-      { name: "twice", status: "connected", tool_count: 2, notes: ["left out a second tool named \"echo\""] },
-    ]} />);
+      onReconnectMcp={onReconnect} mcpServers={[...fine, ...broken]} />);
     const items = [...document.querySelectorAll(".mcp-item")].map((item) => item.textContent);
-    expect(items[0]).toBe("slow Connecting…");
-    expect(items[1]).toContain("command not found: npxx");
-    expect(items[1]).toContain("Install the program");
-    expect(items[2]).toContain("args must be a list");
-    expect(items[3]).toContain("3 tools · disconnected, connects again when used");
-    expect(items[4]).toContain("left out a second tool");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toContain("command not found: npxx");
+    expect(items[0]).toContain("Install the program");
+    expect(items[1]).toContain("args must be a list");
+    expect(items[2]).toContain("needs sign-in again");
     // A wrong entry is not read again by reconnecting, so it gets no button.
     expect(screen.getAllByRole("button", { name: /^Reconnect / }).map((button) => button.getAttribute("aria-label")))
-      .toEqual(["Reconnect files", "Reconnect gone"]);
+      .toEqual(["Reconnect files", "Reconnect browser"]);
     fireEvent.click(screen.getByRole("button", { name: "Reconnect files" }));
-    await waitFor(() => expect(onReconnect).toHaveBeenCalledWith("files"));
+    expect(onReconnect).toHaveBeenCalledWith("files");
+    expect((await screen.findByRole("alert")).textContent).toBe("still down");
   });
 
-  it("has no switches for a session that is only being browsed", () => {
-    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly mcpServers={servers}
-      onToggleMcp={vi.fn()} />);
-    expect(screen.queryByRole("switch")).toBeNull();
+  it("offers nothing to do in a session that is only being browsed", () => {
+    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly mcpServers={broken}
+      onReconnectMcp={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /^Reconnect / })).toBeNull();
   });
 });

@@ -537,7 +537,7 @@ describe("Inspector files, context and visibility", () => {
     // What every request carries is folded until opened; the reserve is a single row.
     fireEvent.click(screen.getByRole("button", { name: /Sent every request/ }));
     const labels = [...document.querySelectorAll(".ctx-legend-label")].map((item) => item.textContent);
-    expect(labels).toEqual(["System prompt", "Tools"]);
+    expect(labels).toEqual(["Rules and instructions", "Tools"]);
     expect(screen.getByText("Reserved for reply")).toBeTruthy();
     // Free space is stated once, beside the total, rather than as a legend row.
     expect(document.querySelector(".ctx-sub")?.textContent).toBe("120K left");

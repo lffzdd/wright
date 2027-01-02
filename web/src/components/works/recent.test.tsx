@@ -1,5 +1,4 @@
 import { RunSwitch } from "./RunSwitch";
-import { noRuns } from "./testRuns";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
@@ -194,11 +193,19 @@ describe("SessionWork", () => {
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     // Closed, so it is opened first.
     const read = vi.spyOn(api, "sessionBlocks").mockRejectedValueOnce(new Error("closed")).mockResolvedValue(view(["plan"]));
-    const put = vi.spyOn(api, "setSessionBlocks").mockResolvedValue(view(["plan", "web"]));
-    const actions = { resumeSelected: vi.fn(async () => "s"), changeWork: vi.fn(async () => undefined) };
+    const put = vi.fn(async () => view(["plan", "web"]));
+    const actions = { resumeSelected: vi.fn(async () => "s"), changeWork: vi.fn(async () => undefined), changeBlocks: put };
     const choices = { works: [review], recent: [], mix: null, onPick: vi.fn(), onMix: vi.fn(), onManage: vi.fn() };
     const whole = { ...review, blocks: ["plan"], works: [], knowledge: [], servers: [], skills: [] };
-    render(<SessionWork work={whole} runs={noRuns()} choices={choices} sessionId="s" actions={actions} onError={vi.fn()} />);
+    const shown = (blocks: string[] | null) => <SessionWork session={{ session_id: "s", work: "review", blocks }}
+      find={() => whole} choices={choices} actions={actions} onError={vi.fn()} />;
+    const { rerender } = render(shown(null));
+    const name = () => document.querySelector(".session-work")?.textContent;
+    expect(name()).toBe("Review");
+    rerender(shown([]));
+    expect(name()).toBe("Review · no blocks");
+    rerender(shown(["plan", "web"]));
+    expect(name()).toBe("Review · blocks changed");
     fireEvent.click(screen.getByRole("button", { name: "Preset and blocks: Review" }));
     const web = await screen.findByRole("button", { name: "Web and search" });
     expect(actions.resumeSelected).toHaveBeenCalledOnce();

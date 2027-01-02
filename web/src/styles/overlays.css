@@ -90,9 +90,6 @@
 .menu-item:not(:disabled):focus-visible { background: var(--bg-active); outline: none; }
 .menu-item-static { cursor: default; }
 /* What a request took along: each reason on its line, and the memories below it. */
-.menu.carried { width: 340px; max-height: min(520px, calc(100vh - 16px)); }
-.menu.carried .menu-item { align-items: flex-start; padding-block: 5px; }
-.menu.carried .menu-hint { white-space: pre-line; }
 .menu-item[aria-checked="true"] { color: var(--text); font-weight: 500; }
 .menu.select-popover:not(.wide) .menu-item[aria-checked="true"] {
   background: color-mix(in srgb, var(--accent) 8%, transparent);

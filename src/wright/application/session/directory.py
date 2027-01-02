@@ -938,6 +938,7 @@ class SessionDirectory:
                 "user_goal": saved.display_title() if hasattr(saved, "display_title") else saved.user_goal,
                 "model": saved.model_name,
                 "work": (saved.work or {}).get("id", ""),
+                "blocks": saved.blocks,
                 "interaction_mode": saved.authorization.interaction_mode,
                 "permission_mode": saved.authorization.permission_mode
                 # Only one that can go on has a use for the mode it would go on with.
