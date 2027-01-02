@@ -44,7 +44,7 @@ function SideComposer({ chat, state, settings, placeholder }: {
       mcpServers={state.mcp_servers} executionMode={session.execution_mode ?? "sandbox"}
       models={settings.models} currentModel={session.model ?? ""} modelOverview={settings.modelOverview}
       onManageModels={settings.onManageModels} onModel={chat.changeModel}
-      effort={effortOf(session)} onEffort={chat.changeEffort}
+      effort={effortOf(session, settings.view)} onEffort={chat.changeEffort}
       placeholder={placeholder}
       context={typeof breakdown?.total === "number" && <ContextRing breakdown={breakdown} />} />
   </div></div>;

@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { useT } from "../../i18n";
 import type { ReasoningEffort } from "../../types";
 import { useDraft } from "../panels/settings/useDraft";
-import type { Effort } from "./effort";
+import { effortNames, type Effort } from "./effort";
 
 const KEYS = ["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"];
 
@@ -18,9 +18,7 @@ export function EffortSlider({ effort, pick }: { effort: Effort; pick: (effort: 
   const name = (level: ReasoningEffort) => (level === "default"
     ? tr("web.models.effort_default") : tr(`web.setting.choice.llm.reasoning_effort.${level}`));
   const shown = stops[at] ?? stops[0];
-  let value = name(shown);
-  if (shown === "default") value = tr("web.effort.unpublished");
-  else if (shown === standard) value = tr("web.effort.standard", { level: value });
+  const value = effortNames({ ...effort, current: shown }, tr).full;
   const place = (index: number) => ({ "--at": index / Math.max(1, stops.length - 1) }) as CSSProperties;
   return <div className="effort-slider">
     <div className="effort-head"><span>{tr("web.setting.llm.reasoning_effort")}</span><output>{value}</output></div>

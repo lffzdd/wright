@@ -57,6 +57,24 @@ def test_levels_are_read_from_both_catalogs():
     assert (row.efforts, row.default_effort) == (("low", "medium"), "medium")
 
 
+@pytest.mark.parametrize(("row", "levels", "default"), [
+    # DeepSeek
+    ({"effort": {"supported_levels": ["low", "high", "max"], "default_level": "high"}}, ("low", "high", "max"), "high"),
+    # OpenRouter: always on, on unless switched off, off unless asked for, and not said.
+    ({"reasoning": {"mandatory": True, "supported_efforts": ["high", "low"], "default_effort": "low"}}, ("low", "high"), "low"),
+    ({"reasoning": {"mandatory": False, "default_enabled": True, "supported_efforts": ["high", "none"], "default_effort": "high"}},
+     ("none", "high"), "high"),
+    ({"reasoning": {"mandatory": False, "default_enabled": False, "supported_efforts": ["high", "none"], "default_effort": "high"}},
+     ("none", "high"), "none"),
+    ({"reasoning": {"mandatory": False, "supported_efforts": ["high", "none"], "default_effort": "high"}}, ("none", "high"), ""),
+    ({"reasoning": {"mandatory": True}}, None, ""),
+    ({"effort": "high", "reasoning": True}, None, ""),
+])
+def test_a_providers_list_says_which_level_is_the_default(row, levels, default):
+    found = _row_metadata({"id": "m", "context_length": 1000, **row})
+    assert (found.efforts, found.default_effort) == (levels, default)
+
+
 def test_a_cache_written_before_levels_were_read_is_fetched_again(tmp_path):
     cache = JsonModelMetadataCache(tmp_path)
     item = ModelMetadata(efforts=("low", "high"), default_effort="low")
@@ -85,8 +103,20 @@ def test_the_providers_own_list_wins_over_the_public_catalog():
     assert _efforts("openai", "m", metadata=metadata, listed_metadata=listed) == (("low", "medium"), "medium")
     assert _efforts("anthropic", "claude-opus-5-6", "messages", metadata=metadata)[1] == "medium"
     assert _efforts("anthropic", "claude-opus-5", "messages", metadata=metadata)[1] == "high"
-    assert _efforts("openai", "gpt-6-luna") == (("low", "medium", "high"), "")
+    assert _efforts("openai", "gpt-7-new") == (("low", "medium", "high"), "")
     assert _efforts("deepseek", "deepseek-v4-pro") == ((), "")
+
+
+@pytest.mark.parametrize(("provider", "model", "default"), [
+    ("openai", "gpt-6-luna", "medium"), ("google", "gemini-4-neon", "high"), ("google", "gemini-3.8-flash", "medium"),
+    ("zhipu", "glm-5.3", "max"), ("qwen", "qwen4-max", "high"), ("qwen", "qwen3.8-max", "xhigh"),
+    # A new or moving name is not guessed, and what one provider does says nothing of another.
+    ("google", "gemini-flash-latest", ""), ("qwen", "qwen5-max", ""), ("deepseek", "gemini-4-neon", ""),
+])
+def test_a_default_that_only_the_documentation_tells_is_known(provider, model, default):
+    every = ModelMetadata(efforts=("low", "medium", "high", "xhigh", "max"))
+    metadata = MetadataCatalog(MetadataSnapshot({provider: {model: every}}))
+    assert _efforts(provider, model, metadata=metadata)[1] == default
 
 
 def _client(protocol, efforts):

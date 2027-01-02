@@ -191,14 +191,17 @@ what they cost, and a request of unknown cost would hold up a monthly budget.
 ## Reasoning effort
 
 The levels are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`; each model
-takes some of them. `ModelRouter.efforts` finds which: from the provider's own list (ChatGPT's
-has `supported_reasoning_levels`), then that provider's table in `models.dev`, then, for a
+takes some of them. `ModelRouter.efforts` finds which: from the provider's own list (ChatGPT's,
+DeepSeek's and OpenRouter's have them), then that provider's table in `models.dev`, then, for a
 gateway neither knows, by name: OpenAI's reasoning models get low, medium and high, others
 none. A model whose thinking can only be switched on and off has no levels.
 
-`default` sends nothing, so the model uses its own level. That level is known from
-ChatGPT's list and, for Claude, from Anthropic's documentation (`_CLAUDE_MEDIUM` in `catalog.py`);
-elsewhere menus say it is not published.
+`default` sends nothing, so the model uses its own level. That level is known from the
+provider's list (ChatGPT, DeepSeek and OpenRouter say it) and else from its documentation
+(`default_efforts.py`); otherwise it is shown as unknown, never guessed or taken from another
+provider, whose default can differ for the same model. The message box names the level in use,
+also when it is the default; for a conversation that is only shown, as after a restart, the page
+takes the levels from the model list.
 
 A chosen level stays with the conversation when its model changes. A model without it works at
 the next lower level it has, or its lowest (`nearest_effort`). It goes out as

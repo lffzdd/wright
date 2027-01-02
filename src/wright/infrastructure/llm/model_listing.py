@@ -207,22 +207,44 @@ def _capabilities(item: dict[str, Any]) -> tuple[ModelCapability, ...] | None:
     return tuple(caps)
 
 
-def _efforts(item: dict[str, Any]) -> tuple[str, ...] | None:
-    """The levels in a ChatGPT list row; other lists have none."""
+def _efforts(item: dict[str, Any]) -> tuple[tuple[str, ...] | None, str]:
+    """The reasoning effort levels of a list row and the default one; None and "" where it does not say."""
     levels = item.get("supported_reasoning_levels")
-    if not isinstance(levels, list):
-        return None
-    return known_efforts(level.get("effort") for level in levels if isinstance(level, dict))
+    if isinstance(levels, list):  # ChatGPT
+        names = [level.get("effort") for level in levels if isinstance(level, dict)]
+        return known_efforts(names), _level(item.get("default_reasoning_level"))
+    effort = item.get("effort")
+    if isinstance(effort, dict):  # DeepSeek
+        return _known_levels(effort.get("supported_levels")), _level(effort.get("default_level"))
+    reasoning = item.get("reasoning")
+    if isinstance(reasoning, dict):  # OpenRouter
+        default = _level(reasoning.get("default_effort"))
+        if reasoning.get("default_enabled") is False:
+            default = "none"
+        elif not reasoning.get("mandatory") and not reasoning.get("default_enabled"):
+            # It tells the level once reasoning is on, but not whether it is on by itself.
+            default = ""
+        return _known_levels(reasoning.get("supported_efforts")), default
+    return None, ""
+
+
+def _level(value: object) -> str:
+    return next(iter(known_efforts([value])), "")
+
+
+def _known_levels(values: object) -> tuple[str, ...] | None:
+    return known_efforts(values) if isinstance(values, list) else None
 
 
 def _row_metadata(item: dict[str, Any]) -> ModelMetadata | None:
+    efforts, default_effort = _efforts(item)
     meta = ModelMetadata(
         context_window=_window(item),
         price=_pricing(item),
         capabilities=_capabilities(item),
         release_date=_release_date(item),
-        efforts=_efforts(item),
-        default_effort=next(iter(known_efforts([item.get("default_reasoning_level")])), ""),
+        efforts=efforts,
+        default_effort=default_effort,
     )
     return None if meta.is_empty() else meta
 

@@ -20,6 +20,14 @@ function mount(prompt = "Hello", more: Partial<Draft> = {}) {
 }
 
 describe("composer input", () => {
+  it.each([["medium", "Medium"], ["", "Default"]] as const)("names the effort of a model left at its own, %j", (standard, name) => {
+    render(<Composer sessionId="session-a" connection="connected" draft={emptyDraft()} updateDraft={vi.fn()}
+      submit={vi.fn(async () => "accepted" as const)} cancel={async () => undefined} running={false}
+      currentModel="m" onModel={vi.fn()} onEffort={vi.fn()}
+      effort={{ current: "default", levels: ["low", "medium"], standard }} />);
+    expect(screen.getByRole("button", { name: /Model/ }).textContent).toBe(`m${name}`);
+  });
+
   it("confirms Chinese IME composition without submitting, then submits on a separate Enter", async () => {
     const { box, submit } = mount("你好");
     fireEvent.compositionStart(box);

@@ -939,6 +939,8 @@ class SessionDirectory:
                 "model": saved.model_name,
                 "work": (saved.work or {}).get("id", ""),
                 "blocks": saved.blocks,
+                # What the model takes is in the model list; only the choice is the conversation's own.
+                "reasoning_effort": saved.reasoning_effort,
                 "interaction_mode": saved.authorization.interaction_mode,
                 "permission_mode": saved.authorization.permission_mode
                 # Only one that can go on has a use for the mode it would go on with.

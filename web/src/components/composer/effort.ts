@@ -1,4 +1,5 @@
 import { REASONING_EFFORTS, type ReasoningEffort, type RuntimeSettingsView, type SessionSummary } from "../../types";
+import type { t } from "../../i18n";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
 
 /** The reasoning effort of a conversation, and what its model can be set to. */
@@ -9,7 +10,9 @@ export type Effort = {
   standard: ReasoningEffort | "";
 };
 
-export function effortOf(session: SessionSummary): Effort | undefined {
+/** One that is only shown, as after a restart, has no running model to ask: the model list tells it then. */
+export function effortOf(session: SessionSummary, view?: RuntimeSettingsView | null): Effort | undefined {
+  if (session.takes_effort === undefined) return draftEffort(view, session.model ?? "", session.reasoning_effort ?? undefined);
   const levels = session.effort_levels ?? [];
   if (!session.takes_effort || !levels.length) return undefined;
   return { current: session.reasoning_effort ?? "default", levels, standard: session.default_effort ?? "" };
@@ -37,4 +40,12 @@ export function draftEffort(
 /** What changes with a session's model. */
 export function modelFields({ model, takes_effort, effort_levels, default_effort, reasoning_effort }: SessionSummary) {
   return { model, takes_effort, effort_levels, default_effort, reasoning_effort };
+}
+
+/** What to call the level in use: briefly, and with whether it is the model's own. */
+export function effortNames({ current, standard }: Effort, tr: typeof t): { name: string; full: string } {
+  const level = current === "default" ? standard : current;
+  if (!level) return { name: tr("web.models.effort_default"), full: tr("web.effort.unknown") };
+  const name = tr(`web.setting.choice.llm.reasoning_effort.${level}`);
+  return { name, full: level === standard ? tr("web.effort.standard", { level: name }) : name };
 }

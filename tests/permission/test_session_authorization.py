@@ -279,6 +279,7 @@ def test_history_preview_does_not_rebuild_authorization_for_missing_execution_ro
         "history", workspace, project_root=tmp_path, environment="worktree"
     )
     store = FileSessionRepository(tmp_path / "checkpoints")
+    session.reasoning_effort = "high"
     store.save(session)
     workspace.rmdir()
     directory = SessionDirectory(tmp_path)
@@ -291,5 +292,6 @@ def test_history_preview_does_not_rebuild_authorization_for_missing_execution_ro
     monkeypatch.setattr(FilePermissionRepository, "read_session", forbidden)
     preview = directory.preview(session.session_id)
     assert preview["view_only"]
+    assert preview["session"]["reasoning_effort"] == "high"
     assert not preview["session"]["recoverable"]
     assert preview["session"]["permission_mode"] is None

@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setLocale } from "../../i18n";
-import type { RuntimeSettingsView } from "../../types";
+import { setLocale, t } from "../../i18n";
+import type { RuntimeSettingsView, SessionSummary } from "../../types";
 import { MenuPopover } from "../ui/Menu";
 import { EffortSlider } from "./EffortSlider";
-import { draftEffort, type Effort } from "./effort";
+import { draftEffort, effortNames, effortOf, type Effort } from "./effort";
 
 beforeEach(() => setLocale("en"));
 afterEach(cleanup);
@@ -36,7 +36,7 @@ it("goes back to the default when its level is picked", () => {
 it("keeps a stop for a default that is not published", () => {
   const { pick, slider, move } = show({ current: "default", levels: ["low", "high"], standard: "" });
   expect(slider.getAttribute("max")).toBe("2");
-  expect(slider.getAttribute("aria-valuetext")).toBe("Default (not published)");
+  expect(slider.getAttribute("aria-valuetext")).toBe("Default (level not known)");
   fireEvent.pointerUp(slider);
   expect(pick).not.toHaveBeenCalled();
   move(1);
@@ -67,4 +67,26 @@ it("offers a new conversation the levels of the model it starts with", () => {
   expect(draftEffort(view, "a")).toEqual({ current: "low", levels: ["low", "high"], standard: "high" });
   expect(draftEffort(view, "a", "max")?.current).toBe("high");
   expect(draftEffort(view, "b")).toBeUndefined();
+});
+
+it.each([
+  ["default", "medium", "Medium", "Medium · default"],
+  ["high", "medium", "High", "High"],
+  ["default", "", "Default", "Default (level not known)"],
+] as const)("names the level in use: %s with %j as the model's own", (current, standard, name, full) => {
+  const levels = ["low", "medium", "high"] as Effort["levels"];
+  expect(effortNames({ current, levels, standard }, t)).toEqual({ name, full });
+});
+
+it("keeps the effort of a conversation that is only shown, as after a restart", () => {
+  const view = {
+    settings: [{ key: "llm.reasoning_effort", value: "default" }],
+    models: {
+      providers: [], models: [{ ref: "a", name: "a", provider: "p", efforts: ["low", "high"], default_effort: "low" }],
+    },
+  } as unknown as RuntimeSettingsView;
+  const shown = (effort?: "high") => effortOf({ session_id: "s", model: "a", reasoning_effort: effort } as SessionSummary, view);
+  expect(shown()).toEqual({ current: "default", levels: ["low", "high"], standard: "low" });
+  expect(shown("high")?.current).toBe("high");
+  expect(effortOf({ session_id: "s", model: "a", takes_effort: false } as SessionSummary, view)).toBeUndefined();
 });

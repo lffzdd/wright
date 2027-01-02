@@ -1,12 +1,13 @@
 import { createContext } from "react";
 import type { SideChats } from "../../app/useSideChats";
-import type { ModelOverview } from "../../types";
+import type { ModelOverview, RuntimeSettingsView } from "../../types";
 
 /** What a side conversation takes from the console around it. */
 export type SideSettings = {
   projectId: string | null;
   models: string[];
   modelOverview?: ModelOverview;
+  view?: RuntimeSettingsView | null;
   sendWithModifier: boolean;
   onManageModels: () => void;
   onViewChanges: () => void;

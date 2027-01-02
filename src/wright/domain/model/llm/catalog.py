@@ -35,6 +35,7 @@ from ...gateway.credentials import (
     CredentialKind,
     CredentialSource,
 )
+from .default_efforts import documented_default_effort
 from .metadata import MetadataCatalog, ModelCapability, ModelMetadata, merge_metadata
 from .model_names import (
     effort_levels_by_name,
@@ -235,14 +236,6 @@ class ModelCatalog:
         )
 
 
-# https://platform.claude.com/docs/en/build-with-claude/effort: these use medium, every other Claude model high.
-_CLAUDE_MEDIUM = frozenset({"claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-haiku-5-5"})
-
-
-def _claude_default_effort(model: str) -> str:
-    return "medium" if snapshot_family(normalize_model_name(model)) in _CLAUDE_MEDIUM else "high"
-
-
 def choose_protocol(route: ModelRoute, requested: str | None) -> str:
     """The protocol a request uses: the route's own unless one was asked for."""
     choice = (requested or "auto").strip().lower()
@@ -405,9 +398,7 @@ class ModelRouter:
         if levels is None:
             # The Messages API has its own field for this, which a gateway need not know.
             levels = () if protocol == "messages" else effort_levels_by_name(model)
-        default = known.default_effort
-        if not default and provider.id == "anthropic":
-            default = _claude_default_effort(model)
+        default = known.default_effort or documented_default_effort(provider.id, model)
         return levels, default if default in levels else ""
 
     def resolve(self, ref: str) -> tuple[ProviderSpec, str]:

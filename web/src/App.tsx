@@ -247,7 +247,7 @@ export default function App() {
         works.begin(actions.beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds, references, quotes)),
     }} />;
   const sideSettings = {
-    projectId: selectedProjectId || null, models, modelOverview: settingsView?.models,
+    projectId: selectedProjectId || null, models, modelOverview: settingsView?.models, view: settingsView,
     sendWithModifier: ui.sendWithModifier, onManageModels: () => openSettings("models"), onViewChanges: () => showInspectorTab("changes"),
   };
   return <div className="app-viewport" data-code-wrap={ui.codeWrap || undefined}
@@ -342,10 +342,10 @@ export default function App() {
               draft={draft} updateDraft={updateDraft}
               running={Boolean(running || directoryQueued)} waitingQuestion={questionWaits} models={models}
               currentModel={state.session.model ?? ""}
-              modelOverview={settingsView?.models}
+              modelOverview={settingsView?.models} effort={effortOf(state.session, settingsView)}
               onManageModels={() => openSettings("models")}
               onModel={(model) => actions.changeModel(model).catch(fail)}
-              effort={effortOf(state.session)} onEffort={(effort) => { actions.changeEffort(effort).catch(fail); }}
+              onEffort={(effort) => { actions.changeEffort(effort).catch(fail); }}
               interactionMode={state.session.interaction_mode ?? "agent"}
               permissionMode={state.session.permission_mode ?? "default"}
               executionMode={state.session.execution_mode ?? "sandbox"}
