@@ -5,5 +5,11 @@
   "assets": {
     "directory": "./dist-demo",
     "not_found_handling": "single-page-application"
-  }
+  },
+  "routes": [
+    {
+      "pattern": "demo.williamlao.com",
+      "custom_domain": true
+    }
+  ]
 }
