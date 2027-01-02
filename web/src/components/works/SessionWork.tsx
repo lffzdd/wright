@@ -1,7 +1,8 @@
 import { CaretDown } from "@phosphor-icons/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../../api";
+import { WorksContext } from "../../app/useWorks";
 import { useT } from "../../i18n";
 import type { BlocksView, SessionSummary, Work } from "../../types";
 import { placeMenu } from "../ui/menuPosition";
@@ -30,9 +31,11 @@ export type SessionPreset = OpenSession & {
 
 /** What answers in a conversation, beside its title. It opens the board over the conversation. */
 export function SessionWork(preset: SessionPreset) {
-  const [shown, setShown] = useState(false);
+  const alone = useState(false);
+  // What a block in the conversation is leads here too.
+  const [shown, setShown] = useContext(WorksContext)?.board ?? alone;
   const button = useRef<HTMLButtonElement>(null);
-  const close = useCallback((back: boolean) => { setShown(false); if (back) button.current?.focus(); }, []);
+  const close = useCallback((back: boolean) => { setShown(false); if (back) button.current?.focus(); }, [setShown]);
   return <>
     <PresetButton ref={button} preset={preset} shown={shown} onToggle={() => setShown(!shown)} />
     {shown && <Floating anchor={button} onClose={close}><PresetBoard preset={preset} /></Floating>}

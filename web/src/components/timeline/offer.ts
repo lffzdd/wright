@@ -13,6 +13,8 @@ export type OfferActions = {
   wake?: (sessionId: string) => Promise<string>;
   /** By call: which of the suggested blocks the conversation went on with. None for one that is not decided. */
   answers?: Map<string, string[]>;
+  /** Opens what a block is. Missing where its details cannot be had. */
+  show?: (id: string) => void;
 };
 export const OfferContext = createContext<OfferActions>({ running: false });
 
@@ -29,6 +31,12 @@ export function openOffer(state: Pick<ViewState, "timeline" | "active_turn">): s
 export function decidedBlocks(data: unknown): string[] | null {
   const added = data && typeof data === "object" ? (data as { added?: unknown }).added : undefined;
   return Array.isArray(added) ? added.filter((id): id is string => typeof id === "string") : null;
+}
+
+/** What the person said when they did not want it. */
+export function decidedWords(data: unknown): string {
+  const answer = data && typeof data === "object" ? (data as { answer?: unknown }).answer : undefined;
+  return typeof answer === "string" ? answer : "";
 }
 
 /** The blocks a call names, or null when it is not a suggestion. */

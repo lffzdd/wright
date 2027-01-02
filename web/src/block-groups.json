@@ -1,0 +1,19 @@
+{
+  "instructions": "basic",
+  "read": "code",
+  "edit": "code",
+  "shell": "code",
+  "project": "knowledge",
+  "memory": "knowledge",
+  "agents": "teamwork",
+  "browser": "online",
+  "plan": "code",
+  "skills": "knowledge",
+  "web": "online",
+  "git": "code",
+  "ask": "teamwork",
+  "schedule": "teamwork",
+  "knowledge": "knowledge",
+  "images": "online",
+  "mcp": "online"
+}

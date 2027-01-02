@@ -1,9 +1,9 @@
 /* The blocks an agent is put together from: the areas for what is on and off, the frames of groups, and the blocks. */
-:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile) { --tone: var(--text-2); --wash: var(--bg-card); }
-:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="code"] { --tone: var(--tint-blue); --wash: var(--wash-blue); }
-:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="knowledge"] { --tone: var(--tint-violet); --wash: var(--wash-violet); }
-:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="teamwork"] { --tone: var(--tint-orange); --wash: var(--wash-orange); }
-:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile)[data-group="online"] { --tone: var(--tint-green); --wash: var(--wash-green); }
+:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile, .block-offer .block-tile, .block-chip) { --tone: var(--text-2); --wash: var(--bg-card); }
+:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile, .block-offer .block-tile, .block-chip)[data-group="code"] { --tone: var(--tint-blue); --wash: var(--wash-blue); }
+:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile, .block-offer .block-tile, .block-chip)[data-group="knowledge"] { --tone: var(--tint-violet); --wash: var(--wash-violet); }
+:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile, .block-offer .block-tile, .block-chip)[data-group="teamwork"] { --tone: var(--tint-orange); --wash: var(--wash-orange); }
+:is(.block-card, .block-head, .tool-group, .usage-part, .usage-kinds > li, .work-found > .block-tile, .block-offer .block-tile, .block-chip)[data-group="online"] { --tone: var(--tint-green); --wash: var(--wash-green); }
 
 .blocks-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .blocks-total strong { color: var(--text); font-size: 20px; font-weight: 500; line-height: 1.5; }
@@ -159,11 +159,25 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .block-offer { margin: 10px 0; padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); font-size: var(--text-sm); }
 .block-offer ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .block-offer li { display: flex; align-items: center; gap: 10px; }
-.block-offer-icon { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--bg-sub); color: var(--text-2); }
+/* What can be decided stands beside what it is about, and below it where there is no room. */
+.block-offer.asks { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.block-offer.asks > ul { flex: 1 1 240px; }
+.block-offer.asks > .block-offer-foot { margin-top: 0; }
+.block-offer.asks > .form-error { flex-basis: 100%; margin: 0; }
+.block-offered, .blocks-changed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; color: var(--text-3); font-size: var(--text-sm); }
+.block-offered { margin: 6px 0; }
+/* A block in the words of a conversation, with the colour it has on the board. */
+.block-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 24px; padding: 0 8px 0 6px; border: 0; border-radius: 7px; background: var(--wash); color: var(--text); font: 400 var(--text-sm) / 1 var(--font-sans); }
+.block-chip:not([data-group]) { background: var(--bg-hover); color: var(--text-2); }
+.block-chip > svg { flex: none; color: var(--tone); }
+.block-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.block-chip { cursor: pointer; transition: box-shadow .15s; }
+button.block-chip:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 40%, transparent); }
+button.block-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.block-here { align-self: center; margin-right: auto; color: var(--text-2); font-size: var(--text-sm); }
 .block-offer-text { display: grid; min-width: 0; line-height: 1.5; }
 .block-offer-text b { font-weight: 500; }
 .block-offer-text > span { color: var(--text-2); font-size: var(--text-xs); }
-.block-offer-note { flex: none; margin-left: auto; color: var(--text-3); font-size: var(--text-xs); }
 .block-offer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .block-offer-foot:empty { display: none; }
 .rule-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -177,5 +191,7 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .rule-undo { display: inline-flex; align-items: center; gap: 5px; }
 /* The person's answer to it, as a message of theirs. */
 .msg-row.user-msg .sent-blocks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--message-font-size, var(--text-md)); line-height: var(--leading-body); }
-.sent-blocks-did, .sent-blocks-name { display: inline-flex; align-items: center; gap: 6px; }
-.sent-blocks-did > svg { color: var(--ok); }
+.turn > .msg-row.user-msg:has(.sent-blocks) { margin-block: 12px 16px; }
+.sent-blocks-did { display: inline-flex; align-items: center; gap: 6px; }
+.sent-blocks-did.taken > svg { color: var(--ok); }
+.sent-blocks-words { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }

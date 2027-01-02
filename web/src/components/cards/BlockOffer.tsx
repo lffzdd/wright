@@ -4,27 +4,37 @@ import { WorksContext } from "../../app/useWorks";
 import { useT } from "../../i18n";
 import type { BlocksView, Interaction } from "../../types";
 import { BlockIcon } from "../panels/settings/blocks/BlockIcon";
-import { decidedBlocks, OfferContext } from "../timeline/offer";
+import { decidedBlocks, decidedWords, OfferContext } from "../timeline/offer";
+import { SentBlocks } from "../timeline/SentBlocks";
+import { BlockChip, groupOf } from "./BlockChip";
 
 const isTrial = (sessionId?: string) => Boolean(sessionId?.startsWith("trial-"));
 const message = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 
-/** The suggested blocks. ``note``: what became of each; ``children``: what can be done about them. */
-function OfferCard({ ids, callId, enter, note, error, children }: {
-  ids: string[]; callId?: string; enter?: boolean; note?: (id: string) => string; error?: string; children?: ReactNode;
+/** The suggested blocks while the person can decide. ``children``: what they can do. */
+function OfferCard({ ids, callId, enter, error, children }: {
+  ids: string[]; callId?: string; enter?: boolean; error?: string; children: ReactNode;
 }) {
   const tr = useT();
   return <div className={`tl-indent${enter ? " enter" : ""}`} data-call-id={callId}>
-    <section className="block-offer" aria-label={tr("web.offer.title")}>
+    <section className="block-offer asks" aria-label={tr("web.offer.title")}>
       <ul>{ids.map((id) => <li key={id}>
-        <span className="block-offer-icon"><BlockIcon id={id} size={15} /></span>
+        <span className="block-tile" data-group={groupOf(id)}><BlockIcon id={id} size={17} /></span>
         <span className="block-offer-text">
           <b>{tr("web.offer.suggested", { name: tr(`web.block.${id}`) })}</b><span>{tr(`web.block.${id}.hint`)}</span></span>
-        {note?.(id) && <span className="block-offer-note" role="status">{note(id)}</span>}
       </li>)}</ul>
-      {children && <div className="block-offer-foot">{children}</div>}
+      <div className="block-offer-foot">{children}</div>
       {error && <p className="form-error" role="alert">{error}</p>}
     </section>
+  </div>;
+}
+
+/** What was suggested, once nothing has to be decided any more. */
+function Offered({ ids, callId, enter, note }: { ids: string[]; callId?: string; enter?: boolean; note?: string }) {
+  const tr = useT();
+  return <div className={`tl-indent${enter ? " enter" : ""}`} data-call-id={callId}>
+    <p className="block-offered">{tr("web.offer.title")} {ids.map((id) => <BlockChip key={id} id={id} />)}
+      {note && <span role="status">{note}</span>}</p>
   </div>;
 }
 
@@ -61,19 +71,23 @@ export function BlockOffer({ ids, sessionId, callId, data, enter }: {
   const decided = decidedBlocks(data);
   const undecided = !decided && open === callId;
   const offer = useOffer(ids, undecided ? sessionId : undefined, !running);
-  const answer = decided ?? answers?.get(callId ?? "");
   const trial = isTrial(sessionId);
-  const note = (id: string) => {
-    if (undecided ? offer.added : decided?.includes(id)) return tr("web.offer.added");
-    return answer && !answer.includes(id) ? tr("web.offer.declined") : "";
-  };
-  return <OfferCard ids={ids} callId={callId} enter={enter} note={note} error={offer.error}>
-    {undecided && !offer.added && <>
-      <button type="button" className="button primary" disabled={offer.busy || running}
-        onClick={() => offer.run(() => offer.goOn(trial))}>{tr("web.offer.add")}</button>
-      {!trial && <KeepButton offer={offer} disabled={running} onClick={() => offer.run(() => offer.goOn(true))} />}
-      <Tokens count={offer.tokens} />
-    </>}
+  if (decided) {
+    // They answered within the turn, so no message of theirs says it.
+    return <><Offered ids={ids} callId={callId} enter={enter} />
+      <SentBlocks ids={decided.length ? decided : ids} refused={!decided.length} words={decidedWords(data)}
+        enter={enter} /></>;
+  }
+  if (!undecided || (offer.added && !offer.error)) {
+    const passed = answers?.get(callId ?? "")?.length === 0;
+    const note = passed ? tr("web.offer.declined") : "";
+    return <Offered ids={ids} callId={callId} enter={enter} note={undecided ? tr("web.offer.added") : note} />;
+  }
+  return <OfferCard ids={ids} callId={callId} enter={enter} error={offer.error}>
+    <button type="button" className="button primary" disabled={offer.busy || running}
+      onClick={() => offer.run(() => offer.goOn(trial))}>{tr("web.offer.add")}</button>
+    {!trial && <KeepButton offer={offer} disabled={running} onClick={() => offer.run(() => offer.goOn(true))} />}
+    <Tokens count={offer.tokens} />
   </OfferCard>;
 }
 

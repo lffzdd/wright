@@ -497,16 +497,18 @@ def test_the_turn_waits_until_an_offered_block_is_added_or_not(page, stack):
     say("the first page")
     line = page.locator(".timeline .blocks-divider")
     expect(line).to_have_text("You removed Web and search")
-    waiting, card = page.locator(".interaction-dock .block-offer"), page.locator(".timeline .block-offer")
+    waiting, card = page.locator(".interaction-dock .block-offer"), page.locator(".timeline .block-offered")
+    said = page.locator(".timeline .sent-blocks")
     expect(waiting).to_contain_text("Suggested: Web and search")
-    # The same turn goes on with it: nothing is said for the person, and nothing was said before they decided.
+    # The same turn goes on with it. What they decided stands as their answer.
     expect(page.get_by_text("I looked it up.")).to_have_count(0)
     waiting.get_by_role("button", name="Add", exact=True).click()
     reply = answered("I looked it up.")
     expect(waiting).to_have_count(0)
-    expect(card.get_by_role("status")).to_have_text("Added")
+    expect(card).to_contain_text("Suggested block Web and search")
+    expect(said).to_have_text("AddedWeb and search")
     assert card.bounding_box()["y"] < reply.bounding_box()["y"]
-    expect(page.locator(".user-msg")).to_have_count(2)
+    expect(page.locator(".user-msg")).to_have_count(3)
     expect(web_in_panel()).to_have_attribute("aria-pressed", "true")
 
     take_off()
@@ -524,7 +526,6 @@ def test_the_turn_waits_until_an_offered_block_is_added_or_not(page, stack):
     answered("All right.")
     for _ in range(2):
         expect(card).to_have_count(3)
-        expect(card.get_by_role("status")).to_have_text(["Added", "Not added", "Not added"])
-        expect(card.get_by_role("button")).to_have_count(0)
+        expect(said).to_have_text(["AddedWeb and search", "Not addedWeb and search", "Not addedWeb and search"])
         expect(line).to_have_text(["You removed Web and search"] * 2)
         page.reload()

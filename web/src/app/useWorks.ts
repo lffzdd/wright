@@ -123,5 +123,7 @@ export type Works = ReturnType<typeof useWorks>;
 /** The works, for what stands deep inside a conversation. `begin` puts a new one together from what it is to do;
     a phone has no room for that. */
 export type WorksInside = Pick<Works, "find" | "save"> & { begin?: (wish: string) => Promise<void>;
-  mentions?: MentionSources };
+  mentions?: MentionSources;
+  /** Whether the board of the open conversation is open, and the way to open it. */
+  board?: [boolean, (open: boolean) => void] };
 export const WorksContext = createContext<WorksInside | null>(null);

@@ -9,10 +9,10 @@ import type { BlocksState } from "./useBlocks";
 import { Tag } from "../../../ui/Tag";
 
 /** One tool: what it is for, what it costs and its switch. Opened, it shows what the model is told. */
-export function ToolRow({ tool, blocks, fixed = false, sole = false }: {
-  tool: BlockTool; blocks: BlocksState;
-  /** Only shown: it is switched on the page of the tools, for every preset. */
-  fixed?: boolean;
+export function ToolRow({ tool, blocks, sole = false }: {
+  tool: BlockTool;
+  /** Without `switchTools` it is only shown: it is switched on the page of the tools, for every preset. */
+  blocks: Pick<BlocksState, "view" | "projectId"> & Partial<Pick<BlocksState, "switchTools">>;
   /** The only one of its group, whose heading has the name and the switch. */
   sole?: boolean;
 }) {
@@ -20,6 +20,7 @@ export function ToolRow({ tool, blocks, fixed = false, sole = false }: {
   const [open, setOpen] = useState(false);
   const { name, hint } = toolText(tool.name, tr);
   const lockedBy = blocks.view?.tools_locked;
+  const { switchTools } = blocks;
   const needed = tool.off && tool.off !== tool.name ? toolText(tool.off, tr).name : "";
   let why = name;
   if (needed) why = tr("web.tools.off_with", { name: needed });
@@ -34,10 +35,10 @@ export function ToolRow({ tool, blocks, fixed = false, sole = false }: {
       {tool.covered && !tool.off
         ? <span className="tool-cost" data-tip={tr("web.tools.covered_tip")}>{tr("web.tools.covered")}</span>
         : <ToolCost tokens={tool.tokens} />}
-      {!fixed && !sole && <Switch compact label={tr("web.tools.toggle", { name })} title={why} checked={!tool.off}
+      {switchTools && !sole && <Switch compact label={tr("web.tools.toggle", { name })} title={why} checked={!tool.off}
         disabled={Boolean(needed || lockedBy)}
-        onChange={(on) => { void blocks.switchTools([tool.name], on); }} />}
-      {fixed && tool.off && <Tag>{tr("web.tools.is_off")}</Tag>}
+        onChange={(on) => { void switchTools([tool.name], on); }} />}
+      {!switchTools && tool.off && <Tag>{tr("web.tools.is_off")}</Tag>}
     </div>
     {hint && <p className="hint">{hint}</p>}
     {needed && <p className="hint">{tr("web.tools.off_with", { name: needed })}</p>}

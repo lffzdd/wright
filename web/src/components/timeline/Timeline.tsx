@@ -1,6 +1,9 @@
 import { ArrowDown, X } from "@phosphor-icons/react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
+import { onPhone } from "../../transport";
+import { WorksContext } from "../../app/useWorks";
+import { SessionBlockDrawer } from "../cards/SessionBlockDrawer";
 import { latestReview } from "../review/findings";
 import { ReviewActionsContext } from "../review/ReviewActions";
 import type { ViewState } from "../../types";
@@ -140,9 +143,12 @@ export function Timeline({
   const reviewActions = useMemo(() => ({ view: viewChanges, ask, latest: lastReview }),
     [viewChanges, ask, lastReview]);
   const { answers } = useMemo(() => blockHistory(state.timeline ?? []), [state.timeline]);
+  const openBoard = useContext(WorksContext)?.board?.[1];
+  // The block whose details are open.
+  const [block, setBlock] = useState("");
   const offer = {
     answers, open: openOffer(state), running: Boolean(state.active_turn) || state.session.execution === "running",
-    work: state.session.work, wake: messageActions?.wake,
+    work: state.session.work, wake: messageActions?.wake, show: onPhone() ? undefined : setBlock,
   };
   const fileMeta = useSessionFiles(state);
   const subagents = useSubagentView(state);
@@ -180,6 +186,9 @@ export function Timeline({
     {revealMissed && <p className="hint reveal-missed" role="status">{tr("web.reveal_call_missing")}</p>}
     {requestsTurn != null && <RequestHistoryDialog sessionId={state.session.session_id} turn={requestsTurn}
       onClose={() => setRequestsTurn(null)} />}
+    {block && <SessionBlockDrawer id={block} sessionId={state.session.session_id}
+      projectId={state.session.project_id ?? null}
+      onChange={quoteScope === "main" && openBoard ? () => openBoard(true) : undefined} onClose={() => setBlock("")} />}
     </div>
     </div>
     </div>

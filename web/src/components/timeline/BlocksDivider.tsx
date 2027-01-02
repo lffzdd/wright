@@ -1,23 +1,24 @@
 import { Cube } from "@phosphor-icons/react";
 import { useT } from "../../i18n";
 import type { BlockMark } from "../../types";
+import { BlockChip } from "../cards/BlockChip";
 
 /** Marks where the person changed the blocks or the preset themselves, between two messages. */
-export function BlocksDivider({ change }: { change: BlockMark }) {
+export function BlocksDivider({ change: { added = [], removed = [], work_name: work } }: { change: BlockMark }) {
   const tr = useT();
-  const names = (ids: string[] = []) => ids.map((id) => tr(`web.block.${id}`)).join(tr("web.tools.between"));
-  const added = names(change.added);
-  const removed = names(change.removed);
-  let blocks = "";
-  if (added && removed) blocks = tr("web.offer.changed_names", { added, removed });
-  else if (added) blocks = tr("web.offer.added_names", { names: added });
-  else if (removed) blocks = tr("web.offer.removed_names", { names: removed });
-  const work = change.work_name === undefined ? ""
-    : tr("web.offer.other_preset", { name: change.work_name || tr("web.work.default") });
-  // A preset stands for its blocks; which ones differ is told on pointing at it.
-  return <p className="blocks-divider" title={work && blocks ? blocks : undefined}>
-    <span className="compaction-rule" aria-hidden="true" />
-    <span className="blocks-divider-label"><Cube size={12} aria-hidden="true" />{work || blocks}</span>
-    <span className="compaction-rule" aria-hidden="true" />
+  if (work !== undefined) {
+    // A preset stands for its blocks; which ones differ is told on pointing at it.
+    const list = (sign: string, ids: string[]) => ids.map((id) => `${sign}${tr(`web.block.${id}`)}`);
+    return <p className="blocks-divider" data-tip={[...list("+", added), ...list("−", removed)].join("  ") || undefined}>
+      <Cube size={13} aria-hidden="true" />{tr("web.offer.other_preset", { name: work || tr("web.work.default") })}</p>;
+  }
+  return <p className="blocks-divider">
+    <Changed words={tr("web.offer.you_added")} ids={added} />
+    <Changed words={tr("web.offer.you_removed")} ids={removed} gone />
   </p>;
+}
+
+function Changed({ words, ids, gone }: { words: string; ids: string[]; gone?: boolean }) {
+  if (!ids.length) return null;
+  return <span className="blocks-changed">{words} {ids.map((id) => <BlockChip key={id} id={id} gone={gone} />)}</span>;
 }

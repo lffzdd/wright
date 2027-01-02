@@ -53,7 +53,7 @@ Changing blocks in the middle of a conversation costs a little more once: the pr
 
 Subagents and scheduled runs start from the same blocks.
 
-When something you ask for needs a block that is missing, the agent says which one, and a card appears in the conversation. **Add and go on** gives it to this conversation, and the agent continues. The card then becomes one line that stays: **Added** or **Not added**, as it was decided then. When you change blocks or the preset yourself, your next message gets a line above it that says what was added and removed. If the conversation runs as a work, you can also **Add to “name” for good**. In a trial on the workbench it always goes into the work. The terminal and editors show the `/blocks` command to type instead. Putting on a block never loosens the permissions.
+When something you ask for needs a block that is missing, the agent says which one, and a card appears in the conversation. **Add and go on** gives it to this conversation, and the agent continues. The card then becomes one line, with your answer at the right: **Added** or **Not added**. Both stay as it was decided then. When you change blocks or the preset yourself, your next message gets a line above it that says what was added and removed. Click the name of a block in the conversation to see what it holds and whether the conversation has it now. If the conversation runs as a work, you can also **Add to “name” for good**. In a trial on the workbench it always goes into the work. The terminal and editors show the `/blocks` command to type instead. Putting on a block never loosens the permissions.
 
 ## By file
 

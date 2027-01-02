@@ -5,6 +5,7 @@ import { WorksContext } from "../../app/useWorks";
 import type { BlockMark, BlocksView, TimelineItem, Work } from "../../types";
 import { blockHistory, OfferContext, openOffer, suggestedBlocks, type OfferActions } from "../timeline/offer";
 import { BlockOffer, BlockQuestion } from "./BlockOffer";
+import { SessionBlockDrawer } from "./SessionBlockDrawer";
 
 const view = {
   on: ["knowledge"], preset: "", presets: {}, basic: { tokens: 1, prompt_tokens: 1, tools: [] },
@@ -124,7 +125,7 @@ it("says nothing of a suggestion from before the blocks were kept", () => {
 
 it("stays as what was suggested, and says so when it was not added", () => {
   const { unmount } = show("s1", { open: undefined, answers: new Map([["c1", ["edit"]]]) });
-  expect(screen.getByText("Suggested: Change files")).toBeTruthy();
+  expect(document.querySelector(".block-offered")?.textContent).toContain("Suggested block Change files");
   expect(screen.queryByRole("status")).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
   unmount();
@@ -182,9 +183,39 @@ it("records what was decided, which nobody has to answer any more", () => {
   expect(openOffer({ timeline: [says("m1"), decided("c1", "web")], active_turn: null })).toBeUndefined();
 
   render(<BlockOffer ids={["edit"]} callId="c1" data={{ added: ["edit"] }} />);
-  expect(screen.getByRole("status").textContent).toBe("Added");
+  // It is their answer, so it stands where their messages do.
+  const said = () => document.querySelector(".user-msg")?.textContent;
+  expect(said()).toBe("AddedChange files");
   cleanup();
-  render(<BlockOffer ids={["edit"]} callId="c1" data={{ added: [] }} />);
-  expect(screen.getByRole("status").textContent).toBe("Not added");
+  render(<BlockOffer ids={["edit"]} callId="c1" data={{ added: [], answer: "Just tell me" }} />);
+  expect(said()).toBe("Not addedChange filesJust tell me");
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("opens what a block is, with whether this conversation has it", async () => {
+  const shown = vi.fn();
+  render(<OfferContext value={{ running: false, show: shown }}><BlockOffer ids={["edit"]} callId="c1" data={{ added: ["edit"] }} />
+  </OfferContext>);
+  const [chip] = screen.getAllByRole("button", { name: "Change files" });
+  expect(chip.dataset.group).toBe("code");
+  fireEvent.click(chip);
+  expect(shown).toHaveBeenCalledExactlyOnceWith("edit");
+  cleanup();
+
+  const onChange = vi.fn();
+  const onClose = vi.fn();
+  const drawer = <SessionBlockDrawer id="edit" sessionId="s1" projectId={null} onChange={onChange} onClose={onClose} />;
+  render(drawer);
+  expect(await screen.findByText("Not on in this conversation")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Change its blocks" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(onChange).toHaveBeenCalledOnce();
+  cleanup();
+  // Looking something up does not open a conversation that is closed.
+  vi.mocked(api.sessionBlocks).mockRejectedValueOnce(new Error("closed"));
+  const general = vi.spyOn(api, "blocks").mockResolvedValue(view);
+  render(drawer);
+  expect(await screen.findByText("100 tokens")).toBeTruthy();
+  expect(general).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/in this conversation/)).toBeNull();
 });

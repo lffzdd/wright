@@ -610,6 +610,11 @@ def test_a_tool_shows_what_the_model_is_told(project, opened):
         board.tool("wings")
 
 
+def test_the_page_knows_the_kind_of_every_block():
+    kinds = json.loads((Path(__file__).parents[1] / "web/src/block-groups.json").read_text(encoding="utf-8"))
+    assert kinds == {block.id: block.group for block in BLOCKS}
+
+
 def test_every_tool_has_a_name_and_a_line_on_the_page():
     copy = json.loads((Path(__file__).parents[1] / "web/src/tool-copy.json").read_text(encoding="utf-8"))
     names = (BUILTIN_TOOL_NAMES - ALWAYS) | BASIC

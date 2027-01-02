@@ -1,4 +1,4 @@
-import { createElement, useEffect, useEffectEvent, useRef } from "react";
+import { createElement, useEffect, useEffectEvent, useRef, useState } from "react";
 import { api } from "../api";
 import { confirmDialog } from "../components/ui/dialogs";
 import { SharedWorkView } from "../components/works/SharedWorkView";
@@ -30,6 +30,7 @@ export function useWorkActions({
   openSection: (section: Place) => void;
 }) {
   const tr = useT();
+  const board = useState(false);
   useLeaveWorkbench(page === "workbench", works.editor.leave, () => show("workbench"));
   const take = (id: string) => {
     if (id !== works.current.id) clearChoices({ model: undefined, effort: undefined });
@@ -44,7 +45,7 @@ export function useWorkActions({
   const { mix, recent } = mixes;
   const choices: WorkChoices = { works: works.works, mix, recent, onPick: take, onMix, onManage };
   const inside: WorksInside = {
-    find: works.find, save: works.save, mentions: { works: works.works, sessions, current: works.current.id },
+    find: works.find, save: works.save, board, mentions: { works: works.works, sessions, current: works.current.id },
   };
   // Putting a preset together needs room, and changes what runs on the computer.
   if (onPhone()) return { choices, inside, onStart, reset, onManage };
