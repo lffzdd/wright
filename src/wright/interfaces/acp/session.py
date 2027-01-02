@@ -29,6 +29,7 @@ from ...domain.model.session.user_text import user_words
 from ..cli.startup import joined_text
 from ..command_names import mcp_prompt_commands, skill_commands
 from ..i18n import effort_options, error_text, failure_text, present, t
+from ..rendering.offers import meant, worded
 from ..session_handle import RuntimeManagerError, session_handle
 from ..session_operations import AttachedHandle, run_on_session
 from .commands import answer_to, editor_commands, refusal
@@ -768,11 +769,12 @@ class AcpSession:
             if not self._features.forms:
                 self._leave_to_others(request_id)
                 return
-            message = "\n\n".join(filter(None, (str(payload.get("question") or ""), str(payload.get("context") or ""))))
+            shown = worded(payload)
+            message = "\n\n".join(filter(None, (str(shown.get("question") or ""), str(shown.get("context") or ""))))
             self._ask(
                 request_id, "elicitation/create",
-                {"mode": "form", "message": message, "requestedSchema": question_form(list(payload.get("options") or ()))},
-                form_answer,
+                {"mode": "form", "message": message, "requestedSchema": question_form(list(shown.get("options") or ()))},
+                lambda result, error: meant(payload, form_answer(result, error)),
             )
             return
         options = permission_options(payload)

@@ -449,18 +449,22 @@ def test_blocks_change_in_the_context_panel_and_the_numbers_follow(page, stack):
     expect(fixed).to_have_text(before)
 
 
-def test_the_conversation_keeps_what_was_added_and_taken_off(page, stack):
-    def offer(text):
+def test_the_turn_waits_until_an_offered_block_is_added_or_not(page, stack):
+    def offer(text, answer):
         return [
             {"when": text, "finish_reason": "tool_calls", "tool_calls": [
                 {"id": f"o{len(text)}", "name": "suggest_blocks", "arguments": json.dumps({"blocks": ["web"]})}]},
-            {"when": text, "content": f"It is missing for {text}.", "finish_reason": "stop"},
+            {"when": text, "content": answer, "finish_reason": "stop"},
         ]
 
-    def say(text, answer):
+    def say(text):
         page.get_by_role("textbox", name="Message").fill(text)
         page.keyboard.press("Enter")
-        expect(page.get_by_text(answer, exact=True)).to_be_visible()
+
+    def answered(text):
+        found = page.get_by_text(text, exact=True)
+        expect(found).to_be_visible()
+        return found
 
     def web_in_panel():
         panel = page.locator(".context-panel")
@@ -471,48 +475,52 @@ def test_the_conversation_keeps_what_was_added_and_taken_off(page, stack):
         expect(block).to_be_enabled()
         return block
 
+    def take_off():
+        web_in_panel().click()
+        expect(web_in_panel()).to_have_attribute("aria-pressed", "false")
+
     stack.script([
         {"when": "good morning", "content": "Good morning.", "finish_reason": "stop"},
-        *offer("the first page"), *offer("another page"),
-        {"when": "I added:", "content": "I have it now.", "finish_reason": "stop"},
+        *offer("the first page", "I looked it up."), *offer("another page", "I cannot look it up."),
+        offer("the last page", "")[0], {"when": "do it from memory", "content": "Then from memory.", "finish_reason": "stop"},
         {"when": "never mind", "content": "All right.", "finish_reason": "stop"},
     ])
     page.reload()
     page.get_by_role("button", name="New session").click()
-    say("good morning", "Good morning.")
-    web_in_panel().click()
-    expect(web_in_panel()).to_have_attribute("aria-pressed", "false")
-    say("the first page", "It is missing for the first page.")
+    say("good morning")
+    answered("Good morning.")
+    take_off()
+    say("the first page")
     line = page.locator(".timeline .blocks-divider")
     expect(line).to_have_text("You removed Web and search")
-    card = page.locator(".block-offer")
-    words = page.get_by_text("It is missing for the first page.", exact=True)
-    assert words.bounding_box()["y"] < card.bounding_box()["y"]
-    # What the click sends must not show up as words of the person, not even for a moment.
-    page.evaluate("""() => new MutationObserver(() => {
-        if (document.querySelector(".timeline").textContent.includes("I added:")) window.saidForThem = true;
-    }).observe(document.body, { childList: true, subtree: true, characterData: true })""")
-    page.get_by_role("button", name="Add and go on").click()
-    expect(page.get_by_text("I have it now.", exact=True)).to_be_visible()
-    sent = page.locator(".sent-blocks")
-    expect(sent).to_have_text("AddedWeb and search")
-    expect(card).to_contain_text("Suggested: Web and search")
-    expect(card.get_by_role("button")).to_have_count(0)
-    tops = [found.bounding_box()["y"] for found in (words, card, sent, page.get_by_text("I have it now.", exact=True))]
-    assert tops == sorted(tops)
-    expect(line).to_have_count(1)
-    assert not page.evaluate("window.saidForThem")
-
+    waiting, card = page.locator(".interaction-dock .block-offer"), page.locator(".timeline .block-offer")
+    expect(waiting).to_contain_text("Suggested: Web and search")
+    # The same turn goes on with it: nothing is said for the person, and nothing was said before they decided.
+    expect(page.get_by_text("I looked it up.")).to_have_count(0)
+    waiting.get_by_role("button", name="Add", exact=True).click()
+    reply = answered("I looked it up.")
+    expect(waiting).to_have_count(0)
+    expect(card.get_by_role("status")).to_have_text("Added")
+    assert card.bounding_box()["y"] < reply.bounding_box()["y"]
+    expect(page.locator(".user-msg")).to_have_count(2)
     expect(web_in_panel()).to_have_attribute("aria-pressed", "true")
-    web_in_panel().click()
+
+    take_off()
+    say("another page")
+    waiting.get_by_role("button", name="Don’t add").click()
+    answered("I cannot look it up.")
     expect(web_in_panel()).to_have_attribute("aria-pressed", "false")
-    say("another page", "It is missing for another page.")
-    say("never mind", "All right.")
+
+    # Typing something else is an answer as well.
+    say("the last page")
+    expect(waiting).to_be_visible()
+    say("do it from memory")
+    answered("Then from memory.")
+    say("never mind")
+    answered("All right.")
     for _ in range(2):
-        expect(sent).to_have_count(1)
-        expect(card).to_have_count(2)
-        expect(card.nth(0).get_by_role("status")).to_have_count(0)
-        expect(card.nth(1).get_by_role("status")).to_have_text("Not added")
-        expect(line).to_have_count(2)
+        expect(card).to_have_count(3)
+        expect(card.get_by_role("status")).to_have_text(["Added", "Not added", "Not added"])
+        expect(card.get_by_role("button")).to_have_count(0)
+        expect(line).to_have_text(["You removed Web and search"] * 2)
         page.reload()
-    expect(page.get_by_text("I added:")).to_have_count(0)

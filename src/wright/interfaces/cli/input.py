@@ -35,6 +35,7 @@ from ..pasted_text import PastedTexts
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
+from ..rendering.offers import meant, worded
 from ..take_out import take_out, terminal_clipboard
 from ..typed_input import send_typed
 from .completion import LineCompleter
@@ -246,7 +247,7 @@ class CliInputController:
             elif request.kind == "permission":
                 result = prompter.collect_permission(request.payload, request.done.is_set)
             elif request.kind == "ask_user":
-                result = prompter.collect_user(request.payload, request.done.is_set)
+                result = meant(request.payload, prompter.collect_user(worded(request.payload), request.done.is_set))
             else:
                 result = "deny"
         except Exception:  # 必须结束这次请求，否则 Agent 线程会挂

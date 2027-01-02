@@ -193,7 +193,7 @@ export default function App() {
   const execution = state?.session.execution ?? state?.session.status ?? "";
   const running = ["running", "waiting_for_input"].includes(execution), directoryQueued = execution === "queued";
   const cardWaits = browsing === "live" && Boolean(state?.pending_interactions.length);
-  const questionWaits = browsing === "live" && Boolean(state?.pending_interactions.some((item) => item.kind !== "permission"));
+  const questionWaits = browsing === "live" && Boolean(state?.pending_interactions.some((item) => item.kind !== "permission" && !item.blocks));
   const bgWaitingCount = sessions.filter((item) => item.session_id !== selected && item.pending_interactions).length;
   const draftKey = projectKey() ? `draft:${projectKey()}` : LOCAL_DRAFT;
   const composerOwner = selected && browsing !== "draft" ? selected : draftKey;

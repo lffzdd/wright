@@ -4,7 +4,7 @@ import { api } from "../../api";
 import { WorksContext } from "../../app/useWorks";
 import type { BlockMark, BlocksView, TimelineItem, Work } from "../../types";
 import { blockHistory, OfferContext, openOffer, suggestedBlocks, type OfferActions } from "../timeline/offer";
-import { BlockOffer } from "./BlockOffer";
+import { BlockOffer, BlockQuestion } from "./BlockOffer";
 
 const view = {
   on: ["knowledge"], preset: "", presets: {}, basic: { tokens: 1, prompt_tokens: 1, tools: [] },
@@ -129,6 +129,62 @@ it("stays as what was suggested, and says so when it was not added", () => {
   expect(screen.queryByRole("button")).toBeNull();
   unmount();
   show("s1", { open: undefined, answers: new Map([["c1", []]]) });
+  expect(screen.getByRole("status").textContent).toBe("Not added");
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+function ask(sessionId: string, respond = vi.fn(async () => true)) {
+  render(<WorksContext value={{ find: (id) => id === work.id ? work : undefined, save }}>
+    <OfferContext value={{ running: true, work: "letters" }}>
+      <BlockQuestion sessionId={sessionId} respond={respond}
+        interaction={{ request_id: "q1", kind: "ask_user", call_id: "c1", blocks: ["edit"], options: ["add", "skip"] }} />
+    </OfferContext>
+  </WorksContext>);
+  return respond;
+}
+
+it("answers the waiting turn, which goes on by itself", async () => {
+  const respond = ask("s1");
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith("q1", "add"));
+  cleanup();
+  const refused = ask("s1");
+  fireEvent.click(screen.getByRole("button", { name: "Don’t add" }));
+  await waitFor(() => expect(refused).toHaveBeenCalledExactlyOnceWith("q1", "skip"));
+  expect(save).not.toHaveBeenCalled();
+  expect(api.setSessionBlocks).not.toHaveBeenCalled();
+  expect(api.submitTurn).not.toHaveBeenCalled();
+});
+
+it("puts it into the preset before it answers, and does not answer when that failed", async () => {
+  const respond = ask("s1");
+  fireEvent.click(screen.getByRole("button", { name: /Letters/ }));
+  await waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith("q1", "add"));
+  expect(save).toHaveBeenCalledExactlyOnceWith("letters", { blocks: ["knowledge", "edit"] });
+  cleanup();
+  save.mockResolvedValueOnce(false);
+  const failed = ask("trial-1");
+  const button = screen.getByRole("button", { name: "Add" });
+  fireEvent.click(button);
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(button).toHaveProperty("disabled", false));
+  expect(failed).not.toHaveBeenCalled();
+});
+
+it("records what was decided, which nobody has to answer any more", () => {
+  const decided = (call: string, ...added: string[]) => ({ ...asks(call, "web"), result: { ok: true, data: { added } } }) as TimelineItem;
+  const { changes, answers } = blockHistory([
+    says("m1", { on: ["read"] }), decided("c1", "web"),
+    says("m2", { on: ["read", "web", "plan"], added: ["plan"] }), decided("c2"), says("m3"),
+  ]);
+  expect(answers.size).toBe(0);
+  expect([...changes.keys()]).toEqual(["m2"]);
+  expect(openOffer({ timeline: [says("m1"), decided("c1", "web")], active_turn: null })).toBeUndefined();
+
+  render(<BlockOffer ids={["edit"]} callId="c1" data={{ added: ["edit"] }} />);
+  expect(screen.getByRole("status").textContent).toBe("Added");
+  cleanup();
+  render(<BlockOffer ids={["edit"]} callId="c1" data={{ added: [] }} />);
   expect(screen.getByRole("status").textContent).toBe("Not added");
   expect(screen.queryByRole("button")).toBeNull();
 });

@@ -450,6 +450,15 @@ class Session:
         kept = {"quotes": quoted, BLOCKS_KEY: blocks}
         return self.append_message({**message, **{key: value for key, value in kept.items() if value}}, source=source)
 
+    def note_blocks(self, on: Iterable[str]) -> None:
+        """Blocks came in during the turn: keep on its message what the next one is compared with."""
+        for record in reversed(self.message_records):
+            if record.message.get("role") == "user":
+                # A new dict, since a saved one is not encoded again.
+                mark = record.message.get(BLOCKS_KEY) or {"work": str((self.work or {}).get("id") or "")}
+                record.message = {**record.message, BLOCKS_KEY: {**mark, "on": list(on)}}
+                return
+
     def attachment_records(
         self, attachment_ids: list[str] | tuple[str, ...],
     ) -> list[AttachmentRecord]:

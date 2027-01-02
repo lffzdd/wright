@@ -1006,7 +1006,7 @@ def assemble_runtime(
         mcp_manager, session_state, base=assembled_base, tools=tools,
         slot=sum(tool.name not in settings.tools.disabled for tool in active_base_tools),
         disabled=settings.tools.disabled, blocks=blocks, works=works_store(), agents=work_agents,
-        suggests=not single_run,
+        suggests=not single_run, prompter=user_prompter,
     )
     prepared = session_tools.prepared
     role_instruction = get_role_instruction(config.mode)

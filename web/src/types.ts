@@ -298,6 +298,8 @@ export type Interaction = {
   question?: string;
   context?: string;
   options?: string[];
+  /** It asks whether to put these blocks on. */
+  blocks?: string[];
   tool_name?: string;
   subject?: string;
   reason?: string;

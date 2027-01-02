@@ -14,6 +14,7 @@ from typing import Any
 
 from ...application.session_runtime.events import UiEventEnvelope
 from ..i18n import t
+from .offers import worded
 
 # Without word from the terminal on whether it is in view, only a turn that took
 # this long is worth a notification: people rarely keep watching for longer.
@@ -107,7 +108,7 @@ class TurnNotifier:
 def _request_text(payload: dict[str, Any]) -> str:
     if payload.get("kind") == "permission":
         return t("notify.permission", tool=str(payload.get("tool_name") or ""))
-    return t("notify.question", question=str(payload.get("question") or ""))
+    return t("notify.question", question=str(worded(payload).get("question") or ""))
 
 
 __all__ = ["LONG_TURN_SECONDS", "TurnNotifier", "notification_sequence"]

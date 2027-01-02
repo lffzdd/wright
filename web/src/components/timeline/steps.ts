@@ -3,6 +3,7 @@ import { approvalOf, refusalOf } from "../cards/PermissionRecord";
 import { planRejection } from "../cards/PlanCard";
 import { toolCategory, type StepCategory } from "../cards/toolKinds";
 import { findingsOf } from "../review/findings";
+import { decidedBlocks } from "./offer";
 
 /** One process step of a turn: a reasoning segment or a tool call. */
 export type Step = {
@@ -112,11 +113,14 @@ export function appendStep(segments: Segment[], step: Step): void {
   else segments.push({ type: "steps", key: step.key, turnId: step.turnId, steps: [step] });
 }
 
-const suggestsBlocks = (segment: Segment) => segment.type === "steps" && segment.steps[0]?.name === "suggest_blocks";
+const suggestsBlocks = (segment: Segment) => {
+  const step = segment.type === "steps" ? segment.steps[0] : undefined;
+  return step?.name === "suggest_blocks" && !decidedBlocks(step.item?.result?.data ?? step.tool?.data);
+};
 
 /**
- * The model calls for a missing block before it says what is missing; a turn shows it the other way round.
- * While the turn runs the suggestion cannot be taken yet, so it waits for the words above it.
+ * One that the turn did not wait for is called before the words on what is missing; it shows the other way round.
+ * While the turn runs such a suggestion cannot be taken yet, and one that waits stands below the conversation.
  */
 export function suggestionsLast(segments: Segment[], running: boolean): Segment[] {
   const suggestions = segments.filter(suggestsBlocks);

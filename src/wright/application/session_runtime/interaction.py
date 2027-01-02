@@ -8,10 +8,13 @@ Output events stay on ``SessionEvents`` and are injected separately.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
 from ...domain.policy.permission.types import PermissionPrompt, PermissionResponse
+
+# The answers to an offered block.
+ADD, SKIP = "add", "skip"
 
 
 class UserPrompter(Protocol):
@@ -121,3 +124,17 @@ class RoutedPrompter:
             answer = interaction.request("ask_user", payload, **self._wait_kwargs())
             return str(answer) if answer is not None else None
         return self._fallback.prompt_user(question, context, options)
+
+    def offer_blocks(self, blocks: Sequence[str], call_id: str, cancelled: Callable[[], bool]) -> str | None:
+        """Ask whether to put these blocks on: ``ADD``, ``SKIP``, what the user typed instead, or None.
+
+        ``cancelled`` takes the question back, as when the user sends a message.
+        """
+        interaction = self._interaction
+        question = f"Add to this conversation: {', '.join(blocks)}?"
+        if interaction is None or self._on_collector_thread():
+            return self._fallback.prompt_user(question, "", (ADD, SKIP))
+        # Interfaces word it themselves by ``blocks``.
+        payload = {"question": question, "context": "", "options": [ADD, SKIP], "blocks": list(blocks), "call_id": call_id}
+        answer = interaction.request("ask_user", payload, cancelled=cancelled)
+        return str(answer) if answer is not None else None

@@ -34,8 +34,9 @@ from ...domain.model.tool_names import (
     SPAWN_AGENT,
     UPDATE_PLAN,
 )
+from ...domain.model.tool_runtime import ToolRuntime
 from ...domain.model.work import DEFAULT_WORK, Work, WorkError, from_snapshot
-from ...infrastructure.tools.block_tools import suggest_blocks_tool
+from ...infrastructure.tools.block_tools import Decision, suggest_blocks_tool
 from ...infrastructure.tools.knowledge import knowledge_tool_for
 from ...infrastructure.tools.mcp_client import McpManager
 from ...infrastructure.tools.work_tools import (
@@ -45,6 +46,7 @@ from ...infrastructure.tools.work_tools import (
 from ..agent import prepare_model_tools, shell_searches
 from ..agent.components import PreparedTools
 from ..agent.subagent import with_agents
+from ..session_runtime.interaction import ADD, SKIP, RoutedPrompter
 from ..workspace.modes import ceiling_for
 from .block_costs import RenderPrompt, describe_blocks, name_instructions, needs_of
 from .work_agents import (
@@ -142,9 +144,9 @@ class SessionTools:
     def __init__(
         self, manager: McpManager, session: Session, *, base: list[Tool], tools: list[Tool],
         slot: int, disabled: Collection[str], blocks: Sequence[str] = ("all",), works: IWorks | None = None,
-        agents: WorkAgents | None = None, suggests: bool = False,
+        agents: WorkAgents | None = None, suggests: bool = False, prompter: RoutedPrompter | None = None,
     ) -> None:
-        """``suggests``: somebody is there who can put on a block that the agent says it lacks."""
+        """``suggests``: somebody can put on a block that the agent says it lacks. ``prompter`` asks them."""
         self.manager = manager
         self._session = session
         self._everything = (list(base), list(tools))
@@ -158,6 +160,13 @@ class SessionTools:
         self._instructions = default_instructions(works)
         self._agents = agents
         self._suggests = suggests
+        self._prompter = prompter
+        # The user put a block on that the agent offered in this turn.
+        self._taken = False
+        # Waits for the directory that this turn went without. False when it was stopped meanwhile.
+        self._claim: Callable[[], bool] = lambda: False
+        # A turn that starts by itself must not wait for somebody to decide.
+        self.nobody_there = False
         self._fitted: tuple[Work, ...] = ()
         self._fit_works()
         self._render: RenderPrompt = lambda prepared: ""
@@ -214,17 +223,55 @@ class SessionTools:
                 pass
         return from_snapshot(kept)
 
-    def go_beside(self) -> bool:
-        """Whether the next turn can run beside others in the directory. It then keeps to that until ``turn_ended``."""
+    def go_beside(self, claim: Callable[[], bool] = lambda: False) -> bool:
+        """Whether the next turn can run beside others in the directory.
+
+        It then keeps to that until ``turn_ended``, or until the user puts on a block that can change files:
+        ``claim`` waits for the directory then.
+        """
+        self._claim = claim
         self._beside = leaves_files_alone(self.prepared.tools, self._active, self.manager)
         return self._beside
 
     def turn_ended(self) -> None:
-        self._beside = False
+        self._beside = self._taken = False
+
+    def _decide(self, blocks: list[str], runtime: ToolRuntime) -> Decision | None:
+        """Ask the user whether to put these on, and have them from the next request on."""
+        if self._prompter is None or not self._prompter.attended or self.nobody_there:
+            return None
+        answer = self._prompter.offer_blocks(
+            blocks, runtime.tool_call_id, lambda: runtime.is_cancelled() or runtime.user_message_waiting(),
+        )
+        if answer == ADD:
+            now = self.next_blocks()
+            # The user may have put them into the preset instead.
+            if not {*blocks} <= {*now}:
+                self._session.blocks = list(expand([*now, *blocks]))
+            self._taken = True
+            return Decision(added=True)
+        if answer is None:
+            # Nobody answers once the program closes: then it stays open for later.
+            return Decision(message=True) if runtime.user_message_waiting() else None
+        return Decision(words="" if answer == SKIP else answer)
+
+    def _can_take(self) -> bool:
+        """Whether what the user put on can come in now: a turn beside others waits for the directory first."""
+        self._taken = False
+        self._work = self._current_work()
+        wanted = self._wanted()
+        if self._beside and not leaves_files_alone(tools_of(self._everything[1], wanted, self._work), wanted, self.manager):
+            if not self._claim():
+                return False
+            self._beside = False
+        self._session.note_blocks(self.next_blocks())
+        return True
 
     def changed(self, *, new_turn: bool = False) -> PreparedTools | None:
-        """``new_turn``: other blocks are taken up too. They stay the same within a turn."""
-        if self._beside:
+        """``new_turn``: other blocks are taken up too. They stay the same within a turn, unless the user takes an offered one."""
+        if self._taken and self._can_take():
+            new_turn = True
+        elif self._beside:
             # It did not wait for the directory, so nothing may come in that has to.
             new_turn = False
             if MCP in self._active and self.manager.may_change_files():
@@ -283,7 +330,7 @@ class SessionTools:
         for everything, offered in zip(self._everything, self._offered, strict=True):
             offered[:] = tools_of(everything, self._active, self._work)
         tools = _at_hand(self._everything[1], {UPDATE_PLAN}) if self._plan_at_hand else self._everything[1]
-        if self._suggests and (offer := suggest_blocks_tool(self._missing())):
+        if self._suggests and (offer := suggest_blocks_tool(self._missing(), self._decide)):
             tools = [*tools, offer]
         # What is to hold for the default from now on goes into memory.
         if self._suggests and name_of(self._work) and INSTRUCTIONS in self._active:

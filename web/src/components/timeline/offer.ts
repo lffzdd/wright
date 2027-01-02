@@ -17,11 +17,18 @@ export type OfferActions = {
 export const OfferContext = createContext<OfferActions>({ running: false });
 
 export function openOffer(state: Pick<ViewState, "timeline" | "active_turn">): string | undefined {
-  const now = state.active_turn?.tools.filter((tool) => tool.name === "suggest_blocks").at(-1);
+  const now = state.active_turn?.tools.filter((tool) => tool.name === "suggest_blocks" && !decidedBlocks(tool.data)).at(-1);
   if (now) return now.call_id;
   const items = state.timeline ?? [];
   const asked = items.reduce((last, item, index) => item.role === "user" ? index : last, -1);
-  return items.slice(asked + 1).filter((item) => item.name === "suggest_blocks").at(-1)?.call_id;
+  return items.slice(asked + 1).filter((item) => (
+    item.name === "suggest_blocks" && !decidedBlocks(item.result?.data))).at(-1)?.call_id;
+}
+
+/** The blocks the person added when the agent waited for them, or null when it did not wait. */
+export function decidedBlocks(data: unknown): string[] | null {
+  const added = data && typeof data === "object" ? (data as { added?: unknown }).added : undefined;
+  return Array.isArray(added) ? added.filter((id): id is string => typeof id === "string") : null;
 }
 
 /** The blocks a call names, or null when it is not a suggestion. */
@@ -43,7 +50,7 @@ export function blockHistory(timeline: TimelineItem[]) {
   let open = new Map<string, string[]>();
   for (const item of timeline) {
     const ids = item.phase === "failed" ? null : suggestedBlocks(item.name, item.arguments);
-    if (ids && item.call_id) open.set(item.call_id, ids);
+    if (ids && item.call_id && !decidedBlocks(item.result?.data)) open.set(item.call_id, ids);
     if (item.kind !== "text" || item.role !== "user" || item.interjection) continue;
     on = item.blocks?.on ?? on;
     const suggested = new Set<string>();

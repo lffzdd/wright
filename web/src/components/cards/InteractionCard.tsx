@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import type { Interaction } from "../../types";
 import { DIGIT_ARM_MS, PermissionApproval } from "../permissions/approval";
+import { BlockQuestion } from "./BlockOffer";
 import { canAutoFocusCard, isImeComposing } from "../ui/keyboard";
 
 /** An open request for the person: a permission approval or a question. */
@@ -15,6 +16,9 @@ export function InteractionCard({ sessionId, interaction, respond, root, sendWit
 }) {
   if (interaction.kind === "permission") {
     return <PermissionApproval sessionId={sessionId} interaction={interaction} respond={respond} root={root} />;
+  }
+  if (interaction.blocks?.length) {
+    return <BlockQuestion sessionId={sessionId} interaction={interaction} respond={respond} />;
   }
   return <QuestionCard interaction={interaction} respond={respond} sendWithModifier={sendWithModifier} />;
 }

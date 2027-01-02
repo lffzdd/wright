@@ -465,14 +465,17 @@ def _publish_turn_terminal(
         rt.publisher.publish("turn.failed", payload, turn_id=identity)
 
 
-def _goes_beside(rt: WrightRuntime) -> bool:
-    """Whether the agent cannot change files with what it is put together from now."""
+def _goes_beside(rt: WrightRuntime, claim: Callable[[], bool]) -> bool:
+    """Whether the agent cannot change files with what it is put together from now.
+
+    ``claim`` gets the directory should the user add what can, while the turn runs.
+    """
     tools = getattr(rt, "session_tools", None)
     if tools is None:
         return False
     try:
         rt.agent.refresh_tools()
-        return tools.go_beside()
+        return tools.go_beside(claim)
     except Exception:  # the turn meets it again and reports it
         logger.warning("could not tell whether a turn needs its directory", exc_info=True)
         return False
@@ -502,13 +505,14 @@ def _run_turn(
     turn_id = f"{session_state.session_id}:{first_message}"
     # Such work runs at the same time as whatever has the directory.
     session_id = session_state.session_id
-    beside = is_side_session(session_id) or is_check_session(session_id) or _goes_beside(rt)
-    coordinator = None if beside else getattr(rt, "directory_coordinator", None)
+    coordinator = getattr(rt, "directory_coordinator", None)
     lease = None
     token = None
-    if beside:
-        _publish_execution(rt, "running")
-    if coordinator is not None:
+
+    def claim() -> bool:
+        nonlocal lease, token
+        if coordinator is None:
+            return True
         try:
             lease = coordinator.acquire(
                 rt.project_context.execution_root,
@@ -520,11 +524,18 @@ def _run_turn(
                 on_queued=lambda reason: _publish_execution(rt, "queued", reason),
             )
         except DirectoryWaitCancelled:
-            rt.agent_idle.set()
-            _publish_execution(rt, "idle")
-            return
+            return False
         token = bind_directory_work(coordinator, lease)
         _publish_execution(rt, "running")
+        return True
+
+    beside = is_side_session(session_id) or is_check_session(session_id) or _goes_beside(rt, claim)
+    if beside:
+        _publish_execution(rt, "running")
+    elif not claim():
+        rt.agent_idle.set()
+        _publish_execution(rt, "idle")
+        return
     try:
         rt.publisher.publish(
             "turn.started",
@@ -570,6 +581,7 @@ def _wake(rt: WrightRuntime, event: dict) -> None:
 
 def _go_on_by_schedule(rt: WrightRuntime, loops: SessionLoops, run_id: str) -> None:
     rt.agent_idle.clear()
+    tools = getattr(rt, "session_tools", None)
     try:
         run = loops.begin(run_id)
         if run is None:
@@ -577,6 +589,8 @@ def _go_on_by_schedule(rt: WrightRuntime, loops: SessionLoops, run_id: str) -> N
         first_message = len(rt.session_state.message_records)
         status, error = "failed", "the turn did not run"
         try:
+            if tools is not None:
+                tools.nobody_there = True
             _wake(rt, loops.runtime_event(run))
             # Without a message of its own it never got the directory: it was stopped while it waited.
             ended = rt.session_state.current_run_status()
@@ -589,6 +603,8 @@ def _go_on_by_schedule(rt: WrightRuntime, loops: SessionLoops, run_id: str) -> N
     except Exception:
         logger.exception("a schedule of the conversation failed: %s", run_id)
     finally:
+        if tools is not None:
+            tools.nobody_there = False
         rt.agent_idle.set()
 
 

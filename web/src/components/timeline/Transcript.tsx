@@ -21,7 +21,7 @@ import {
 import { startsTurn, summarizeTurns, turnKeys } from "./turnSummary";
 import { BlocksDivider } from "./BlocksDivider";
 import { SentBlocks } from "./SentBlocks";
-import { blockHistory } from "./offer";
+import { blockHistory, decidedBlocks } from "./offer";
 import { ImportedDivider, MovedDivider } from "./MovedDivider";
 import { WakeDivider } from "./WakeDivider";
 
@@ -132,7 +132,7 @@ export const Transcript = memo(function Transcript({
   // Consecutive reasoning and tool calls fold into one group; live tools join
   // the run they continue.
   const segments = segmentTimeline(timeline);
-  const liveSteps = liveTools.filter((tool) => tool.name !== "suggest_blocks").map((tool) => stepFromTool(tool, activeTurn));
+  const liveSteps = liveTools.filter((tool) => tool.name !== "suggest_blocks" || decidedBlocks(tool.data)).map((tool) => stepFromTool(tool, activeTurn));
   // Before the prompt is recorded, live steps render after it instead.
   const liveSegments: Segment[] = [];
   for (const step of liveSteps) appendStep(pendingPrompt ? liveSegments : segments, step);

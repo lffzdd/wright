@@ -316,7 +316,8 @@ export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, ent
   }
   const offered = item.phase === "failed" ? null : suggestedBlocks(tool.name, tool.arguments);
   if (offered) {
-    return <BlockOffer key={item.id} ids={offered} callId={tool.call_id} sessionId={sessionId} enter={enter} />;
+    return <BlockOffer key={item.id} ids={offered} data={tool.data} callId={tool.call_id} sessionId={sessionId}
+      enter={enter} />;
   }
   const change = item.phase === "failed" ? null : proposedChange(tool.name, tool.data);
   if (change) return <InstructionOffer key={item.id} change={change} callId={tool.call_id} enter={enter} />;
@@ -344,7 +345,8 @@ export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: b
   }
   const offered = tool.phase === "failed" ? null : suggestedBlocks(tool.name, tool.arguments);
   if (offered) {
-    return <BlockOffer key={tool.call_id} ids={offered} callId={tool.call_id} sessionId={sessionId} enter={enter} />;
+    return <BlockOffer key={tool.call_id} ids={offered} data={tool.data} callId={tool.call_id} sessionId={sessionId}
+      enter={enter} />;
   }
   const change = tool.phase === "failed" ? null : proposedChange(tool.name, tool.data);
   if (change) return <InstructionOffer key={tool.call_id} change={change} callId={tool.call_id} enter={enter} />;

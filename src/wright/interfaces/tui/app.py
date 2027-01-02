@@ -79,6 +79,7 @@ from ..rendering.contracts import own_command_id
 from ..rendering.goal import goal_state
 from ..rendering.history import show_joined_history
 from ..rendering.notify import TurnNotifier
+from ..rendering.offers import meant, worded
 from ..rendering.wrapping import wrap_rich_text, wrap_textual_input
 from ..session_operations import session_operations
 from ..take_out import take_out
@@ -733,14 +734,14 @@ class WrightTUI(App):
                 PermissionModal(**{key: payload[key] for key in PERMISSION_FIELDS if payload.get(key)})
             )
         if request.kind == "ask_user":
-            options = payload.get("options") or ()
-            return await self.push_screen_wait(
+            shown = worded(payload)
+            return meant(payload, await self.push_screen_wait(
                 AskUserModal(
-                    question=str(payload.get("question", "")),
-                    context=str(payload.get("context", "")),
-                    options=tuple(options),
+                    question=str(shown.get("question", "")),
+                    context=str(shown.get("context", "")),
+                    options=tuple(shown.get("options") or ()),
                 )
-            )
+            ))
         return "deny"
 
     def _close_settled_dialog(self) -> None:

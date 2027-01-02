@@ -120,6 +120,9 @@ def outcome(name: str, data: Any, display: Any = None) -> Outcome:
         return _agent(data)
     if name == "suggest_blocks" and isinstance(data.get("suggested"), list):
         names = [str(item) for item in data["suggested"]]
+        if "added" in data:
+            said = "tool.suggest_added" if data["added"] else "tool.suggest_skipped"
+            return Outcome(t(said, names=" · ".join(t(f"block.{item}") for item in names)))
         command = "/blocks " + " ".join(f"+{item}" for item in names)
         return Outcome(t("tool.suggest", names=" · ".join(t(f"block.{item}") for item in names), command=command))
     if name == "suggest_instructions" and "new" in data:
