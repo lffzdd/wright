@@ -120,7 +120,9 @@ def _connect(suggested: str = "") -> ProviderSpec | None:
         if how == "key":
             return provider if _ask_key(provider) else None
         print(t("cli.chatgpt.consent"))
-        chatgpt_service().login_loopback(timeout=_SIGN_IN_SECONDS)
+        chatgpt_service().login_loopback(
+            timeout=_SIGN_IN_SECONDS, on_url=lambda url: print(t("cli.chatgpt.url", url=url), flush=True),
+        )
     except (ChatGPTAuthError, SettingsError) as exc:
         print(t("cli.first.failed", detail=exc))
         return None

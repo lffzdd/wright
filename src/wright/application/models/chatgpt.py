@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from ...common.errors import coded
@@ -31,8 +31,8 @@ class ChatGPTService:
     def finish_login(self, params: Mapping[str, str]) -> dict[str, Any]:
         return self.auth.finish_login(params).as_dict()
 
-    def login_loopback(self, *, timeout: float = 300) -> dict[str, Any]:
-        return self.auth.login_loopback(timeout=timeout).as_dict()
+    def login_loopback(self, *, timeout: float = 300, on_url: Callable[[str], None] | None = None) -> dict[str, Any]:
+        return self.auth.login_loopback(timeout=timeout, on_url=on_url).as_dict()
 
     def logout(self) -> dict[str, Any]:
         self.auth.logout()

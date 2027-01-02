@@ -350,5 +350,8 @@ def test_signing_in_from_the_terminal_goes_on_by_itself_after_a_refused_code(tmp
 
     auth = _auth(tmp_path, _registered_before)
     auth._open_browser = browser
-    assert auth.login_loopback(timeout=5).connected
+    shown = []
+    assert auth.login_loopback(timeout=5, on_url=shown.append).connected
     assert opened == ["dynamic_agent_client", "oaiapp_1"]
+    # Each page can be copied too, where the browser does not open by itself.
+    assert [_asked(url)["client_id"] for url in shown] == opened

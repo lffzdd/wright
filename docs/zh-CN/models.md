@@ -26,7 +26,7 @@ Wright 把 Key 存进系统钥匙串：macOS 用“钥匙串”，Windows 用“
 
 ## 使用 ChatGPT 套餐
 
-运行 `wright --chatgpt-login`，在浏览器完成登录，用 `wright --chatgpt-status` 查看状态，然后选择 OpenAI 模型。已配置的 OpenAI API Key 优先于套餐登录。用 `wright --chatgpt-logout` 退出登录。
+运行 `wright --chatgpt-login`，在浏览器完成登录（也可以复制它写出的链接，用这台电脑上的另一个浏览器打开），用 `wright --chatgpt-status` 查看状态，然后选择 OpenAI 模型。已配置的 OpenAI API Key 优先于套餐登录。用 `wright --chatgpt-logout` 退出登录。
 
 没有设置 Tavily 或 Brave Key 时，也用这个登录搜索网页，搜索同样消耗套餐额度。可在 **工具 → 内置 → 网页和搜索** 里换服务或关闭。
 

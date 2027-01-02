@@ -42,7 +42,9 @@ def launch(args: argparse.Namespace) -> None:
         try:
             if args.chatgpt_login:
                 print(t("cli.chatgpt.consent"), file=sys.stderr)
-                result = service.login_loopback()
+                result = service.login_loopback(
+                    on_url=lambda url: print(t("cli.chatgpt.url", url=url), file=sys.stderr, flush=True),
+                )
                 # The sign-in may unlock OpenAI; fetch its models for the pickers.
                 model_directory().refresh("openai")
             elif args.chatgpt_logout:

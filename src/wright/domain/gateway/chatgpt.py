@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Protocol
 
 from ..model.chatgpt import ChatGPTStatus
@@ -29,8 +29,11 @@ class ChatGPTAuth(Protocol):
         """Complete a pending login from loopback callback query parameters."""
         ...
 
-    def login_loopback(self, *, timeout: float = 300) -> ChatGPTStatus:
-        """Bind 127.0.0.1, open the browser, and wait for the callback."""
+    def login_loopback(self, *, timeout: float = 300, on_url: Callable[[str], None] | None = None) -> ChatGPTStatus:
+        """Bind 127.0.0.1, open the browser, and wait for the callback.
+
+        ``on_url`` gets each page that is opened, to show it: the browser may not open, or be the wrong one.
+        """
         ...
 
     def logout(self) -> None: ...

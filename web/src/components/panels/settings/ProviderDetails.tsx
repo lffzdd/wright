@@ -1,5 +1,6 @@
 import { Icon } from "../../ui/Icon";
 import { useRef, useState, type ReactNode } from "react";
+import { useCopyFeedback } from "../../../app/useCopyFeedback";
 import { useT } from "../../../i18n";
 import type { CatalogModelInfo, ChatGPTView, ProviderStatus } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
@@ -157,11 +158,16 @@ function RefusedNotice({ provider, ctx, checking, onRetry }: {
   </div>;
 }
 
+const COPY_LABELS = {
+  idle: "web.models.chatgpt_copy", copied: "web.copied", failed: "web.models.chatgpt_copy_failed",
+};
+
 function ChatGPTLine({ chatgpt, provider, ctx, onSignedIn }: {
   chatgpt: ChatGPTView | undefined; provider: ProviderStatus; ctx: SectionContext; onSignedIn: () => void;
 }) {
   const tr = useT();
   const signIn = useChatGPTSignIn(ctx, onSignedIn);
+  const link = useCopyFeedback();
   if (chatgpt?.connected) {
     const note = provider.credential === "api_key" ? tr("web.providers.key_wins") : "";
     return <>
@@ -185,6 +191,8 @@ function ChatGPTLine({ chatgpt, provider, ctx, onSignedIn }: {
     return <>
       <span className="hint">{tr("web.models.chatgpt_opening")}</span>
       <a className="text-button" href={signIn.page} target="_blank" rel="noreferrer">{tr("web.models.chatgpt_page")}</a>
+      <button type="button" className="text-button" onClick={() => { link.copy(signIn.page).catch(() => undefined); }}>
+        {tr(COPY_LABELS[link.status])}</button>
       <button type="button" className="text-button" onClick={signIn.cancel}>{tr("web.cancel")}</button>
     </>;
   }

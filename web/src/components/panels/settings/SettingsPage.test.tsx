@@ -495,6 +495,24 @@ describe("SettingsPage models", () => {
     expect(screen.queryByText(/access_token|sk-/)).toBeNull();
   });
 
+  it("offers the sign-in page as a link to copy while it waits", async () => {
+    stubServer();
+    vi.spyOn(window, "open").mockReturnValue(null);
+    vi.spyOn(api, "chatgptLogin").mockResolvedValue({
+      ok: true, url: "https://auth.openai.com/x", connected: false, sharing: false, email: "", usage_url: "",
+    });
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    page();
+    await openProviders();
+    await screen.findByText("OpenAI");
+    openRow("OpenAI");
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("https://auth.openai.com/x");
+  });
+
   it("adds a provider from a template", async () => {
     const calls = stubServer();
     page();

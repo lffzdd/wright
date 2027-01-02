@@ -198,17 +198,19 @@ class LocalChatGPTAuth:
         self._store.save_profile(profile)
         return self.status()
 
-    def login_loopback(self, *, timeout: float = 300) -> ChatGPTStatus:
+    def login_loopback(self, *, timeout: float = 300, on_url: Callable[[str], None] | None = None) -> ChatGPTStatus:
         try:
-            return self._login_once(timeout)
+            return self._login_once(timeout, on_url)
         except CodeRefused:
-            return self._login_once(timeout)
+            return self._login_once(timeout, on_url)
 
-    def _login_once(self, timeout: float) -> ChatGPTStatus:
+    def _login_once(self, timeout: float, on_url: Callable[[str], None] | None) -> ChatGPTStatus:
         listener = LoopbackListener()
         listener.start()
         try:
             url = self.start_login(listener.redirect_uri)
+            if on_url is not None:
+                on_url(url)
             self._open_browser(url)
             return self.finish_login(listener.wait(timeout))
         finally:
