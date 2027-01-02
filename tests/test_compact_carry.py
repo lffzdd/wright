@@ -182,12 +182,14 @@ def test_changed_files_and_running_work_are_named(session):
     ]
     session.control_plane = SimpleNamespace(tree=lambda _turn: [
         {"id": "a1", "status": "completed", "task": "old", "children": [{"id": "a2", "status": "running", "task": "look\ninto it"}]},
-    ])
+    ], transcript=lambda _task: [{"role": "assistant", "content": "done"}])
     text = carried_over(session, 100_000)
     assert "src/file6.py" in text and "src/file1.py" not in text
     assert "refused" not in text and "src/read.py" not in text
     assert "command cmd_1: npm run dev" in text and "cmd_2" not in text
     assert "agent a2: look into it" in text and "agent a1" not in text
+    # The one that ended is not running work: it is among those that can go on.
+    assert "a1" in text.split("<subagents>")[1]
 
 
 def test_nothing_to_carry_adds_nothing(session):
