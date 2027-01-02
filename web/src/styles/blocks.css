@@ -150,13 +150,14 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .blocks-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 
 /* In a conversation: a block the agent lacks for what was asked. */
-.block-offer { margin: 2px 0 10px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); font-size: var(--text-sm); }
+.block-offer { margin: 10px 0; padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); font-size: var(--text-sm); }
 .block-offer ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .block-offer li { display: flex; align-items: center; gap: 10px; }
 .block-offer-icon { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--bg-sub); color: var(--text-2); }
 .block-offer-text { display: grid; min-width: 0; line-height: 1.5; }
 .block-offer-text b { font-weight: 500; }
 .block-offer-text > span { color: var(--text-2); font-size: var(--text-xs); }
+.block-offer-note { flex: none; margin-left: auto; color: var(--text-3); font-size: var(--text-xs); }
 .block-offer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .block-offer-foot:empty { display: none; }
 .rule-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -168,6 +169,7 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .rule-lines > .del { background: var(--del-bg); color: var(--text-2); }
 .rule-lines > p > span:first-child { flex: none; color: var(--text-3); }
 .rule-undo { display: inline-flex; align-items: center; gap: 5px; }
-.block-outcome { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 2px 0 8px; font-size: var(--text-sm); }
-.block-outcome-state { color: var(--text-3); }
-.block-outcome-name { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
+/* The person's answer to it, as a message of theirs. */
+.msg-row.user-msg .sent-blocks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--message-font-size, var(--text-md)); line-height: var(--leading-body); }
+.sent-blocks-did, .sent-blocks-name { display: inline-flex; align-items: center; gap: 6px; }
+.sent-blocks-did > svg { color: var(--ok); }

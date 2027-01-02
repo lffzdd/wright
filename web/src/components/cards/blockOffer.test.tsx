@@ -106,25 +106,29 @@ const asks = (call: string, ...blocks: string[]): TimelineItem => ({
 const says = (id: string, blocks?: BlockMark): TimelineItem => ({ id, kind: "text", role: "user", text: id, blocks });
 
 it("tells what became of each suggestion at the time, whatever is on now", () => {
-  const { answers, changes } = blockHistory([
+  const { answers, taken, changes } = blockHistory([
     says("m1", { on: ["read"] }), asks("c1", "web"),
     says("m2", { on: ["read", "web"], added: ["web"], said: true }), asks("c2", "edit"),
     says("m3"), says("m4", { on: ["read", "plan"], added: ["plan"], removed: ["web"] }), asks("c3", "web"),
+    // Put on by hand and then asked something else: nobody answered the suggestion.
+    says("m5", { on: ["read", "plan", "web"], added: ["web"] }),
   ]);
-  expect([...answers]).toEqual([["c1", ["web"]], ["c2", []]]);
-  // The suggestion tells the first change itself.
-  expect([...changes.keys()]).toEqual(["m4"]);
+  expect([...answers]).toEqual([["c1", ["web"]], ["c2", []], ["c3", ["web"]]]);
+  expect([...taken]).toEqual([["m2", ["web"]]]);
+  expect([...changes.keys()]).toEqual(["m4", "m5"]);
 });
 
 it("says nothing of a suggestion from before the blocks were kept", () => {
   expect(blockHistory([says("m1"), asks("c1", "web"), says("m2")]).answers.size).toBe(0);
 });
 
-it("becomes one line once it is decided", () => {
+it("stays as what was suggested, and says so when it was not added", () => {
   const { unmount } = show("s1", { open: undefined, answers: new Map([["c1", ["edit"]]]) });
-  expect(screen.getByRole("status").textContent).toBe("AddedChange files");
+  expect(screen.getByText("Suggested: Change files")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
   unmount();
   show("s1", { open: undefined, answers: new Map([["c1", []]]) });
-  expect(screen.getByRole("status").textContent).toBe("Not addedChange files");
+  expect(screen.getByRole("status").textContent).toBe("Not added");
   expect(screen.queryByRole("button")).toBeNull();
 });

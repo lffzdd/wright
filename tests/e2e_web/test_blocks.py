@@ -483,25 +483,36 @@ def test_the_conversation_keeps_what_was_added_and_taken_off(page, stack):
     web_in_panel().click()
     expect(web_in_panel()).to_have_attribute("aria-pressed", "false")
     say("the first page", "It is missing for the first page.")
-    line = page.locator(".timeline .wake-divider")
-    expect(line).to_have_text("Removed Web and search")
+    line = page.locator(".timeline .blocks-divider")
+    expect(line).to_have_text("You removed Web and search")
+    card = page.locator(".block-offer")
+    words = page.get_by_text("It is missing for the first page.", exact=True)
+    assert words.bounding_box()["y"] < card.bounding_box()["y"]
+    # What the click sends must not show up as words of the person, not even for a moment.
+    page.evaluate("""() => new MutationObserver(() => {
+        if (document.querySelector(".timeline").textContent.includes("I added:")) window.saidForThem = true;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })""")
     page.get_by_role("button", name="Add and go on").click()
     expect(page.get_by_text("I have it now.", exact=True)).to_be_visible()
-    outcome = page.locator(".block-outcome")
-    expect(outcome).to_have_text("AddedWeb and search")
-    # The person typed none of it, and the line of the suggestion tells it already.
-    expect(page.get_by_text("I added:")).to_have_count(0)
+    sent = page.locator(".sent-blocks")
+    expect(sent).to_have_text("AddedWeb and search")
+    expect(card).to_contain_text("Suggested: Web and search")
+    expect(card.get_by_role("button")).to_have_count(0)
+    tops = [found.bounding_box()["y"] for found in (words, card, sent, page.get_by_text("I have it now.", exact=True))]
+    assert tops == sorted(tops)
     expect(line).to_have_count(1)
+    assert not page.evaluate("window.saidForThem")
 
     expect(web_in_panel()).to_have_attribute("aria-pressed", "true")
     web_in_panel().click()
     expect(web_in_panel()).to_have_attribute("aria-pressed", "false")
     say("another page", "It is missing for another page.")
     say("never mind", "All right.")
-    told = ["AddedWeb and search", "Not addedWeb and search"]
-    expect(outcome).to_have_text(told)
-    expect(line).to_have_count(2)
-    page.reload()
-    expect(outcome).to_have_text(told)
-    expect(line).to_have_count(2)
+    for _ in range(2):
+        expect(sent).to_have_count(1)
+        expect(card).to_have_count(2)
+        expect(card.nth(0).get_by_role("status")).to_have_count(0)
+        expect(card.nth(1).get_by_role("status")).to_have_text("Not added")
+        expect(line).to_have_count(2)
+        page.reload()
     expect(page.get_by_text("I added:")).to_have_count(0)

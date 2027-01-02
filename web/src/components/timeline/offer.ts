@@ -31,11 +31,13 @@ export function suggestedBlocks(name: string | undefined, args: Record<string, u
 }
 
 /**
- * What became of each suggestion, and what else was changed before a message, by the id of the message.
+ * What became of each suggestion, and by the id of the message: the blocks that it took from a suggestion,
+ * and what else was changed before it.
  * Read off what the messages say, so it stays as it was when the blocks change again.
  */
 export function blockHistory(timeline: TimelineItem[]) {
   const answers = new Map<string, string[]>();
+  const taken = new Map<string, string[]>();
   const changes = new Map<string, BlockMark>();
   let on: string[] | undefined;
   let open = new Map<string, string[]>();
@@ -44,18 +46,19 @@ export function blockHistory(timeline: TimelineItem[]) {
     if (ids && item.call_id) open.set(item.call_id, ids);
     if (item.kind !== "text" || item.role !== "user" || item.interjection) continue;
     on = item.blocks?.on ?? on;
-    const told = new Set<string>();
+    const suggested = new Set<string>();
     for (const [call, asked] of on ? open : []) {
       const added = asked.filter((id) => on?.includes(id));
       answers.set(call, added);
-      added.forEach((id) => told.add(id));
+      added.forEach((id) => suggested.add(id));
     }
     open = new Map();
     const { blocks } = item;
-    const added = blocks?.added?.filter((id) => !told.has(id)) ?? [];
+    if (blocks?.said && suggested.size) taken.set(item.id, [...suggested]);
+    const added = blocks?.added?.filter((id) => !taken.get(item.id)?.includes(id)) ?? [];
     if (blocks && (added.length || blocks.removed?.length || blocks.work_name !== undefined)) {
       changes.set(item.id, { ...blocks, added });
     }
   }
-  return { answers, changes };
+  return { answers, taken, changes };
 }

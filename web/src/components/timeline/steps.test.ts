@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineItem } from "../../types";
-import { latestPlanCall, narrationIds, segmentTimeline, stepCategory, stepFromItem, summarizeSteps, summaryCategories } from "./steps";
+import { latestPlanCall, narrationIds, segmentTimeline, stepCategory, stepFromItem, summarizeSteps, summaryCategories, suggestionsLast } from "./steps";
 import { turnKeys } from "./turnSummary";
 
 const item = (id: string, kind: TimelineItem["kind"], extra: Partial<TimelineItem> = {}): TimelineItem => ({ id, kind, ...extra });
@@ -154,4 +154,15 @@ describe("narrationIds", () => {
     expect([...narrationIds(items, keys)]).toEqual(["a"]);
     expect([...narrationIds(items, keys, { key: "t2", steps: true })].sort()).toEqual(["a", "c"]);
   });
+});
+
+it("shows a suggested block under the words it belongs to, once the turn is over", () => {
+  const cut = segmentTimeline([
+    { id: "c1", kind: "tool", name: "suggest_blocks", call_id: "c1", phase: "succeeded" },
+    { id: "r1", kind: "text", role: "assistant", text: "I cannot look that up." },
+  ]);
+  const ids = (running: boolean) => suggestionsLast(cut, running).map((segment) => (
+    segment.type === "item" ? segment.item.id : segment.steps[0].item?.id));
+  expect(ids(false)).toEqual(["r1", "c1"]);
+  expect(ids(true)).toEqual(["r1"]);
 });

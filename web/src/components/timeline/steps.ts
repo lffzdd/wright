@@ -112,6 +112,19 @@ export function appendStep(segments: Segment[], step: Step): void {
   else segments.push({ type: "steps", key: step.key, turnId: step.turnId, steps: [step] });
 }
 
+const suggestsBlocks = (segment: Segment) => segment.type === "steps" && segment.steps[0]?.name === "suggest_blocks";
+
+/**
+ * The model calls for a missing block before it says what is missing; a turn shows it the other way round.
+ * While the turn runs the suggestion cannot be taken yet, so it waits for the words above it.
+ */
+export function suggestionsLast(segments: Segment[], running: boolean): Segment[] {
+  const suggestions = segments.filter(suggestsBlocks);
+  if (!suggestions.length) return segments;
+  const others = segments.filter((segment) => !suggestsBlocks(segment));
+  return running ? others : [...others, ...suggestions];
+}
+
 /**
  * Splits a timeline into messages and runs of consecutive process steps.
  * Pending approvals live in the dock, so they do not split a run. A resolved

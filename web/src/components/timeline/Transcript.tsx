@@ -14,9 +14,13 @@ import { OwnCommand } from "./OwnCommand";
 import { spawnCallIds, UnplacedSubagents } from "./SubagentGroup";
 import { persisted, segmentId, TurnBlock, type MessageActions } from "./TurnBlock";
 import { TurnProcess } from "./TurnProcess";
-import { appendStep, latestPlanCall, narrationIds, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
+import {
+  appendStep, latestPlanCall, narrationIds, segmentTimeline, stepFromTool, streamingReasoningId, suggestionsLast,
+  type Segment,
+} from "./steps";
 import { startsTurn, summarizeTurns, turnKeys } from "./turnSummary";
 import { BlocksDivider } from "./BlocksDivider";
+import { SentBlocks } from "./SentBlocks";
 import { blockHistory } from "./offer";
 import { ImportedDivider, MovedDivider } from "./MovedDivider";
 import { WakeDivider } from "./WakeDivider";
@@ -112,7 +116,7 @@ export const Transcript = memo(function Transcript({
 }: TranscriptProps) {
   const timeline = state.timeline ?? NO_ITEMS;
   const { keys, keyOf, ordinals, replies, summaries } = useMemo(() => indexTurns(timeline), [timeline]);
-  const { changes } = useMemo(() => blockHistory(timeline), [timeline]);
+  const { changes, taken } = useMemo(() => blockHistory(timeline), [timeline]);
   const activeTurn = state.active_turn?.turn_id;
   const known = new Set(timeline.map((item) => item.id));
   const liveTools = (state.active_turn?.tools ?? []).filter((tool) => !known.has(tool.call_id));
@@ -128,7 +132,7 @@ export const Transcript = memo(function Transcript({
   // Consecutive reasoning and tool calls fold into one group; live tools join
   // the run they continue.
   const segments = segmentTimeline(timeline);
-  const liveSteps = liveTools.map((tool) => stepFromTool(tool, activeTurn));
+  const liveSteps = liveTools.filter((tool) => tool.name !== "suggest_blocks").map((tool) => stepFromTool(tool, activeTurn));
   // Before the prompt is recorded, live steps render after it instead.
   const liveSegments: Segment[] = [];
   for (const step of liveSteps) appendStep(pendingPrompt ? liveSegments : segments, step);
@@ -175,11 +179,13 @@ export const Transcript = memo(function Transcript({
       interjection={item.interjection} enter={entering(enterKey)} onEdit={onEdit}
       images={item.attachments} quotes={item.quotes} sessionId={sessionId} />;
   };
-  /** What changed before the message, and the message unless it only says that a suggestion was taken. */
+  /** What changed before the message, and the message, or the blocks that it took from a suggestion. */
   const renderSent = (item: TimelineItem) => {
     const change = changes.get(item.id);
+    const blocks = taken.get(item.id);
     return <Fragment key={item.id}>
-      {change && <BlocksDivider change={change} />}{!item.blocks?.said && renderUser(item)}
+      {change && <BlocksDivider change={change} />}
+      {blocks ? <SentBlocks ids={blocks} tocId={item.id} enter={entering(`user:${item.turn_id}`)} /> : renderUser(item)}
     </Fragment>;
   };
   const renderAlone = ({ item }: ItemSegment) => {
@@ -190,14 +196,16 @@ export const Transcript = memo(function Transcript({
     if (isUserText(item)) return renderSent(item);
     return <CompactionDivider key={item.id} text={item.text || ""} />;
   };
-  const renderTurn = (key: string, nodeKey: string, first: number, group: Segment[]) => {
+  const renderTurn = (key: string, nodeKey: string, first: number, cut: Segment[]) => {
     const running = key === openKey || key === activeTurn;
+    const group = suggestionsLast(cut, running);
+    if (!group.length) return null;
     const reply = replies.get(key);
     const live = turnRunning && !pendingPrompt && first > lastPrompt;
     return <TurnBlock key={nodeKey} turnKey={key} segments={group}
       narrated={group.map((segment) => segment.type === "item" && narration.has(segment.item.id))}
       running={running} closed={closingSegment.has(key)} live={live} latest={key === latestKey}
-      footer={closingSegment.get(key) === first + group.length - 1}
+      footer={closingSegment.get(key) === first + cut.length - 1}
       summary={summaries.get(key)} reply={reply}
       regenerateFrom={reply && reply.id === regenerateReplyId ? editableId : undefined}
       retryFrom={key === latestKey ? editableId : undefined}

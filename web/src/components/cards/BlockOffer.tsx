@@ -8,18 +8,7 @@ import { OfferContext } from "../timeline/offer";
 
 const isTrial = (sessionId?: string) => Boolean(sessionId?.startsWith("trial-"));
 
-/** What became of a suggestion, one line for those that were added and one for the others. */
-function Outcome({ ids, added }: { ids: string[]; added: string[] }) {
-  const tr = useT();
-  const line = (some: string[], done: boolean) => some.length > 0 && <p className="block-outcome" role="status">
-    <span className="block-outcome-state">{tr(done ? "web.offer.added" : "web.offer.declined")}</span>
-    {some.map((id) => <span key={id} className="block-outcome-name" title={tr(`web.block.${id}.hint`)}>
-      <BlockIcon id={id} size={13} />{tr(`web.block.${id}`)}</span>)}
-  </p>;
-  return <>{line(added, true)}{line(ids.filter((id) => !added.includes(id)), false)}</>;
-}
-
-/** The agent lacks a block for what was asked: add it here, and it goes on. Then one line tells what came of it. */
+/** The agent lacks a block for what was asked: add it here, and it goes on. The card stays as what was suggested. */
 export function BlockOffer({ ids, sessionId, callId, enter }: {
   ids: string[]; sessionId?: string; callId?: string; enter?: boolean;
 }) {
@@ -27,17 +16,22 @@ export function BlockOffer({ ids, sessionId, callId, enter }: {
   const offer = useOffer(ids, sessionId);
   const { work, added } = offer;
   const { open, answers } = useContext(OfferContext);
-  const waits = open === callId && !added;
-  const answer = answers?.get(callId ?? "") ?? (open === callId && added ? ids : undefined);
+  const undecided = open === callId;
+  const answer = answers?.get(callId ?? "");
   const trial = isTrial(sessionId);
-  if (answer) return <div className="tl-indent" data-call-id={callId}><Outcome ids={ids} added={answer} /></div>;
+  const note = (id: string) => {
+    if (undecided && added) return tr("web.offer.added");
+    return answer && !answer.includes(id) ? tr("web.offer.declined") : "";
+  };
   return <div className={`tl-indent${enter ? " enter" : ""}`} data-call-id={callId}>
     <section className="block-offer" aria-label={tr("web.offer.title")}>
       <ul>{ids.map((id) => <li key={id}>
         <span className="block-offer-icon"><BlockIcon id={id} size={15} /></span>
-        <span className="block-offer-text"><b>{tr(`web.block.${id}`)}</b><span>{tr(`web.block.${id}.hint`)}</span></span>
+        <span className="block-offer-text">
+          <b>{tr("web.offer.suggested", { name: tr(`web.block.${id}`) })}</b><span>{tr(`web.block.${id}.hint`)}</span></span>
+        {note(id) && <span className="block-offer-note" role="status">{note(id)}</span>}
       </li>)}</ul>
-      {waits && <div className="block-offer-foot">
+      {undecided && !added && <div className="block-offer-foot">
         <button type="button" className="button primary" disabled={offer.busy}
           onClick={() => offer.add(trial)}>{tr("web.offer.add")}</button>
         {work && !trial && <button type="button" className="button" disabled={offer.busy}
