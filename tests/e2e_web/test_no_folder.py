@@ -12,14 +12,14 @@ expect = pytest.importorskip("playwright.sync_api").expect
 
 def test_talking_without_a_folder_and_going_back_to_one(console, page, stack):
     stack.script([{"content": "Lisbon is lovely in May.", "finish_reason": "stop"}])
-    box = page.locator(".composer textarea")
+    box = page.locator(".composer [role=textbox]")
     box.fill("Where should I go in May?")
     folder = page.get_by_role("button", name="Folder to work in")
     folder.click()
     page.get_by_role("menuitemradio", name="No folder").click()
 
     expect(folder).to_have_text("No folder")
-    expect(box).to_have_value("Where should I go in May?")
+    expect(box).to_have_text("Where should I go in May?")
     box.press("Enter")
 
     expect(page.locator("main").first).to_contain_text("Lisbon is lovely in May.")

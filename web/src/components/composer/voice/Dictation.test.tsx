@@ -8,6 +8,7 @@ import { insertSpoken } from "./insertSpoken";
 import { record } from "./recorder";
 import { speech } from "./speech";
 import { wavFrom } from "./wav";
+import { messageCaret, messageText, placeMessageCaret } from "../../../testing/messageBox";
 
 vi.mock("./recorder", () => ({ record: vi.fn() }));
 vi.mock("./wav", async (original) => ({
@@ -37,7 +38,7 @@ function mount(prompt = "", onManageModels?: () => void) {
       onManageModels={onManageModels} />;
   }
   const rendered = render(<Harness />);
-  return { ...rendered, box: screen.getByRole<HTMLTextAreaElement>("textbox"), button: () => screen.getByRole("button", { name: /Dictate|End the/ }) };
+  return { ...rendered, box: screen.getByRole("textbox"), button: () => screen.getByRole("button", { name: /Dictate|End the/ }) };
 }
 
 const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -45,13 +46,13 @@ const settle = () => act(async () => { await Promise.resolve(); await Promise.re
 describe("dictation", () => {
   it("writes what was said at the cursor when the button is let go, and says who gets the recording", async () => {
     const { box, button } = mount("Use  here");
-    box.setSelectionRange(4, 4);
+    placeMessageCaret(box, 4);
     fireEvent.pointerDown(button(), { button: 0 });
     await screen.findByText("Let go to write it down. SiliconFlow gets the recording.");
     now = 2000;
     fireEvent.pointerUp(button());
-    await waitFor(() => expect(box.value).toBe("Use useReducer here"));
-    expect(box.selectionStart).toBe(14);
+    await waitFor(() => expect(messageText(box)).toBe("Use useReducer here"));
+    expect(messageCaret(box)).toBe(14);
     expect(speech.writeDown).toHaveBeenCalledWith(expect.any(Blob), "s", "p");
   });
 
@@ -64,7 +65,7 @@ describe("dictation", () => {
     await screen.findByText(/Press again/);
     now = 3000;
     fireEvent.pointerDown(button(), { button: 0 });
-    await waitFor(() => expect(box.value).toBe("useReducer"));
+    await waitFor(() => expect(messageText(box)).toBe("useReducer"));
   });
 
   it("is held with Control+M, and Escape discards the recording", async () => {
@@ -82,7 +83,7 @@ describe("dictation", () => {
     await screen.findByText(/Let go/);
     now = 4000;
     fireEvent.keyUp(box, { key: "Control" });
-    await waitFor(() => expect(box.value).toBe("useReducer"));
+    await waitFor(() => expect(messageText(box)).toBe("useReducer"));
   });
 
   it("leads to the settings before anything is recorded when no model is chosen", async () => {
@@ -114,7 +115,7 @@ describe("dictation", () => {
     fireEvent.pointerUp(button());
     expect((await screen.findByRole("alert")).textContent).toMatch(/still here/);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(box.value).toBe("useReducer"));
+    await waitFor(() => expect(messageText(box)).toBe("useReducer"));
     expect(record).toHaveBeenCalledTimes(1);
   });
 

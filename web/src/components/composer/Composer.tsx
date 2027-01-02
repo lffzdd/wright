@@ -1,5 +1,5 @@
 import { ArrowUp, At, ChatCircleDots, Compass, GearSix, Lightning, Paperclip, ShieldWarning, Square } from "@phosphor-icons/react";
-import { FormEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import type { ModelOverview } from "../../types";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
 import { effortNames, type Effort } from "./effort";
@@ -17,6 +17,7 @@ import { insertSpoken } from "./voice/insertSpoken";
 import { useDictation } from "./voice/useDictation";
 import { emptyDraft, hasDraftContent, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
+import { MessageBox, type MessageBoxHandle } from "./MessageBox";
 import { nextMode } from "./nextMode";
 import { MENTION, type MentionItem, useMentionMenu } from "./useMentionMenu";
 import { useFloatingAnchor } from "./useFloatingAnchor";
@@ -85,10 +86,9 @@ export function Composer({
   const {
     menu, results, menuError, menuLoading, listRef, open, close, refresh, openFile, step,
   } = useMentionMenu(sessionId, projectId, mcpServers);
-  const composing = useRef(false);
   const composerRef = useRef<HTMLFormElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<MessageBoxHandle>(null);
   const anchor = useFloatingAnchor(Boolean(open && menu), composerRef);
   const [dragOver, setDragOver] = useState(false);
   const upload = async (files: FileList | File[]) => {
@@ -160,63 +160,43 @@ export function Composer({
       sending.current = false;
     }
   };
-  // Where the cursor goes once a picked name is in the text: React would leave it at the end.
-  const caretAfterPick = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    if (caretAfterPick.current === null) return;
-    box.current?.setSelectionRange(caretAfterPick.current, caretAfterPick.current);
-    caretAfterPick.current = null;
-  }, [draft.prompt]);
   const applyMenu = (item: MentionItem) => {
-    const node = box.current;
-    const value = draft.prompt;
-    const caret = node?.selectionStart ?? value.length;
+    const { text, to } = box.current!.selection();
+    const found = MENTION.exec(text.slice(0, to));
+    const from = found ? found.index + found[1].length : to;
     const token = item.token ?? (item.reference?.path.includes("]") ? undefined : item.reference?.path);
     if (token) {
       // The name stays in the sentence, where it says what is meant; the server looks it up.
-      const before = `${value.slice(0, caret).replace(MENTION, "$1")}@[${token}] `;
-      caretAfterPick.current = before.length;
-      updateDraft(sessionId, (current) => ({ ...current, prompt: before + value.slice(caret).replace(/^ /, "") }));
-    } else if (item.reference) {
-      // ``@[path]`` ends at the first bracket, so such a file is attached beside the text.
-      const before = value.slice(0, caret).replace(MENTION, "$1");
-      updateDraft(sessionId, (current) => ({
-        ...current,
-        prompt: before + value.slice(caret),
-        references: [
-          ...(current.references ?? []).filter((ref) => ref.path !== item.reference?.path),
-          item.reference as FileReference,
-        ],
-      }));
+      box.current?.replace(from, text[to] === " " ? to + 1 : to, `@[${token}] `);
     } else {
-      const before = value.slice(0, caret).replace(MENTION, "$1");
-      updateDraft(sessionId, (current) => ({ ...current, prompt: before + value.slice(caret), command: item.insert }));
+      box.current?.replace(from, to, "");
+      const { reference } = item;
+      // ``@[path]`` ends at the first bracket, so such a file is attached beside the text.
+      updateDraft(sessionId, (current) => {
+        if (!reference) return { ...current, command: item.insert };
+        const others = (current.references ?? []).filter(({ path }) => path !== reference.path);
+        return { ...current, references: [...others, reference] };
+      });
     }
     close();
-    node?.focus();
+    box.current?.focus();
   };
   const insertAtMention = () => {
-    const node = box.current;
-    const caret = node?.selectionStart ?? draft.prompt.length;
-    const end = node?.selectionEnd ?? caret;
-    const before = draft.prompt.slice(0, caret);
-    const prefix = before.length > 0 && !/\s$/.test(before) ? " " : "";
-    const nextBefore = `${before}${prefix}@`;
-    caretAfterPick.current = nextBefore.length;
-    updateDraft(sessionId, (item) => ({ ...item, prompt: nextBefore + item.prompt.slice(end) }));
+    const { text, from, to } = box.current!.selection();
+    box.current?.replace(from, to, /\S$/.test(text.slice(0, from)) ? " @" : "@");
     openFile();
-    node?.focus();
+    box.current?.focus();
   };
-  const voice = useDictation({ sessionId, projectId, insert: (text) => {
+  const voice = useDictation({ sessionId, projectId, insert: (said) => {
     // Without the box, another session is in view by now: the words wait at the end of this one's draft.
-    const node = box.current;
-    updateDraft(sessionId, (item) => {
-      const end = item.prompt.length;
-      const said = insertSpoken(item.prompt, node?.selectionStart ?? end, node?.selectionEnd ?? end, text);
-      caretAfterPick.current = said.caret;
-      return { ...item, prompt: said.value };
-    });
-    node?.focus();
+    if (!box.current) {
+      updateDraft(sessionId, (item) => (
+        { ...item, prompt: insertSpoken(item.prompt, item.prompt.length, item.prompt.length, said).value }));
+      return;
+    }
+    const { text, from, to } = box.current.selection();
+    box.current.replace(from, to, insertSpoken(text, from, to, said).value.slice(from, to - text.length || undefined));
+    box.current.focus();
   } });
   const offline = connection === "disconnected" || connection === "reconnecting" || connection === "closed";
   const composerMode = interactionMode === "agent" ? "auto" : interactionMode;
@@ -227,6 +207,52 @@ export function Composer({
   const modelRow = resolveCatalogModel(modelOverview, currentModel);
   const modelTitle = modelRow ? `${modelRow.providerName} · ${modelRow.ref}` : currentModel;
   const level = effort && effortNames(effort, tr);
+  /** Says whether the key was for the composer, and not for the text. */
+  const onKeyDown = (event: KeyboardEvent): boolean => {
+    if (event.key === "Backspace" && !draft.prompt && draft.command) {
+      updateDraft(sessionId, (item) => ({ ...item, command: undefined }));
+      return true;
+    }
+    if (menu && event.key === "Escape") {
+      event.stopPropagation();
+      close();
+      return true;
+    }
+    if (menu && results.length) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        step(event.key === "ArrowDown" ? 1 : -1);
+        return true;
+      }
+      const typedOut = menu.kind === "command" && menu.index === 0
+        && results.some((item) => item.insert === draft.prompt.trim());
+      if (event.key === "Enter" && typedOut && !sendWithModifier) {
+        composerRef.current?.requestSubmit();
+        return true;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        applyMenu(results[menu.index]);
+        return true;
+      }
+    }
+    if (menu && (menuLoading || menuError) && event.key === "Enter") {
+      // Allow immediate submit of a typed-out slash command (e.g. /compact) while the menu loads.
+      const readyCommand = menu.kind === "command" && menuLoading && !sendWithModifier
+        && /^\/[a-z][a-z0-9_-]*(?:\s.*)?$/i.test(draft.prompt.trim());
+      if (readyCommand) { close(); composerRef.current?.requestSubmit(); }
+      return true;
+    }
+    if (event.key === "Tab" && event.shiftKey && !menu && onPolicy) {
+      onPolicy(nextMode(interactionMode, permissionMode, running)).catch(
+        (error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })),
+      );
+      return true;
+    }
+    if (event.key === "Enter" && !event.shiftKey && (!sendWithModifier || event.metaKey || event.ctrlKey)) {
+      composerRef.current?.requestSubmit();
+      return true;
+    }
+    return false;
+  };
   let placeholderKey = "web.message_placeholder";
   if (waitingQuestion) placeholderKey = "web.queue_while_question_placeholder";
   else if (running) placeholderKey = "web.queue_placeholder";
@@ -243,70 +269,16 @@ export function Composer({
       onPick={applyMenu}
     />}
     <AttachmentChips sessionId={sessionId} draft={draft} updateDraft={updateDraft} />
-    <textarea ref={box} aria-label={tr("web.message")} rows={2} value={draft.prompt} placeholder={(!running && placeholder) || tr(placeholderKey)} onChange={(event) => {
-      const value = event.target.value;
-      updateDraft(sessionId, (item) => ({ ...item, prompt: value }));
-      refresh(value, event.target.selectionStart);
-    }} onSelect={(event) => {
-      if (menu) refresh(event.currentTarget.value, event.currentTarget.selectionStart);
-    }} onBlur={(event) => {
-      if (!event.relatedTarget || !composerRef.current?.contains(event.relatedTarget as Node)) close();
-    }} onPaste={(event) => {
-      const data = event.clipboardData;
-      if (!data) return;
-      const direct = Array.from(data.files ?? []);
-      const fromItems = direct.length ? direct : Array.from(data.items ?? [])
-        .filter((item) => item.kind === "file")
-        .map((item) => item.getAsFile())
-        .filter((file): file is File => Boolean(file));
-      if (!fromItems.length) return;
-      event.preventDefault();
-      upload(fromItems).catch(() => undefined);
-    }} onCompositionStart={() => { composing.current = true; }}
-    onCompositionEnd={() => { composing.current = false; }} onKeyDown={(event) => {
-      // Enter confirms an IME candidate before it can submit a message or choose a mention.
-      if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
-      if (event.key === "Backspace" && !draft.prompt && draft.command) {
-        event.preventDefault();
-        updateDraft(sessionId, (item) => ({ ...item, command: undefined }));
-        return;
-      }
-      if (menu && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
-      if (menu && results.length) {
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          event.preventDefault();
-          step(event.key === "ArrowDown" ? 1 : -1);
-          return;
-        }
-        const typedOut = menu.kind === "command" && menu.index === 0
-          && results.some((item) => item.insert === draft.prompt.trim());
-        if (event.key === "Enter" && typedOut && !sendWithModifier) {
-          event.preventDefault();
-          event.currentTarget.form?.requestSubmit();
-          return;
-        }
-        if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); applyMenu(results[menu.index]); return; }
-      }
-      if (menu && (menuLoading || menuError) && event.key === "Enter") {
-        // Allow immediate submit of a typed-out slash command (e.g. /compact) while the menu loads.
-        const readyCommand = menu.kind === "command" && menuLoading && !sendWithModifier
-          && /^\/[a-z][a-z0-9_-]*(?:\s.*)?$/i.test(draft.prompt.trim());
-        event.preventDefault();
-        if (readyCommand) { close(); event.currentTarget.form?.requestSubmit(); }
-        return;
-      }
-      if (event.key === "Tab" && event.shiftKey && !menu && onPolicy) {
-        event.preventDefault();
-        onPolicy(nextMode(interactionMode, permissionMode, running)).catch(
-          (error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })),
-        );
-        return;
-      }
-      if (event.key === "Enter" && !event.shiftKey && (!sendWithModifier || event.metaKey || event.ctrlKey)) {
-        event.preventDefault();
-        event.currentTarget.form?.requestSubmit();
-      }
-    }} />
+    <MessageBox ref={box} label={tr("web.message")} value={draft.prompt}
+      placeholder={(!running && placeholder) || tr(placeholderKey)}
+      onChange={(value, caret) => {
+        updateDraft(sessionId, (item) => ({ ...item, prompt: value }));
+        refresh(value, caret);
+      }}
+      onSelect={(value, caret) => { if (menu) refresh(value, caret); }}
+      onBlur={(event) => { if (!composerRef.current?.contains(event.relatedTarget)) close(); }}
+      onFiles={(files) => { upload(files).catch(() => undefined); }}
+      onKeyDown={onKeyDown} />
     <DictationStrip voice={voice} onSettings={onManageModels} />
     <div className="composer-actions cbar">
       <button type="button" className="icon-button" data-tip={tr("web.attach_file")} aria-label={tr("web.attach_file")} onClick={() => fileInput.current?.click()}><Paperclip size={15} /></button>

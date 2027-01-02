@@ -127,15 +127,22 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 .composer[data-mode="auto"] { --mode-c: var(--accent); --mode-soft: var(--accent-subtle); }
 .composer[data-mode="plan"] { --mode-c: var(--blue); --mode-soft: var(--blue-soft); }
 .composer[data-mode="ask"] { --mode-c: var(--text-secondary); --mode-soft: var(--hover); }
-.composer:has(textarea:focus) {
+.composer:has(.cm-focused) {
   border-color: color-mix(in srgb, var(--mode-c, var(--accent)) 65%, var(--border-strong));
   box-shadow: 0 0 0 3px var(--mode-soft, var(--accent-subtle)), var(--shadow-composer);
 }
-.composer textarea {
-  display: block; width: 100%; field-sizing: content; min-height: 63px; max-height: min(40vh, 360px); padding: 14px 16px 4px;
-  border: 0; outline: 0; resize: none; background: transparent; font-size: 14.5px; line-height: 1.55;
+/* The editor brings its own rules, which come last: `div` puts these before them. */
+.message-box { position: relative; font-size: 14.5px; line-height: 1.55; }
+div.message-box .cm-editor { max-height: min(40vh, 360px); outline: 0; }
+div.message-box .cm-scroller { overflow: hidden auto; font: inherit; line-height: inherit; }
+div.message-box .cm-content { padding: 0; caret-color: var(--text); }
+.composer div.message-box .cm-content { min-height: 63px; padding: 14px 16px 4px; }
+div.message-box .cm-line { padding: 0; }
+.message-placeholder {
+  position: absolute; z-index: 1; inset: 14px 16px auto; overflow: hidden; color: var(--text-3); pointer-events: none;
+  text-overflow: ellipsis; white-space: nowrap;
 }
-.composer textarea::placeholder { color: var(--text-3); }
+.message-token > .mention-chip { margin-block: 1px; cursor: default; }
 .composer .attachments { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 12px 0; }
 .composer .attachments:empty { display: none; }
 .composer .att, .composer .chip {

@@ -159,7 +159,7 @@ class Console:
         self.page.wait_for_timeout(800)
 
     def send(self, text: str, wait_ms: int = 3500) -> None:
-        box = self.page.get_by_placeholder("Instruct the agent", exact=False)
+        box = self.page.locator("main").get_by_label("Message Wright", exact=True).first
         box.click()
         box.fill(text)
         self.page.keyboard.press("Enter")

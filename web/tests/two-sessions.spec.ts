@@ -367,11 +367,11 @@ test("switching sessions only changes the view subscription", async ({ page }) =
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("heading", { name: "Beta task" })).toBeVisible();
   await expect(page.getByText("still running", { exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("Message Wright")).toHaveValue("");
+  await expect(page.getByLabel("Message Wright")).toHaveText("");
 
   await page.getByRole("button", { name: /Alpha task/ }).click();
   await expect(page.getByText("still running", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Message Wright")).toHaveValue("draft for alpha");
+  await expect(page.getByLabel("Message Wright")).toHaveText("draft for alpha");
   const sent = await page.evaluate(() => (window as unknown as { __sent?: string[] }).__sent ?? []);
   expect(sent.join("\n")).not.toContain("turn.cancel");
 });

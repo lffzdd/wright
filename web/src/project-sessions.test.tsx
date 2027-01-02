@@ -3,6 +3,7 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { idleAnswer } from "./testing/idleAnswer";
 import App from "./App";
 import type { SessionSummary } from "./types";
+import { messageText, typeMessage } from "./testing/messageBox";
 
 beforeAll(() => { Element.prototype.scrollTo = vi.fn(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
@@ -68,16 +69,16 @@ it("lists only the current project's history, isolates session drafts, and resum
   expect(document.querySelector(".crumb")?.textContent).toBe("Two");
   expect(calls.some((call) => call.path === "/api/v1/sessions/b/preview?project_id=two")).toBe(true);
   expect(calls.filter((call) => call.body.resume)).toHaveLength(0);
-  fireEvent.change(screen.getByLabelText("Message Wright"), { target: { value: "Draft for Beta" } });
+  typeMessage(screen.getByLabelText("Message Wright"), "Draft for Beta");
   switchProject("Two", "One");
   fireEvent.click(listed().getByRole("button", { name: /Alpha conversation/ }));
   await screen.findByRole("heading", { name: "Alpha conversation" });
-  expect((screen.getByLabelText("Message Wright") as HTMLTextAreaElement).value).toBe("");
-  fireEvent.change(screen.getByLabelText("Message Wright"), { target: { value: "Draft for Alpha" } });
+  expect(messageText(screen.getByLabelText("Message Wright"))).toBe("");
+  typeMessage(screen.getByLabelText("Message Wright"), "Draft for Alpha");
   switchProject("One", "Two");
   fireEvent.click(listed().getByRole("button", { name: /Beta conversation/ }));
   await screen.findByRole("heading", { name: "Beta conversation" });
-  expect((screen.getByLabelText("Message Wright") as HTMLTextAreaElement).value).toBe("Draft for Beta");
+  expect(messageText(screen.getByLabelText("Message Wright"))).toBe("Draft for Beta");
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   expect(await screen.findByText("Restoring this conversation…")).toBeTruthy();
   await act(async () => { gate.resolve(); });
@@ -90,20 +91,20 @@ it("lists only the current project's history, isolates session drafts, and resum
 it("does not let a slow historical send take back the view after selecting another conversation", async () => {
   const gate = deferred(); const { calls } = setup({ resumeGate: gate.promise });
   await screen.findByRole("heading", { name: "Alpha conversation" });
-  fireEvent.change(screen.getByLabelText("Message Wright"), { target: { value: "Continue Alpha" } });
+  typeMessage(screen.getByLabelText("Message Wright"), "Continue Alpha");
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   fireEvent.click(screen.getByRole("button", { name: /Gamma conversation/ }));
   await screen.findByRole("heading", { name: "Gamma conversation" });
   await act(async () => { gate.resolve(); });
   await waitFor(() => expect(calls.some((call) => call.path === "/api/v1/sessions/a/turns")).toBe(true));
   expect(screen.getByRole("heading", { name: "Gamma conversation" })).toBeTruthy();
-  expect((screen.getByLabelText("Message Wright") as HTMLTextAreaElement).value).toBe("");
+  expect(messageText(screen.getByLabelText("Message Wright"))).toBe("");
 });
 
 it("reopens the same historical session and retries an uncertain submit with the same command id", async () => {
   const { calls } = setup({ failFirstSubmit: true });
   await screen.findByRole("heading", { name: "Alpha conversation" });
-  fireEvent.change(screen.getByLabelText("Message Wright"), { target: { value: "Continue after interruption" } });
+  typeMessage(screen.getByLabelText("Message Wright"), "Continue after interruption");
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   expect(await screen.findByText("Temporary transport failure")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -118,10 +119,10 @@ it("keeps a new conversation draft with its project across project switches", as
   setup(); await screen.findByRole("heading", { name: "Alpha conversation" });
   fireEvent.click(screen.getByRole("button", { name: /^New session/ }));
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Wright")));
-  fireEvent.change(screen.getByLabelText("Message Wright"), { target: { value: "New One draft" } });
+  typeMessage(screen.getByLabelText("Message Wright"), "New One draft");
   switchProject("One", "Two");
-  expect((screen.getByLabelText("Message Wright") as HTMLTextAreaElement).value).toBe("");
+  expect(messageText(screen.getByLabelText("Message Wright"))).toBe("");
   expect(screen.getAllByText("/two").length).toBeGreaterThan(0);
   switchProject("Two", "One");
-  expect((screen.getByLabelText("Message Wright") as HTMLTextAreaElement).value).toBe("New One draft");
+  expect(messageText(screen.getByLabelText("Message Wright"))).toBe("New One draft");
 });

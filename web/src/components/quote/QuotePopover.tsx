@@ -23,7 +23,7 @@ function selectedText(): Selected | null {
   const range = selection.getRangeAt(0).cloneRange();
   const start = elementOf(range.startContainer);
   const scope = start?.closest<HTMLElement>(SCOPE);
-  if (!scope || start?.closest("textarea, input")) return null;
+  if (!scope || start?.closest("textarea, input, [contenteditable=true]")) return null;
   // Three clicks select a paragraph up to the start of what comes next, which can be outside.
   if (!scope.contains(range.endContainer) && range.endOffset > 0) return null;
   const { quoteScope, quoteSide } = scope.dataset;

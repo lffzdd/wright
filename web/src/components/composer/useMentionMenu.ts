@@ -21,8 +21,9 @@ export type MentionItem = {
 
 export type MentionMenu = { kind: "file" | "command"; query: string; index: number };
 
-/** Right after a Chinese word too, where nobody types a space; not in an address. */
-export const MENTION = /(^|\s|[\u3000-\u9fff\uff00-\uffef](?=@))([@/])([^\s]*)$/;
+/** Right after a Chinese word or another name too, where nobody types a space; not in an address, and not a name
+    that is complete. */
+export const MENTION = /(^|\s|[\]\u3000-\u9fff\uff00-\uffef](?=@))([@/])(?!\[[^\]]*\])([^\s]*)$/;
 
 function scrollSelectedOption(listbox: HTMLDivElement | null) {
   const selected = listbox?.querySelector<HTMLElement>(".pop-i.sel");

@@ -4,7 +4,7 @@ import { signedOutText } from "./signedOut";
 import { consoleSettings } from "./consoleSettings";
 import type { useConsolePreferences } from "./useConsolePreferences";
 import type { useDrafts } from "./useDrafts";
-import { focusComposer } from "./useWorkspaceLayout";
+import { focusComposer, MESSAGE_BOX } from "./useWorkspaceLayout";
 import { restorableRun, restorableSession, type useSessionList } from "./useSessionList";
 import type { useWorkspaces } from "./useWorkspaces";
 
@@ -48,7 +48,7 @@ export function useConsoleBoot({ preferences, workspaces, list, drafts, setProje
     workspaces.setLaunchProject(project);
     if (registry) workspaces.applyRegistry(registry);
     // The composer starts anew for the project; someone already typing keeps the text and the cursor.
-    const typing = Boolean(document.activeElement?.closest(".composer textarea"));
+    const typing = Boolean(document.activeElement?.closest(MESSAGE_BOX));
     drafts.adoptLocalDraft(`draft:${workspaces.projectKey()}`);
     const items = await list.refreshSessions();
     if (cancelled()) return;

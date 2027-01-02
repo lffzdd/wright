@@ -13,12 +13,9 @@ import { BlockChip, groupOf } from "./BlockChip";
 /** Nothing opens from inside the details. */
 const STILL = { running: false };
 
-/** What a message names, by its icon, name and colour. A file opens; the others say what the agent was told. */
-export function MentionChip({ mention }: { mention: Mention }) {
-  const [open, setOpen] = useState(false);
-  const openFile = useOpenFile();
+/** How what a message names looks: its icon, name and colour. */
+function useLook({ kind, name }: Mention) {
   const works = useContext(WorksContext)?.mentions?.works;
-  const { kind, name } = mention;
   const work = kind === "preset" ? works?.find((item) => item.name === name) : undefined;
   const short = kind === "file" ? name.split("/").filter(Boolean).at(-1) ?? name : name;
   const look = {
@@ -28,6 +25,21 @@ export function MentionChip({ mention }: { mention: Mention }) {
   const content = <>{kind === "preset" && <WorkGlyph work={work} size={13} />}
     {kind === "conversation" && <ChatCircle size={13} weight="bold" aria-hidden="true" />}
     {kind === "file" && <File size={13} weight="bold" aria-hidden="true" />}<span>{short}</span></>;
+  return { work, look, content };
+}
+
+/** It without anything to open: in the box where the message is written. */
+export function MentionMark({ mention }: { mention: Mention }) {
+  const { look, content } = useLook(mention);
+  return <span {...look}>{content}</span>;
+}
+
+/** What a sent message names. A file opens; the others say what the agent was told. */
+export function MentionChip({ mention }: { mention: Mention }) {
+  const [open, setOpen] = useState(false);
+  const openFile = useOpenFile();
+  const { work, look, content } = useLook(mention);
+  const { kind, name } = mention;
   if (kind === "file") {
     return openFile ? <button type="button" {...look} onClick={() => openFile(name)}>{content}</button>
       : <span {...look}>{content}</span>;

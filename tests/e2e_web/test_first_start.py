@@ -45,7 +45,7 @@ def test_connecting_a_provider_is_enough_to_send_the_waiting_message(new_install
         waiting = []
         page.route("**/api/v1/project", lambda route: waiting.append(route), times=1)
         page.goto(new_installation)
-        box = page.get_by_placeholder("Instruct the agent", exact=False)
+        box = page.get_by_label("Message Wright", exact=True)
         box.fill("Say hello")
         # Typed before the project is known, it stays with the cursor in it.
         page.wait_for_timeout(500)
@@ -64,7 +64,7 @@ def test_connecting_a_provider_is_enough_to_send_the_waiting_message(new_install
         page.keyboard.press("Escape")
 
         page.get_by_text("No model is chosen yet").wait_for(state="hidden")
-        assert box.input_value() == "Say hello"
+        assert box.inner_text() == "Say hello"
         box.press("Enter")
         page.get_by_text("Hello from the first model.").wait_for(timeout=30_000)
         browser.close()

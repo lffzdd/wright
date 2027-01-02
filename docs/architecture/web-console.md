@@ -124,6 +124,13 @@
 `SessionService` 的会话锁总在 `EventPublisher` 的锁之前获取：会话命令会在持有会话锁时发布事件。
 需要在事件锁内读取会话状态的代码（如快照）走 `SessionService.capture`，不要直接调用 `EventPublisher.capture`，否则两个请求会互相等待。
 
+## 输入框
+
+- 输入框（`composer/MessageBox.tsx`）用 CodeMirror 6，改写已发出的消息也用它。里面存的始终是纯文字，`@[名字]` 只是显示成标签，所以草稿、发送和服务端都不用知道标签的存在。
+- 中文输入法、撤销、粘贴、光标跳过标签由 CodeMirror 处理，不自己写 `contenteditable`。
+- 每次内容变化都立刻写进草稿（`flushSync`），打完字马上按回车也不会漏掉最后一个字。
+- CSP 不允许 `<style>`，而 CodeMirror 默认会往页面里插一个。构建时（`vite.config.ts` 的 `allowedStyles`）改为用 `adoptedStyleSheets`，不放宽 CSP。它的写法变了，构建会直接报错。
+
 ## 前端构建
 
 源码在 `web/`（React + TypeScript）。改完后在 `web/` 下运行 `npm ci` 和 `npm run build`，

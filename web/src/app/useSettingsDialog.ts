@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onPhone, transport } from "../transport";
 import type { SectionId } from "../components/panels/settings/entries";
+import { MESSAGE_BOX } from "./useWorkspaceLayout";
 
 /** `elsewhere` is called on a phone when a certain section is asked for: the settings are only on the computer. */
 export function useSettingsDialog(elsewhere: () => void) {
@@ -23,7 +24,7 @@ export function useSettingsDialog(elsewhere: () => void) {
       if (document.activeElement === target) return;
     }
     const fallback = document.querySelector<HTMLElement>(".rail-toggle")
-      ?? document.querySelector<HTMLElement>(".workspace-grid textarea");
+      ?? document.querySelector<HTMLElement>(`.workspace-grid ${MESSAGE_BOX}`);
     fallback?.focus({ preventScroll: true });
   }, [shown]);
 

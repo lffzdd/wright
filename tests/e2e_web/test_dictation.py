@@ -77,7 +77,7 @@ def test_what_is_said_while_the_button_is_held_is_written_into_the_message(stack
     (home / "providers.json").write_text(json.dumps(providers))
     (home / "settings.json").write_text(json.dumps({"voice": {"model": "own/whisper"}}))
 
-    text = page.get_by_placeholder("Instruct the agent", exact=False)
+    text = page.get_by_label("Message Wright", exact=True)
     text.fill("Please ")
     page.keyboard.down("Control")
     page.keyboard.down("m")
@@ -86,7 +86,7 @@ def test_what_is_said_while_the_button_is_held_is_written_into_the_message(stack
     page.keyboard.up("m")
     page.keyboard.up("Control")
     playwright_api = pytest.importorskip("playwright.sync_api")
-    playwright_api.expect(text).to_have_value("Please fix the TypeScript", timeout=10_000)
+    playwright_api.expect(text).to_have_text("Please fix the TypeScript", timeout=10_000)
 
     [body] = received
     assert b"whisper" in body

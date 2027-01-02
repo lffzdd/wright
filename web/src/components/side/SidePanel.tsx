@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, type KeyboardEvent, type ReactNode, type
 import { composerConnection } from "../../app/browser";
 import { useSideChat, type SideChat } from "../../app/useSideChat";
 import type { SideChats } from "../../app/useSideChats";
+import { MESSAGE_BOX } from "../../app/useWorkspaceLayout";
 import { useT } from "../../i18n";
 import type { ViewState } from "../../types";
 import { effortOf } from "../composer/effort";
@@ -79,7 +80,7 @@ function SideConversation({ sideId, active, takesFocus, focusRequest, chats, set
   const ready = state !== null;
   useEffect(() => { if (active && !ready) open(); }, [active, ready, open]);
   useEffect(() => {
-    if (active && takesFocus && ready) panel.current?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+    if (active && takesFocus && ready) panel.current?.querySelector<HTMLElement>(MESSAGE_BOX)?.focus();
   }, [active, takesFocus, ready, focusRequest]);
   if (!state) return <div className="aside-chat" ref={panel}>
     {chat.error ? <p className="form-error" role="alert">{chat.error}</p>

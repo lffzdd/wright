@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { idleAnswer } from "./testing/idleAnswer";
 import App from "./App";
+import { messageText, typeMessage } from "./testing/messageBox";
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -80,7 +81,7 @@ describe("web startup", () => {
       return jsonResponse({});
     }));
     render(<App />);
-    fireEvent.change(screen.getByRole("textbox", { name: /instruct|message/i }), { target: { value: "at once" } });
+    typeMessage(screen.getByRole("textbox", { name: /instruct|message/i }), "at once");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(exchanges.length).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -107,7 +108,7 @@ describe("web startup", () => {
     render(<App />);
     await waitFor(() => expect(answer).toBeTruthy());
     const composer = screen.getByRole("textbox", { name: /instruct|message/i });
-    fireEvent.change(composer, { target: { value: "at once" } });
+    typeMessage(composer, "at once");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(create).toBeTruthy());
     answer!(jsonResponse({ project_id: "p", name: "demo", project_root: "/tmp/demo" }));
@@ -115,7 +116,7 @@ describe("web startup", () => {
     // The same box: a key pressed while a new one took its place would be lost.
     expect(composer.isConnected).toBe(true);
     // Not an empty box that hides what is on its way.
-    expect((screen.getByRole("textbox", { name: /instruct|message/i }) as HTMLTextAreaElement).value).toBe("at once");
+    expect(messageText(screen.getByRole("textbox", { name: /instruct|message/i }))).toBe("at once");
     create!(jsonResponse({ session: { session_id: "early", active: true } }));
     await waitFor(() => expect(Object.values({ ...localStorage })).toContain("early"));
     await waitFor(() => expect(screen.queryByText(/The all-rounder/)).toBeNull());

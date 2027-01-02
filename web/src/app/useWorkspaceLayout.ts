@@ -139,12 +139,15 @@ export function useWorkspaceLayout() {
   };
 }
 
-/** Moves the cursor to the message box once the view has changed. On a phone that also brings up the keyboard. */
 /** Sends the message as if its button was pressed, with what was just added to it. */
 export function sendComposer() {
   requestAnimationFrame(() => document.querySelector<HTMLFormElement>("form.composer")?.requestSubmit());
 }
 
+/** Where a message is written, in the page or in a part of it. */
+export const MESSAGE_BOX = ".composer [role=textbox]";
+
+/** Moves the cursor to the message box once the view has changed. On a phone that also brings up the keyboard. */
 export function focusComposer() {
-  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus());
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(MESSAGE_BOX)?.focus());
 }

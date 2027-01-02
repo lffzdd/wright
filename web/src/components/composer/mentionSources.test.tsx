@@ -7,6 +7,7 @@ import { blank } from "../../app/useWorkEditor";
 import type { SessionSummary } from "../../types";
 import { Composer } from "./Composer";
 import { emptyDraft } from "./draft";
+import { messageText, typeMessage } from "../../testing/messageBox";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -24,8 +25,8 @@ function Box({ sessionId = "bbbbbb222222" }: { sessionId?: string }) {
       updateDraft={(_, edit) => setDraft(edit)} submit={vi.fn()} cancel={vi.fn()} /></WorksContext>;
 }
 const type = (value: string) => {
-  const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Wright" });
-  fireEvent.change(box, { target: { value, selectionStart: value.length } });
+  const box = screen.getByRole("textbox", { name: "Message Wright" });
+  typeMessage(box, value);
   return box;
 };
 const found = () => screen.getAllByRole("option").map((row) => row.getAttribute("aria-label"));
@@ -37,11 +38,11 @@ it("offers presets, other conversations of the project and files, and puts the o
   await waitFor(() => expect(found()).toEqual(["写作", "修 [登录] 按钮", "README.md"]));
   for (const name of ["Presets", "Conversations", "Files"]) expect(screen.getByText(name)).toBeTruthy();
   fireEvent.keyDown(box, { key: "Enter" });
-  expect(box.value).toBe("让@[写作] ");
+  expect(messageText(box)).toBe("让@[写作] ");
   type("照 @登录");
   await waitFor(() => expect(found()).toContain("修 [登录] 按钮"));
   fireEvent.mouseDown(screen.getByRole("option", { name: "修 [登录] 按钮" }));
-  expect(box.value).toBe("照 @[修 登录 按钮 #aaaaaa] ");
+  expect(messageText(box)).toBe("照 @[修 登录 按钮 #aaaaaa] ");
 });
 
 it("offers only files beside a conversation", async () => {

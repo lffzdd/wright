@@ -12,7 +12,9 @@ const EDGE_LINES = 5;
 const EDGE_LENGTH = 500;
 const NONE: Mention[] = [];
 
-function withReferences(text: string, mentions: Mention[], presets: string[]) {
+/** Words with what they name shown by icon, name and colour. */
+export function MentionText({ text, mentions = NONE }: { text: string; mentions?: Mention[] }) {
+  const presets = useContext(WorksContext)?.mentions?.works.map(({ name }) => name) ?? [];
   return mentionParts(text, mentions, presets).map((part, index) => {
     if (typeof part === "string") return part;
     if ("path" in part) return <span className="prompt-reference" key={`${part.path}-${index}`}>{part.path}</span>;
@@ -30,8 +32,7 @@ export function SentText({ text, id, mentions = NONE }: {
   mentions?: Mention[];
 }) {
   const tr = useT();
-  const presets = useContext(WorksContext)?.mentions?.works.map(({ name }) => name) ?? [];
-  const shown = (part: string) => withReferences(part, mentions, presets);
+  const shown = (part: string) => <MentionText text={part} mentions={mentions} />;
   const [open, setOpen] = useState(false);
   const reveal = useContext(RevealCallContext);
   const quoted = reveal?.quote && id && reveal.tocId === id ? reveal.request : 0;

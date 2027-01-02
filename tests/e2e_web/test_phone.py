@@ -114,7 +114,7 @@ def test_a_phone_pairs_works_and_is_removed(stack, console, relay, phone, reques
     asked: list[str] = []
     phone.on("request", lambda sent: asked.append(sent.url))
     phone.goto(address)
-    box = phone.get_by_placeholder("Instruct the agent", exact=False)
+    box = phone.get_by_label("Message Wright", exact=True)
     expect(box).to_be_visible()
     expect(page.get_by_role("img", name="Code to pair a phone")).to_have_count(0)
     assert "i=" not in phone.url and all("#" not in url and "i=" not in url for url in asked)

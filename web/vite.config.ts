@@ -21,8 +21,21 @@ const leaveOut: Plugin = {
     ? code.replace(/,url\([^)]+\.(?:woff|ttf)\) format\("[a-z]+"\)/g, "") : null),
 };
 
+/** The message box's editor styles itself with a <style> tag, which the page's security policy refuses. Its other
+    way, a sheet made by a script, is allowed, but it only takes that inside a shadow root. */
+const allowedStyles: Plugin = {
+  name: "allowed-styles",
+  enforce: "pre",
+  transform: (code, id) => {
+    if (!/style-mod[\\/]src[\\/]style-mod\.js/.test(id)) return null;
+    const changed = code.replace("!root.head && root.adoptedStyleSheets", "root.adoptedStyleSheets");
+    if (changed === code) throw new Error("style-mod has changed: see allowedStyles in vite.config.ts");
+    return changed;
+  },
+};
+
 export default defineConfig({
-  plugins: [leaveOut, react()],
+  plugins: [leaveOut, allowedStyles, react()],
   build: {
     outDir: resolve(rootDir, "../src/wright/interfaces/web/static"),
     emptyOutDir: true,
@@ -39,6 +52,7 @@ export default defineConfig({
           if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react";
           if (MARKDOWN.test(id)) return "markdown";
           if (id.includes("@phosphor-icons")) return "icons";
+          if (/node_modules\/(?:@codemirror|@lezer|@marijn|style-mod|w3c-keyname|crelt)\//.test(id)) return "editor";
           if (id.endsWith(".css") && !id.includes("/katex/")) return "vendor";
           // Anything else (e.g. code highlighting) is left to Rollup, so lazily
           // imported libraries stay out of the first load.

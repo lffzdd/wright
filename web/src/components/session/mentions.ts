@@ -19,7 +19,7 @@ export const mentionNotes = (text: string): Mention[] => (
   Array.from(text.matchAll(NOTE), ([told, kind, name]) => ({ kind: kind as Mention["kind"], name, told })));
 
 /** What stands in a token. Before the turn starts nothing is told yet, and `presets` says which names are theirs. */
-function named(token: string, notes: Mention[], presets: string[]): Mention {
+export function namedBy(token: string, notes: Mention[], presets: string[]): Mention {
   const [, title, id] = CONVERSATION.exec(token) ?? [];
   if (id) {
     const plain = title.replaceAll('"', "'");
@@ -39,7 +39,7 @@ export function mentionParts(text: string, notes: Mention[], presets: string[]):
   const pieces = new RegExp(`(${[TOKEN.source.replace("(", "(?:"), ...called, BARE.source].join("|")})`);
   return text.split(pieces).filter(Boolean).map((part) => {
     const token = TOKEN.exec(part)?.[1];
-    if (token && part.startsWith("@[")) return named(token.trim(), notes, presets);
+    if (token && part.startsWith("@[")) return namedBy(token.trim(), notes, presets);
     const preset = notes.find((note) => note.kind === "preset" && part === `@${note.name}`);
     if (preset) return preset;
     return PATH.test(part) ? { path: part } : part;

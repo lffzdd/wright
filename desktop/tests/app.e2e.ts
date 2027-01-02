@@ -39,14 +39,14 @@ async function open(...args: string[]): Promise<Page> {
   app = await launch(args);
   app.process().stderr?.on("data", (said: Buffer) => { if (/Error/.test(String(said))) console.log(String(said)); });
   const page = await app.firstWindow();
-  await page.waitForSelector(".composer textarea", { timeout: 60_000 });
+  await page.waitForSelector(".composer [role=textbox]", { timeout: 60_000 });
   // On a cold start the page is ready before its window shows, and until then keys go nowhere.
   await expect.poll(() => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(true);
   return page;
 }
 
 async function send(page: Page, words: string): Promise<void> {
-  await page.locator(".composer textarea").first().fill(words);
+  await page.locator(".composer [role=textbox]").first().fill(words);
   await page.keyboard.press("Enter");
 }
 
@@ -114,7 +114,7 @@ it.skipIf(PACKAGED)("asks for a folder the first time, and shows its project", a
   // The question comes before anything can be replaced from here, so the answer is given by a file read at the start.
   app = await launch(["-r", join(import.meta.dirname, "pick-folder.cjs")], { PICK_FOLDER: workspace });
   const page = await app.firstWindow();
-  await page.waitForSelector(".composer textarea", { timeout: 60_000 });
+  await page.waitForSelector(".composer [role=textbox]", { timeout: 60_000 });
   await expect.poll(() => page.locator(".sidebar").innerText()).toContain("shop");
   expect(await page.evaluate(() => ({ node: typeof (globalThis as { require?: unknown }).require, app: Object.keys(window.wrightDesktop!) })))
     .toEqual({ node: "undefined", app: ["platform", "pickFolder", "update", "retry", "onFullScreen"] });
@@ -246,7 +246,7 @@ it("shows a website in the panel, apart from Wright", async () => {
 it.skipIf(process.platform === "win32")("comes back when Wright crashes, with what was typed still there", async () => {
   const page = await open();
   await page.locator(".sidebar").getByText("write a file").waitFor({ state: "attached" });  // loaded: before that a crash loads it anew
-  await page.locator(".composer textarea").first().fill("not sent yet");
+  await page.locator(".composer [role=textbox]").first().fill("not sent yet");
   const live = JSON.parse(execFileSync(python, ["-c",
     "import json,subprocess,sys; print(json.dumps([int(l.split()[0]) for l in subprocess.run(['ps','-axo','pid=,command='],"
     + "capture_output=True,text=True).stdout.splitlines() if '--desktop' in l and sys.argv[1] in l and 'subprocess' not in l]))",
@@ -257,7 +257,7 @@ it.skipIf(process.platform === "win32")("comes back when Wright crashes, with wh
   await page.waitForTimeout(6_000);
   await page.locator(".rail-toggle").first().waitFor();
   expect(new URL(page.url()).port).toBe(before);
-  expect(await page.locator(".composer textarea").first().inputValue()).toBe("not sent yet");
+  expect(await page.locator(".composer [role=textbox]").first().innerText()).toBe("not sent yet");
   const answer = await page.evaluate(() => fetch("/api/v1/project").then((found) => found.status));
   expect(answer).toBe(200);
   expect(readdirSync(join(root, "data"))).toContain("desktop.json");

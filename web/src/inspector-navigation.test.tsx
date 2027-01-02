@@ -3,6 +3,7 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { idleAnswer } from "./testing/idleAnswer";
 import App from "./App";
 import { openPanel } from "./testing/inspectorPanel";
+import { messageText, typeMessage } from "./testing/messageBox";
 
 beforeAll(() => { Element.prototype.scrollTo = vi.fn(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
@@ -129,16 +130,16 @@ it("appends diff feedback to the selected session draft without sending a turn",
   vi.stubGlobal("WebSocket", class { static OPEN = 1; readyState = 1; send = send; close() {} });
   const calls = boot(false, true, true);
   await screen.findByRole("heading", { name: "Review task" });
-  fireEvent.change(screen.getByRole("textbox", { name: "Message Wright" }), { target: { value: "Existing draft" } });
+  typeMessage(screen.getByRole("textbox", { name: "Message Wright" }), "Existing draft");
   openPanel("changes");
   fireEvent.click(await screen.findByRole("button", { name: /M\s*a.txt/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Comment on New line 1" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Give feedback" }), { target: { value: "Keep the original name" } });
   fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
-  const draft = screen.getByRole("textbox", { name: "Message Wright" }) as HTMLTextAreaElement;
-  expect(draft.value).toContain("Existing draft");
-  expect(draft.value).toContain("a.txt:1 (New)");
-  expect(draft.value).toContain("Keep the original name");
+  const draft = screen.getByRole("textbox", { name: "Message Wright" });
+  expect(messageText(draft)).toContain("Existing draft");
+  expect(messageText(draft)).toContain("a.txt:1 (New)");
+  expect(messageText(draft)).toContain("Keep the original name");
   expect(send).not.toHaveBeenCalled();
   expect(calls.some((call) => call.init?.method === "POST")).toBe(false);
 });
@@ -234,7 +235,7 @@ it("puts a suggestion into the message box with the cursor there, ready to send"
     { id: "end", kind: "status", status: "interrupted", text: "stopped", turn_id: "t" },
   ]);
   fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-  const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Wright" });
+  const box = screen.getByRole("textbox", { name: "Message Wright" });
   await waitFor(() => expect(document.activeElement).toBe(box));
-  expect(box.value).toBe("Continue");
+  expect(messageText(box)).toBe("Continue");
 });

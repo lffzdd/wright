@@ -7,6 +7,7 @@ import { editMessage } from "../cards/messageEdit";
 import { Timeline } from "./Timeline";
 import { DiffBody } from "../cards/ToolBodies";
 import { toolCardFromTimeline, toolCardFromState } from "../cards/ToolCard";
+import { typeMessage } from "../../testing/messageBox";
 
 beforeAll(() => { Element.prototype.scrollTo = vi.fn(); });
 afterEach(cleanup);
@@ -830,9 +831,9 @@ describe("message actions", () => {
     expect(screen.getByText("The reply is removed.")).toBeDefined();
     fireEvent.click(screen.getByRole("checkbox", { name: "Restore files" }));
     expect(restore).toHaveBeenCalledWith(false);
-    fireEvent.change(box, { target: { value: " " } });
+    typeMessage(box, " ");
     expect(screen.getByRole("button", { name: "Resend" })).toHaveProperty("disabled", true);
-    fireEvent.change(box, { target: { value: "third" } });
+    typeMessage(box, "third");
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
     expect(await sent).toBe("third");
     expect(screen.queryByRole("textbox")).toBeNull();

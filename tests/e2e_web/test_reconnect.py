@@ -83,7 +83,7 @@ def _open(stack, page, text: str) -> None:
 
 
 def _type(page, text: str) -> None:
-    page.locator(".composer textarea").first.fill(text)
+    page.locator(".composer [role=textbox]").first.fill(text)
     page.keyboard.press("Enter")
 
 

@@ -5,6 +5,7 @@ import { api } from "../../api";
 import { Composer } from "./Composer";
 import type { Quote } from "../quote/quotes";
 import { emptyDraft, type Draft } from "./draft";
+import { messageCaret, messageText, typeMessage } from "../../testing/messageBox";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -34,6 +35,8 @@ describe("composer input", () => {
     fireEvent.keyDown(box, { key: "Enter", code: "Enter", isComposing: true });
     expect(submit).not.toHaveBeenCalled();
     fireEvent.compositionEnd(box);
+    // Safari says the composition ended before it gives the Enter that did it, so one right after counts as that.
+    await new Promise((resolve) => { setTimeout(resolve, 120); });
     fireEvent.keyDown(box, { key: "Enter", code: "Enter" });
     await act(async () => undefined);
     expect(submit).toHaveBeenCalledTimes(1);
@@ -43,11 +46,11 @@ describe("composer input", () => {
   it("does not select a mention when Enter is confirming an IME candidate", async () => {
     vi.spyOn(api, "search").mockResolvedValue({ kind: "file", results: [{ path: "example.txt" }] });
     const { box, submit } = mount("");
-    fireEvent.change(box, { target: { value: "@文", selectionStart: 2 } });
+    typeMessage(box, "@文");
     await screen.findByRole("option", { name: "example.txt" });
     fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
     expect(screen.getByRole("listbox")).toBeTruthy();
-    expect((box as HTMLTextAreaElement).value).toBe("@文");
+    expect(messageText(box)).toBe("@文");
     expect(submit).not.toHaveBeenCalled();
   });
 
@@ -57,7 +60,7 @@ describe("composer input", () => {
     vi.spyOn(api, "skillSwitches").mockResolvedValue({ skills: [] } as never);
     const { box, submit } = mount("");
     for (const value of ["/", "/comp", "/compact"]) {
-      fireEvent.change(box, { target: { value, selectionStart: value.length } });
+      typeMessage(box, value);
       await screen.findByRole("option", { name: /compact/ });
     }
     expect(commands).toHaveBeenCalledTimes(1);
@@ -71,7 +74,7 @@ describe("composer input", () => {
     vi.spyOn(api, "commands").mockResolvedValue([{ name: "/compact", description: "Shorten", usage: "" }]);
     vi.spyOn(api, "skillSwitches").mockResolvedValue({ skills: [] } as never);
     const { box, submit } = mount("");
-    fireEvent.change(box, { target: { value: "/comp", selectionStart: 5 } });
+    typeMessage(box, "/comp");
     await screen.findByRole("option", { name: /compact/ });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(submit).not.toHaveBeenCalled();
@@ -82,7 +85,7 @@ describe("composer input", () => {
     vi.spyOn(api, "commands").mockResolvedValue([{ name: "/compact", description: "Shorten", usage: "" }]);
     vi.spyOn(api, "skillSwitches").mockResolvedValue({ skills: [] } as never);
     const { box, submit } = mount("");
-    fireEvent.change(box, { target: { value: "/compact", selectionStart: 8 } });
+    typeMessage(box, "/compact");
     fireEvent.submit(box.closest("form")!);
     await act(async () => undefined);
     expect(submit).toHaveBeenCalledTimes(1);
@@ -134,27 +137,26 @@ describe("composer input", () => {
     vi.spyOn(api, "search").mockResolvedValueOnce({ kind: "file", results: [{ path: "old.txt" }] })
       .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     const { box, submit } = mount("");
-    fireEvent.change(box, { target: { value: "@old", selectionStart: 4 } });
+    typeMessage(box, "@old");
     expect(await screen.findByRole("option", { name: "old.txt" })).toBeTruthy();
-    fireEvent.change(box, { target: { value: "@new", selectionStart: 4 } });
+    typeMessage(box, "@new");
     expect(screen.queryByRole("option", { name: "old.txt" })).toBeNull();
     fireEvent.keyDown(box, { key: "Enter" });
     expect(submit).not.toHaveBeenCalled();
-    expect((box as HTMLTextAreaElement).value).toBe("@new");
+    expect(messageText(box)).toBe("@new");
     await act(async () => { finish({ kind: "file", results: [{ path: "new.txt" }] }); });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect((box as HTMLTextAreaElement).value).toBe("@[new.txt] ");
+    expect(messageText(box)).toBe("@[new.txt] ");
     expect(submit).not.toHaveBeenCalled();
   });
 
   it("keeps a picked file in the sentence, with the cursor after it", async () => {
     vi.spyOn(api, "search").mockResolvedValue({ kind: "file", results: [{ path: "src/主程序.py" }, { path: "a[1].py" }] });
     const { box, submit } = mount("");
-    const field = box as HTMLTextAreaElement;
-    fireEvent.change(box, { target: { value: "读 @主 并运行它", selectionStart: 4, selectionEnd: 4 } });
+    typeMessage(box, "读 @主 并运行它", 4);
     fireEvent.mouseDown(await screen.findByRole("option", { name: "src/主程序.py" }));
-    expect(field.value).toBe("读 @[src/主程序.py] 并运行它");
-    expect(field.selectionStart).toBe("读 @[src/主程序.py] ".length);
+    expect(messageText(box)).toBe("读 @[src/主程序.py] 并运行它");
+    expect(messageCaret(box)).toBe("读 @[src/主程序.py] ".length);
     fireEvent.keyDown(box, { key: "Enter" });
     await act(async () => undefined);
     expect(submit.mock.calls[0]?.[1]).toBe("读 @[src/主程序.py] 并运行它");
@@ -173,7 +175,7 @@ describe("composer input", () => {
     }
     render(<Harness />);
     const box = screen.getByRole("textbox", { name: "Message Wright" });
-    fireEvent.change(box, { target: { value: "@", selectionStart: 1 } });
+    typeMessage(box, "@");
     const listbox = await screen.findByRole("listbox");
     expect(listbox.textContent).toContain("↑↓");
     expect(screen.getByRole("option", { name: "src/a.ts" })).toBeTruthy();
@@ -191,7 +193,7 @@ describe("composer input", () => {
     }
     render(<Harness />);
     const box = screen.getByRole("textbox", { name: "Message Wright" });
-    fireEvent.change(box, { target: { value: "@nope", selectionStart: 5 } });
+    typeMessage(box, "@nope");
     await act(async () => undefined);
     expect(screen.queryByRole("listbox")).toBeNull();
   });
@@ -199,7 +201,7 @@ describe("composer input", () => {
   it("lets Escape dismiss a mention lookup even before results arrive", async () => {
     vi.spyOn(api, "search").mockReturnValue(new Promise(() => undefined));
     const { box } = mount("");
-    fireEvent.change(box, { target: { value: "@slow", selectionStart: 5 } });
+    typeMessage(box, "@slow");
     expect(screen.queryByRole("listbox")).toBeNull();
     fireEvent.keyDown(box, { key: "Escape" });
     expect(screen.queryByRole("listbox")).toBeNull();
@@ -260,7 +262,7 @@ describe("composer input", () => {
       { id: "status", name: "status", description: "Same name as a command", enabled: true, off_here: false },
     ] });
     const { box } = mount("");
-    fireEvent.change(box, { target: { value: "/", selectionStart: 1 } });
+    typeMessage(box, "/");
     await screen.findByRole("listbox");
     const names = screen.getAllByRole("option").map((option) => option.getAttribute("aria-label"));
     expect(names).toEqual(["/status", "/review"]);
@@ -274,7 +276,7 @@ describe("composer input", () => {
       mcpServers={[{ name: "github", status: "connected", tool_count: 1, prompts: [
         { command: "/mcp__github__review", description: "Review a change", arguments: [{ name: "change", required: true }, { name: "focus", required: false }] },
       ] }]} />);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "/mcp", selectionStart: 4 } });
+    typeMessage(screen.getByRole("textbox"), "/mcp");
     await screen.findByRole("listbox");
     const option = screen.getByRole("option");
     expect(option.getAttribute("aria-label")).toBe("/mcp__github__review");
