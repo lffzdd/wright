@@ -12,6 +12,7 @@ from ...domain.model.blocks import (
     BASICS,
     BLOCK_IDS,
     BLOCKS,
+    COMMANDS,
     IMAGES,
     INSTRUCTIONS,
     MCP,
@@ -23,7 +24,7 @@ from ...domain.model.blocks import (
 )
 from ...domain.model.llm.tool_lookup import is_held_back
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import READ_RESULT
+from ...domain.model.tool_names import READ_RESULT, SEARCH_TOOLS
 from ...domain.prompt import TOOL_LIST_LINE
 from ...domain.protocol import encode_tools
 from ...infrastructure.storage.project_instructions import instruction_sources
@@ -76,6 +77,10 @@ def describe_blocks(
             "id": block.id, "group": block.group, "switch": block.switch, "tools": listed, "prompt_tokens": prompt,
             "tokens": prompt + sum(item["tokens"] for item in listed), "needs": needs_of(block.id, tools),
         })
+    # Commands do for searching, so these are there only without them.
+    apart = [tool for tool in prepare(session, tools, [name for name in BLOCK_IDS if name != COMMANDS]).tools
+             if tool.name in SEARCH_TOOLS - {tool.name for tool in everything.tools}]
+    search = [{"name": tool.name, "tokens": estimate_tools_tokens(encode_tools([tool], lookup=lookup)[0])} for tool in apart]
     basic = tools_in("")
     unusable = {row["id"] for row in rows if row["needs"]}
     looked_up, in_full = [], {}
@@ -90,6 +95,8 @@ def describe_blocks(
     offer = suggest_blocks_tool(offered)
     return {
         "blocks": rows,
+        # Of the block for reading while the one for commands is off.
+        "search": search,
         "on": [name for name in chosen if name not in unusable],
         "preset": preset_of(chosen, unusable={*unusable, *left_out}),
         "presets": {name: list(ids) for name, ids in PRESETS.items()},

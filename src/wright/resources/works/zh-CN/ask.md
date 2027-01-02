@@ -3,7 +3,7 @@ name: 问答
 description: 查资料再回答，不改东西
 icon: chat
 color: green
-blocks: [read, files, web, knowledge, ask, mcp]
+blocks: [read, web, knowledge, ask, mcp]
 starters:
   - title: "这是做什么的"
     prompt: "这个项目是怎么工作的？先说它是做什么用的。"

@@ -1,7 +1,7 @@
 import { CaretDown } from "@phosphor-icons/react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { mixOf, type Mix } from "../../app/useMixes";
-import { fixedTokens } from "../../blocks";
+import { fixedTokens, withSearch } from "../../blocks";
 import { useT } from "../../i18n";
 import type { BlocksView, BlockView, Work } from "../../types";
 import { BlockIcon } from "../panels/settings/blocks/BlockIcon";
@@ -118,7 +118,7 @@ function Pegs({ view, blocks, work, onToggle, openSection }: {
   onToggle: (id: string) => void; openSection?: (section: Place) => void;
 }) {
   const tr = useT();
-  const shown = boardOf(view, work, []).blocks.filter(({ id }) => !isWork(id));
+  const shown = boardOf({ ...view, blocks: withSearch(view, blocks) }, work, []).blocks.filter(({ id }) => !isWork(id));
   return <div className="board-pegs" role="group" aria-label={tr("web.board.blocks")}>
     {shown.map((block) => <Peg key={block.id} block={block} on={blocks.includes(block.id) && !block.needs}
       onClick={() => {

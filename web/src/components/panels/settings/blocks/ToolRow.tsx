@@ -31,7 +31,9 @@ export function ToolRow({ tool, blocks, fixed = false, sole = false }: {
         <Icon name="chevron" size={12} />
         <span>{!sole && <strong>{name}</strong>}<code>{tool.name}</code></span>
       </button>
-      <ToolCost tokens={tool.tokens} />
+      {tool.covered && !tool.off
+        ? <span className="tool-cost" data-tip={tr("web.tools.covered_tip")}>{tr("web.tools.covered")}</span>
+        : <ToolCost tokens={tool.tokens} />}
       {!fixed && !sole && <Switch compact label={tr("web.tools.toggle", { name })} title={why} checked={!tool.off}
         disabled={Boolean(needed || lockedBy)}
         onChange={(on) => { void blocks.switchTools([tool.name], on); }} />}

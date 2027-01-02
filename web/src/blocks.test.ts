@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   alone, dropped, joined, shownIn, type Hand, type Spot,
 } from "./components/panels/settings/blocks/layout";
-import { fixedTokens, shares, withTools } from "./blocks";
+import { fixedTokens, shares, withSearch, withTools } from "./blocks";
 import type { BlocksView, BlockView } from "./types";
 
 const block = (id: string, tokens: number, more: Partial<BlockView> = {}): BlockView => ({
@@ -23,6 +23,22 @@ it("adds up what every request holds, with the shared part once", () => {
   const short = { ...view, lookup: { ...view.lookup, in_full: { plan: 50 } } };
   expect(fixedTokens(short)).toBe(fixedTokens(view));
   expect(fixedTokens(short, ["plan"])).toBe(2650);
+});
+
+it("searches with its own tools where no commands can", () => {
+  const search = [{ name: "grep", tokens: 120 }, { name: "glob", tokens: 80 }];
+  const reading = { ...view, search, blocks: [block("read", 300, { tools: [{ name: "read", tokens: 300 }] }), block("shell", 500)] };
+  const tools = (on: string[]) => withSearch(reading, on)[0].tools.map(({ name }) => name);
+  expect(tools(["read"])).toEqual(["read", "grep", "glob"]);
+  // With commands they are still listed, and say that they add nothing.
+  expect(tools(["read", "shell"])).toEqual(["read", "grep", "glob"]);
+  expect(withSearch(reading, ["read", "shell"])[0].tools.map(({ covered }) => Boolean(covered))).toEqual([false, true, true]);
+  expect(fixedTokens(reading, ["read"])).toBe(2500);
+  expect(fixedTokens(reading, ["read", "shell"])).toBe(2800);
+  expect(fixedTokens(reading, ["shell"])).toBe(2500);
+  const off = withTools(reading, ["grep"], false);
+  expect(fixedTokens(off, ["read"])).toBe(2380);
+  expect(withSearch(off, ["read"])[0].tools[1]).toMatchObject({ name: "grep", off: "grep" });
 });
 
 it("takes a tool off its block at once, and puts it back", () => {

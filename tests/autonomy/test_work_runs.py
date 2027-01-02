@@ -69,7 +69,7 @@ def test_a_run_is_done_by_its_work(run):
     works = WorkSettings("en")
     helper = works.save(None, {"name": "Reader", "description": "Looks things up", "blocks": ["web"]})
     report = works.save(None, {
-        "name": "Report", "instructions": "Five lines at most.", "blocks": ["instructions", "files"], "works": [helper["id"]], "model": "slow",
+        "name": "Report", "instructions": "Five lines at most.", "blocks": ["instructions", "read"], "works": [helper["id"]], "model": "slow",
     })
     launch, finished = run(report["id"])
     assert finished.status == "completed", finished.error

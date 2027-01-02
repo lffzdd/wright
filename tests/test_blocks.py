@@ -44,7 +44,7 @@ from wright.interfaces.rendering.tool import outcome
 from wright.utils.token_counter import estimate_tokens
 
 # Commands do the searching, but not on Windows.
-BASIC = {"read", "write", "edit", "shell", "shell_output", "shell_kill", *({"grep"} if sys.platform == "win32" else ())}
+BASIC = {"read", "write", "edit", "shell", "shell_output", "shell_kill", *({"grep", "glob"} if sys.platform == "win32" else ())}
 # What a set has that does not say otherwise.
 FILES = ("instructions", *IMPLIED)
 ALWAYS = {"read_result", "tool_search", "call_tool", "submit_result", "suggest_blocks", "suggest_instructions", "suggest_preset"}
@@ -181,7 +181,7 @@ def test_the_smallest_agent_has_few_tools_and_says_nothing_of_the_others(project
     # Commands bring those in the background along.
     assert runtime.agent.tool_dispatcher.runtime.allow_background_tasks
     # Subagents and scheduled runs start from the same tools, but leave nothing running.
-    others = (BASIC | {"grep"}) - {"shell_output", "shell_kill"}
+    others = (BASIC | {"grep", "glob"}) - {"shell_output", "shell_kill"}
     assert {tool.name for tool in runtime.assembled_base_tools} == others
     assert {tool.name for tool in runtime.application_host.base_tools} == others
 
@@ -208,7 +208,7 @@ def test_an_agent_without_files_and_commands_says_nothing_of_them(project, opene
 
     service = SessionService(runtime)
     # What works only together with another block is not there alone.
-    service.set_blocks(["read", "files", "background"])  # the last was a block once
+    service.set_blocks(["read", "background"])  # the last was a block once
     assert {"read", "grep", "glob"} <= _names(runtime)
     assert not {"notebook_edit", "edit", "shell", "shell_output"} & _names(runtime)
     assert "path:line" in _prompt(runtime) and "You cannot open files" not in _prompt(runtime)
@@ -216,6 +216,35 @@ def test_an_agent_without_files_and_commands_says_nothing_of_them(project, opene
     assert apply_control(service, ControlAction("blocks", "plan"))["on"] == [*FILES, "plan"]
     assert apply_control(service, ControlAction("blocks", "bare plan"))["on"] == ["instructions", "plan"]
     assert _deserialize_session(_serialize_session(runtime.session_state)).blocks == ["instructions", "plan"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="commands do not search there")
+def test_the_page_knows_the_tools_that_search_where_no_commands_can(project, opened):
+    _, settings = project
+    view = BlockSettings(project[0]).describe()
+    # With everything on they are not there, and how they count is up to the page, where commands are switched.
+    assert {tool["name"] for tool in view["search"]} == {"grep", "glob"}
+    assert all(tool["tokens"] > 0 for tool in view["search"]) and [tool["name"] for tool in _row(view, "read")["tools"]] == ["read"]
+    settings(tools={"blocks": ["bare", "read"]})
+    runtime = opened()
+    shown = runtime.session_tools.describe()
+    assert {"read", *(tool["name"] for tool in shown["search"])} == _names(runtime) - {"suggest_blocks"}
+    commands = {**shown, "on": ["instructions", "read", "shell"]}
+    alone = {**shown, "on": ["instructions", "read"]}
+    searching = sum(tool["tokens"] for tool in shown["search"])
+    assert fixed_tokens(alone) == fixed_tokens({**alone, "search": []}) + searching
+    assert fixed_tokens(commands) == fixed_tokens({**commands, "search": []})
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="commands do not search there")
+def test_a_tool_that_searches_is_switched_off_and_still_listed(project):
+    board = BlockSettings(project[0])
+    view = board.switch_tools(["grep"], False)
+    assert {tool["name"]: tool.get("off") for tool in view["search"]} == {"grep": "grep", "glob": None}
+    # Without commands anywhere they are among the tools for reading, each listed once.
+    view = board.switch_tools(["shell"], False)
+    assert [tool["name"] for tool in view["search"]] == ["grep"]
+    assert sorted(tool["name"] for tool in _row(view, "read")["tools"]) == ["glob", "read"]
 
 
 def test_an_agent_can_say_which_block_it_lacks(project, opened):
@@ -562,7 +591,7 @@ def test_a_single_tool_is_switched_off_and_still_listed(project, opened, monkeyp
     assert {tool["off"] for tool in _row(view, "browser")["tools"]} == {"browser_open"}
     assert _row(view, "browser")["needs"] == "tools" and "browser" not in view["on"]
     assert {"name": "notebook_edit", "off": "edit"}.items() <= next(
-        tool for tool in _row(view, "files")["tools"] if tool["name"] == "notebook_edit").items()
+        tool for tool in _row(view, "git")["tools"] if tool["name"] == "notebook_edit").items()
     assert next(tool for tool in _row(view, "edit")["tools"] if tool["name"] == "edit")["off"] == "edit"
 
     view = board.switch_tools(["browser_open", "browser_eval", "edit"], True)

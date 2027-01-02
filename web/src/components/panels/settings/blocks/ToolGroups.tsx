@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { toolsOff } from "../../../../blocks";
+import { toolsOff, withSearch } from "../../../../blocks";
 import { useT } from "../../../../i18n";
 import type { BlockView } from "../../../../types";
 import { Icon } from "../../../ui/Icon";
@@ -17,7 +17,8 @@ export type GroupSettings = Record<string, Entry[]>;
 export function blocksWithTools(
   blocks: BlocksState, wanted: (id: string) => boolean, more: GroupSettings = {},
 ): BlockView[] {
-  return (blocks.view?.blocks ?? []).filter(({ id, files, tools }) => (
+  // A switch is for every preset, also for those that search without commands.
+  return (blocks.view ? withSearch(blocks.view, []) : []).filter(({ id, files, tools }) => (
     !files && wanted(id) && (tools.length || more[id]?.length)));
 }
 

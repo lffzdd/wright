@@ -237,7 +237,9 @@ def fixed_tokens(view: dict[str, Any]) -> int:
     found = view["lookup"]
     lookup = found["tokens"] if on & set(found["blocks"]) else sum(found["in_full"].get(name, 0) for name in on)
     offer = view["offer"]["tokens"] if set(view["offer"]["blocks"]) - on else 0
-    return view["basic"]["tokens"] + lookup + offer + sum(row["tokens"] for row in view["blocks"] if row["id"] in on)
+    # Reading searches by itself where there are no commands for it.
+    search = sum(tool["tokens"] for tool in view["search"] if not tool.get("off")) if "read" in on and "shell" not in on else 0
+    return view["basic"]["tokens"] + lookup + offer + search + sum(row["tokens"] for row in view["blocks"] if row["id"] in on)
 
 
 def project_hooks_text(view: dict[str, Any], *, commands: str = "/hooks") -> str:

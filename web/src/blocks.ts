@@ -1,4 +1,4 @@
-import type { BlocksView, BlockTool } from "./types";
+import type { BlocksView, BlockTool, BlockView } from "./types";
 
 /** The kinds of blocks, in the order of the bar. */
 export const GROUPS = ["basic", "knowledge", "teamwork", "online", "code"] as const;
@@ -7,13 +7,24 @@ export const LOOKUP = "lookup";
 
 export type Share = { id: string; group: string; tokens: number };
 
+/** The blocks as they are with these on. Reading lists the tools that search, which count only without commands. */
+export function withSearch(view: BlocksView, on: readonly string[] = view.on): BlockView[] {
+  const { search, blocks } = view;
+  if (!search?.length) return blocks;
+  const covered = on.includes("shell");
+  const found = covered ? search.map((tool) => ({ ...tool, covered })) : search;
+  const more = covered ? 0 : search.reduce((sum, { tokens, off }) => off ? sum : sum + tokens, 0);
+  return blocks.map((block) => block.id === "read"
+    ? { ...block, tokens: block.tokens + more, tools: [...block.tools, ...found] } : block);
+}
+
 /** What the total is made of, kind by kind and the largest first. */
 export function shares(view: BlocksView, on: readonly string[] = view.on): Share[] {
   const all: Share[] = [
     { id: "basic", group: "basic", tokens: view.basic.tokens },
     { id: LOOKUP, group: "basic", tokens: looksUp(view, on) ? view.lookup.tokens : 0 },
     { id: "offer", group: "basic", tokens: offerTokens(view, on) },
-    ...view.blocks.filter(({ id }) => on.includes(id)).map(({ id, group, tokens }) => (
+    ...withSearch(view, on).filter(({ id }) => on.includes(id)).map(({ id, group, tokens }) => (
       { id, group, tokens: tokens + (looksUp(view, on) ? 0 : view.lookup.in_full?.[id] ?? 0) })),
   ];
   return GROUPS.flatMap((group) => all.filter((share) => share.group === group && share.tokens > 0)
@@ -44,7 +55,8 @@ export function withTools(view: BlocksView, names: readonly string[], on: boolea
     });
     return { ...row, tokens, tools };
   };
-  return { ...view, basic: turn(view.basic), blocks: view.blocks.map(turn) };
+  const search = view.search && turn({ tokens: 0, tools: view.search }).tools;
+  return { ...view, search, basic: turn(view.basic), blocks: view.blocks.map(turn) };
 }
 
 export function toolsOff(tools: readonly BlockTool[]): number {

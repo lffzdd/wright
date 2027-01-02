@@ -14,7 +14,7 @@ from ...domain.model.tool_runtime import ToolRuntime
 # What a task can fail for. Blocks that only make work easier, such as the plan, are never suggested.
 WORTH_SUGGESTING = {
     "read": "open files", "edit": "change files", "shell": "run commands, Git",
-    "web": "web pages and search", "browser": "use a website", "git": "push, pull requests",
+    "web": "web pages and search", "browser": "use a website", "git": "push, pull requests, notebooks",
     "schedule": "do it later or regularly", "memory": "remember for other conversations",
     "knowledge": "search the user's documents", "images": "make pictures", "mcp": "the user's connected services",
 }

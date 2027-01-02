@@ -103,28 +103,28 @@ def test_blocks_are_dragged_on_and_off(page):
     expect(page.locator(".block-drawer")).to_have_count(0)
     # A group goes as one.
     _drag_to(page, _files(tray).locator("header"), fixed)
-    expect(_files(board).locator(".block-card.on")).to_have_count(3)
-    expect(_files(tray).locator(".block-card.on")).to_have_count(3)
+    expect(_files(board).locator(".block-card.on")).to_have_count(2)
+    expect(_files(tray).locator(".block-card.on")).to_have_count(2)
     # One of it alone is gone above, and turns grey in its place below.
     edit = _files(board).locator("[data-brick=edit]")
     _drag_to(page, edit, tray)
     expect(edit).to_have_count(0)
-    expect(_files(board).locator("[data-brick]")).to_have_count(2)
+    expect(_files(board).locator("[data-brick]")).to_have_count(1)
     expect(tray.locator("[data-brick=edit]")).not_to_contain_class("on")
-    expect(_files(tray).locator("[data-brick]")).to_have_count(3)
+    expect(_files(tray).locator("[data-brick]")).to_have_count(2)
     _save(page, "Create")
     page.reload()
     board, tray = _board(page, "Untitled preset"), _tray(page)
-    expect(_files(board).locator(".block-card.on")).to_have_count(2)
+    expect(_files(board).locator(".block-card.on")).to_have_count(1)
     # Let go on the sum it goes back to its place, and so it does with its switch, which is only below.
     _drag_to(page, tray.locator("[data-brick=edit]"), page.locator(".blocks-weight"))
-    expect(_files(board).locator(".block-card.on")).to_have_count(3)
+    expect(_files(board).locator(".block-card.on")).to_have_count(2)
     expect(board.get_by_role("switch")).to_have_count(0)
     switch = _files(tray).get_by_role("switch", name="Change files")
     switch.click()
-    expect(_files(board).locator(".block-card.on")).to_have_count(2)
+    expect(_files(board).locator(".block-card.on")).to_have_count(1)
     switch.click()
-    expect(_files(board).locator(".block-card.on")).to_have_count(3)
+    expect(_files(board).locator(".block-card.on")).to_have_count(2)
     # The group has a switch of its own.
     whole = _files(tray).get_by_role("switch", name="Files", exact=True)
     whole.click()
@@ -145,9 +145,11 @@ def test_blocks_are_put_together_and_taken_apart(page):
     tray = _tray(page)
     files, shell = _files(tray), tray.locator("[data-brick=shell]")
     names = files.locator("[data-brick]")
+    # A third one, so that it is still a group without one of them.
+    _drag_to(page, tray.locator("[data-brick=plan]"), names.last, share=0.1)
     expect(names).to_have_count(3)
     # Out of the frame it is on its own, and still on.
-    web = tray.locator("[data-brick=plan]")
+    web = tray.locator("[data-brick=agents]")
     _drag_to(page, files.locator("[data-brick=edit]"), web, share=0.1)
     expect(names).to_have_count(2)
     alone = tray.locator(".block-column > [data-brick=edit]")
@@ -185,7 +187,7 @@ def test_blocks_are_put_together_and_taken_apart(page):
     expect(names).to_have_count(2)
     page.get_by_role("button", name="Default arrangement").click()
     expect(page.get_by_role("button", name="Default arrangement")).to_have_count(0)
-    expect(names).to_have_count(3)
+    expect(names).to_have_count(2)
 
 
 def test_every_place_below_takes_a_block(page):
@@ -256,7 +258,7 @@ def test_the_upper_part_is_arranged_like_the_lower_one(page):
     # Into a group.
     with page.expect_response(lambda answer: "/blocks/layout" in answer.url):
         _drag_to(page, web, _files(board).locator("[data-brick=edit]"), share=0.1)
-    assert _files(board).get_attribute("data-holds") == _files(tray).get_attribute("data-holds") == "read web edit files"
+    assert _files(board).get_attribute("data-holds") == _files(tray).get_attribute("data-holds") == "read web edit"
     page.get_by_role("button", name="Default arrangement").click()
     expect(page.get_by_role("button", name="Default arrangement")).to_have_count(0)
 
@@ -365,6 +367,8 @@ def test_single_tools_are_switched_on_the_tools_page_for_every_preset(page):
     _board(page)
     brick.get_by_role("button", name="Run commands").click()
     expect(drawer).not_to_contain_text("1 off")
+    page.keyboard.press("Escape")
+    expect(drawer).to_have_count(0)
 
 
 def test_a_sentence_makes_a_preset_that_starts_by_itself(page, stack):

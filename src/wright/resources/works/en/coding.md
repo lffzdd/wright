@@ -3,7 +3,7 @@ name: Coding
 description: Changes code, runs the tests, opens pull requests
 icon: code
 color: blue
-blocks: [project, read, edit, shell, agents, plan, files, skills, web, git, ask, mcp]
+blocks: [project, read, edit, shell, agents, plan, skills, web, git, ask, mcp]
 starters:
   - title: "Fix a failing test"
     prompt: "Run the tests, find out why one fails, and fix the cause."

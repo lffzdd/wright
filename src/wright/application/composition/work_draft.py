@@ -50,7 +50,7 @@ _ICONS = (
 )
 # When each block is worth its place. The instructions are always there: they are what the draft is about. The model sees nothing else about them.
 _WORTH = {
-    "read": "opens files of the project the user is in and searches their text",
+    "read": "opens files of the project the user is in, finds them by name and searches their text",
     "edit": "creates and changes files; needs read. Only if the result has to be in files, not when an answer in the chat will do",
     "shell": "runs commands: tests, scripts, programs, servers, Git. The only way to see what was changed in a project and when (diffs, commits)",
     "project": "follows the project's own rules (AGENTS.md). For agents that change or review the project, no others",
@@ -58,10 +58,9 @@ _WORTH = {
     "agents": "splits big work among helper agents. Only if the user asks for that",
     "browser": "clicks, fills in and looks at websites like a person. Not for reading pages",
     "plan": "keeps a visible list of steps. Only for long work of many steps",
-    "files": "finds files by name, lists folders, edits notebooks. Useful with read where whole projects are searched",
     "skills": "uses the skills the user has installed. Only if the user mentions them",
     "web": "searches the web and reads pages",
-    "git": "pushes branches to a server and opens pull requests. It does not show changes; shell does",
+    "git": "pushes branches to a server, opens pull requests, edits notebooks, looks up definitions. It does not show changes; shell does",
     "ask": "asks with buttons to choose from. Without it the agent still asks in its answer",
     "schedule": "lets the agent itself set up and change timed tasks. NOT needed for an agent that is to start at set times",
     "knowledge": "searches documents the user has added: rules of a business, manuals, price lists, notes",

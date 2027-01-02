@@ -805,6 +805,8 @@ export type BlockTool = {
   name: string; tokens: number;
   /** Switched off: the switch that does it, its own or that of the tool it cannot do without. */
   off?: string;
+  /** Left out while commands are on, which do the same. */
+  covered?: boolean;
 };
 /** What the model is told about a tool, word for word. */
 export type ToolText = { name: string; description: string; parameters: Record<string, unknown>; on_demand: boolean };
@@ -838,6 +840,8 @@ export type BlockPlace = {
 };
 export type BlocksView = {
   blocks: BlockView[];
+  /** The tools that come with reading while commands, which search as well, are off. */
+  search?: BlockTool[];
   /** The ones that are on, in the order of the board. */
   on: string[];
   preset: string;

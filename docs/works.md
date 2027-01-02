@@ -74,7 +74,7 @@ Nobody is there to ask during a scheduled run, so what would need your approval 
 
 ## Use several at once
 
-A preset that cannot touch your files starts at any time. It does not wait for other conversations in the same directory, and they do not wait for it. That is every preset without the blocks **Change files**, **Run commands**, **Push and review** and **Subagents**, such as the ready-made one that answers questions. With **MCP** it depends on the servers: remote ones make no difference, while one that runs on this computer may change files, so the preset still waits.
+A preset that cannot touch your files starts at any time. It does not wait for other conversations in the same directory, and they do not wait for it. That is every preset without the blocks **Change files**, **Run commands**, **Code tools** and **Subagents**, such as the ready-made one that answers questions. With **MCP** it depends on the servers: remote ones make no difference, while one that runs on this computer may change files, so the preset still waits.
 
 Presets that can change files take turns in a directory, so that they do not spoil each other's work. When the first one needs an answer from you, the waiting conversation has a **Go there** button. To have them change files at the same time, give each conversation a [worktree](worktrees.md) of its own.
 

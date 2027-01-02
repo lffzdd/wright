@@ -48,7 +48,7 @@ def _block(block_id: str, group: str, *tools: str, switch: str = "") -> Block:
 BLOCKS: tuple[Block, ...] = (
     # Only words: what the agent is for and how it works, which its work or the default says.
     _block(INSTRUCTIONS, "basic"),
-    _block(READING, "code", "read", "grep"),
+    _block(READING, "code", "read", "grep", "glob"),
     _block(EDITING, "code", "edit", "write"),
     _block(COMMANDS, "code", "shell", "shell_output", "shell_kill"),
     _block(PROJECT, "knowledge"),
@@ -57,10 +57,10 @@ BLOCKS: tuple[Block, ...] = (
     _block(AGENTS, "teamwork", "spawn_agent", "merge_agent", "wait_agent", "cancel_agent"),
     _block("browser", "online", "browser_open", "browser_read", "browser_act", "browser_screenshot", "browser_eval"),
     _block(PLAN, "code", "update_plan"),
-    _block("files", "code", "glob", "notebook_edit", "code_lookup"),
     _block(SKILLS, "knowledge", "load_skill"),
     _block("web", "online", "web_fetch", "web_search"),
-    _block("git", "code", "git_push", "create_pull_request", "report_findings"),
+    # What only work on code needs.
+    _block("git", "code", "git_push", "create_pull_request", "report_findings", "code_lookup", "notebook_edit"),
     _block("ask", "teamwork", "ask_user"),
     _block("schedule", "teamwork", "create_schedule", "update_schedule", "list_schedules",
            "cancel_schedule"),
@@ -85,7 +85,7 @@ IMPLIED = (*BASICS, PROJECT)
 PRESETS: Mapping[str, tuple[str, ...]] = {
     BARE: (INSTRUCTIONS,),
     "minimal": (INSTRUCTIONS, *IMPLIED),
-    "coding": (INSTRUCTIONS, *IMPLIED, AGENTS, PLAN, "files", SKILLS, "web", "git", "ask", MCP),
+    "coding": (INSTRUCTIONS, *IMPLIED, AGENTS, PLAN, SKILLS, "web", "git", "ask", MCP),
     "all": BLOCK_IDS,
 }
 
@@ -185,7 +185,7 @@ BlockLayout = tuple[tuple[BlockPlace, ...], ...]
 
 # As ``tools.block_layout`` stores it: the column, and the blocks there from top to bottom.
 DEFAULT_LAYOUT = (
-    "1/@files: read edit files", "1/shell", "1/git",
+    "1/@files: read edit", "1/shell", "1/git",
     "2/@knowledge: project memory knowledge", "2/@extensions: skills mcp",
     "3/@online: web browser", "3/images",
     "4/instructions", "4/plan", "4/ask", "4/agents", "4/schedule",

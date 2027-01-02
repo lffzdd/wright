@@ -3,7 +3,7 @@ name: Ask
 description: Looks things up and answers, changes nothing
 icon: chat
 color: green
-blocks: [read, files, web, knowledge, ask, mcp]
+blocks: [read, web, knowledge, ask, mcp]
 starters:
   - title: "How does this work?"
     prompt: "How does this project work? Start with what it is for."

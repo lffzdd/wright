@@ -280,11 +280,18 @@ def _all_tools(settings: WrightSettings) -> WrightSettings:
 
 def _add_switched_off(view: dict[str, Any], full: dict[str, Any], disabled: Collection[str]) -> None:
     """List the tools that are switched off too, with what they would cost. ``full`` is the view without switches."""
+    # Without commands these are already among the tools for reading.
+    reading = {tool["name"] for row in view["blocks"] for tool in row["tools"]}
+    there = {tool["name"]: tool for tool in view["search"]}
+    view["search"] = [
+        there.get(tool["name"]) or {**tool, "off": why_off(tool["name"], disabled)}
+        for tool in full["search"] if tool["name"] not in reading
+    ]
     for row, whole in zip([view["basic"], *view["blocks"]], [full["basic"], *full["blocks"]], strict=True):
         there = {tool["name"]: tool for tool in row["tools"]}
         row["tools"] = [
             there.get(tool["name"]) or {**tool, "off": why_off(tool["name"], disabled)} for tool in whole["tools"]
-        ]
+        ] + [tool for name, tool in there.items() if name not in {tool["name"] for tool in whole["tools"]}]
         if not there and whole["tools"] and "id" in row:
             row["needs"] = whole["needs"] or "tools"
             view["on"] = [name for name in view["on"] if name != row["id"]]

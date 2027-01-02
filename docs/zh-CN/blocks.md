@@ -61,4 +61,4 @@ Wright 的每项能力都会占用每次请求的上下文：工具的说明，�
 { "tools": { "blocks": ["coding", "memory"] } }
 ```
 
-`tools.blocks` 可以写组合名和积木名：`instructions`、`read`、`edit`、`shell`、`project`、`plan`、`files`、`git`、`memory`、`skills`、`knowledge`、`agents`、`ask`、`schedule`、`web`、`browser`、`images`、`mcp`。读文件、改文件、运行命令和项目说明不用写，默认带着；不要它们时加上 `bare`，例如 `["bare", "read", "web"]`。工作要求也不用写，不要时加上 `no-instructions`。记忆和知识库还要打开各自的开关 `memory.enabled` 和 `knowledge.enabled`，在底板上装时会自动打开。只用于一次运行：`WRIGHT_BLOCKS=minimal wright`。
+`tools.blocks` 可以写组合名和积木名：`instructions`、`read`、`edit`、`shell`、`project`、`plan`、`git`、`memory`、`skills`、`knowledge`、`agents`、`ask`、`schedule`、`web`、`browser`、`images`、`mcp`。读文件、改文件、运行命令和项目说明不用写，默认带着；不要它们时加上 `bare`，例如 `["bare", "read", "web"]`。工作要求也不用写，不要时加上 `no-instructions`。记忆和知识库还要打开各自的开关 `memory.enabled` 和 `knowledge.enabled`，在底板上装时会自动打开。只用于一次运行：`WRIGHT_BLOCKS=minimal wright`。

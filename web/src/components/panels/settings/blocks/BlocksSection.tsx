@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../../../../i18n";
+import { withSearch } from "../../../../blocks";
 import type { BlockView } from "../../../../types";
 import { isWork } from "../../../works/workBricks";
 import type { Place } from "../entries";
@@ -70,8 +71,10 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
   // What the hand only passes over stays as it is.
   const lit = drag ? "" : pointed || opened;
   const rises = drag?.from === "tray" && drag.ids.some((id) => ready.includes(id) && !on.includes(id));
+  // The sums are of any set, so they take the view as it came.
+  const shown = { ...view, blocks: withSearch(view) };
   const bench: Bench = {
-    blocks, view, columns, disabled, lit, fresh, drag, rises, toggle, openSection,
+    blocks, view: shown, columns, disabled, lit, fresh, drag, rises, toggle, openSection,
     open: setOpened, point: setPointed, grab: begin, arrange: (next) => { void blocks.arrange(next); },
   };
   const next = drag?.spot ? after(drag, drag.spot).on : on;
@@ -117,7 +120,7 @@ export function BlocksSection({ blocks, openSection, head, instructions }: Secti
       onClose: close,
       choice: <BlockChoice id={opened} on={on.includes(opened)} disabled={disabled} onToggle={single} />,
     })}
-    {opened && !writing && <BlockDrawer id={opened} blocks={blocks} on={on.includes(opened)} disabled={disabled}
-      onToggle={single} onClose={close} openSection={openSection} />}
+    {opened && !writing && <BlockDrawer id={opened} blocks={{ ...blocks, view: shown }} on={on.includes(opened)}
+      disabled={disabled} onToggle={single} onClose={close} openSection={openSection} />}
   </div>;
 }

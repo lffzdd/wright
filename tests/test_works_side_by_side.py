@@ -43,7 +43,7 @@ def test_what_can_change_files_is_not_called_safe():
 
 @pytest.mark.parametrize(("blocks", "beside"), [
     ((), True),
-    (("read", "files", "web", "knowledge", "memory", "ask", "browser", "schedule", "skills"), True),
+    (("read", "web", "knowledge", "memory", "ask", "browser", "schedule", "skills"), True),
     (("read", "edit"), False),
     (("shell",), False),
     (("agents",), False),
