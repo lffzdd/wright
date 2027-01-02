@@ -24,7 +24,7 @@ from ...domain.model.llm.model_errors import (
 from ...domain.model.session import BACKGROUND_NOTICE_SOURCE, Session
 from ...domain.model.session.quotes import shown_quote
 from ...domain.model.tool import ToolResult
-from ...domain.model.tool_names import MESSAGE_AGENT
+from ...domain.model.tool_names import SPAWN_AGENT
 from ...domain.policy.verifier import Verifier
 from ..execution.services import RuntimeServices
 from ..memory import MemoryManager
@@ -624,14 +624,14 @@ class Agent:
 
     def message_subagent(self, task_id: str, text: str, *, coordinator: Any = None) -> ToolResult:
         """What the user tells a subagent directly. One that has ended goes on, whatever this agent does meanwhile."""
-        tool = self.executor.tool_registry.get(MESSAGE_AGENT)
+        tool = self.executor.tool_registry.get(SPAWN_AGENT)
         if tool is None:
-            return ToolResult.fail("Subagents cannot be told more: message_agent is turned off")
+            return ToolResult.fail("Subagents cannot be told more: spawn_agent is turned off")
         # A turn that was stopped does not stop what the user asks for now.
         runtime = replace(
-            self.executor.runtime, tool_name=MESSAGE_AGENT, tool_call_id="", cancellation_check=None, cancellation_reason=None,
+            self.executor.runtime, tool_name=SPAWN_AGENT, tool_call_id="", cancellation_check=None, cancellation_reason=None,
         )
-        return tool.call({"agent_task_id": task_id, "message": text}, runtime, by_user=True, coordinator=coordinator)
+        return tool.call({"agent_task_id": task_id, "task": text}, runtime, by_user=True, coordinator=coordinator)
 
     def _message_waiting(self) -> bool:
         inbox = self.interjection_inbox

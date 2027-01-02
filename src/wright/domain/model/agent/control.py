@@ -154,6 +154,8 @@ class AgentTaskRecord:
     last_message: str = ""
     # Set for one with a directory of its own, whose changes come back by a merge.
     isolated: bool = False
+    # A preset of the user's: it is the one for its kind of work in this conversation, not for one job.
+    preset: bool = False
     # That directory with its branch and first commit, while it exists.
     worktree: str = ""
     branch: str = ""
@@ -205,6 +207,7 @@ class AgentTaskRecord:
             "user_messages": list(self.user_messages),
             "last_message": self.last_message,
             "isolated": self.isolated,
+            "preset": self.preset,
             "worktree": self.worktree,
             "branch": self.branch,
             "base_commit": self.base_commit,
@@ -327,6 +330,7 @@ class AgentTaskRecord:
             user_messages=_strings(value.get("user_messages", []), "user_messages"),
             last_message=str(value.get("last_message", "")),
             isolated=value.get("isolated") is True,
+            preset=value.get("preset") is True,
             worktree=_bounded_string(value.get("worktree", ""), "worktree", 4_000, allow_empty=True),
             branch=_bounded_string(value.get("branch", ""), "branch", 300, allow_empty=True),
             base_commit=_bounded_string(value.get("base_commit", ""), "base_commit", 80, allow_empty=True),
@@ -382,6 +386,7 @@ class AgentControlPlane:
         agent: str = "",
         model: str = "",
         isolated: bool = False,
+        preset: bool = False,
     ) -> AgentTaskRecord:
         task = _bounded_string(task, "task", 4_000)
         title = " ".join(str(title or "").split())[:TITLE_CHARS]
@@ -449,6 +454,7 @@ class AgentControlPlane:
                 agent=agent,
                 model=model,
                 isolated=isolated,
+                preset=preset,
             )
             self._tasks[task_id] = record
             self._cancel_events[task_id] = threading.Event()
@@ -523,7 +529,7 @@ class AgentControlPlane:
         self._notify_change()
         return True
 
-    def note_next_round(self, task_id: str, text: str, *, by_user: bool = False) -> None:
+    def note_next_round(self, task_id: str, text: str, *, by_user: bool = False, title: str = "") -> None:
         """What an agent that goes on was given to do."""
         with self._lock:
             record = self._require(task_id)
@@ -531,6 +537,7 @@ class AgentControlPlane:
                 self._note_user_message_unlocked(record, text)
             else:
                 record.last_message = text[:USER_MESSAGE_CHARS]
+                record.title = " ".join(title.split())[:TITLE_CHARS] or record.title
         self._notify_change()
 
     @staticmethod

@@ -82,10 +82,10 @@ export function SubagentActivity({ agents, scroll, onOpen, locate }: {
       const tone = subagentTone(agent);
       const state = tr(`web.subagent.status.${subagentStatus(agent)}`);
       // The mark says it is running or done; how far and how long is the news. Other states are spelled out.
-      const work = [subagentSteps(agent, tr), subagentElapsed(agent, now)].filter(Boolean).join(" · ");
+      const work = [agent.rounds > 1 ? tr("web.subagent.rounds", { count: agent.rounds }) : subagentSteps(agent, tr), subagentElapsed(agent, now)].filter(Boolean).join(" · ");
       return <ActivityRow key={agent.task_id} tone={tone} status={(["ok", "running"].includes(tone) && work) || state}
         title={[state, subagentProgress(agent, tr, now)].filter(Boolean).join(" · ")}
-        onClick={() => onOpen(agent.task_id)} onLocate={locate(agent)}>{subagentTitle(agent)}</ActivityRow>;
+        onClick={() => onOpen(agent.task_id)} onLocate={locate(agent)}>{[agent.agent, subagentTitle(agent)].filter(Boolean).join(" · ")}</ActivityRow>;
     })}
   </ActivityCard>;
 }

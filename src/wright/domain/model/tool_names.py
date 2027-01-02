@@ -28,7 +28,6 @@ CALL_TOOL = "call_tool"
 TOOL_SEARCH = "tool_search"
 UPDATE_PLAN = "update_plan"
 SPAWN_AGENT = "spawn_agent"
-MESSAGE_AGENT = "message_agent"
 MERGE_AGENT = "merge_agent"
 GIT_PUSH = "git_push"
 CREATE_PULL_REQUEST = "create_pull_request"
@@ -67,7 +66,7 @@ BUILTIN_TOOL_NAMES = frozenset({
     "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "code_lookup", "cancel_agent", "cancel_schedule",
     "create_pull_request", "create_schedule", "edit", "generate_image", "git_push", "glob", "grep", "knowledge_search",
     "list_schedules", "load_skill", "memory_forget",
-    "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "merge_agent", "message_agent", "notebook_edit", "read", "read_result",
+    "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "merge_agent", "notebook_edit", "read", "read_result",
     "report_findings", "shell", "shell_kill", "shell_output", "spawn_agent", "submit_result", "suggest_blocks", "suggest_instructions",
     "suggest_preset", "tool_search", "update_plan", "update_schedule",
     "wait_agent", "web_fetch", "web_search", "write",
@@ -76,7 +75,7 @@ BUILTIN_TOOL_NAMES = frozenset({
 # Tools that Wright no longer has. A rule for one is no mistake, there is just nothing left for it to do.
 RETIRED_TOOL_NAMES = frozenset({
     "http_request", "get_agent_tree", "pause_schedule", "resume_schedule", "cancel_schedule_run",
-    "commitment_create", "commitment_update", "manage_loop",
+    "commitment_create", "commitment_update", "manage_loop", "message_agent",
 })
 
 # What does the work of a retired tool now, and more. A rule that forbids or asks for the old one holds for it;
@@ -88,10 +87,11 @@ WIDER_TOOL_NAMES = {
     "commitment_create": "create_schedule",
     "commitment_update": "update_schedule",
     "manage_loop": "create_schedule",
+    "message_agent": "spawn_agent",
 }
 
 # The tools that have subagents work, or take over what they did.
-AGENT_WORK_TOOLS = frozenset({SPAWN_AGENT, MESSAGE_AGENT, MERGE_AGENT})
+AGENT_WORK_TOOLS = frozenset({SPAWN_AGENT, MERGE_AGENT})
 
 # The tools that change one file, which their ``file`` argument names.
 FILE_CHANGE_TOOLS = frozenset({EDIT, WRITE, NOTEBOOK_EDIT})

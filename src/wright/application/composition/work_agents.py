@@ -85,8 +85,11 @@ def default_instructions(works: IWorks | None) -> str:
 
 _THERE_ARE = "The user put these agents here to do their kind of work for you:"
 _WHEN = (
-    "When the request, or a part of it, is that kind of work, start the one it belongs to with spawn_agent, its name "
-    "as agent, instead of doing that part yourself, also when it is small. Do the rest yourself, and look at what "
+    "When the request, or a part of it, is that kind of work, give it to the one it belongs to with spawn_agent, its name "
+    "as agent, instead of doing that part yourself. Answer yourself what is only talk about the work, such as whether you "
+    "can do it or what to choose; once the user wants it done, have it done, and choose what they leave open. "
+    "One that already worked in this conversation goes on, by its agent_task_id, so that it knows what came before; start "
+    "another only for work at the same time or when the user wants a fresh start. Do the rest yourself, and look at what "
     "comes back before you pass it on."
 )
 

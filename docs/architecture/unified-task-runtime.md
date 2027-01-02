@@ -6,7 +6,7 @@ Agent、Shell 和持久化任务共用控制入口，各后端分别管理执行
 
 ```text
 Model
-    ├── agent_task_id  → wait_agent / cancel_agent / message_agent / merge_agent
+    ├── agent_task_id  → wait_agent / cancel_agent / merge_agent / spawn_agent（接着做）
     ├── command_id     → shell_output / shell_kill
     └── schedule_id / run_id → schedule tools
               │
@@ -25,7 +25,7 @@ Model
 
 子 Agent 委派：
 
-- `spawn_agent` 常驻；`wait_agent`、`message_agent`、`merge_agent`、`cancel_agent` 延迟加载，参数是 `agent_task_id`
+- `spawn_agent` 常驻；`wait_agent`、`merge_agent`、`cancel_agent` 延迟加载，参数是 `agent_task_id`
 
 命令执行：
 

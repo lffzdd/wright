@@ -139,13 +139,13 @@ def test_it_goes_on_in_its_directory_and_after_a_merge_in_a_new_one(root):
     task_id = spawn(desk, "first", "c").data["agent_task_id"]
     before = desk.session.control_plane.get(task_id).worktree
 
-    desk.call("message_agent", agent_task_id=task_id, message="also two")
+    desk.call("spawn_agent", agent_task_id=task_id, task="also two", run_in_background=True)
     record = desk.ended()
     assert record.worktree == before
     desk.call("merge_agent", agent_task_id=task_id)
     assert (root / "app.py").read_text().startswith("ONE\nTWO\nthree\n")
 
-    desk.call("message_agent", agent_task_id=task_id, message="also three")
+    desk.call("spawn_agent", agent_task_id=task_id, task="also three", run_in_background=True)
     record = desk.ended()
     assert record.status == "completed" and record.changed_files == ["app.py"]
     assert any("new copy of the project" in text for text in words(llm.scripts["first"].requests[-1]))

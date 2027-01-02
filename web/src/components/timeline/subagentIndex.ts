@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo } from "react";
 import type { AgentView, ApprovalDecision, PermissionAudit, ToolState, ViewState } from "../../types";
+import { parseJsonOutput } from "../cards/StructuredOutput";
 import { useStableList } from "./stable";
 
 /** One delegation as the transcript shows it: its summary plus what it did live. */
@@ -45,6 +46,8 @@ export type SubagentInfo = {
   notes?: AgentView["notes"];
   /** One of its calls waits for the person's approval. */
   waiting?: boolean;
+  /** As one call to it that has been followed by others: only what that call asked and got. */
+  past?: boolean;
 };
 
 const numberOr = (value: unknown, fallback: number | null) => (typeof value === "number" ? value : fallback);
@@ -133,6 +136,39 @@ export function subagentTitle(agent: Pick<SubagentInfo, "title" | "task" | "task
   if (!words) return agent.task_id;
   const titled = words.charAt(0).toUpperCase() + words.slice(1);
   return titled.length > TITLE_CHARS ? `${titled.slice(0, TITLE_CHARS - 1).trimEnd()}…` : titled;
+}
+
+/** The subagent a call has go on; "" for a call that starts one. */
+export function goesOn(args: Record<string, unknown> | undefined): string {
+  const id = typeof args?.agent_task_id === "string" ? args.agent_task_id.trim() : "";
+  return ["new", "none", "null"].includes(id) ? "" : id;
+}
+
+/** The view of a subagent that a call returned, if it has. */
+export function returnedView(call: SpawnCall | undefined): Record<string, unknown> | undefined {
+  const text = call?.output || (typeof call?.result?.output === "string" ? call.result.output : "");
+  const parsed = (text ? parseJsonOutput(text) : call?.result) as Record<string, unknown> | null | undefined;
+  return (parsed?.data ?? parsed ?? undefined) as Record<string, unknown> | undefined;
+}
+
+/** A subagent as one call to it shows it: as it is now for the latest, as it then ended for an earlier one. */
+export function atCall(agent: SubagentInfo, callId: string, calls: Map<string, SpawnCall> | undefined): SubagentInfo {
+  const own = [...(calls ?? [])].filter(([id, { arguments: args }]) => (
+    id === agent.tool_call_id || goesOn(args) === agent.task_id));
+  if (own.length < 2) return agent;
+  const call = calls?.get(callId);
+  const { task, title } = call?.arguments ?? {};
+  const asked = {
+    task: typeof task === "string" ? task : agent.task, title: typeof title === "string" ? title : agent.title,
+  };
+  if (own.at(-1)?.[0] === callId) return { ...agent, ...asked };
+  const then = returnedView(call);
+  const status = typeof then?.status === "string" && then.status !== "running" ? then.status : "completed";
+  return {
+    ...agent, ...asked, status, past: true, result: typeof then?.result === "string" ? then.result : "",
+    error: typeof then?.error === "string" ? then.error : "", error_code: "", waiting: false, steps: null, step_budget: null,
+    started_at: null, ended_at: null, content: "", tools: [], notes: undefined,
+  };
 }
 
 /** Where the subagents live: their session, the saved session's project, and whether it is open. */

@@ -286,7 +286,6 @@ def test_core_tools_are_baseline_and_follow_ups_are_deferred(tmp_path):
     }
     deferred = {
         "wait_agent",
-        "message_agent",
         "merge_agent",
         "shell_output",
         "shell_kill",

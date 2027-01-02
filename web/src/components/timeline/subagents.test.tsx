@@ -64,6 +64,26 @@ describe("a subagent's preview", () => {
     expect(openDetail.mock.calls).toEqual([["task-1"]]);
   });
 
+  it("has a card for each time it was called, and only what that time came to", async () => {
+    vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([
+      { id: "task", kind: "text", role: "user", text: "Read the routes" }, readItem,
+      { id: "said", kind: "text", role: "user", text: "Now the tests" },
+      { ...readItem, id: "later", call_id: "later" },
+    ]));
+    const first = { ...spawnCall("call-spawn"), arguments: { task: "Read the routes", title: "Routes" },
+      output: JSON.stringify({ ok: true, data: { agent_task_id: "task-1", status: "completed", result: "Two routes." } }) };
+    const second = { ...spawnCall("call-2"), arguments: { agent_task_id: "task-1", task: "Now the tests", title: "Tests" } };
+    const { container } = render(<Timeline state={view(false, [agent({ title: "Tests", rounds: 2, result: "No tests." })],
+      turn([first, { id: "t:more", kind: "text", role: "assistant", turn_id: "t", text: "And" }, second]))} />);
+    const [before, now] = [/Subagent.*Routes/, /Subagent.*Tests.*continued/].map((name) => screen.getByRole("button", { name }));
+    fireEvent.click(before);
+    expect(container.querySelector(".subagent-preview")?.textContent).toBe("AnswerTwo routes.");
+    fireEvent.click(before);
+    fireEvent.click(now);
+    await waitFor(() => expect(container.querySelector('.subagent-preview [data-call-id="later"]')).toBeTruthy());
+    expect(container.querySelector('.subagent-preview [data-call-id="child-read"]')).toBeNull();
+  });
+
   it.each(["planned", "running"])("shows every step, each once, over a record still %s", async (phase) => {
     const kept6 = Array.from({ length: 6 }, (_, at) => ({ ...readItem, id: `old-${at}`, call_id: `old-${at}` }));
     vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([...kept6, { ...readItem, phase }]));

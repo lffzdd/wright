@@ -7,7 +7,7 @@ import { RevealCallContext } from "./revealCall";
 import type { Segment, Step } from "./steps";
 import { StopSubagents } from "./StopSubagent";
 import { SubagentCard, SubagentHead, SubagentShell } from "./SubagentCard";
-import { subagentTitle, useSubagents, type SubagentInfo } from "./subagentIndex";
+import { goesOn, subagentTitle, useSubagents, type SubagentInfo } from "./subagentIndex";
 import { subagentCounts } from "./subagentText";
 
 const NOT_STARTED = new Set(["planned", "awaiting_approval", "running"]);
@@ -63,14 +63,17 @@ export function SubagentGroup({ steps, sessionId, enter, live }: {
   const agents = [...index.values()];
   const rows: Row[] = steps.map((step) => {
     const callId = stepCallId(step);
-    return { step, callId, agent: agents.find((agent) => agent.tool_call_id === callId) };
+    const again = index.get(goesOn(step.item?.arguments ?? step.tool?.arguments));
+    const planned = NOT_STARTED.has(step.phase ?? "") && step.phase !== "running";
+    const first = agents.find((agent) => agent.tool_call_id === callId);
+    return { step, callId, agent: (planned ? undefined : again) ?? first };
   });
   // Refused or failed before a subagent existed: the call itself says why.
   const failed = rows.filter((row) => !row.agent && !NOT_STARTED.has(row.step.phase ?? ""));
   const listed = rows.filter((row) => !failed.includes(row));
   const grouped = listed.length > 1;
   const cards = listed.map(({ step, callId, agent }) => agent
-    ? <SubagentCard key={callId} agent={agent} enter={!grouped && enter} nested={grouped} />
+    ? <SubagentCard key={callId} agent={agent} callId={callId} enter={!grouped && enter} nested={grouped} />
     : <PendingCard key={callId} step={step} callId={callId} enter={!grouped && enter} nested={grouped} />);
   return <>
     {listed.length > 0 && (grouped

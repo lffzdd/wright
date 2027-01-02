@@ -42,6 +42,7 @@ _SKILL_TOKENS = 5_000
 _ALL_SKILLS_TOKENS = 25_000
 _FILES = 5
 _RUNNING = 10
+_ENDED = 10
 _SKILL_KEY = "skill:"
 _RESULTS = 40
 _RESULT_TOKENS = 2_000
@@ -65,6 +66,7 @@ def carried_over(session: Session, context_limit: int | None, *, reads_results: 
         _changed_files(session),
         _earlier_results(session, min(_RESULT_TOKENS, share // 2)) if reads_results else "",
         _running_work(session),
+        _ended_agents(session),
     ]
     return "\n\n".join(part for part in parts if part)
 
@@ -222,6 +224,27 @@ def _running_work(session: Session) -> str:
     return (
         "<running-work>\nStill running when the conversation was compacted. Do not start these again; "
         "check on them when you need them.\n" + "\n".join(lines[:_RUNNING]) + "\n</running-work>"
+    )
+
+
+def _ended_agents(session: Session) -> str:
+    """Those that can go on, the newest last. A summary has no reason to keep their ids."""
+    plane = session.control_plane
+    ended = [
+        task for task in plane.tree(None)
+        if task.get("status") not in {"pending", "running"} and plane.transcript(task["id"]) is not None
+    ]
+    if not ended:
+        return ""
+    lines = [
+        f"{task['id']}: " + " - ".join(filter(None, (
+            _line(task.get("agent") or ""), _line(task.get("title") or ""), _line(task.get("last_message") or task.get("task") or ""),
+        )))
+        for task in sorted(ended, key=lambda task: task.get("ended_at") or 0)[-_ENDED:]
+    ]
+    return (
+        "<subagents>\nSubagents you had before, each with what it did last. They keep what they read and did: spawn_agent with "
+        "the id as agent_task_id has one go on.\n" + "\n".join(lines) + "\n</subagents>"
     )
 
 

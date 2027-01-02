@@ -11,19 +11,19 @@ function callResult(call: SpawnCall | undefined): unknown {
 }
 
 /** The spawn_agent call behind a subagent: its task, its other arguments, and what it returned. */
-function useSpawnCall(agent: SubagentInfo) {
+function useSpawnCall(agent: SubagentInfo, callId = "") {
   const { calls, index } = useContext(SubagentContext);
   // One started by another subagent was called there, not in the session's own transcript.
-  const call = calls?.get(agent.tool_call_id)
+  const call = calls?.get(callId || agent.tool_call_id)
     ?? index.get(agent.parent_id)?.tools.find((tool) => tool.call_id === agent.tool_call_id);
   const { task = agent.task, ...rest } = call?.arguments ?? (agent.title ? { title: agent.title } : {});
   return { task: String(task), params: Object.entries(rest), result: callResult(call) };
 }
 
 /** The call's arguments besides the task, and its raw result. */
-export function SubagentCallData({ agent }: { agent: SubagentInfo }) {
+export function SubagentCallData({ agent, callId }: { agent: SubagentInfo; callId?: string }) {
   const tr = useT();
-  const { params, result } = useSpawnCall(agent);
+  const { params, result } = useSpawnCall(agent, callId);
   return <>
     {params.length > 0 && <>
       <h5 className="subagent-section-label">{tr("web.subagent.params")}</h5>
@@ -38,15 +38,15 @@ export function SubagentCallData({ agent }: { agent: SubagentInfo }) {
 }
 
 /** The delegation as it was called, folded: the whole task, the other arguments, and the raw result. */
-export function SubagentCall({ agent }: { agent: SubagentInfo }) {
+export function SubagentCall({ agent, callId }: { agent: SubagentInfo; callId?: string }) {
   const tr = useT();
-  const { task } = useSpawnCall(agent);
+  const { task } = useSpawnCall(agent, callId);
   return <details className="subagent-call">
     <summary><CaretRight size={12} className="tool-chev" aria-hidden="true" />{tr("web.subagent.call")}</summary>
     <div className="subagent-call-body">
       <h5 className="subagent-section-label">{tr("web.subagent.task")}</h5>
       <p className="subagent-task-text">{task}</p>
-      <SubagentCallData agent={agent} />
+      <SubagentCallData agent={agent} callId={callId} />
     </div>
   </details>;
 }

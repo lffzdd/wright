@@ -47,6 +47,7 @@
 .subagent-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* The answer starts under a rule, so scrolling up into the steps is easy to see. */
 .subagent-conclusion { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.subagent-conclusion:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .subagent-conclusion .subagent-answer > :first-child { margin-top: 0; }
 .subagent-call { border-top: 1px solid var(--border-subtle); font-size: var(--text-xs); }
 .subagent-call > summary {

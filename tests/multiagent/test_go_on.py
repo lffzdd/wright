@@ -85,7 +85,7 @@ def test_one_that_ended_goes_on_with_what_it_knew(workspace):
     desk.session.append_message({"role": "user", "content": "and now?"})
     desk.session.begin_user_turn("second")
 
-    told = desk.call("message_agent", "call_2", agent_task_id=task_id, message="does it have tests?")
+    told = desk.call("spawn_agent", "call_2", agent_task_id=task_id, task="does it have tests?", run_in_background=True)
 
     assert told.ok and told.data["agent_task_id"] == task_id and told.data["status"] == "running"
     record = desk.ended()
@@ -105,7 +105,7 @@ def test_the_result_comes_with_what_it_answers(workspace):
     assert "answers" not in first
     task_id = first["agent_task_id"]
 
-    desk.call("message_agent", "call_2", agent_task_id=task_id, message="now the .py files")
+    desk.call("spawn_agent", "call_2", agent_task_id=task_id, task="now the .py files", run_in_background=True)
     desk.ended()
 
     # Next to the first task alone, "4" read as the count of the .md files.
@@ -134,7 +134,7 @@ def test_a_running_one_reads_it_after_its_step(workspace):
     task_id = desk.call("spawn_agent", task="explain add", run_in_background=True).data["agent_task_id"]
     assert reached.wait(10)
 
-    told = desk.call("message_agent", agent_task_id=task_id, message="look at sub too")
+    told = desk.call("spawn_agent", agent_task_id=task_id, task="look at sub too", run_in_background=True)
     go.set()
 
     assert told.data["status"] == "running" and "after its current step" in told.data["message"]
@@ -175,7 +175,7 @@ def test_it_goes_on_after_wright_was_started_again(workspace):
 
     llm = RecordingLLM([_final("still know it")])
     again = Desk(workspace, llm, directory.checkpoints.load(desk.session.session_id))
-    again.call("message_agent", "call_2", agent_task_id=task_id, message="what was it?")
+    again.call("spawn_agent", "call_2", agent_task_id=task_id, task="what was it?", run_in_background=True)
 
     assert again.ended().result == "still know it"
     assert any("return a + b" in text for text in words(llm.requests[0]))
@@ -191,7 +191,7 @@ def test_one_that_was_stopped_can_be_told_to_go_on(workspace):
     plane.request_cancel(task_id, "stop")
     plane.finish_task(task_id, status="cancelled", steps_used=1)
 
-    desk.call("message_agent", agent_task_id=task_id, message="go on")
+    desk.call("spawn_agent", agent_task_id=task_id, task="go on", run_in_background=True)
 
     record = desk.ended()
     assert (record.status, record.result, record.cancel_requested, record.error) == ("completed", "b", False, "")
@@ -202,7 +202,7 @@ def test_without_a_background_it_answers_at_once(workspace):
     desk = Desk(workspace, RecordingLLM([_final("a"), _final("b")]), background=False)
     desk.session.begin_user_turn("first")
     task_id = desk.call("spawn_agent", task="t").data["agent_task_id"]
-    told = desk.call("message_agent", agent_task_id=task_id, message="more")
+    told = desk.call("spawn_agent", agent_task_id=task_id, task="more", run_in_background=True)
     assert told.data["terminal"] and told.data["result"] == "b" and told.data["round"] == 2
 
 
@@ -211,10 +211,10 @@ def test_one_whose_conversation_is_gone_says_so(workspace):
     desk.session.begin_user_turn("first")
     task_id = desk.call("spawn_agent", task="t").data["agent_task_id"]
     desk.session.control_plane._transcripts.clear()
-    told = desk.call("message_agent", agent_task_id=task_id, message="more")
+    told = desk.call("spawn_agent", agent_task_id=task_id, task="more", run_in_background=True)
     assert not told.ok and "no longer kept" in told.err
     assert desk.session.control_plane.get(task_id).status == "completed"
-    assert not desk.call("message_agent", agent_task_id="nobody", message="hi").ok
+    assert not desk.call("spawn_agent", agent_task_id="nobody", task="hi", run_in_background=True).ok
     desk.close()
 
 
@@ -227,7 +227,7 @@ def test_the_second_end_is_told_too(workspace):
     session.append_message({"role": "tool", "tool_call_id": "call_1", "content": body})
     assert end_already_read(session, task_id)
 
-    desk.call("message_agent", agent_task_id=task_id, message="more")
+    desk.call("spawn_agent", agent_task_id=task_id, task="more", run_in_background=True)
     desk.ended()
 
     assert not end_already_read(session, task_id)

@@ -18,6 +18,7 @@ from ...domain.model.execution import (
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_runtime import ToolRuntime
+from ..execution.agent_operations import how_to_go_on
 
 _FILES_SHOWN = 50
 NOT_MERGED = (
@@ -50,6 +51,8 @@ def agent_execution_view(record: AgentTaskRecord) -> dict[str, Any]:
         "cancel_requested": record.cancel_requested,
         "cancel_reason": record.cancel_reason,
     }
+    if hint := how_to_go_on(record):
+        view["go_on"] = hint
     if record.rounds > 1:
         view["round"] = record.rounds
     if record.user_messages:

@@ -54,7 +54,7 @@ BLOCKS: tuple[Block, ...] = (
     _block(PROJECT, "knowledge"),
     _block(MEMORY, "knowledge", "memory_write", "memory_search", "memory_read", "memory_update", "memory_forget",
            "memory_space", switch="memory.enabled"),
-    _block(AGENTS, "teamwork", "spawn_agent", "message_agent", "merge_agent", "wait_agent", "cancel_agent"),
+    _block(AGENTS, "teamwork", "spawn_agent", "merge_agent", "wait_agent", "cancel_agent"),
     _block("browser", "online", "browser_open", "browser_read", "browser_act", "browser_screenshot", "browser_eval"),
     _block(PLAN, "code", "update_plan"),
     _block("files", "code", "glob", "notebook_edit", "code_lookup"),

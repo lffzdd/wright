@@ -7,7 +7,7 @@ import { Icon } from "../ui/Icon";
 import { useNow } from "../ui/useNow";
 import { RevealCallContext } from "./revealCall";
 import { StopSubagents } from "./StopSubagent";
-import { OpenSubagentContext, SubagentContext, subagentTitle, type SubagentInfo } from "./subagentIndex";
+import { atCall, OpenSubagentContext, SubagentContext, subagentTitle, type SubagentInfo } from "./subagentIndex";
 import { SubagentGlyph } from "./SubagentGlyph";
 import { SubagentPreview } from "./SubagentPreview";
 import {
@@ -16,12 +16,12 @@ import {
 } from "./subagentText";
 
 /** Opens when another view asks to show this subagent, or the call that started it. */
-function useRevealed(agent: SubagentInfo, setOpen: (open: boolean) => void) {
+function useRevealed(agent: SubagentInfo, callId: string, setOpen: (open: boolean) => void) {
   const reveal = useContext(RevealCallContext);
   const request = reveal?.request;
   const wanted = reveal?.agentTaskId
-    ? reveal.agentTaskId === agent.task_id
-    : Boolean(reveal?.callId) && reveal?.callId === agent.tool_call_id;
+    ? reveal.agentTaskId === agent.task_id && !agent.past
+    : Boolean(reveal?.callId) && reveal?.callId === callId;
   useEffect(() => { if (wanted) setOpen(true); }, [wanted, request, setOpen]);
 }
 
@@ -70,22 +70,24 @@ export function SubagentShell({ tone, className = "", enter = false, nested = fa
   </div>;
 }
 
-/** One delegation as a card like any other step's. Opens to a short preview. */
-export function SubagentCard({ agent, enter = false, nested = false }: {
-  agent: SubagentInfo; enter?: boolean; nested?: boolean;
+/** One call to a subagent as a card like any other step's. Opens to a short preview. */
+export function SubagentCard({ agent: subagent, callId = subagent.tool_call_id, enter = false, nested = false }: {
+  agent: SubagentInfo; callId?: string; enter?: boolean; nested?: boolean;
 }) {
+  const { calls } = useContext(SubagentContext);
+  const agent = atCall(subagent, callId, calls);
   const tr = useT();
   const [open, setOpen] = useState(false);
-  useRevealed(agent, setOpen);
+  useRevealed(agent, callId, setOpen);
   const openDetail = useContext(OpenSubagentContext);
-  const approval = useSpawnApproval(agent.tool_call_id);
+  const approval = useSpawnApproval(callId);
   const running = agent.status === "running";
   const now = useNow(running);
   // While it runs, its steps count up in the line below with what it is doing.
-  const meta = [running ? "" : subagentSteps(agent, tr), subagentElapsed(agent, now)];
+  const meta = [callId === agent.tool_call_id ? "" : tr("web.subagent.goes_on"), running ? "" : subagentSteps(agent, tr), subagentElapsed(agent, now)];
   const note = stopReason(agent, tr) || subagentRunning(agent, tr);
   return <SubagentShell tone={subagentTone(agent)} className={open ? " open" : ""} enter={enter} nested={nested}
-    data-agent-task-id={agent.task_id} data-call-id={agent.tool_call_id || undefined}>
+    data-agent-task-id={agent.task_id} data-call-id={callId || undefined}>
     <button type="button" className="tool-card-head tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
       <SubagentHead title={subagentTitle(agent)} agent={agent.agent} task={agent.task} status={subagentStatus(agent)}
         tone={subagentTone(agent)} meta={meta} approval={approval} />
@@ -99,6 +101,6 @@ export function SubagentCard({ agent, enter = false, nested = false }: {
       </button>}
     </div>
     {note && <p className="subagent-note" title={note}>{note}</p>}
-    {open && <SubagentPreview agent={agent} />}
+    {open && <SubagentPreview agent={agent} callId={callId} />}
   </SubagentShell>;
 }

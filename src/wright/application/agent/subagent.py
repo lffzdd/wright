@@ -21,14 +21,13 @@ from ...domain.model.agent.definition import AgentDefinition
 from ...domain.model.session import DelegatedTranscript
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import MESSAGE_AGENT, SPAWN_AGENT
+from ...domain.model.tool_names import SPAWN_AGENT
 from ...domain.model.tool_runtime import ToolRuntime
 from ..execution.roles import tools_for_role
 from ..models.selection import client_for_model
 from ..permission.workflow import AuthorizationWorkflow
 from ..session_runtime.publisher import EventPublisher
 from ..tool_execution.agent_tools import (
-    AGENT_ID,
     agent_execution_view,
     agent_tools,
 )
@@ -50,6 +49,15 @@ DEFAULT_CHILD_TIMEOUT = 1_800.0
 SPAWN_AGENT_PARAMETERS = {
     "type": "object",
     "properties": {
+        "agent_task_id": {
+            "type": "string",
+            "description": (
+                "Who does it. The id of a subagent you already have, when the work builds on what it read, found or "
+                "changed: a correction, a closer look, a follow-up question, the next step. It is then told the task and "
+                "goes on with everything it knows. Leave it out for a new subagent: for unrelated work, for work to run at "
+                "the same time, and always for reviewing or checking what another subagent did, which takes fresh eyes."
+            ),
+        },
         "title": {
             "type": "string",
             "maxLength": 80,
@@ -60,9 +68,9 @@ SPAWN_AGENT_PARAMETERS = {
             "minLength": 1,
             "maxLength": 4_000,
             "description": (
-                "A self-contained subtask. The child Agent cannot see parent "
+                "A self-contained subtask. A new subagent cannot see your "
                 "history, so include full background, goal, constraints, and "
-                "expected output."
+                "expected output. One that goes on remembers its own work: say what is new."
             ),
         },
         "run_in_background": {
@@ -86,14 +94,14 @@ SPAWN_AGENT_PARAMETERS = {
 }
 
 SPAWN_AGENT_DESCRIPTION = (
-    "Hand a self-contained subtask to a child subagent with an isolated context. "
+    "Hand a subtask to a subagent with a context of its own: a new one, or one you already have, by its agent_task_id. "
     "Calls sent in one reply run at the same time. A call sent in a later reply only "
     "starts once the earlier ones have finished, so send the calls for independent "
     "subtasks together. "
-    "The child shares the workspace and permission boundary, but not your "
+    "A new one shares the workspace and permission boundary, but not your "
     "history, long-term memory, or ask_user: put everything it needs in the task. "
-    "Use wait_agent or cancel_agent with its agent_task_id, and message_agent to have it go on, "
-    "also after it has ended. "
+    "It keeps what it read and did, also after it has ended, so that it can go on. "
+    "Use wait_agent or cancel_agent with its agent_task_id while it runs. "
     "run_in_background=true is root-only; you are told when it ends, with its result, both while you work and after your reply."
 )
 
@@ -177,6 +185,16 @@ _AGENT_PARAMETER = {
 logger = get_logger(__name__)
 
 _RESUME_WAIT = 15.0
+# What a model writes where it was to leave the id out.
+_A_NEW_ONE = frozenset({"", "new", "null", "none"})
+
+
+def _why(arguments: dict[str, Any]) -> str:
+    if str(arguments.get("agent_task_id") or "").strip() not in _A_NEW_ONE:
+        return "give a delegated agent more to do"
+    if arguments.get("agent"):
+        return f"start the user-defined subagent {arguments['agent']}"
+    return "start a child Agent execution"
 
 
 class _Children:
@@ -236,7 +254,12 @@ class _Children:
             request_log=self._runner.request_log,
         )
 
-    def spawn(self, arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
+    def spawn(
+        self, arguments: dict[str, Any], runtime: ToolRuntime, *, by_user: bool = False, coordinator: Any = None,
+    ) -> ToolResult:
+        """``by_user``: the user tells one directly. It then goes on whatever its parent does."""
+        if str(arguments.get("agent_task_id") or "").strip() not in _A_NEW_ONE:
+            return self._message(arguments, runtime, by_user=by_user, coordinator=coordinator)
         task = arguments["task"].strip()
         run_in_background = bool(arguments.get("run_in_background", False))
         isolated = arguments.get("isolation") == "worktree"
@@ -297,6 +320,7 @@ class _Children:
                 agent=name,
                 model=str(getattr(llm, "model", "") or ""),
                 isolated=isolated,
+                preset=definition is not None and definition.offered is not None,
             )
         except AgentControlError as exc:
             return ToolResult.fail(
@@ -320,15 +344,18 @@ class _Children:
             can_delegate=can_delegate,
         ).start(background=run_in_background)
 
-    def message(
-        self, arguments: dict[str, Any], runtime: ToolRuntime, *, by_user: bool = False, coordinator: Any = None,
-    ) -> ToolResult:
+    def _message(self, arguments: dict[str, Any], runtime: ToolRuntime, *, by_user: bool, coordinator: Any) -> ToolResult:
         """Tell a subagent more. A running one reads it between two steps, one that ended goes on from where it was."""
-        task_id, text = str(arguments["agent_task_id"]), str(arguments["message"]).strip()
+        task_id, text = str(arguments["agent_task_id"]).strip(), str(arguments["task"]).strip()
         capabilities = runtime.capabilities
         delegation = capabilities.delegation if capabilities is not None else None
         if delegation is None or delegation.reopen_task is None:
-            return ToolResult.fail("message_agent requires delegation capability")
+            return ToolResult.fail("Going on with a subagent requires delegation capability")
+        scope = capabilities.scope
+        if scope.agent_task_id is not None:
+            return ToolResult.fail("Only the main agent goes on with a subagent. Leave agent_task_id out.")
+        # Without a turn of the main agent there is nobody to hand the result to at once.
+        background = delegation.submit_background is not None and (by_user or bool(arguments.get("run_in_background", False)))
         deadline = time.monotonic() + _RESUME_WAIT
         while True:
             try:
@@ -340,7 +367,10 @@ class _Children:
                     view["message"] = "It is running and reads this after its current step."
                     return ToolResult.success(view)
                 if record.status in TERMINAL_AGENT_TASK_STATUSES:
-                    return self._go_on(record, text, delegation, runtime, by_user=by_user, coordinator=coordinator)
+                    return self._go_on(
+                        record, text, delegation, runtime, by_user=by_user, coordinator=coordinator, background=background,
+                        title=str(arguments.get("title") or ""),
+                    )
             except AgentControlError as exc:
                 return ToolResult.fail(str(exc))
             # It has given its answer and is about to be marked as ended.
@@ -348,7 +378,7 @@ class _Children:
                 return ToolResult.fail("The agent is just ending. Try again.")
             time.sleep(0.05)
 
-    def _go_on(self, ended, text, delegation, runtime, *, by_user, coordinator) -> ToolResult:
+    def _go_on(self, ended, text, delegation, runtime, *, by_user, coordinator, background, title) -> ToolResult:
         kept = delegation.transcript(ended.id)
         if not isinstance(kept, DelegatedTranscript) or not kept.message_records:
             return ToolResult.fail(
@@ -365,7 +395,7 @@ class _Children:
         record = delegation.reopen_task(
             ended.id, root_turn_id=runtime.capabilities.scope.root_turn_id, requested_steps=self._child_max_steps, model=model,
         )
-        delegation.note_next_round(ended.id, text, by_user)
+        delegation.note_next_round(ended.id, text, by_user=by_user, title=title)
         emit_task(runtime, record)
         depth = self._depth + 1
         max_depth = min(self._max_depth, delegation.limits()["max_depth"])
@@ -381,7 +411,7 @@ class _Children:
             can_delegate=can_delegate,
             transcript=kept,
             coordinator=coordinator,
-        ).start(background=delegation.submit_background is not None)
+        ).start(background=background)
 
     def spawn_tool(self) -> Tool:
         tool = Tool(
@@ -393,50 +423,13 @@ class _Children:
                 frozenset({"execution_control"}),
                 subject=str(args.get("task") or ""),
                 risk_flags=("starts_agent_execution",),
-                reason=(
-                    f"start the user-defined subagent {args['agent']}" if args.get("agent")
-                    else "start a child Agent execution"
-                ),
+                reason=_why(args),
             ),
             is_concurrency_safe=lambda args: True,
             execution_timeout=self._child_timeout,
             required_capabilities=frozenset({"execution", "delegation"}),
         )
         return with_agents(tool, self._definitions, self._base_tools)
-
-    def message_tool(self) -> Tool:
-        return Tool(
-            name=MESSAGE_AGENT,
-            description=(
-                "Tell a subagent you started something more: a correction, or further work. A running one reads it "
-                "after its current step. One that has ended, in whatever way, goes on in the background with everything "
-                "it did and read before, and you are told when it ends. Prefer this to a new subagent when "
-                "the work builds on what that one already knows. When you need its answer in this reply, wait for it with wait_agent."
-            ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "agent_task_id": AGENT_ID,
-                    "message": {
-                        "type": "string", "minLength": 1, "maxLength": 4_000,
-                        "description": "What it should know or do. It remembers its own work but still sees none of yours.",
-                    },
-                },
-                "required": ["agent_task_id", "message"],
-                "additionalProperties": False,
-            },
-            call=self.message,
-            defer_to_model=True,
-            access_descriptor=lambda args: ToolAccess(
-                frozenset({"execution_control"}),
-                subject=str(args.get("message") or ""),
-                risk_flags=("starts_agent_execution",),
-                reason="give a delegated agent more to do",
-            ),
-            is_concurrency_safe=lambda args: True,
-            execution_timeout=self._child_timeout,
-            required_capabilities=frozenset({"delegation"}),
-        )
 
 
 def without_provider_state(kept: DelegatedTranscript) -> DelegatedTranscript:
@@ -494,9 +487,9 @@ def build_agent_tools(
             runner=ChildRunner(render_subagents, permission_workflow, publisher, permission_service, request_log),
         )
         tools.append(children.spawn_tool())
-        # Only the main agent goes on with what it started: a subagent has the result of its own at once.
+        # Only the main agent merges: a subagent cannot give one of its own a directory.
         if depth == 0:
-            tools += [children.message_tool(), merge_agent_tool]
+            tools.append(merge_agent_tool)
     # 只有 root 能等待和取消；子 Agent 只通过自己的 spawn 结果观察直接孩子。
     if depth == 0:
         tools.extend(agent_tools)
