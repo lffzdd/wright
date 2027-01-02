@@ -62,6 +62,19 @@ def test_a_new_tool_follows_the_newest_message_and_stays_there():
     assert _follow(added, ["read", "shell"], grown, later) == added
 
 
+def test_a_later_addition_does_not_read_as_all_there_is():
+    # "Available from here on: ask" made a model deny the tools it got before that.
+    state = _follow(_follow(_follow(None, [_tool("read")]), [_tool("read"), _tool("web")]),
+                    [_tool("read"), _tool("web"), _tool("ask")])
+    assert [change.message["content"] for change in state.changes] == [
+        "Your tools or instructions changed at this point of the conversation. "
+        f"Added to the tools you already have, which all stay available: {name}." for name in ("web", "ask")
+    ]
+    swapped = _follow(state, [_tool("read"), _tool("ask"), _tool("shell")]).changes[-1].message["content"]
+    assert "Added to the tools you already have: shell." in swapped
+    assert "No longer available, do not call them: web." in swapped
+
+
 def test_a_tool_leaves_and_comes_back():
     start = _follow(None, ["read", "shell"])
     left = _follow(start, ["read"])

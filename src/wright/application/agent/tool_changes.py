@@ -24,6 +24,9 @@ from ...domain.prompt import (
     system_prompt_parts,
 )
 
+# Raise it when what ``_told`` says changes: a conversation keeps the old words otherwise.
+_WORDING = 2
+
 # These lists can grow by lines: the environment names what is installed only for an agent that runs commands.
 _LISTS = frozenset({"Environment", MORE_TOOLS})
 
@@ -45,7 +48,7 @@ def follow_tools(
     before it is worth keeping: with the first message, after a summary, or in another version of Wright.
     """
     summary = next((record.id for record in records if record.source == COMPACT_SUMMARY_SOURCE), "")
-    fresh = ConversationTools((way, summary, __version__), tuple(tools), prompt)
+    fresh = ConversationTools((way, summary, f"{__version__}/{_WORDING}"), tuple(tools), prompt)
     if not midway or before is None or before.key != fresh.key or (before.prompt is None) != (prompt is None):
         return fresh
     replied = any(record.message.get("role") == "assistant" for record in records)
@@ -139,7 +142,9 @@ def _named_blocks(tool: dict[str, Any]) -> list[str]:
 def _told(added: list[str], removed: list[str], news: list[str], gone: list[str]) -> str:
     lines = ["Your tools or instructions changed at this point of the conversation."]
     if added:
-        lines.append(f"Available from here on, as defined here: {', '.join(added)}.")
+        # Naming only the new ones reads as if the earlier ones were gone, and the model denies having them.
+        kept = "" if removed else ", which all stay available"
+        lines.append(f"Added to the tools you already have{kept}: {', '.join(added)}.")
     if removed:
         lines.append(f"No longer available, do not call them: {', '.join(removed)}. What you were told about them no longer applies.")
     if gone:
