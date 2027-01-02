@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ledger</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Ledger</h1>
+      <p class="muted">Track every income and expense</p>
+    </header>
+
+    <section class="card balance">
+      <span class="muted">Current Balance</span>
+      <strong id="balance">…</strong>
+    </section>
+
+    <section class="card">
+      <h2>Add Entry</h2>
+      <form id="entry-form">
+        <select name="kind">
+          <option value="expense">Expense</option>
+          <option value="income">Income</option>
+        </select>
+        <input name="category" placeholder="Category, e.g. Dining" required>
+        <input name="amount" placeholder="Amount" inputmode="decimal" required>
+        <input name="date" type="date" required>
+        <input name="note" placeholder="Note (optional)">
+        <button type="submit">Add</button>
+      </form>
+      <p id="form-error" class="error" hidden></p>
+    </section>
+
+    <section class="card">
+      <h2>Spend by Category</h2>
+      <ul id="categories" class="categories"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Entries</h2>
+      <table>
+        <thead><tr><th>Date</th><th>Category</th><th>Note</th><th class="num">Amount</th><th></th></tr></thead>
+        <tbody id="entries"></tbody>
+      </table>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

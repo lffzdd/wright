@@ -1,0 +1,9 @@
+[project]
+name = "ledger"
+version = "0.1.0"
+description = "Ledger: sample project for the Wright interactive demo"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.uv]
+package = false

@@ -4,7 +4,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 12px;
   padding: 7px 14px;
   background: var(--bg-sidebar);
   border-bottom: 1px solid var(--border-subtle);
@@ -45,7 +45,7 @@
 .demo-task-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-height: 28px;
   padding: 4px 10px;
   border-radius: var(--radius-full);
@@ -62,11 +62,22 @@
   background: var(--bg-card-hover);
 }
 
-.demo-task-btn[data-approval="true"] .demo-approval-dot {
+.demo-dot {
   width: 6px;
   height: 6px;
   border-radius: var(--radius-full);
+}
+
+.demo-dot.approval {
   background: var(--warning);
+}
+
+.demo-dot.blocks {
+  background: var(--info);
+}
+
+.demo-dot.preset {
+  background: var(--purple);
 }
 
 .demo-banner-link {
@@ -84,6 +95,37 @@
 .demo-link-icon {
   margin-left: 3px;
   vertical-align: -1px;
+}
+
+.demo-lang-btn {
+  gap: 4px;
+}
+
+.demo-mobile-tip {
+  display: none;
+  flex-basis: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+}
+
+.demo-mobile-tip a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .demo-mobile-tip {
+    display: flex;
+  }
 }
 
 .demo-loading {

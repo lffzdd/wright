@@ -1,0 +1,10 @@
+[
+  {"id": 1, "date": "2026-12-01", "kind": "income", "category": "Salary", "amount": "8000.00", "note": "December salary"},
+  {"id": 2, "date": "2026-12-02", "kind": "expense", "category": "Rent", "amount": "2600.00", "note": ""},
+  {"id": 3, "date": "2026-12-03", "kind": "expense", "category": "Dining", "amount": "32.10", "note": "Lunch"},
+  {"id": 4, "date": "2026-12-03", "kind": "expense", "category": "Transit", "amount": "4.20", "note": "Subway"},
+  {"id": 5, "date": "2026-12-05", "kind": "expense", "category": "Dining", "amount": "68.70", "note": "Dinner with friends"},
+  {"id": 6, "date": "2026-12-08", "kind": "expense", "category": "Books", "amount": "99.90", "note": "Technical books"},
+  {"id": 7, "date": "2026-12-10", "kind": "income", "category": "Freelance", "amount": "450.30", "note": ""},
+  {"id": 8, "date": "2026-12-12", "kind": "expense", "category": "Transit", "amount": "4.20", "note": "Subway"}
+]

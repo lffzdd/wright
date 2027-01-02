@@ -1,9 +1,9 @@
-import { getLocale } from "../i18n";
+import { getLocale, type Locale } from "../i18n";
 import type { Socket, Transport } from "../transport";
 import type { Snapshot, UiEvent } from "../types";
 import { dispatchDemoRequest, emptyChanges, emptyReview, type LiveSessionView } from "./demoRoutes";
 import {
-  clone, fallbackEvents, jsonResponse, matchScenario, rewriteEvent,
+  clone, fallbackEvents, jsonResponse, matchScenario, resolveShared, rewriteEvent,
   type DemoBranch, type DemoFixture, type DemoScenario,
 } from "./fixture";
 
@@ -63,12 +63,12 @@ class DemoSocket implements Socket {
 
 function delayFor(event: UiEvent, speed: DemoSpeed): number {
   if (speed === "instant") return 0;
-  if (event.type === "content.delta") return 18;
-  if (event.type === "reasoning.delta") return 28;
-  if (event.type === "tool.planned" || event.type === "tool.running") return 170;
-  if (event.type === "tool.finished" || event.type === "interaction.requested") return 220;
-  if (event.type === "turn.completed") return 120;
-  return 45;
+  if (event.type === "content.delta") return 16;
+  if (event.type === "reasoning.delta") return 22;
+  if (event.type === "tool.planned" || event.type === "tool.running") return 150;
+  if (event.type === "tool.finished" || event.type === "interaction.requested") return 200;
+  if (event.type === "turn.completed") return 100;
+  return 38;
 }
 
 function parseBody(init?: RequestInit): Record<string, unknown> {
@@ -84,15 +84,20 @@ function parseBody(init?: RequestInit): Record<string, unknown> {
 export class DemoTransport implements Transport {
   private readonly fixture: DemoFixture;
   private readonly speed: DemoSpeed;
+  private readonly onLocaleChange?: (locale: Locale) => void;
   private preferences: Record<string, unknown> = {};
   private memory: Record<string, unknown> = {};
   private sessions = new Map<string, LiveSession>();
   private sockets = new Map<string, DemoSocket>();
   private counter = 0;
 
-  constructor(fixture: DemoFixture, options: { speed?: DemoSpeed } = {}) {
+  constructor(
+    fixture: DemoFixture,
+    options: { speed?: DemoSpeed; onLocaleChange?: (locale: Locale) => void } = {},
+  ) {
     this.fixture = fixture;
     this.speed = options.speed ?? "normal";
+    this.onLocaleChange = options.onLocaleChange;
     this.reset();
   }
 
@@ -113,6 +118,7 @@ export class DemoTransport implements Transport {
         label: snap.session.user_goal ?? "",
         archived: false,
         snapshot: snap,
+        blocks: item.blocks ? resolveShared(item.blocks, this.fixture.shared) : null,
         changes: clone(item.changes),
         review: clone(item.review),
         git: clone(item.git),
@@ -122,6 +128,7 @@ export class DemoTransport implements Transport {
         contextRequest: clone(item.context_request),
         turnRequests: clone(item.turn_requests),
         recordedRequests: clone(item.recorded_requests),
+        subagentTimelines: clone(item.subagent_timelines ?? {}),
         files: clone(item.files),
         queuedStart: null,
         pendingPause: null,
@@ -134,8 +141,12 @@ export class DemoTransport implements Transport {
   startScenario(scenarioId: string): string {
     const scenario = this.fixture.scenarios.find((item) => item.id === scenarioId);
     if (!scenario) throw new Error(`Unknown demo scenario: ${scenarioId}`);
-    const zh = getLocale() === "zh-CN";
-    const session = this.createLiveSession(scenario.permission_mode, zh ? scenario.title_zh : scenario.title_en);
+    const session = this.createLiveSession(
+      scenario.permission_mode,
+      scenario.title,
+      scenario.initial_snapshot,
+      scenario.initial_blocks ?? null,
+    );
     session.queuedStart = { prompt: scenario.prompt, commandId: `cmd-${++this.counter}`, scenario };
     return session.id;
   }
@@ -179,6 +190,7 @@ export class DemoTransport implements Transport {
         if (target) this.clearTimers(target);
         this.sessions.delete(sessionId);
       },
+      onLocaleChange: this.onLocaleChange,
       readOnlyError: () => this.demoReadOnlyError(),
     });
   }
@@ -189,7 +201,7 @@ export class DemoTransport implements Transport {
       return jsonResponse(clone(this.sessions.get(resumeId)!.snapshot));
     }
     const mode = typeof body.permission_mode === "string" ? body.permission_mode : "default";
-    const session = this.createLiveSession(mode, "");
+    const session = this.createLiveSession(mode, "", this.fixture.scenarios[0].initial_snapshot, null);
     return jsonResponse(clone(session.snapshot));
   }
 
@@ -198,6 +210,9 @@ export class DemoTransport implements Transport {
     const commandId = String(body.command_id ?? `cmd-${++this.counter}`);
     const scenario = matchScenario(prompt, this.fixture.scenarios);
     if (!session.label) session.label = prompt.slice(0, 32);
+    if (scenario?.initial_blocks) {
+      session.blocks = resolveShared(scenario.initial_blocks, this.fixture.shared);
+    }
     const sock = this.sockets.get(session.id);
     if (sock && sock.readyState === WebSocket.OPEN) {
       this.runTurn(session, commandId, prompt, scenario);
@@ -230,7 +245,8 @@ export class DemoTransport implements Transport {
       const answer = String(cmd.answer ?? "deny");
       if (!pending) return;
       session.pendingPause = null;
-      const branchKey: "allow" | "deny" = answer.startsWith("allow") ? "allow" : "deny";
+      const approved = answer === "add" || answer.startsWith("allow");
+      const branchKey: "allow" | "deny" = approved ? "allow" : "deny";
       const branch = pending.scenario.branches[branchKey] ?? pending.scenario.branches.allow;
       this.playBranch(session, branch, commandId, pending.turnCommandId, pending.requestId);
     }
@@ -255,6 +271,9 @@ export class DemoTransport implements Transport {
     this.streamEvents(session, events, () => {
       if (scenario.pause_request_id && reqId) {
         session.pendingPause = { scenario, requestId: reqId, turnCommandId: commandId };
+        if (scenario.pause_blocks) {
+          session.blocks = resolveShared(scenario.pause_blocks, this.fixture.shared);
+        }
         if (scenario.pause_panels) {
           const panels = clone(scenario.pause_panels) as Partial<Snapshot>;
           session.snapshot = {
@@ -294,6 +313,7 @@ export class DemoTransport implements Transport {
     snap.stream_id = session.streamId;
     snap.last_seq = session.seq;
     session.snapshot = snap;
+    if (branch.blocks) session.blocks = resolveShared(branch.blocks, this.fixture.shared);
     session.changes = clone(branch.changes);
     session.review = clone(branch.review);
     session.git = clone(branch.git);
@@ -303,6 +323,7 @@ export class DemoTransport implements Transport {
     session.contextRequest = clone(branch.context_request);
     session.turnRequests = clone(branch.turn_requests);
     session.recordedRequests = clone(branch.recorded_requests);
+    session.subagentTimelines = clone(branch.subagent_timelines ?? {});
     session.files = { ...session.files, ...clone(branch.files) };
   }
 
@@ -328,8 +349,10 @@ export class DemoTransport implements Transport {
     });
   }
 
-  private createLiveSession(permissionMode: string, label: string): LiveSession {
-    const base = clone(this.fixture.scenarios[0].initial_snapshot);
+  private createLiveSession(
+    permissionMode: string, label: string, template: Snapshot, initialBlocks: Record<string, unknown> | null,
+  ): LiveSession {
+    const base = clone(template);
     const id = `demo-${++this.counter}`;
     const streamId = `stream-${id}`;
     base.session.session_id = id;
@@ -346,6 +369,7 @@ export class DemoTransport implements Transport {
     const session: LiveSession = {
       id, streamId, seq: 0, label, archived: false,
       snapshot: base,
+      blocks: initialBlocks ? resolveShared(initialBlocks, this.fixture.shared) : null,
       changes: emptyChanges(),
       review: emptyReview(id),
       git: clone(this.fixture.bootstrap.git),
@@ -355,6 +379,7 @@ export class DemoTransport implements Transport {
       contextRequest: null,
       turnRequests: {},
       recordedRequests: {},
+      subagentTimelines: {},
       files: {},
       queuedStart: null,
       pendingPause: null,
@@ -372,8 +397,8 @@ export class DemoTransport implements Transport {
   private demoReadOnlyError(): Response {
     const zh = getLocale() === "zh-CN";
     const message = zh
-      ? "当前为免登录静态演示版，此操作需要本地运行 Wright 后端。"
-      : "This action requires a local Wright backend and is disabled in the static demo.";
+      ? "当前为免登录静态演示版，保存或执行本地操作需在电脑上安装 Wright。"
+      : "This action requires a local Wright backend and is read-only in the static demo.";
     return jsonResponse({ detail: { message } }, 400);
   }
 }
