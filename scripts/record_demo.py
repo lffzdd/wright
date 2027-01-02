@@ -527,6 +527,22 @@ def _capture_bootstrap(server: RecordedServer, project_id: str, locale: str) -> 
             if sfile is not None:
                 routes[f"/api/v1/workspaces/{project_id}/skills/{sid}"] = sfile
 
+    try:
+        from importlib.metadata import version as _pkg_version
+
+        current_ver = _pkg_version("wright")
+    except Exception:
+        current_ver = "0.1.0"
+    release_view = server.try_get("/api/v1/settings/release") or {
+        "current": current_ver,
+        "latest": current_ver,
+        "available": False,
+        "url": "",
+        "notes": "",
+        "previous": "",
+        "in_app": False,
+    }
+
     return {
         "preferences": server.get("/api/v1/preferences"),
         "project": server.get("/api/v1/project"),
@@ -544,7 +560,7 @@ def _capture_bootstrap(server: RecordedServer, project_id: str, locale: str) -> 
         "hooks": server.get("/api/v1/settings/hooks"),
         "project_hooks": server.get(f"/api/v1/workspaces/{project_id}/settings/hooks/project"),
         "hook_runs": server.get(f"/api/v1/workspaces/{project_id}/settings/hooks/runs"),
-        "release": server.get("/api/v1/settings/release"),
+        "release": release_view,
         "usage": server.get("/api/v1/settings/usage"),
         "secrets": server.get("/api/v1/settings/secrets"),
         "git": server.get(f"/api/v1/workspaces/{project_id}/git"),
