@@ -9,7 +9,7 @@ import { setupOf } from "../panels/settings/blocks/setup";
 import type { Place } from "../panels/settings/entries";
 import { MenuButton, type MenuEntry } from "../ui/Menu";
 import { useMixWords } from "./mixWords";
-import { boardOf, isWork } from "./workBricks";
+import { boardOf, brickOf, fromBoard, isWork, workOfBrick } from "./workBricks";
 import { WorkIcon } from "./WorkIcon";
 
 export type BoardActions = {
@@ -39,10 +39,15 @@ export function SessionBoard({ work, view, base, blocks, note, compact = false, 
   const tr = useT();
   const { works, recent, onPick, onMix, onManage } = actions;
   const words = useMixWords(works);
+  const helpers = works.filter(({ id }) => [...base, ...blocks].includes(brickOf(id)));
   const known = recent.filter((mix) => works.some(({ id }) => id === mix.work));
   const unusable = view?.blocks.filter(({ needs }) => needs).map(({ id }) => id) ?? [];
   const mix = mixOf(work.id, base, blocks, unusable);
-  const put = (next: string[]) => onMix(mixOf(work.id, base, next, unusable));
+  const put = (given: string[]) => {
+    const next = fromBoard(blocks, given);
+    onMix(mixOf(work.id, base, [...next.blocks, ...next.works.map(brickOf)], unusable));
+  };
+  const toggle = (id: string) => put(blocks.includes(id) ? blocks.filter((other) => other !== id) : [...blocks, id]);
   return <div className="session-board">
     {!compact && <div className="board-presets" role="group" aria-label={tr("web.work.choose")}>
       {works.map((item) => <button type="button" key={item.id} className="board-preset" aria-pressed={item.id === work.id}
@@ -54,8 +59,13 @@ export function SessionBoard({ work, view, base, blocks, note, compact = false, 
         <WorkIcon work={works.find(({ id }) => id === item.work)} /><span>{words(item).short}</span></button>)}
     </div>}
     {view && <Pegs view={view} blocks={blocks} work={work} openSection={actions.openSection}
-      onToggle={(id) => put(
-        blocks.includes(id) ? blocks.filter((other) => other !== id) : [...blocks, id])} />}
+      onToggle={toggle} />}
+    {view && helpers.length > 0 && <div className="board-helpers" role="group" aria-label={tr("web.board.helpers")}>
+      <span>{tr("web.board.helpers")}</span>
+      {helpers.map((item) => <button type="button" key={item.id} className="board-preset"
+        aria-pressed={blocks.includes(brickOf(item.id))} data-tip={item.description || undefined}
+        onClick={() => toggle(brickOf(item.id))}><WorkIcon work={item} /><span>{item.name}</span></button>)}
+    </div>}
     <div className="board-foot">
       {view && !compact && <Weight view={view} work={work} works={works} blocks={blocks} />}
       {mix && <button type="button" className="text-button" onClick={() => onMix(null)}>{tr("web.board.undo")}</button>}
@@ -91,8 +101,10 @@ function PresetMenu({ work, works, recent, words, onPick, onMix, onManage }: Pic
 function Weight({ view, work, works, blocks }: { view: BlocksView; work: Work; works: Work[]; blocks: string[] }) {
   const tr = useT();
   // Subagents of other presets come with that block.
-  const helpers = blocks.includes("agents") ? works.filter(({ id }) => work.works.includes(id)) : [];
-  const total = fixedTokens(boardOf(view, { ...work, blocks: ready(view, blocks) }, helpers));
+  const helpers = blocks.includes("agents") ? works.filter(({ id }) => blocks.includes(brickOf(id))) : [];
+  const total = fixedTokens(boardOf(view, {
+    ...work, blocks: ready(view, blocks.filter((id) => !isWork(id))), works: blocks.filter(isWork).map(workOfBrick),
+  }, helpers));
   return <span className="board-weight" data-tip={tr("web.board.weight_tip")}>
     {tr("web.board.weight", { count: total.toLocaleString() })}</span>;
 }

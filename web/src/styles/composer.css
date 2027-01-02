@@ -202,7 +202,7 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 .mention-menu.popup {
   position: fixed; z-index: var(--z-popover); margin: 0; box-sizing: border-box;
   background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px;
-  box-shadow: var(--shadow); padding: 5px; max-height: 300px; overflow: auto;
+  box-shadow: var(--shadow); padding: 5px; max-height: min(400px, 45vh); overflow: auto;
   animation: pop .12s var(--ease);
 }
 .composer .ctx-btn {
@@ -305,6 +305,12 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 }
 /* A command name is never cut; its description gives way. */
 .mention-menu.popup .pop-i .m:not(:last-child) { flex: 1 0 auto; }
+.mention-menu.popup .pop-group { padding: 7px 9px 3px; font-size: 11px; color: var(--text-3); }
+.mention-menu.popup .pop-i:is([data-group="preset"], [data-group="conversation"]) .m { font-family: var(--font-sans); font-size: 13px; }
+.mention-menu.popup .pop-i[data-group="preset"] { gap: 8px; }
+/* A title can be long; the time beside it is short. */
+.mention-menu.popup .pop-i[data-group="conversation"] .m:not(:last-child) { flex: 1 1 auto; }
+.mention-menu.popup .pop-i[data-group="conversation"] .d { flex: none; }
 .composer.drag::after {
   content: attr(data-drop); position: absolute; inset: -1px; z-index: 4; border-radius: inherit;
   border: 2px dashed var(--accent); background: color-mix(in srgb, var(--bg-elev) 85%, transparent);

@@ -10,6 +10,8 @@ export type DraftPolicy = {
   work?: string;
   /** The blocks it has instead of those of that work, for itself only. */
   blocks?: string[];
+  /** The presets it can call on, where they are not those of its own. */
+  works?: string[];
 };
 /** Where the composer keeps its text until the project is known. */
 export const LOCAL_DRAFT = "draft:local";

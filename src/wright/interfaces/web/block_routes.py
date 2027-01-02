@@ -36,6 +36,13 @@ class ToolSwitchRequest(BaseModel):
     on: bool
 
 
+LayoutColumns = Annotated[list[Annotated[list[PlaceBody], Field(max_length=100)]], Field(max_length=LAYOUT_COLUMNS)]
+
+
+def places(columns: list[list[PlaceBody]]) -> list[list[BlockPlace]]:
+    return [[BlockPlace(place.name, tuple(place.blocks)) for place in column] for column in columns]
+
+
 def add_block_routes(router: APIRouter, settings: str, auth: Any, root_dependency: Any) -> None:
     base = f"{settings}/blocks"
 
@@ -61,9 +68,7 @@ def add_block_routes(router: APIRouter, settings: str, auth: Any, root_dependenc
 
     @router.put(f"{base}/layout")
     def arrange_blocks(body: LayoutRequest, _: None = auth, board: BlockSettings = board_dependency) -> dict[str, Any]:
-        columns = None if body.columns is None else [
-            [BlockPlace(place.name, tuple(place.blocks)) for place in column] for column in body.columns
-        ]
+        columns = None if body.columns is None else places(body.columns)
         return run(board, lambda blocks: blocks.arrange(columns))
 
     @router.get(f"{base}/{{block_id}}/prompt")
@@ -79,4 +84,4 @@ def add_block_routes(router: APIRouter, settings: str, auth: Any, root_dependenc
         return run(board, lambda blocks: blocks.tool(name))
 
 
-__all__ = ["add_block_routes"]
+__all__ = ["LayoutColumns", "add_block_routes", "places"]

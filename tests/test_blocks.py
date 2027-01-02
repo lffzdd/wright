@@ -596,7 +596,7 @@ def test_the_environment_decides_first(project, monkeypatch):
     assert view["preset"] == "minimal" and view["locked"] == "WRIGHT_BLOCKS"
 
 
-def test_places_and_groups_are_kept_for_every_project(project):
+def test_places_and_groups_of_the_default_are_kept_for_every_project(project):
     root, _ = project
     board = BlockSettings(root)
     came = board.describe()

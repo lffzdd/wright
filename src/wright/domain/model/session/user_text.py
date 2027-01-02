@@ -15,7 +15,9 @@ ATTACHED_CONTENT_HEADER = "[attached by the editor]"
 _ATTACHMENT = re.compile(
     r"(?m)^(?:"
     + re.escape(ATTACHED_CONTENT_HEADER)
-    + r"$|\[file [^\n]* (?:sha256=[0-9a-f]{64} (?:captured|binary|too_large)|missing when the turn started|not read: )|\[attached file [^\n]+\]$)"
+    + r"$|\[file [^\n]* (?:sha256=[0-9a-f]{64} (?:captured|binary|too_large)|missing when the turn started|not read: )|\[attached file [^\n]+\]$"
+    # What the agent is told about a preset or a conversation the message names, from ``mentions.py`` there.
+    r"|\[(?:preset|conversation) \"[^\n]*\]$)"
 )
 
 
@@ -28,7 +30,8 @@ def user_words(content: str) -> tuple[str, bool]:
 _ATTACHED_NAME = re.compile(
     r"(?m)^\[(?:attached )?file (.+?)(?: sha256=| size=\d| missing when the turn started| not read: |\]$)"
 )
-_MENTION = re.compile(r"@\[([^\]\n]+)\]")
+# A conversation is named with the beginning of its id.
+_MENTION = re.compile(r"@\[([^\]\n]+?)(?: #[0-9a-f]{6,12})?\]")
 
 
 def request_title(content: str) -> str:

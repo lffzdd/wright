@@ -52,10 +52,10 @@ from .block_costs import RenderPrompt, describe_blocks, name_instructions, needs
 from .work_agents import (
     WorkAgents,
     default_instructions,
-    fitted_works,
     name_of,
     told,
     weigh_instructions,
+    works_of,
 )
 
 
@@ -168,6 +168,7 @@ class SessionTools:
         # A turn that starts by itself must not wait for somebody to decide.
         self.nobody_there = False
         self._fitted: tuple[Work, ...] = ()
+        self._callable: tuple[Work, ...] = ()
         self._fit_works()
         self._render: RenderPrompt = lambda prepared: ""
         self._lookup: Callable[[], str] = str
@@ -305,17 +306,46 @@ class SessionTools:
         return self.prepared
 
     def _fit_works(self) -> bool:
-        """Name the works fitted into this one in ``spawn_agent``. Says whether they are others than before."""
-        fitted = fitted_works(self.works, self._work)
-        if self._agents is None or fitted == self._fitted:
+        """Name the works it can call on in ``spawn_agent``. Says whether they are others than before."""
+        if self._agents is None:
             return False
-        self._fitted = fitted
-        self._agents.fit(fitted, lambda work: tools_of(
+        fitted = works_of(self.works, self._fitted_ids())
+        called = tuple(work for work in works_of(self.works, self._session.called_works) if work not in fitted)
+        if (fitted, called) == (self._fitted, self._callable[len(self._fitted):]):
+            return False
+        self._fitted, self._callable = fitted, (*fitted, *called)
+        self._agents.fit(self._callable, lambda work: tools_of(
             self._everything[0], self._default if work.blocks is None else work.blocks, work,
         ))
         tools = self._everything[1]
         tools[:] = [with_agents(tool, self._agents, self._offered[0]) if tool.name == SPAWN_AGENT else tool for tool in tools]
         return True
+
+    def _fitted_ids(self) -> Sequence[str]:
+        if self._work is None:
+            return ()
+        return self._work.works if self._session.works is None else self._session.works
+
+    def call_on(self, work_ids: Sequence[str]) -> dict[str, str]:
+        """The user named these: they can be started from the next request on. Gives the names of those that are there."""
+        found = works_of(self.works, work_ids) if self._agents is not None else ()
+        if not found:
+            return {}
+        session = self._session
+        fitted = self._fitted_ids()
+        session.called_works += [work.id for work in found if work.id not in {*fitted, *session.called_works}]
+        if AGENTS not in (now := self.next_blocks()):
+            session.blocks = list(expand([*now, AGENTS]))
+        # Also in the middle of a turn.
+        self._taken = True
+        return {work.id: work.name for work in found}
+
+    def choose_works(self, work_ids: Sequence[str]) -> None:
+        """Those it can call on from the next turn on, for this conversation only."""
+        session, usual = self._session, self._work.works if self._work is not None else ()
+        session.called_works = [item for item in session.called_works if item in work_ids]
+        own = [item for item in dict.fromkeys(work_ids) if item not in session.called_works]
+        session.works = None if set(own) == set(usual) else own
 
     def _wanted(self) -> frozenset[str]:
         # A plan is what Plan mode is for.
@@ -368,6 +398,7 @@ class SessionTools:
             **view, "own": self._session.blocks is not None,
             # With those that are not set up yet, which ``on`` leaves out.
             "chosen": list(self.blocks), "usual": list(self._usual),
+            "works": [*self._fitted_ids(), *self._session.called_works],
         }
 
     def unavailable(self) -> list[tuple[str, str]]:

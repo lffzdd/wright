@@ -26,8 +26,8 @@ export const blocksApi = {
     blocksPath(projectId, model, `blocks/${encodeURIComponent(id)}/prompt`),
   ),
   sessionBlocks: (id: string) => json<BlocksView>(`/api/v1/sessions/${id}/blocks`),
-  /** From the next message on; null follows the settings again. */
-  setSessionBlocks: (id: string, blocks: string[] | null) => json<BlocksView>(
-    `/api/v1/sessions/${id}/blocks`, { method: "PUT", body: JSON.stringify({ blocks }) },
+  /** From the next message on; null follows the settings again. `works`: the presets it can call on. */
+  setSessionBlocks: (id: string, blocks: string[] | null, works?: string[]) => json<BlocksView>(
+    `/api/v1/sessions/${id}/blocks`, { method: "PUT", body: JSON.stringify({ blocks, works }) },
   ),
 };

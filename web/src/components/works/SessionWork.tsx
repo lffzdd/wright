@@ -7,6 +7,7 @@ import type { BlocksView, SessionSummary, Work } from "../../types";
 import { placeMenu } from "../ui/menuPosition";
 import { SessionBoard } from "./SessionBoard";
 import type { WorkChoices } from "./WorkChoice";
+import { brickOf, fromBoard, isWork } from "./workBricks";
 import { WorkIcon } from "./WorkIcon";
 
 /** What the board of an open conversation needs besides what that of a new one has. */
@@ -15,14 +16,14 @@ type OpenSession = {
     /** Opens a conversation that is only shown. */
     resumeSelected: () => Promise<string>;
     changeWork: (sessionId: string, work: string) => Promise<unknown>;
-    changeBlocks: (sessionId: string, blocks: string[] | null) => Promise<BlocksView>;
+    changeBlocks: (sessionId: string, blocks: string[] | null, works: string[]) => Promise<BlocksView>;
   };
   onError: (error: unknown) => void;
 };
 
 /** The preset of a conversation, and what its board needs. */
 export type SessionPreset = OpenSession & {
-  session: Pick<SessionSummary, "session_id" | "work" | "blocks"> | null;
+  session: Pick<SessionSummary, "session_id" | "work" | "blocks" | "works"> | null;
   find: (id?: string) => Work | undefined;
   choices: WorkChoices;
 };
@@ -58,7 +59,7 @@ export function PresetButton({ ref, preset: { session, find }, shown, onToggle }
 export function PresetBoard({ preset: { session, find, ...open }, ...place }: BoardPlace & { preset: SessionPreset }) {
   const work = session && find(session.work);
   return work && <OpenSessionBoard key={session.session_id} work={work} sessionId={session.session_id}
-    own={session.blocks} {...open} {...place} />;
+    own={session.blocks} called={session.works} {...open} {...place} />;
 }
 
 type BoardPlace = {
@@ -70,9 +71,10 @@ type BoardPlace = {
 
 /** The board of a conversation that goes on. What is changed there counts from its next message on. */
 function OpenSessionBoard({
-  work, choices, sessionId, own, actions, onError, compact, onChange,
+  work, choices, sessionId, own, called, actions, onError, compact, onChange,
 }: OpenSession & BoardPlace & {
   own?: string[] | null;
+  called?: string[];
   sessionId: string; work: Work; choices: WorkChoices;
 }) {
   const tr = useT();
@@ -101,7 +103,7 @@ function OpenSessionBoard({
     }).finally(() => { changing.current -= 1; });
   };
   // Changed elsewhere, such as from a suggestion in the conversation.
-  const now = `${work.id}:${own?.join() ?? "-"}`;
+  const now = `${work.id}:${own?.join() ?? "-"}:${called?.join() ?? ""}`;
   const shown = useRef(now);
   useEffect(() => {
     if (shown.current === now) return;
@@ -109,15 +111,19 @@ function OpenSessionBoard({
     if (!changing.current) api.sessionBlocks(live.current.id).then(setView, () => undefined);
   }, [now]);
   const setWork = async (id: string) => { await actions.changeWork(live.current.id, id); return read(); };
-  const base = view?.usual ?? work.blocks ?? [];
-  return <SessionBoard {...choices} work={work} view={view} base={base} blocks={view?.chosen ?? base}
+  const base = [...view?.usual ?? work.blocks ?? [], ...work.works.map(brickOf)];
+  const on = view?.chosen ? [...view.chosen, ...(view.works ?? work.works).map(brickOf)] : base;
+  return <SessionBoard {...choices} work={work} view={view} base={base} blocks={on}
     compact={compact} note={tr("web.board.from_next")}
     onPick={(id) => run(() => setWork(id))}
     onMix={(mix) => run(async () => {
       if (mix && mix.work !== work.id) await setWork(mix.work);
       // At once; what the server says about it comes after.
-      setView((now) => now && { ...now, chosen: mix?.blocks ?? now.usual ?? now.chosen });
-      return actions.changeBlocks(live.current.id, mix?.blocks ?? null);
+      const next = fromBoard([], mix?.blocks ?? base);
+      setView((now) => now && { ...now, chosen: next.blocks, works: next.works });
+      // Only the presets differ: the blocks keep following those of its own one.
+      const same = !mix || ![...mix.added, ...mix.removed].some((id) => !isWork(id));
+      return actions.changeBlocks(live.current.id, same ? null : next.blocks, next.works);
     })}
     onSave={choices.onSave && (async (name, like, blocks) => {
       const made = await choices.onSave?.(name, like, blocks) ?? null;

@@ -203,6 +203,8 @@
 .work-entry-text > button:focus-visible { outline: none; }
 .work-entry-text > button:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -1px; }
 .work-list-side { position: relative; z-index: 1; display: flex; flex: none; align-items: center; gap: 6px; }
+.work-helpers { display: inline-flex; align-items: center; gap: 4px; }
+.work-helpers small { color: var(--text-3); font-size: 12px; }
 .work-default h2 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 19px/1.5 var(--font-sans); }
 .work-default .hint { margin: 0; }
 /* What the search of the settings finds of them. */
@@ -237,6 +239,10 @@
 .peg[data-group="online"] { --tone: var(--tint-green); --wash: var(--wash-green); }
 .peg > svg { flex: none; }
 .peg > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-helpers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.board-helpers > span { margin-right: 2px; color: var(--text-3); font-size: 12px; }
+.board-helpers .board-preset:not([aria-pressed="true"]) { border: 1px dashed var(--border-strong); color: var(--text-3); }
+.board-helpers .board-preset:not([aria-pressed="true"]) .work-icon { opacity: .5; }
 .peg:hover { border-color: var(--tone); color: var(--text-2); }
 .peg[aria-pressed="true"] { border: 1px solid color-mix(in srgb, var(--tone) 34%, transparent); background: var(--wash); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--tone) 26%, transparent); color: var(--text); }
 .peg[aria-pressed="true"] > svg { color: var(--tone); }

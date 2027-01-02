@@ -115,6 +115,8 @@ def _serialize_frame(session: Session) -> dict[str, Any]:
             "disabled_mcp_servers": list(session.disabled_mcp_servers),
             "blocks": None if session.blocks is None else list(stored(session.blocks)),
             "work": _json_safe(session.work),
+            "works": session.works,
+            "called_works": session.called_works,
             "agent_control": session.control_plane.snapshot(),
             "agent_transcripts": {
                 task_id: _serialize_transcript(source)
@@ -316,6 +318,9 @@ def _deserialize_session(payload: Any) -> Session:
     blocks = data.get("blocks")
     if blocks is not None and not (isinstance(blocks, list) and all(isinstance(item, str) for item in blocks)):
         raise CheckpointError("blocks must be an array of strings")
+    works, called_works = data.get("works"), data.get("called_works") or []
+    if not all(isinstance(value, list) and all(isinstance(item, str) for item in value) for value in (works or [], called_works)):
+        raise CheckpointError("works must be an array of strings")
     work = data.get("work")
     if work is not None and not isinstance(work, dict):
         raise CheckpointError("work must be an object")
@@ -415,6 +420,8 @@ def _deserialize_session(payload: Any) -> Session:
         goal=Goal.from_dict(data.get("goal")),
         disabled_mcp_servers=list(dict.fromkeys(disabled_mcp_value)),
         blocks=None if blocks is None else list(from_stored(blocks)),
+        works=works,
+        called_works=called_works,
         work=work,
         control_plane=control_plane,
         agent_task_id=agent_task_id,

@@ -23,6 +23,14 @@ You can also ask in a conversation, such as "make me a preset that sums up bad r
 
 A preset cannot loosen permissions or the sandbox. Those are the same for every preset.
 
+## Call on one in a conversation
+
+Type `@` in the message box, pick a preset and say what it should do, such as "have @Writing shorten this". It does that part, and the result comes back to the conversation you are in. You do not have to add it first or switch presets. Name it again and it goes on from where it was, with what it knew before; say "start a new one" to begin afresh.
+
+A preset you named stays available in that conversation. Click the name of the preset beside the title: it is in the row **Can call on**, where a click takes it off. Presets that are part of another one are in that row too, and taking one off there is for this conversation only.
+
+`@` also finds [other conversations and files](web-console.md) of the project.
+
 ## Change it while you use it
 
 When something is not as you want it, say so in the conversation, such as "from now on, never more than 60 words". It does so at once, and shows a card with the lines of its instructions that would change. Only **Always do it this way** changes them, for every conversation with that preset from then on. **Take it back** restores what was there. If you click nothing, nothing changes.

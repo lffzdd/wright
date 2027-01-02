@@ -524,9 +524,9 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
 
-    def set_blocks(self, chosen: list[str] | None) -> dict[str, Any]:
+    def set_blocks(self, chosen: list[str] | None, works: list[str] | None = None) -> dict[str, Any]:
         try:
-            return self.service.set_blocks(chosen)
+            return self.service.set_blocks(chosen, works)
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
 

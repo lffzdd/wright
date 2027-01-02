@@ -173,7 +173,7 @@ def compact(chosen: Sequence[str], *, unusable: Collection[str] = ()) -> tuple[s
 @dataclass(frozen=True)
 class BlockPlace:
     """What stands in one place of the page: a block, or a group of them that moves as one. It says nothing about
-    which are on, and is the same for every work."""
+    which are on."""
 
     # Only a group has one. One that starts with "@" is shown in the language of the page; without any it goes by
     # its blocks.

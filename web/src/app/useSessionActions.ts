@@ -89,7 +89,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
           interaction_mode: drafts.draftPolicy.interaction_mode,
           permission_mode: drafts.draftPolicy.permission_mode,
           ...(drafts.draftPolicy.work ? { work: drafts.draftPolicy.work } : {}),
-          ...(drafts.draftPolicy.blocks ? { blocks: drafts.draftPolicy.blocks } : {}),
+          ...(drafts.draftPolicy.blocks ? { blocks: drafts.draftPolicy.blocks, works: drafts.draftPolicy.works } : {}),
           ...(drafts.draftPolicy.model ? { model: drafts.draftPolicy.model } : {}),
         });
         sessionId = created.session.session_id;
@@ -167,8 +167,8 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
   };
 
   /** Other blocks for this conversation only, from the next message on; null for those of its preset. */
-  const changeBlocks = async (sessionId: string, blocks: string[] | null) => {
-    const view = await api.setSessionBlocks(sessionId, blocks);
+  const changeBlocks = async (sessionId: string, blocks: string[] | null, works: string[]) => {
+    const view = await api.setSessionBlocks(sessionId, blocks, works);
     await putTogether(sessionId, { blocks: view.own ? view.chosen : null });
     return view;
   };

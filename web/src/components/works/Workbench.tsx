@@ -5,7 +5,7 @@ import { firstSchedule } from "../../app/useWorkDrafts";
 import { DEFAULT_WORK } from "../../app/useWorkEditor";
 import type { Works } from "../../app/useWorks";
 import { useT } from "../../i18n";
-import type { Work, WorkPatch } from "../../types";
+import type { BlockPlace, BlocksView, Work, WorkPatch } from "../../types";
 import { buildComposerModelMenu, modelTriggerLeading } from "../composer/buildModelMenu";
 import { BlocksSection } from "../panels/settings/blocks/BlocksSection";
 import { useBlocks, type BlocksState } from "../panels/settings/blocks/useBlocks";
@@ -68,14 +68,22 @@ export function Workbench({
   const { view } = inSettings;
   useReloadOnChange(settingsShown, inSettings.reload);
   const others = works.works.filter(({ id }) => id !== work.id && id !== DEFAULT_WORK);
-  const board = view && boardOf(view, work, others);
+  // What is being changed here does not say how the saved one is arranged, which is kept at once.
+  const placed = editor.isNew ? work : works.find(work.id);
+  const board = view && { ...boardOf(view, work, others), ...arrangement(view, placed, editor.isNew) };
   // A work has its own set, whatever the settings say; what its bricks weigh is the same.
   const blocks = own ? {
     ...inSettings,
     view: board,
     choose: async (on: string[]) => save(fromBoard(board?.on ?? [], on)),
+    arrange: async (layout: BlockPlace[][] | null) => {
+      if (editor.isNew) save({ layout });
+      else await works.arrange(work.id, layout);
+    },
   } : {
     ...inSettings,
+    // A copy of it begins with its arrangement.
+    arrange: (layout: BlockPlace[][] | null) => inSettings.arrange(layout).then(works.reload),
     view: view && { ...weighed(view, work), on: work.blocks ?? view.on },
     choose: async (on: string[]) => {
       const back = view && [...on].sort().join() === [...view.on].sort().join();
@@ -154,6 +162,11 @@ export function Workbench({
     </div>
   </main>;
 }
+
+/** Where the blocks of a preset stand. A new one begins like the default. */
+const arrangement = (view: BlocksView, work: Work | undefined, isNew: boolean): Partial<BlocksView> => ({
+  layout: work?.layout ?? view.layout, own_layout: isNew ? Boolean(work?.layout) : work?.own_layout,
+});
 
 /** The default keeps its name; its instructions and blocks can be changed. */
 function DefaultCard({ work, here }: { work: Work; here: boolean }) {

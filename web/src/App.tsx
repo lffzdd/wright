@@ -141,7 +141,7 @@ export default function App() {
 
   const openInEditor = useOpenInEditor(selected, state?.session.project_id, settingsView?.editors, setToast);
   const showDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
-  const workActions = useWorkActions({ works, projectKey, model: defaultModel, page,
+  const workActions = useWorkActions({ works, sessions, projectKey, model: defaultModel, page,
     clearChoices: drafts.chooseDraftPolicy,
     start: () => { settings.close(); showDraft(); list.remember(null); setRailOpen(false); },
     show: showPage, onError: fail, openSection: openPlace });

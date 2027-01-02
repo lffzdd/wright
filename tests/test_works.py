@@ -22,6 +22,7 @@ from wright.application.session.controls import (
 from wright.application.session.directory import SessionDirectory, SessionDirectoryError
 from wright.application.session.service import SessionService, SessionServiceError
 from wright.core.paths import builtin_works_dir, user_works_dir
+from wright.domain.model.blocks import BlockPlace
 from wright.domain.model.settings import KnowledgeSettings
 from wright.domain.model.tool_definition import Tool
 from wright.domain.model.work import Work, WorkError, from_snapshot
@@ -493,3 +494,37 @@ def test_the_board_says_what_each_server_and_skill_costs(project, monkeypatch): 
     skills = rows["skills"]["parts"]
     assert skills["minutes"] > 0 and sum(skills.values()) < rows["skills"]["tokens"]
     assert set(rows["mcp"]["parts"]) == {"mail", "docs"} and "parts" not in rows["web"]
+
+
+def test_each_has_an_arrangement_of_its_own(project):  # noqa: F811
+    def groups(view):
+        return [list(place["blocks"]) for column in view["layout"] for place in column if len(place["blocks"]) > 1]
+
+    def seen(work_id):
+        view = WorkSettings("en").describe()
+        return groups(next(row for row in [*view["works"], view["default"]] if row["id"] == work_id))
+
+    def pair(*blocks):
+        return [[BlockPlace("", blocks)]]
+
+    board, works = BlockSettings(project[0]), WorkSettings("en")
+    # They all had the one of the default before, and begin with that.
+    settings_service(None).update("user", "tools.block_layout", ["1/Mine: read web"])
+    one, other = (works.save(None, {"name": name, "blocks": ["read"]})["id"] for name in ("One", "Other"))
+    assert seen(one) == seen(other) == seen("coding") == [["read", "web"]]
+
+    board.arrange(pair("ask", "git"))
+    works.save(one, {"layout": pair("plan", "shell")})
+    works.save("coding", {"layout": pair("edit", "git")})
+    assert seen("wright") == [["ask", "git"]] and seen(one) == [["plan", "shell"]] and seen(other) == [["read", "web"]]
+    # It is no change of the one that comes with Wright.
+    coding = next(row for row in works.describe()["works"] if row["id"] == "coding")
+    assert groups(coding) == [["edit", "git"]] and not coding["changed"] and coding["own_layout"]
+
+    factory = works.save(one, {"layout": None})
+    assert not factory["own_layout"] and len(groups(factory)) == 3
+    made = works.save(None, {"name": "Copy", "blocks": ["read"], "layout": pair("plan", "ask")})
+    assert seen(made["id"]) == [["plan", "ask"]]
+    works.delete(made["id"])
+    again = works.save(None, {"name": "Copy", "blocks": ["read"]})
+    assert again["id"] == made["id"] and seen(again["id"]) == [["ask", "git"]]

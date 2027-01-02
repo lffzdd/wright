@@ -327,7 +327,7 @@ describe("in plain words", () => {
     const web = await screen.findByRole("button", { name: "Web and search" });
     expect(web.closest(".context-panel")).toBeTruthy();
     fireEvent.click(web);
-    await waitFor(() => expect(changeBlocks).toHaveBeenCalledWith("s", ["plan"]));
+    await waitFor(() => expect(changeBlocks).toHaveBeenCalledWith("s", ["plan"], []));
     rerender(panel(4337));
     expect(fixed()).toBe("4,492 → 4,337");
     // Put back, there is nothing to tell.

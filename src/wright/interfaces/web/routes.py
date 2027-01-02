@@ -51,6 +51,8 @@ class SessionRequest(BaseModel):
     work: str = ""
     # Blocks put on or taken off before it began, for this session only.
     blocks: list[str] | None = Field(default=None, max_length=100)
+    # The presets it can call on; null for those of its own one.
+    works: list[str] | None = Field(default=None, max_length=100)
     prompt: str | None = None
     resume: str | None = None
     continue_latest: bool = False
@@ -91,6 +93,8 @@ class EffortRequest(BaseModel):
 class SessionBlocksRequest(BaseModel):
     # null follows the settings again.
     blocks: list[str] | None = Field(default=None, max_length=100)
+    # The presets it can call on; null leaves them as they are.
+    works: list[str] | None = Field(default=None, max_length=100)
 
 
 class SessionWorkRequest(BaseModel):
@@ -265,6 +269,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
                 model=body.model,
                 work=body.work,
                 blocks=body.blocks,
+                works=body.works,
                 prompt=body.prompt,
                 resume=body.resume,
                 continue_latest=body.continue_latest,
@@ -586,7 +591,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         """Other blocks for this conversation only, from its next turn on."""
         _require_auth(request, auth)
         try:
-            return manager.set_blocks(session_id, body.blocks)
+            return manager.set_blocks(session_id, body.blocks, body.works)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 

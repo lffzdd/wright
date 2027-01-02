@@ -110,6 +110,10 @@ class Session:
     disabled_mcp_servers: list[str] = field(default_factory=list)
     # The blocks this conversation is put together from; None follows the settings it is opened with.
     blocks: list[str] | None = None
+    # The presets it can call on, by id; None for those fitted into its own one.
+    works: list[str] | None = None
+    # Others that the person named with "@". Nothing is handed to them unasked.
+    called_works: list[str] = field(default_factory=list)
     # Whether the project's instructions are in its prompt, and in those of its subagents. Follows the blocks.
     project_instructions: bool = True
     # The work it runs as, as it was last seen; see ``domain.model.work``. None is Wright as the settings make it.

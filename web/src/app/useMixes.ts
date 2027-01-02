@@ -1,6 +1,7 @@
 import { useState } from "react";
 
-/** The blocks of one conversation, as they differ from those of its preset. Nothing of it is saved as a preset. */
+/** The blocks of one conversation and the presets it can call on, as they differ from those of its preset.
+ * Nothing of it is saved as a preset. */
 export type Mix = { work: string; blocks: string[]; added: string[]; removed: string[] };
 
 // Those kept under the name before this one do not say whether they have the instructions.

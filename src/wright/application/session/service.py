@@ -59,10 +59,10 @@ from ..workspace.context_usage import (
 )
 from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
+from ..workspace.mentions import capture_turn, find_mentions, without_notes
 from ..workspace.modes import ceiling_for
 from ..workspace.references import (
     attached_part,
-    capture_turn_references,
     shown_words,
     split_captures,
 )
@@ -218,6 +218,10 @@ def effort_view(llm: Any, model: str | None) -> dict[str, Any]:
 
 def _queue_flags(payload: dict[str, Any]) -> dict[str, bool]:
     return {name: True for name in ("own_turn", "shell", "blocks_added") if payload.get(name)}
+
+
+# As many as the list of conversations has.
+_NAMED_SESSIONS = 100
 
 
 def _quoted(quotes: list[dict[str, Any]] | None) -> dict[str, Any]:
@@ -610,7 +614,7 @@ class SessionService:
         """
         self._require_accepting_input()
         self.touch()
-        cleaned = self._with_mcp_prompt(prompt.strip())
+        cleaned = self._with_mcp_prompt(without_notes(prompt).strip())
         try:
             quoted = clean_quotes(quotes)
         except ValueError as exc:
@@ -644,9 +648,10 @@ class SessionService:
             else:
                 supplied = list(references)
         try:
+            mentions, tokens = self._mentions(prompt)
             prepared = prepare_submission_references(
-                project_root, supplied, cleaned, external_roots=external,
-            )
+                project_root, supplied, cleaned, external_roots=external, no_files=tokens,
+            ) + mentions
         except ReferenceError as exc:
             raise SessionServiceError(str(exc)) from exc
         if not cleaned and not attachments and not prepared and not quoted:
@@ -659,6 +664,21 @@ class SessionService:
             with self._lock:
                 self._staged_references.clear()
         return accepted
+
+    def _mentions(self, prompt: str) -> tuple[list[dict[str, Any]], set[str]]:
+        """The presets and the other conversations the user names, and what of it is written like a file."""
+        state = self.runtime.session_state
+        if "@" not in prompt or is_side_session(state.session_id):
+            return [], set()
+        works = getattr(getattr(self.runtime, "session_tools", None), "works", None)
+        own = (getattr(state, "work", None) or {}).get("id")
+        presets = {work.name: work.id for work in reversed(works.all()) if work.id != own} if works is not None else {}
+        store = getattr(self.runtime.agent, "checkpoint_store", None)
+        root = state.project_root or state.workspace_dir
+        return find_mentions(
+            split_captures(prompt)[0], presets, lambda: store.list_recent_sessions(limit=_NAMED_SESSIONS) if store is not None else (),
+            lambda path: (root / path).is_file(),
+        )
 
     def start_plan(
         self, prompt: str, command_id: str | None = None, *, permission_mode: str | None = None,
@@ -921,7 +941,7 @@ class SessionService:
         delivered: list[dict[str, Any]] = []
         for command_id, item in taken:
             try:
-                prompt, captured = capture_turn_references(
+                prompt, captured = capture_turn(
                     self.runtime, str(item.get("prompt") or ""), list(item.get("references") or []),
                 )
             except Exception as exc:
@@ -1144,14 +1164,20 @@ class SessionService:
             raise SessionServiceError("this session has no blocks")
         return tools.describe()
 
-    def set_blocks(self, chosen: Sequence[str] | None) -> dict[str, Any]:
-        """Put this conversation together from other blocks, from the next turn on. None follows the settings again."""
+    def set_blocks(self, chosen: Sequence[str] | None, works: Sequence[str] | None = None) -> dict[str, Any]:
+        """Put this conversation together from other blocks, from the next turn on. None follows the settings again.
+
+        ``works``: the presets it can call on. None leaves them as they are.
+        """
         with self._lock:
             self._require_accepting_input()
             state = self.runtime.session_state
             if chosen is not None and (unknown := [name for name in chosen if name not in {*BLOCK_IDS, *PRESETS, *RETIRED}]):
                 raise coded(SessionServiceError(f"unknown block: {unknown[0]}"), "error.block_unknown", name=unknown[0])
-            previous, state.blocks = state.blocks, None if chosen is None else list(expand(chosen))
+            previous = state.blocks, state.works, state.called_works
+            state.blocks = None if chosen is None else list(expand(chosen))
+            if works is not None and (tools := getattr(self.runtime, "session_tools", None)) is not None:
+                tools.choose_works(works)
             # A turn that runs saves the session itself, and keeps the tools it began with.
             if self.runtime.agent_idle.is_set():
                 store = getattr(self.runtime.agent, "checkpoint_store", None)
@@ -1159,7 +1185,7 @@ class SessionService:
                     try:
                         store.save(state)
                     except Exception as exc:
-                        state.blocks = previous
+                        state.blocks, state.works, state.called_works = previous
                         raise SessionServiceError(f"checkpoint failed: {exc}") from exc
                 self.runtime.agent.refresh_tools()
             return self.blocks()
@@ -1205,7 +1231,7 @@ class SessionService:
                 if work.effort and idle:
                     set_session_effort(self.runtime, work.effort)
                 state.work = draft_snapshot(work) if draft else work.snapshot()
-            state.blocks = blocks
+            state.blocks, state.works = blocks, None
             # A turn that runs saves the session itself, and keeps the tools it began with.
             if idle:
                 store = getattr(self.runtime.agent, "checkpoint_store", None)
@@ -1248,7 +1274,7 @@ class SessionService:
             len(getattr(state, "message_records", ()) or ()),
             tuple(getattr(state, "disabled_mcp_servers", ()) or ()),
             repr(getattr(state, "blocks", None)),
-            repr(getattr(state, "work", None)),
+            repr((getattr(state, "work", None), getattr(state, "works", None), getattr(state, "called_works", None))),
             repr(plan.snapshot()) if plan is not None and hasattr(plan, "snapshot") else "",
             getattr(self.runtime.llm, "context_limit", None),
         )
@@ -1562,6 +1588,7 @@ class SessionService:
             "work": (state.work or {}).get("id", ""),
             # Its own ones, where they are not those of the work.
             "blocks": getattr(state, "blocks", None),
+            "works": [*(getattr(state, "works", None) or ()), *getattr(state, "called_works", ())],
             **effort_view(llm, state.model_name),
             "interaction_mode": state.authorization.interaction_mode,
             "permission_mode": state.authorization.permission_mode,
@@ -2069,7 +2096,7 @@ class SessionService:
             return
         if getattr(state, "agent_task_id", None) is not None or not is_unlabeled(state):
             return
-        request = first_user_request(state)
+        request = without_notes(first_user_request(state))
         if not request:
             return
         self._title_attempted = True

@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import type { FileReference, McpServerView } from "../../types";
+import { WorksContext } from "../../app/useWorks";
+import { useT } from "../../i18n";
+import type { FileReference, McpServerView, Work } from "../../types";
+import { sessionTitle } from "../session/session";
+import { mentionRows } from "./mentionSources";
 
 export type MentionItem = {
   id: string;
@@ -8,11 +12,17 @@ export type MentionItem = {
   hint?: string;
   insert: string;
   reference?: FileReference;
+  /** What stands between the brackets of `@[…]`. */
+  token?: string;
+  /** Under which heading it stands, once there is more than files. */
+  group?: "preset" | "conversation" | "file";
+  work?: Work;
 };
 
 export type MentionMenu = { kind: "file" | "command"; query: string; index: number };
 
-const MENTION = /(^|\s)([@/])([^\s]*)$/;
+/** Right after a Chinese word too, where nobody types a space; not in an address. */
+export const MENTION = /(^|\s|[\u3000-\u9fff\uff00-\uffef](?=@))([@/])([^\s]*)$/;
 
 function scrollSelectedOption(listbox: HTMLDivElement | null) {
   const selected = listbox?.querySelector<HTMLElement>(".pop-i.sel");
@@ -50,6 +60,13 @@ export function useMentionMenu(sessionId: string, projectId?: string | null, ser
   const [menuError, setMenuError] = useState("");
   const [menuLoading, setMenuLoading] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const tr = useT();
+  const inside = use(WorksContext);
+  const sources = useRef(inside?.mentions);
+  // Beside a conversation there is nobody to hand work to.
+  sources.current = sessionId.includes("-side-") ? undefined : inside?.mentions;
+  const title = useRef(tr);
+  title.current = tr;
 
   const menuKind = menu?.kind;
   const menuQuery = menu?.query;
@@ -90,8 +107,13 @@ export function useMentionMenu(sessionId: string, projectId?: string | null, ser
       : (projectId ? api.references(projectId, menuQuery) : api.search(sessionId, menuQuery, "file"))
         .then((found) => {
           const rows = "results" in found ? found.results : [];
-          return rows.map((item) => ({
+          const named = sources.current && mentionRows(sources.current, menuQuery, {
+            sessionId, projectId, titleOf: (session) => sessionTitle(session, title.current),
+          });
+          const others: MentionItem[] = named ? [...named.presets, ...named.conversations].map((row) => ({ ...row, insert: "" })) : [];
+          return [...others, ...rows.map((item): MentionItem => ({
             id: String(item.path),
+            group: "file",
             label: String(item.path),
             insert: "",
             reference: {
@@ -101,7 +123,7 @@ export function useMentionMenu(sessionId: string, projectId?: string | null, ser
               project_id: String(item.project_id ?? projectId ?? ""),
               external: Boolean(item.external),
             },
-          }));
+          }))];
         });
     load.then((items) => {
       if (cancelled) return;

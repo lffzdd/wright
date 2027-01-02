@@ -4,6 +4,7 @@ import { confirmDialog } from "../components/ui/dialogs";
 import { SharedWorkView } from "../components/works/SharedWorkView";
 import { useT } from "../i18n";
 import { onPhone } from "../transport";
+import type { SessionSummary } from "../types";
 import type { Place } from "../components/panels/settings/entries";
 import type { WorkChoices } from "../components/works/WorkChoice";
 import type { DraftPolicy } from "./useDrafts";
@@ -12,8 +13,11 @@ import { blank, DEFAULT_WORK, NEW_WORK } from "./useWorkEditor";
 import type { Works, WorksInside } from "./useWorks";
 
 /** What the works in the settings and on the front page do. */
-export function useWorkActions({ works, projectKey, model, page, clearChoices, start, show, onError, openSection }: {
+export function useWorkActions({
+  works, sessions = [], projectKey, model, page, clearChoices, start, show, onError, openSection,
+}: {
   works: Works;
+  sessions?: SessionSummary[];
   projectKey: () => string;
   /** What new conversations answer with, which also puts a new preset together. */
   model: string;
@@ -39,7 +43,9 @@ export function useWorkActions({ works, projectKey, model, page, clearChoices, s
   const onMix = (next: Mix | null) => { if (next) take(next.work); mixes.choose(next); };
   const { mix, recent } = mixes;
   const choices: WorkChoices = { works: works.works, mix, recent, onPick: take, onMix, onManage };
-  const inside: WorksInside = { find: works.find, save: works.save };
+  const inside: WorksInside = {
+    find: works.find, save: works.save, mentions: { works: works.works, sessions, current: works.current.id },
+  };
   // Putting a preset together needs room, and changes what runs on the computer.
   if (onPhone()) return { choices, inside, onStart, reset, onManage };
   choices.openSection = openSection;

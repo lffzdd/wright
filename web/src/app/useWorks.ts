@@ -1,7 +1,9 @@
 import { createContext, useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { useT } from "../i18n";
-import type { ReasoningEffort, Work, WorkPatch, WorksView } from "../types";
+import type { BlockPlace, ReasoningEffort, Work, WorkPatch, WorksView } from "../types";
+import { fromBoard } from "../components/works/workBricks";
+import type { MentionSources } from "../components/composer/mentionSources";
 import type { DraftPolicy } from "./useDrafts";
 import { useMixes } from "./useMixes";
 import { useWorkDrafts } from "./useWorkDrafts";
@@ -31,6 +33,7 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void, pro
     instructions: base?.instructions ?? "", instruction_tokens: base?.instruction_tokens ?? 0,
     ready_instructions: base?.ready_instructions, changed: base?.changed ?? false, builtin: true,
     model: "", effort: "", blocks: null, works: [], knowledge: [], servers: [], skills: [], mention_tokens: 0, starters: [],
+    layout: base?.layout,
   }, ...saved], [base, saved, tr]);
   const find = (id?: string) => works.find((work) => work.id === (id || DEFAULT_WORK));
   const current = find(chosen) ?? works[0];
@@ -50,6 +53,14 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void, pro
       onError(error);
       await reload().catch(() => undefined);
       return false;
+    }
+  };
+  /** Where the blocks of a preset stand. It is no change of the preset, so it is kept at once. */
+  const arrange = async (id: string, layout: BlockPlace[][] | null) => {
+    if (layout) setSaved((now) => now.map((work) => work.id === id ? { ...work, layout, own_layout: true } : work));
+    try { put(await api.saveWork(id, { layout })); } catch (error) {
+      onError(error);
+      await reload().catch(() => undefined);
     }
   };
   const create = async (values: WorkPatch): Promise<Work | null> => {
@@ -72,10 +83,11 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void, pro
     /** The drafts, with the work that a session made from them starts as. */
     asDraft: <T extends { draftPolicy: DraftPolicy }>(drafts: T): T => ({
       ...drafts, draftPolicy: {
-        ...drafts.draftPolicy, work: current.id === DEFAULT_WORK ? undefined : current.id, blocks: mixes.mix?.blocks,
+        ...drafts.draftPolicy, work: current.id === DEFAULT_WORK ? undefined : current.id,
+        ...(mixes.mix ? fromBoard([], mixes.mix.blocks) : { blocks: undefined, works: undefined }),
       },
     }),
-    save, drafts, create, mixes,
+    save, arrange, drafts, create, mixes,
     /** What it returns is whether the conversation began, and then the next one starts from its preset again. */
     begin: async <T,>(turn: Promise<T>): Promise<T> => {
       const outcome = await turn;
@@ -83,11 +95,12 @@ export function useWorks(booted: boolean, onError: (error: unknown) => void, pro
       return outcome;
     },
     /** A preset like this one, with other blocks. Returns its id. */
-    keepAs: async (name: string, like: Work, blocks: string[]): Promise<string | null> => {
-      const { icon, color, instructions, model, effort, knowledge, servers, skills, starters } = like;
-      const fitted = blocks.includes("agents") ? like.works : [];
+    keepAs: async (name: string, like: Work, board: string[]): Promise<string | null> => {
+      const { blocks, works: fitted } = fromBoard([], board);
+      const { icon, color, instructions, model, effort, knowledge, servers, skills, starters, layout } = like;
       return (await create({
-        name, icon, color, instructions, model, effort, knowledge, servers, skills, starters, blocks, works: fitted,
+        name, icon, color, instructions, model, effort, knowledge, servers, skills, starters, layout,
+        blocks, works: fitted,
       }))?.id ?? null;
     },
     /** Adds the work of a file that was looked at. */
@@ -106,5 +119,6 @@ export type Works = ReturnType<typeof useWorks>;
 
 /** The works, for what stands deep inside a conversation. `begin` puts a new one together from what it is to do;
     a phone has no room for that. */
-export type WorksInside = Pick<Works, "find" | "save"> & { begin?: (wish: string) => Promise<void> };
+export type WorksInside = Pick<Works, "find" | "save"> & { begin?: (wish: string) => Promise<void>;
+  mentions?: MentionSources };
 export const WorksContext = createContext<WorksInside | null>(null);

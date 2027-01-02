@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import { useT } from "../../i18n";
+import { namedParts } from "../composer/mentionSources";
 import { RevealCallContext } from "../timeline/revealCall";
 
 // The terminal interface folds the same way, in interfaces/tui/blocks.py.
@@ -8,10 +9,9 @@ const OPEN_LENGTH = 2000;
 const EDGE_LINES = 5;
 const EDGE_LENGTH = 500;
 
-/** An "@" inside a word or an address, as in name@example.com, refers to no file. */
 function withReferences(text: string) {
-  return text.split(/((?<![\w.+/-])@(?:[\w.-]+\/)*[\w.-]+)/g).map((part, index) => part.startsWith("@")
-    ? <span className="prompt-reference" key={`${part}-${index}`}>{part}</span> : part);
+  return namedParts(text).map((part, index) => part.named
+    ? <span className="prompt-reference" key={`${part.text}-${index}`}>{part.text}</span> : part.text);
 }
 
 /**

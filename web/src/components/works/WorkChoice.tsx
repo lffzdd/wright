@@ -5,6 +5,7 @@ import { useT } from "../../i18n";
 import type { RuntimeSettingsView, Work } from "../../types";
 import { useBlocks, weighsOnBlocks } from "../panels/settings/blocks/useBlocks";
 import { SessionBoard, type BoardActions } from "./SessionBoard";
+import { brickOf } from "./workBricks";
 import { WorkIcon } from "./WorkIcon";
 
 export type WorkChoices = BoardActions & {
@@ -40,7 +41,7 @@ export function NewSessionBoard({ work, mix, projectId, model, settings, ...acti
     if (before.current !== weighs) void reload();
     before.current = weighs;
   }, [weighs, reload]);
-  const base = work.blocks ?? view?.on ?? [];
+  const base = [...work.blocks ?? view?.on ?? [], ...work.works.map(brickOf)];
   return <SessionBoard {...actions} work={work} view={view} base={base} blocks={mix?.blocks ?? base}
     onSave={actions.onSave && (async (name, like, blocks) => {
       const made = await actions.onSave?.(name, like, blocks) ?? null;

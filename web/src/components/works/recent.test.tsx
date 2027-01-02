@@ -212,9 +212,9 @@ describe("SessionWork", () => {
     expect(web.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(web);
     await waitFor(() => expect(web.getAttribute("aria-pressed")).toBe("true"));
-    expect(put).toHaveBeenLastCalledWith("s", ["plan", "web"]);
+    expect(put).toHaveBeenLastCalledWith("s", ["plan", "web"], []);
     fireEvent.click(screen.getByRole("button", { name: "Undo changes" }));
-    await waitFor(() => expect(put).toHaveBeenLastCalledWith("s", null));
+    await waitFor(() => expect(put).toHaveBeenLastCalledWith("s", null, []));
     fireEvent.click(screen.getAllByRole("button", { name: "Review" })[0]);
     await waitFor(() => expect(actions.changeWork).toHaveBeenCalledWith("s", "review"));
     expect(choices.onMix).not.toHaveBeenCalled();

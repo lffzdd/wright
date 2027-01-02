@@ -4,6 +4,8 @@ import type { BlocksView, BlockView, Work } from "../../types";
 
 const PREFIX = "work:";
 export const isWork = (id: string) => id.startsWith(PREFIX);
+export const brickOf = (workId: string) => PREFIX + workId;
+export const workOfBrick = (id: string) => id.slice(PREFIX.length);
 
 /** What a work is kept to, and the way to change it. */
 export type Pick = { chosen: string[]; choose: (ids: string[]) => void };

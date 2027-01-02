@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -23,8 +23,6 @@ from ...domain.model.blocks import (
     compact,
     expand,
     from_stored,
-    read_layout,
-    written_layout,
 )
 from ...domain.model.llm.catalog import ModelRouteError
 from ...domain.model.llm.lookup_support import tool_lookup_way
@@ -64,7 +62,7 @@ from .settings import (
 )
 from .toolset import has_browser, main_agent_tools, shared_tools, why_off
 from .work_agents import default_instructions, weigh_instructions
-from .works import works_store
+from .works import layout_view, stored_layout, work_layouts, works_store
 
 _DEFAULT_ON = {spec.key: spec.default for spec in SETTING_SPECS}
 
@@ -141,9 +139,8 @@ class BlockSettings:
             **view,
             # Empty when it is not known. Rarely used tools count in full then.
             "model": model,
-            # Where each is shown, in every project.
-            "layout": [[asdict(place) for place in column] for column in read_layout(settings.tools.block_layout)],
-            "own_layout": settings.sources.get("tools.block_layout", "default") != "default",
+            # Where the workbench shows each, for the default. A preset has an arrangement of its own.
+            **layout_view(settings.tools.block_layout),
             "source": settings.sources.get("tools.blocks", "default"),
             "locked": self._locked("tools.blocks"),
             "tools_locked": self._locked("tools.disabled"),
@@ -209,8 +206,9 @@ class BlockSettings:
         return self.describe()
 
     def arrange(self, columns: Sequence[Sequence[BlockPlace]] | None) -> dict[str, Any]:
-        """Show the blocks in these places, in every project. None goes back to how they come."""
-        stored = None if columns is None else list(written_layout(read_layout(written_layout(columns))))
+        """Show the blocks of the default in these places, in every project. None goes back to how they come."""
+        stored = None if columns is None else list(stored_layout(columns))
+        work_layouts().keep_start(self._service.load().tools.block_layout)
         self._service.update("user", "tools.block_layout", stored)
         return self.describe()
 

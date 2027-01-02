@@ -11,7 +11,7 @@ export const NEW_WORK = "(new)";
 
 const FIELDS = [
   "name", "description", "icon", "color", "instructions", "model", "effort", "blocks", "works",
-  "knowledge", "servers", "skills", "starters",
+  "knowledge", "servers", "skills", "starters", "layout",
 ] as const satisfies ReadonlyArray<keyof WorkPatch>;
 
 /** Where the blocks of the default are kept, which are a setting. */

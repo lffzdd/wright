@@ -14,6 +14,7 @@ from ...application.composition.work_draft import MAX_WISH_CHARS, draft_work
 from ...application.composition.works import WorkSettings
 from ...domain.model.work import Work, WorkError
 from ..i18n import get_locale
+from .block_routes import LayoutColumns, places
 from .errors import error_detail
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,14 @@ class WorkRequest(BaseModel):
     servers: list[str] | None = Field(default=None, max_length=200)
     skills: list[str] | None = Field(default=None, max_length=200)
     starters: list[StarterBody] | None = Field(default=None, max_length=6)
+    # Where the workbench shows its blocks. null is how they come.
+    layout: LayoutColumns | None = None
+
+    def given(self) -> dict[str, Any]:
+        values = self.model_dump(exclude_unset=True)
+        if self.layout is not None:
+            values["layout"] = places(self.layout)
+        return values
 
 
 class WorkPreview(BaseModel):
@@ -49,7 +58,7 @@ class WorkPreview(BaseModel):
 
 
 def drafted(work_id: str, values: WorkRequest) -> Work:
-    return WorkSettings(get_locale()).drafted(work_id, values.model_dump(exclude_unset=True))
+    return WorkSettings(get_locale()).drafted(work_id, values.given())
 
 
 class WorkFile(BaseModel):
@@ -68,7 +77,7 @@ class WorkWish(BaseModel):
 def add_work_routes(router: APIRouter, auth: Any, resolve_root: Callable[[str], Path]) -> None:
     def save(work_id: str | None, body: WorkRequest) -> dict[str, Any]:
         try:
-            return WorkSettings(get_locale()).save(work_id, body.model_dump(exclude_unset=True))
+            return WorkSettings(get_locale()).save(work_id, body.given())
         except (WorkError, OSError) as exc:
             raise HTTPException(status_code=400, detail=error_detail(exc)) from exc
 
@@ -88,7 +97,7 @@ def add_work_routes(router: APIRouter, auth: Any, resolve_root: Callable[[str], 
     @router.post("/works/preview")
     def preview(body: WorkPreview, _: None = auth) -> dict[str, Any]:
         """What these changes come to, such as the tokens of its instructions. Nothing is saved."""
-        return answer(lambda work: WorkSettings(get_locale()).preview(work, body.values.model_dump(exclude_unset=True)), body.work)
+        return answer(lambda work: WorkSettings(get_locale()).preview(work, body.values.given()), body.work)
 
     @router.get("/works/{work_id}/file")
     def share_work(work_id: str, _: None = auth) -> dict[str, Any]:

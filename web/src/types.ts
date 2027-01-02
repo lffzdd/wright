@@ -42,6 +42,10 @@ export type Work = {
   /** Comes with Wright; `changed` when the person has a version of their own. */
   builtin: boolean;
   changed: boolean;
+  /** Where the workbench shows its blocks, column by column; null for how they come. */
+  layout?: BlockPlace[][] | null;
+  /** They were put in other places than those they come in. */
+  own_layout?: boolean;
 };
 /** The works, and the default, of which only the instructions are kept with them. */
 export type WorksView = { works: Work[]; default?: Work };
@@ -72,7 +76,7 @@ export type WorkCheck = {
 export type WorkChecks = { checks: WorkCheck[]; made: CheckAnswer["made"] | null; project: string };
 
 export type SharedWork = { work: Work; includes: Work[]; missing: string[] };
-export type WorkPatch = Partial<Omit<Work, "id" | "builtin" | "changed" | "instruction_tokens" | "mention_tokens">>;
+export type WorkPatch = Partial<Omit<Work, "id" | "builtin" | "changed" | "instruction_tokens" | "mention_tokens" | "own_layout">>;
 /** What a model puts together from one sentence. */
 export type WorkDraft = {
   work: Pick<Work, "name" | "description" | "icon" | "color" | "instructions" | "starters"> & { blocks: string[] };
@@ -91,6 +95,8 @@ export type SessionSummary = {
   work?: string;
   /** Blocks of its own; null where it has those of the work. */
   blocks?: string[] | null;
+  /** Presets it can call on that its own one does not bring. */
+  works?: string[];
   session_id: string;
   project_id?: string;
   project_root?: string;
@@ -860,6 +866,8 @@ export type BlocksView = {
   own?: boolean;
   chosen?: string[];
   usual?: string[];
+  /** The presets it can call on: those of its own one, and others that were named in it. */
+  works?: string[];
 };
 
 /** One typed runtime setting, as GET /settings describes it. */

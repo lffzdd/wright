@@ -18,7 +18,7 @@ import { useDictation } from "./voice/useDictation";
 import { emptyDraft, hasDraftContent, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
 import { nextMode } from "./nextMode";
-import { type MentionItem, useMentionMenu } from "./useMentionMenu";
+import { MENTION, type MentionItem, useMentionMenu } from "./useMentionMenu";
 import { useFloatingAnchor } from "./useFloatingAnchor";
 import { Icon } from "../ui/Icon";
 import { Select } from "../ui/Select";
@@ -171,14 +171,15 @@ export function Composer({
     const node = box.current;
     const value = draft.prompt;
     const caret = node?.selectionStart ?? value.length;
-    if (item.reference && !item.reference.path.includes("]")) {
-      // The name stays in the sentence, where it says which file is meant; the server attaches the file.
-      const before = `${value.slice(0, caret).replace(/(^|\s)[@/][^\s]*$/, "$1")}@[${item.reference.path}] `;
+    const token = item.token ?? (item.reference?.path.includes("]") ? undefined : item.reference?.path);
+    if (token) {
+      // The name stays in the sentence, where it says what is meant; the server looks it up.
+      const before = `${value.slice(0, caret).replace(MENTION, "$1")}@[${token}] `;
       caretAfterPick.current = before.length;
       updateDraft(sessionId, (current) => ({ ...current, prompt: before + value.slice(caret).replace(/^ /, "") }));
     } else if (item.reference) {
       // ``@[path]`` ends at the first bracket, so such a file is attached beside the text.
-      const before = value.slice(0, caret).replace(/(^|\s)[@/][^\s]*$/, "$1");
+      const before = value.slice(0, caret).replace(MENTION, "$1");
       updateDraft(sessionId, (current) => ({
         ...current,
         prompt: before + value.slice(caret),
@@ -188,7 +189,7 @@ export function Composer({
         ],
       }));
     } else {
-      const before = value.slice(0, caret).replace(/(^|\s)([@/])([^\s]*)$/, "$1");
+      const before = value.slice(0, caret).replace(MENTION, "$1");
       updateDraft(sessionId, (current) => ({ ...current, prompt: before + value.slice(caret), command: item.insert }));
     }
     close();
@@ -237,7 +238,7 @@ export function Composer({
       menuError={menuError}
       listRef={listRef}
       anchor={anchor}
-      title={tr(menu.kind === "command" ? "web.commands_title" : "web.reference_file")}
+      title={tr(menu.kind === "command" ? "web.commands_title" : "web.mention_title")}
       hints={tr("web.mention_choose")}
       onPick={applyMenu}
     />}
@@ -309,7 +310,7 @@ export function Composer({
     <DictationStrip voice={voice} onSettings={onManageModels} />
     <div className="composer-actions cbar">
       <button type="button" className="icon-button" data-tip={tr("web.attach_file")} aria-label={tr("web.attach_file")} onClick={() => fileInput.current?.click()}><Paperclip size={15} /></button>
-      <button type="button" className="icon-button composer-reference" data-tip={tr("web.reference_file")} aria-label={tr("web.reference_file")} onClick={insertAtMention}><At size={15} /></button>
+      <button type="button" className="icon-button composer-reference" data-tip={tr("web.mention_title")} aria-label={tr("web.mention_title")} onClick={insertAtMention}><At size={15} /></button>
       <DictationButton voice={voice} />
       {onPolicy && <Select className={`select composer-pill pill select-mode mode mode-${interactionMode}`} ariaLabel={tr("web.interaction_mode")} title={`${tr(`web.mode_help.${interactionMode}`)} (${formatShortcut("Shift+Tab")})`} value={interactionMode} wide placement="above" menuHeader={tr("web.interaction_mode_menu_h")}
         onChange={(next) => onPolicy({ interaction_mode: next }).catch(

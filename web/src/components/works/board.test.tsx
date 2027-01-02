@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import type { DraftPolicy } from "../../app/useDrafts";
@@ -74,4 +74,25 @@ it("puts blocks on and off for the next conversation only, offers them again, an
 it("counts no change for a block that cannot be on", () => {
   expect(mixOf("wright", ["plan", "mcp"], ["plan"], ["mcp"])).toBeNull();
   expect(mixOf("wright", ["plan"], ["web"])).toEqual({ work: "wright", blocks: ["web"], added: ["web"], removed: ["plan"] });
+});
+
+it("switches a preset it can call on off and on for one conversation", async () => {
+  const main = { ...review, id: "main", name: "Main", blocks: ["plan", "agents"], works: ["review"] };
+  vi.spyOn(api, "blocks").mockResolvedValue({ ...view, blocks: [...view.blocks, block("agents")] } as BlocksView);
+  const onMix = vi.fn();
+  const board = (blocks?: string[]) => <NewSessionBoard works={[main, review]} recent={[]}
+    onPick={vi.fn()} onManage={vi.fn()} onMix={onMix}
+    work={main} mix={blocks ? { work: "main", blocks, added: [], removed: [] } : null} projectId="p" model="" />;
+  const { rerender } = render(board());
+  const row = within(await screen.findByRole("group", { name: "Can call on" }));
+  const helper = row.getByRole("button", { name: "Review" });
+  expect(helper.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(helper);
+  expect(onMix).toHaveBeenLastCalledWith({ work: "main", blocks: ["plan", "agents"], added: [], removed: ["work:review"] });
+  // It is started as a subagent, so that block comes and goes with it.
+  fireEvent.click(screen.getByRole("button", { name: "Subagents" }));
+  expect(onMix).toHaveBeenLastCalledWith(expect.objectContaining({ blocks: ["plan"], removed: ["agents", "work:review"] }));
+  rerender(board(["plan"]));
+  fireEvent.click(helper);
+  expect(onMix).toHaveBeenLastCalledWith(null);
 });

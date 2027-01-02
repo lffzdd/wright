@@ -44,6 +44,7 @@ from ..session_runtime.loops import (
 from ..session_runtime.wake import wake_fields
 from ..settings.command import USAGE as SETTINGS_USAGE
 from ..settings.command import run_settings_command, settings_rows
+from ..workspace.mentions import capture_turn
 from ..workspace.modes import plan_ready
 from ..workspace.timeline import run_result_fields, turn_message_ids
 from .goals import (
@@ -727,9 +728,7 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
             return False
         captured: list[dict] = []
         if references:
-            from ..workspace.references import capture_turn_references
-
-            user_input, captured = capture_turn_references(rt, user_input, references)
+            user_input, captured = capture_turn(rt, user_input, references)
         goal_heard(rt)
         tools = getattr(rt, "session_tools", None)
         mark = block_mark(

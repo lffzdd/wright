@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -130,8 +130,9 @@ def prepare_submission_references(
     prompt: str,
     *,
     external_roots: list[str] | None = None,
+    no_files: Collection[str] = (),
 ) -> list[dict[str, Any]]:
-    """Turn structured refs and explicit ``@[path]`` tokens into identities."""
+    """Turn structured refs and explicit ``@[path]`` tokens into identities. ``no_files``: tokens that name something else."""
 
     prepared: list[dict[str, Any]] = []
     seen: set[tuple[bool, str]] = set()
@@ -153,7 +154,8 @@ def prepare_submission_references(
             continue
         raise ReferenceError("a file reference needs a path")
     for token in parse_explicit_mentions(prompt):
-        add(token)
+        if token not in no_files:
+            add(token)
     return prepared
 
 
@@ -195,7 +197,9 @@ def render_captures(prompt: str, captures: list[dict[str, Any]]) -> str:
 _CAPTURE_HEADER = re.compile(
     r"^\[(?:file (?P<path>.+?) (?:sha256=[0-9a-f]* (?:captured|captured truncated|binary size=\S+|too_large size=\S+)"
     r"|missing when the turn started|not read: .*)"
-    r"|attached file (?P<name>.+?)(?: sha256=[0-9a-f]+ size=\d+ binary| size=\d+(?: at .+)?)?)\]$",
+    r"|attached file (?P<name>.+?)(?: sha256=[0-9a-f]+ size=\d+ binary| size=\d+(?: at .+)?)?"
+    # A preset or a conversation that the message names itself.
+    r"|(?:preset|conversation) \".*)\]$",
     re.MULTILINE,
 )
 
@@ -209,7 +213,7 @@ def split_captures(content: str) -> tuple[str, list[str]]:
     if not headers:
         return content, []
     typed = content[:headers[0].start()].rstrip()
-    names = dict.fromkeys(match["path"] or match["name"] for match in headers)
+    names = dict.fromkeys(name for match in headers if (name := match["path"] or match["name"]))
     mentioned = set(parse_explicit_mentions(typed))
     return typed, [name for name in names if name not in mentioned]
 

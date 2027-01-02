@@ -97,8 +97,8 @@ class RuntimeManager:
     def set_work(self, session_id: str, work: str | Work) -> dict[str, Any]:
         return self.get(session_id).set_work(work)
 
-    def set_blocks(self, session_id: str, chosen: list[str] | None) -> dict[str, Any]:
-        return self.get(session_id).set_blocks(chosen)
+    def set_blocks(self, session_id: str, chosen: list[str] | None, works: list[str] | None = None) -> dict[str, Any]:
+        return self.get(session_id).set_blocks(chosen, works)
 
     def set_mcp_server(self, session_id: str, name: str, enabled: bool) -> list[dict[str, Any]]:
         return self.get(session_id).set_mcp_server(name, enabled)
@@ -123,6 +123,7 @@ class RuntimeManager:
         model: str | None = None,
         work: str = "",
         blocks: list[str] | None = None,
+        works: list[str] | None = None,
         prompt: str | None = None,
         resume: str | None = None,
         continue_latest: bool = False,
@@ -143,6 +144,7 @@ class RuntimeManager:
             model=model,
             work=work,
             blocks=blocks,
+            works=works,
             prompt=prompt,
             resume=resume,
             continue_latest=continue_latest,
@@ -207,6 +209,7 @@ class RuntimeManager:
         branch: str = "",
         work: str = "",
         blocks: list[str] | None = None,
+        works: list[str] | None = None,
         trial: bool = False,
     ) -> SessionHandle | AttachedHandle:
         if trial:
@@ -259,9 +262,9 @@ class RuntimeManager:
                     handle.set_model(model)
             except RuntimeManagerError as exc:
                 handle.submit_error = str(exc)
-        if blocks is not None and not resume and not continue_latest:
+        if (blocks is not None or works is not None) and not resume and not continue_latest:
             try:
-                handle.set_blocks(blocks)
+                handle.set_blocks(blocks, works)
             except RuntimeManagerError as exc:
                 handle.submit_error = str(exc)
         if (interaction_mode or permission_mode or execution_mode) and not resume and not continue_latest:

@@ -17,11 +17,11 @@ export function WorkMenu({ work, works, onStart, onEdit, onGone, onError, extra 
   const tr = useT();
   const copy = async () => {
     const { description, icon, color, instructions, model, effort, blocks, works: fitted, starters } = work;
-    const { knowledge, servers, skills } = work;
+    const { knowledge, servers, skills, layout } = work;
     const name = tr("web.work.copy_name", { name: work.name });
     const values = {
       name, description, icon, color, instructions, model, effort, blocks, works: fitted, starters,
-      knowledge, servers, skills,
+      knowledge, servers, skills, layout,
     };
     const made = await works.create(values);
     if (made) onEdit?.(made.id);

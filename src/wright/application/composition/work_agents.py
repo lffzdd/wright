@@ -59,8 +59,12 @@ class WorkAgents:
 
 def fitted_works(works: IWorks | None, work: Work | None) -> tuple[Work, ...]:
     """Those fitted into it as they are now. One that was deleted since is left out."""
+    return works_of(works, work.works if work is not None else ())
+
+
+def works_of(works: IWorks | None, work_ids: Sequence[str]) -> tuple[Work, ...]:
     found = []
-    for work_id in work.works if work is not None and works is not None else ():
+    for work_id in work_ids if works is not None else ():
         try:
             found.append(works.get(work_id))
         except WorkError:
@@ -137,5 +141,5 @@ def _described(work: Work) -> str:
 
 __all__ = [
     "WorkAgents", "default_instructions", "fitted_works", "instruction_tokens", "instructions_with", "mention_tokens", "name_of", "told",
-    "weigh_instructions",
+    "weigh_instructions", "works_of",
 ]
