@@ -25,7 +25,7 @@ A preset cannot loosen permissions or the sandbox. Those are the same for every 
 
 ## Call on one in a conversation
 
-Type `@` in the message box, pick a preset and say what it should do, such as "have @Writing shorten this". It does that part, and the result comes back to the conversation you are in. You do not have to add it first or switch presets. Name it again and it goes on from where it was, with what it knew before; say "start a new one" to begin afresh.
+Type `@` in the message box, pick a preset and say what it should do, such as "have @Writing shorten this". It does that part, and the result comes back to the conversation you are in. You do not have to add it first or switch presets. Name it again and it goes on from where it was, with what it knew before; say "start a new one" to begin afresh. In the sent message its name is a chip with its icon; click it to see what the preset is and what else Wright told the model.
 
 A preset you named stays available in that conversation. Click the name of the preset beside the title: it is in the row **Can call on**, where a click takes it off. Presets that are part of another one are in that row too, and taking one off there is for this conversation only.
 

@@ -25,12 +25,35 @@ function fromItem(item: TimelineItem, streamed: Map<string, ToolState>): Subagen
   return { kind: "tool", id, name: item.name || item.kind, phase: item.phase, args: item.arguments, item };
 }
 
-/**
- * A subagent's steps in order: what the server has, then what streamed in since.
- * Its final answer is left out, since every view shows that on its own.
- */
+/** What it was told, what it did about that, and what it said in the end: one exchange of its conversation. */
+export type SubagentRound = { asked: string; steps: SubagentStep[]; answer: string };
+
+/** Its conversation in the order it was held. The latest round has what streamed in since. */
+export function subagentRounds(agent: SubagentInfo, items: TimelineItem[] | null): SubagentRound[] {
+  const rounds: SubagentRound[] = [{ asked: agent.task, steps: [], answer: "" }];
+  for (const step of allSteps(agent, items)) {
+    if (step.kind === "told") rounds.push({ asked: step.text, steps: [], answer: "" });
+    else rounds.at(-1)!.steps.push(step);
+  }
+  for (const round of rounds) {
+    const last = round.steps.at(-1);
+    if (last?.kind === "text") { round.answer = last.text; round.steps.pop(); }
+  }
+  const latest = rounds.at(-1)!;
+  latest.answer ||= subagentAnswer(agent);
+  return rounds;
+}
+
+/** The steps since it was last told something. Its final answer is left out, since the card shows that on its own. */
 export function listSubagentSteps(agent: SubagentInfo, items: TimelineItem[] | null): SubagentStep[] {
+  const all = allSteps(agent, items);
   const answer = subagentAnswer(agent).trim();
+  return all.slice(all.map((step) => step.kind).lastIndexOf("told") + 1)
+    .filter((step) => step.kind !== "text" || step.text !== answer);
+}
+
+/** What the server has in order, then what streamed in since. */
+function allSteps(agent: SubagentInfo, items: TimelineItem[] | null): SubagentStep[] {
   const streamed = new Map(agent.tools.map((tool) => [tool.call_id, tool]));
   const shown = new Set<string>();
   const steps: SubagentStep[] = [];
@@ -47,7 +70,7 @@ export function listSubagentSteps(agent: SubagentInfo, items: TimelineItem[] | n
       continue;
     }
     const text = item.kind === "text" && item.role === "assistant" ? item.text?.trim() : "";
-    if (text && text !== answer) steps.push({ kind: "text", id: item.id, text });
+    if (text) steps.push({ kind: "text", id: item.id, text });
   }
   for (const tool of agent.tools) {
     if (shown.has(tool.call_id)) continue;

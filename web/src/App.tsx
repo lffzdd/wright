@@ -251,7 +251,7 @@ export default function App() {
     sendWithModifier: ui.sendWithModifier, onManageModels: () => openSettings("models"), onViewChanges: () => showInspectorTab("changes"),
   };
   return <div className="app-viewport" data-code-wrap={ui.codeWrap || undefined}
-    style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}><CodeWrapContext value={ui.codeWrap}><WorksContext value={workActions.inside}>
+    style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}><CodeWrapContext value={ui.codeWrap}><WorksContext value={{ ...workActions.inside, openSession }}>
     <SideChatScope mainId={selected} live={browsing === "live" && Boolean(state)} drafts={drafts} toMain={toComposer}
       showSide={(id) => showInspectorTab(`aside:${id}`)} showMain={uncover}
       onFilesChanged={git.refreshNow} onError={fail} onMissing={() => setToast(tr("web.quote.missing"))}

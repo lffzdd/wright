@@ -171,6 +171,17 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .block-chip:not([data-group]) { background: var(--bg-hover); color: var(--text-2); }
 .block-chip > svg { flex: none; color: var(--tone); }
 .block-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-chip[data-kind] { --tone: var(--text-2); --wash: var(--bg-hover); max-width: 260px; background: var(--wash); color: var(--text); vertical-align: middle; }
+.msg-body .mention-chip { margin-block: 2px; }
+.block-chip > span { line-height: 1.5; }
+.mention-chip:is([data-kind="file"], [data-color="blue"]) { --tone: var(--tint-blue); --wash: var(--wash-blue); }
+.mention-chip:is([data-kind="conversation"], [data-color="violet"]) { --tone: var(--tint-violet); --wash: var(--wash-violet); }
+.mention-chip[data-color="green"] { --tone: var(--tint-green); --wash: var(--wash-green); }
+.mention-chip[data-color="orange"] { --tone: var(--tint-orange); --wash: var(--wash-orange); }
+.mention-blocks { display: flex; flex-wrap: wrap; gap: 6px; }
+.mention-blocks > .block-chip[data-group="basic"] { --wash: var(--bg-hover); }
+.mention-told > h3 { display: flex; align-items: center; gap: 2px; margin: 0 0 6px; font-size: var(--text-sm); font-weight: 500; }
+.mention-told > p { margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--bg-card-secondary); color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-body); overflow-wrap: anywhere; }
 button.block-chip { cursor: pointer; transition: box-shadow .15s; }
 button.block-chip:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 40%, transparent); }
 button.block-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

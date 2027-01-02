@@ -23,7 +23,7 @@ export function SubagentPreview({ agent, callId }: { agent: SubagentInfo; callId
     <div className="subagent-preview" tabIndex={0} role="region" aria-label={tr("web.subagent.preview")} {...scroll}>
       <div>
         {!agent.past && <FoldedCardsContext.Provider value={true}>
-          <SubagentStepList agent={agent} items={data?.items ?? null} failed={failed} onOpen={onOpen} latest />
+          <SubagentStepList agent={agent} items={data?.items ?? null} failed={failed} onOpen={onOpen} />
         </FoldedCardsContext.Provider>}
         {answer && <section className="subagent-conclusion" data-pin>
           <h5 className="subagent-section-label">{tr("web.subagent.answer")}</h5>

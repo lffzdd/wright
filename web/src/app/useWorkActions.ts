@@ -60,6 +60,7 @@ export function useWorkActions({
   const onEdit = (id: string) => {
     if (id === editor.id) show("workbench"); else void open(id);
   };
+  inside.edit = onEdit;
   choices.onSave = (name, like, blocks) => works.keepAs(name, like, blocks);
   const onNew = () => { works.drafts.forget(NEW_WORK); onEdit(NEW_WORK); };
   /** One that was asked for in a conversation, put together at once. */

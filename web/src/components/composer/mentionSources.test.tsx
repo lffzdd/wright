@@ -7,7 +7,6 @@ import { blank } from "../../app/useWorkEditor";
 import type { SessionSummary } from "../../types";
 import { Composer } from "./Composer";
 import { emptyDraft } from "./draft";
-import { namedParts } from "./mentionSources";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -51,9 +50,4 @@ it("offers only files beside a conversation", async () => {
   type("@");
   await waitFor(() => expect(found()).toEqual(["README.md"]));
   expect(screen.queryByText("Files")).toBeNull();
-});
-
-it("shows what a sent message names without the brackets and the id", () => {
-  expect(namedParts("让@[写作] 照 @[修登录 #aaaaaa] 改 @[src/a b.ts]，问 me@x.com").filter(({ named }) => named).map(({ text }) => text))
-    .toEqual(["@写作", "@修登录", "@src/a b.ts"]);
 });

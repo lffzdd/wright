@@ -66,8 +66,18 @@
 
 /* ── Details in the side panel ── */
 .subagent-detail { gap: 12px; }
-.subagent-answer-section { margin-block: 8px; }
-/* Grey blocks fold what supports the answer; the answer itself sits on the page. */
+.subagent-talk, .subagent-round { display: flex; flex-direction: column; min-width: 0; }
+.subagent-talk { gap: 24px; padding-block: 8px; }
+.subagent-round { gap: 12px; scroll-margin-top: 12px; }
+.subagent-round .markdown-chunk:first-child > :first-child { margin-top: 0; }
+.subagent-round .markdown-chunk:last-child > :last-child { margin-bottom: 0; }
+/* A message as in the conversation: at the right, who said it above it. */
+.subagent-asked { display: grid; justify-items: end; gap: 4px; }
+.subagent-asked > span { color: var(--text-muted); font-size: var(--text-xs); }
+.subagent-asked > div { max-width: 85%; padding: 9px 14px; border: 1px solid var(--border-subtle); border-radius: 14px 14px 4px 14px; background: var(--bg-user-msg); font-size: var(--text-sm); }
+.subagent-asked p { margin: 0; line-height: var(--leading-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.subagent-asked p[data-clipped] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
+/* Grey blocks fold what supports an answer; the answer itself sits on the page. */
 .subagent-block { border-radius: var(--radius-md); background: var(--bg-card-secondary); }
 .subagent-block > button {
   display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: inherit; background: none; font: inherit;
@@ -79,23 +89,15 @@
 .subagent-block > button:hover > .subagent-section-label { color: var(--text-primary); }
 .subagent-block-scroll { max-height: min(420px, 50vh); padding: 0 12px 10px; overflow: auto; }
 .subagent-block-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* Text lines up with the label, past the arrow; steps keep the full width. */
-.subagent-block .subagent-task-clip { margin-top: 6px; margin-left: 18px; }
-.subagent-block-scroll > .subagent-task-text { padding-left: 18px; }
 .subagent-more { padding: 0 12px 10px 30px; font-size: var(--text-xs); }
 .subagent-more > .so-fields { margin-bottom: 12px; }
 .subagent-more > .subagent-requests { margin-bottom: 12px; padding-left: 0; }
 .subagent-more > .so-raw { margin: 0; }
 .subagent-more > .so-raw > summary { padding: 8px 0 0; }
-.subagent-task-clip {
-  display: -webkit-box; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm);
-  line-height: var(--leading-body); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-}
-.subagent-answer-section > h4 { margin: 0 0 8px; color: var(--text-primary); font-size: var(--text-md); font-weight: 600; }
 .subagent-detail-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .subagent-detail-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .subagent-detail-nav > .text-button { display: inline-flex; align-items: center; gap: 4px; padding-inline: 0; }
-.subagent-detail-head h3 { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+.subagent-detail-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
 .subagent-detail-state { display: flex; align-items: center; gap: 8px; width: 100%; }
 .subagent-detail-state .subagent-meta { flex: 1; min-width: 0; }
 .subagent-meta { margin: 0; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
@@ -104,9 +106,6 @@
 .subagent-steps { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-sm); }
 .subagent-step-text { padding: 4px 0; color: var(--text-secondary); font-size: var(--text-sm); }
 .subagent-step-text > :last-child { margin-bottom: 0; }
-.subagent-told { margin: 6px 0; padding: 8px 12px; border-radius: var(--radius-md); background: var(--bg-user, var(--bg-sunken)); }
-.subagent-told > span { color: var(--text-muted); font-size: var(--text-xs); }
-.subagent-told > p { margin: 2px 0 0; line-height: var(--leading-body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .subagent-merged { margin: 0; color: var(--ok); font-size: var(--text-sm); }
 .subagent-changes { font-size: var(--text-sm); }
 .subagent-changes-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -118,8 +117,9 @@
 .subagent-changes li[data-conflict] > span:last-child { flex: none; color: var(--danger); }
 .subagent-message-error { margin: 0; color: var(--danger); font-size: var(--text-xs); }
 .subagent-message {
-  position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px;
-  margin-top: auto; padding: 10px 0; background: var(--bg-sunken);
+  /* Down to the edge of the panel, past its padding: nothing shows below it. */
+  position: sticky; bottom: -16px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px;
+  margin: auto 0 -16px; padding: 10px 0 16px; background: var(--bg-sunken);
 }
 .subagent-message > .subagent-message-error { flex-basis: 100%; }
 .subagent-message textarea {

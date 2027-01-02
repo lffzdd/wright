@@ -31,12 +31,13 @@ describe("a subagent's details", () => {
     const load = vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items, requests: ["r"] });
     const { container } = render(panel(view(false, [saved])));
     expect([...container.querySelectorAll(".subagent-block > button")]
-      .map((node) => node.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
-    fireEvent.click(screen.getByText("Steps · 3"));
+      .map((node) => node.getAttribute("aria-expanded"))).toEqual(["false"]);
+    expect(container.querySelector(".subagent-asked")?.textContent).toBe("Main agentRead the routes");
+    fireEvent.click(await screen.findByText("Steps · 3"));
     await waitFor(() => expect(container.querySelector('[data-call-id="read"]')).toBeTruthy());
     expect(load).toHaveBeenCalledWith("session", "task-1", "proj");
     expect([...container.querySelectorAll(".subagent-section-label")].map((node) => node.textContent))
-      .toEqual(["Task", "Steps · 3", "More"]);
+      .toEqual(["Steps · 3", "More"]);
     expect(container.textContent?.match(/Routes are fine\./g)).toHaveLength(1);
     expect(container.querySelector(".subagent-step-text")?.textContent).toContain("Checking the routes file.");
     expect(container.querySelector(".subagent-meta")?.textContent).toBe("3 steps · $0.0123");
@@ -44,17 +45,19 @@ describe("a subagent's details", () => {
     expect(screen.queryByRole("button", { name: /Model requests/ })).toBeNull();
   });
 
-  it("shows the steps at once while there is no answer, and folds them when it comes", () => {
+  it("shows the steps at once while there is no answer, and folds them when it comes", async () => {
     vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items, requests: [] });
     const { container, rerender } = render(panel(view(true, [{ ...saved, status: "running", result: "" }])));
     const steps = () => container.querySelector('.subagent-block-scroll[aria-label="Steps"]') !== null;
-    expect(steps()).toBe(true);
+    expect(screen.getByText("Working…")).toBeTruthy();
+    await waitFor(() => expect(steps()).toBe(true));
     rerender(panel(view(true, [saved])));
     expect(steps()).toBe(false);
   });
 
   it("opens a file the answer names, as the conversation does", async () => {
-    vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items, requests: [] });
+    const said = [...items.slice(0, -1), { ...items.at(-1)!, text: "See `src/routes.py`." }];
+    vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items: said, requests: [] });
     const resolve = vi.spyOn(api, "resolveFiles").mockResolvedValue({ resolved: { "src/routes.py": "src/routes.py" } });
     const openFile = vi.fn();
     render(<OpenFileContext.Provider value={openFile}>
@@ -67,12 +70,29 @@ describe("a subagent's details", () => {
     expect(resolve).toHaveBeenCalledTimes(1);
   });
 
+  it("reads as the conversation that was held with it, under the name of its preset", async () => {
+    const say = (id: string, role: string, text: string) => ({ id, kind: "text", role, text }) as TimelineItem;
+    vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", requests: [], items: [
+      say("1", "user", "Meals for today"), say("2", "assistant", "Oats."),
+      say("3", "user", "And tomorrow"), say("4", "assistant", "Toast."),
+    ] });
+    const call = (id: string, args: object) => ({ id, call_id: id, kind: "tool", name: "spawn_agent", arguments: args });
+    const meals = { ...saved, agent: "Meals", title: "Tomorrow", task: "Meals for today", rounds: 2, result: "Toast." };
+    const state = { ...view(true, [meals]), timeline: [call("call-spawn", { agent_task_id: "new", title: "Today", task: "Meals for today" }),
+        call("call-2", { agent_task_id: "task-1", title: "Tomorrow", task: "And tomorrow" })] } as unknown as ViewState;
+    const { container } = render(panel(state));
+    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe("Meals");
+    await waitFor(() => expect([...container.querySelectorAll(".subagent-round")].map((node) => node.textContent))
+      .toEqual(["Main agentMeals for todayOats.", "Main agentAnd tomorrowToast."]));
+    expect(screen.queryByText(/Steps/)).toBeNull();
+  });
+
   it("links to a subagent it started", async () => {
     vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items, requests: [] });
     const onOpen = vi.fn();
     const child = { ...saved, task_id: "task-2", parent_id: "task-1", tool_call_id: "child-spawn", task: "Dig deeper" };
     render(panel(view(false, [saved, child]), onOpen));
-    fireEvent.click(screen.getByText("Steps · 3"));
+    fireEvent.click(await screen.findByText("Steps · 3"));
     fireEvent.click(await screen.findByRole("button", { name: "Dig deeper" }));
     expect(onOpen).toHaveBeenCalledWith("task-2");
   });
@@ -95,7 +115,7 @@ describe("a subagent's details", () => {
 describe("telling a subagent more", () => {
   const told = { id: "c:told", kind: "text", role: "user", text: "And the tests?" } as TimelineItem;
 
-  it("sends what was typed and shows it among the steps until its record has it", async () => {
+  it("sends what was typed and shows it as the person's until its record has it", async () => {
     const load = vi.spyOn(api, "subagentTimeline").mockResolvedValue({ task_id: "task-1", items, requests: [] });
     const send = vi.spyOn(api, "messageSubagent").mockResolvedValue({ task_id: "task-1", status: "running" });
     const { container, rerender } = render(panel(view(true, [saved])));
@@ -107,10 +127,11 @@ describe("telling a subagent more", () => {
 
     load.mockResolvedValue({ task_id: "task-1", items: [...items, told], requests: [] });
     rerender(panel(view(true, [{ ...saved, status: "running", rounds: 2 }])));
-    await waitFor(() => expect(container.querySelectorAll(".subagent-told")).toHaveLength(1));
-    // The answer of the round before is one of its steps now.
-    await waitFor(() => expect(container.querySelector(".subagent-steps")?.textContent).toContain("Routes are fine."));
-    expect(container.querySelectorAll(".subagent-told")).toHaveLength(1);
+    const asked = () => [...container.querySelectorAll(".subagent-asked")].map((node) => node.textContent);
+    await waitFor(() => expect(asked()).toEqual(["Main agentRead the routes", "YouAnd the tests?"]));
+    // The answer of the round before stays under what it answers.
+    await waitFor(() => expect(container.querySelector(".subagent-round")?.textContent).toContain("Routes are fine."));
+    expect(asked()).toHaveLength(2);
   });
 
   it("keeps the text and says why when it could not be sent", async () => {

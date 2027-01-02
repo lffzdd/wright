@@ -42,16 +42,3 @@ export function mentionRows(
     })),
   };
 }
-
-const TOKEN = /(@\[[^\]\n]+\])/;
-/** An "@" inside a word or an address, as in name@example.com, refers to no file. */
-const BARE = /((?<![\w.+/-])@(?:[\w.-]+\/)*[\w.-]+)/;
-const PARTS = new RegExp(`${TOKEN.source}|${BARE.source}`, "g");
-
-/** A sent text in pieces; what it names is shown without the brackets and the id. */
-export function namedParts(text: string): Array<{ text: string; named: boolean }> {
-  return text.split(PARTS).filter(Boolean).map((part) => {
-    if (TOKEN.test(part)) return { text: `@${part.slice(2, -1).replace(/ #[0-9a-f]{6,12}$/, "")}`, named: true };
-    return { text: part, named: BARE.test(part) };
-  });
-}

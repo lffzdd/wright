@@ -124,6 +124,9 @@ export type Works = ReturnType<typeof useWorks>;
     a phone has no room for that. */
 export type WorksInside = Pick<Works, "find" | "save"> & { begin?: (wish: string) => Promise<void>;
   mentions?: MentionSources;
+  /** Opens the editor of a preset; a phone has none. */
+  edit?: (id: string) => void;
+  openSession?: (sessionId: string) => Promise<void>;
   /** Whether the board of the open conversation is open, and the way to open it. */
   board?: [boolean, (open: boolean) => void] };
 export const WorksContext = createContext<WorksInside | null>(null);

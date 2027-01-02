@@ -1,9 +1,8 @@
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
+import { WorksContext } from "../../app/useWorks";
 import { useT } from "../../i18n";
-import type { TimelineItem, ViewState } from "../../types";
-import { FoldedCardsContext } from "../cards/foldedCards";
-import { MarkdownContent } from "../code/Markdown";
+import type { ViewState } from "../../types";
 import { FileContext } from "../code/openFile";
 import { useSessionFiles } from "../code/useFileResolver";
 import { StopSubagents } from "../timeline/StopSubagent";
@@ -12,71 +11,28 @@ import { SubagentGlyph } from "../timeline/SubagentGlyph";
 import {
   subagentCard, SubagentContext, subagentTitle, useSubagentView, type SubagentInfo,
 } from "../timeline/subagentIndex";
-import { SubagentStepList } from "../timeline/SubagentStepList";
 import {
-  stopReason, subagentAnswer, subagentStatus, subagentSummary, subagentTone, subagentUsage,
+  stopReason, subagentStatus, subagentSummary, subagentTone, subagentUsage,
 } from "../timeline/subagentText";
-import { usePinnedScroll } from "../timeline/usePinnedScroll";
 import { useSubagentTimeline } from "../timeline/useSubagentTimeline";
 import { useNow } from "../ui/useNow";
+import { WorkIcon } from "../works/WorkIcon";
 import { RequestHistoryDialog } from "./RequestHistoryDialog";
 import { SubagentChanges, SubagentMessage } from "./SubagentActions";
+import { SubagentTalk } from "./SubagentTalk";
 
-type StepsProps = {
-  agent: SubagentInfo; items: TimelineItem[] | null; failed: boolean; onOpen: (taskId: string) => void;
-  /** Just told, and not in its record yet. */
-  told: string[];
-};
-
-/** What supports the answer, in a grey block that opens on a click. `preview` shows while it is folded. */
-function Block({ label, preview, open, onToggle, children }: {
-  label: string; preview?: string; open: boolean; onToggle: () => void; children: ReactNode;
+/** What few people need, in a grey block that opens on a click. */
+function Block({ label, open, onToggle, children }: {
+  label: string; open: boolean; onToggle: () => void; children: ReactNode;
 }) {
   return <section className="subagent-block">
     <button type="button" aria-expanded={open} onClick={onToggle}>
       <span className="subagent-section-label">
         <CaretRight size={12} className="tool-chev" aria-hidden="true" />{label}
       </span>
-      {!open && preview && <span className="subagent-task-clip">{preview}</span>}
     </button>
     {open && children}
   </section>;
-}
-
-/** What it was told: two lines, and all of it on a click. */
-function TaskBlock({ task }: { task: string }) {
-  const label = useT()("web.subagent.task");
-  const [open, setOpen] = useState(false);
-  return <Block label={label} preview={task} open={open} onToggle={() => setOpen(!open)}>
-    <div className="subagent-block-scroll" tabIndex={0} role="region" aria-label={label}>
-      <p className="subagent-task-text">{task}</p>
-    </div>
-  </Block>;
-}
-
-/** The steps in a box that scrolls, and follows the latest one while the subagent runs. */
-function StepsBox(props: StepsProps) {
-  const tr = useT();
-  const { agent } = props;
-  const scroll = usePinnedScroll(agent.status === "running", subagentAnswer(agent) ? "top" : "mark");
-  return <div className="subagent-block-scroll" tabIndex={0} role="region"
-    aria-label={tr("web.subagent.steps_heading")} {...scroll}>
-    <div>
-      <FoldedCardsContext.Provider value={true}><SubagentStepList {...props} /></FoldedCardsContext.Provider>
-    </div>
-  </div>;
-}
-
-/** Folded once there is an answer to read; before that the steps are all there is. The person's choice stays. */
-function StepsBlock(props: StepsProps) {
-  const tr = useT();
-  const { agent } = props;
-  const [toggled, setToggled] = useState<boolean | null>(null);
-  const open = toggled ?? !subagentAnswer(agent);
-  return <Block label={[tr("web.subagent.steps_heading"), agent.steps].filter(Boolean).join(" · ")}
-    open={open} onToggle={() => setToggled(!open)}>
-    <StepsBox {...props} />
-  </Block>;
 }
 
 /** What most people never need: usage, model requests, and the call as it was made. */
@@ -102,7 +58,7 @@ function MoreBlock({ agent, sessionId, requestIds }: {
   </Block>;
 }
 
-/** Everything about one subagent in the order it happened: its task, its steps, its answer; the rest is folded. */
+/** Everything about one subagent: the conversation held with it, and what it changed; the rest is folded. */
 export function SubagentDetail({ state, agent, index, onOpen, back, onShow, onAsk }: {
   state: ViewState;
   agent: SubagentInfo;
@@ -117,6 +73,8 @@ export function SubagentDetail({ state, agent, index, onOpen, back, onShow, onAs
   onAsk?: (text: string) => void;
 }) {
   const tr = useT();
+  const { calls } = useContext(SubagentContext);
+  const works = useContext(WorksContext)?.mentions?.works;
   const [sent, setSent] = useState<string[]>([]);
   // It reads what it is told between two steps, so its record has it once it went on.
   const { data, failed } = useSubagentTimeline(agent, true, sent.length ? agent.steps ?? 0 : 0);
@@ -125,7 +83,6 @@ export function SubagentDetail({ state, agent, index, onOpen, back, onShow, onAs
   const told = sent.filter((text) => !recorded.some((item) => item.text?.includes(text)));
   const parent = index.get(agent.parent_id);
   const card = subagentCard(index, agent);
-  const answer = subagentAnswer(agent);
   const now = useNow(agent.status === "running");
   const reason = stopReason(agent, tr);
   const backLabel = parent ? subagentTitle(parent) : (back?.label || tr("web.tab.task"));
@@ -134,8 +91,12 @@ export function SubagentDetail({ state, agent, index, onOpen, back, onShow, onAs
     if (back) { back.onClick(); return; }
     onOpen(null);
   };
+  // A preset goes by its name; another by the job it was started for, whatever it was told since.
+  const first = calls?.get(agent.tool_call_id)?.arguments?.title;
+  const title = agent.agent || subagentTitle({ ...agent, title: typeof first === "string" ? first : agent.title });
+  const work = agent.agent ? works?.find(({ name }) => name === agent.agent) : undefined;
   return <div className="inspector-body in-body subagent-detail" role="region" id="inspector-panel-task"
-    aria-label={subagentTitle(agent)}>
+    aria-label={title}>
     <header className="subagent-detail-head">
       <div className="subagent-detail-nav">
         <button type="button" className="text-button" onClick={handleBack}>
@@ -144,7 +105,7 @@ export function SubagentDetail({ state, agent, index, onOpen, back, onShow, onAs
         {onShow && card && <button type="button" className="text-button"
           onClick={() => onShow(card.callId, card.agentTaskId)}>{tr("web.subagent.show_in_chat")}</button>}
       </div>
-      <h3>{subagentTitle(agent)}</h3>
+      <h3>{work && <WorkIcon work={work} />}{title}</h3>
       <div className="subagent-detail-state" data-status={subagentTone(agent)}>
         <SubagentGlyph tone={subagentTone(agent)} />
         <span className="subagent-status">{tr(`web.subagent.status.${subagentStatus(agent)}`)}</span>
@@ -153,12 +114,8 @@ export function SubagentDetail({ state, agent, index, onOpen, back, onShow, onAs
       </div>
       {reason && <p className="subagent-reason">{reason}</p>}
     </header>
-    {agent.task && <TaskBlock task={agent.task} />}
-    <StepsBlock agent={agent} items={data?.items ?? null} failed={failed} onOpen={onOpen} told={told} />
-    {answer && <section className="subagent-answer-section">
-      <h4>{tr("web.subagent.answer")}</h4>
-      <div className="subagent-answer markdown-body"><MarkdownContent content={answer} /></div>
-    </section>}
+    <SubagentTalk agent={agent} parent={parent} items={data?.items ?? null} failed={failed} sent={told}
+      onOpen={onOpen} />
     <SubagentChanges agent={agent} sessionId={sessionId} onAsk={onAsk}
       canMerge={Boolean(active) && agent.status !== "running"} />
     <MoreBlock agent={agent} sessionId={sessionId} requestIds={active ? data?.requests ?? [] : []} />

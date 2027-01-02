@@ -35,7 +35,7 @@ Wright also uses the subagents in the project's `.claude/agents`. Their tools ar
 
 ## Tell a subagent more
 
-A subagent keeps what it did and read, also after it has ended and after you restart Wright. Say *“ask the subagent that read the routes to look at the tests too”*, or tell it yourself: open its card in the web console with **Open in side panel** and type at the bottom. In a terminal use `/tasks tell 1 also check the tests` while it runs.
+A subagent keeps what it did and read, also after it has ended and after you restart Wright. Say *“ask the subagent that read the routes to look at the tests too”*, or tell it yourself: open its card in the web console with **Open in side panel** and type at the bottom. There you see the whole conversation with it: who asked what, what it did, and what it answered. In a terminal use `/tasks tell 1 also check the tests` while it runs.
 
 One that is running reads your message after its current step. One that has ended goes on in the background, and Wright hears the new answer and what you asked for. Wright keeps the work of the last 32 subagents of a session.
 

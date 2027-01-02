@@ -9,12 +9,6 @@ import { subagentTone } from "./subagentText";
 
 type OpenSubagent = (taskId: string) => void;
 
-/** Something it was told after it had started. */
-function Told({ text }: { text: string }) {
-  const tr = useT();
-  return <div className="subagent-told"><span>{tr("web.subagent.told")}</span><p>{text}</p></div>;
-}
-
 /** A step in full. A subagent this one started is a link to its own details. */
 function StepView({ step, running, onOpen }: { step: SubagentStep; running: boolean; onOpen?: OpenSubagent }) {
   const index = useSubagents();
@@ -22,9 +16,7 @@ function StepView({ step, running, onOpen }: { step: SubagentStep; running: bool
   if (step.kind === "text") {
     return <div className="subagent-step-text markdown-body"><MarkdownContent content={step.text} /></div>;
   }
-  if (step.kind === "told") {
-    return <Told text={step.text} />;
-  }
+  if (step.kind === "told") return null;
   const child = step.name === "spawn_agent"
     ? [...index.values()].find((agent) => agent.tool_call_id === step.id) : undefined;
   if (child) {
@@ -36,27 +28,24 @@ function StepView({ step, running, onOpen }: { step: SubagentStep; running: bool
   return toolCardFromState(step.tool!, sessionId, undefined, running);
 }
 
-/** Every step a subagent took, in order, without its final answer. `items` is the kept record, once loaded. */
-export function SubagentStepList({ agent, items, failed, onOpen, told = [], latest = false }: {
+export function SubagentSteps({ steps, running, onOpen }: {
+  steps: SubagentStep[]; running: boolean; onOpen?: OpenSubagent;
+}) {
+  return <div className="subagent-steps">
+    {steps.map((step) => <StepView key={step.id} step={step} running={running} onOpen={onOpen} />)}
+  </div>;
+}
+
+/** What a subagent did since it was last told something, without its answer. `items` is the kept record. */
+export function SubagentStepList({ agent, items, failed, onOpen }: {
   agent: SubagentInfo; items: TimelineItem[] | null; failed: boolean; onOpen?: OpenSubagent;
-  /** What it was just told and has not read yet. */
-  told?: string[];
-  /** Only what it did since it was last told something. */
-  latest?: boolean;
 }) {
   const tr = useT();
   const running = agent.status === "running";
-  const all = listSubagentSteps(agent, items);
-  const since = latest ? all.map((step) => step.kind).lastIndexOf("told") + 1 : 0;
-  const steps = all.slice(since);
-  const missing = failed && !items;
+  const steps = listSubagentSteps(agent, items);
   return <>
-    {missing && <p className="hint" role="status">{tr("web.subagent.load_failed")}</p>}
+    {failed && !items && <p className="hint" role="status">{tr("web.subagent.load_failed")}</p>}
     {!steps.length && running && <p className="hint" role="status">{tr("web.working")}</p>}
-    {!all.length && !running && items && <p className="hint">{tr("web.subagent.no_steps")}</p>}
-    {steps.length + told.length > 0 && <div className="subagent-steps">
-      {steps.map((step) => <StepView key={step.id} step={step} running={running} onOpen={onOpen} />)}
-      {told.map((text, index) => <Told key={`${index}:${text}`} text={text} />)}
-    </div>}
+    {steps.length > 0 && <SubagentSteps steps={steps} running={running} onOpen={onOpen} />}
   </>;
 }

@@ -12,6 +12,12 @@ export const WORK_ICONS: Record<string, Icon> = {
 };
 export const WORK_COLORS = ["gray", "blue", "green", "orange", "violet"] as const;
 
+/** Its picture alone. */
+export function WorkGlyph({ work, size }: { work?: { icon: string }; size: number }) {
+  const Shown = WORK_ICONS[work?.icon ?? "cube"] ?? Cube;
+  return <Shown size={size} weight="bold" aria-hidden="true" />;
+}
+
 /** The mark of a work: its picture on its colour. */
 export function WorkIcon({ work, size = "small" }: {
   work?: { icon: string; color: string }; size?: "small" | "medium" | "large";
