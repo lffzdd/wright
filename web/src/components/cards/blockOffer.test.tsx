@@ -2,9 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { WorksContext } from "../../app/useWorks";
-import type { BlocksView, Work } from "../../types";
-import { OfferContext, openOffer, type OfferActions } from "../timeline/offer";
-import { BlockOffer, suggestedBlocks } from "./BlockOffer";
+import type { BlockMark, BlocksView, TimelineItem, Work } from "../../types";
+import { blockHistory, OfferContext, openOffer, suggestedBlocks, type OfferActions } from "../timeline/offer";
+import { BlockOffer } from "./BlockOffer";
 
 const view = {
   on: ["knowledge"], preset: "", presets: {}, basic: { tokens: 1, prompt_tokens: 1, tools: [] },
@@ -38,13 +38,20 @@ it("reads the blocks a call names", () => {
 
 it("puts the block on for this conversation and goes on", async () => {
   show("s1");
-  fireEvent.click(await screen.findByRole("button", { name: "Put it on and go on" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add and go on" }));
   await screen.findByRole("status");
   expect(api.setSessionBlocks).toHaveBeenCalledWith("s1", ["knowledge", "edit"]);
   expect(api.submitTurn).toHaveBeenCalledExactlyOnceWith("s1", expect.objectContaining({
-    prompt: "I put on: Change files. Go on.",
+    prompt: "I added: Change files. Go on.",
   }));
   expect(save).not.toHaveBeenCalled();
+});
+
+it("keeps the blocks that are chosen but not set up yet", async () => {
+  vi.mocked(api.sessionBlocks).mockResolvedValue({ ...view, chosen: ["knowledge", "images"] });
+  show("s1");
+  fireEvent.click(await screen.findByRole("button", { name: "Add and go on" }));
+  await waitFor(() => expect(api.setSessionBlocks).toHaveBeenCalledWith("s1", ["knowledge", "images", "edit"]));
 });
 
 it("puts it into the work for good, which a trial always does", async () => {
@@ -55,7 +62,7 @@ it("puts it into the work for good, which a trial always does", async () => {
   unmount();
 
   show("trial-1");
-  fireEvent.click(await screen.findByRole("button", { name: "Put it on and go on" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add and go on" }));
   await waitFor(() => expect(api.submitTurn).toHaveBeenCalledTimes(2));
   expect(save).toHaveBeenCalledTimes(2);
   expect(api.setSessionBlocks).not.toHaveBeenCalled();
@@ -64,7 +71,7 @@ it("puts it into the work for good, which a trial always does", async () => {
 it("does not go on when the work could not be saved", async () => {
   save.mockResolvedValueOnce(false);
   show("trial-1");
-  const button = await screen.findByRole("button", { name: "Put it on and go on" });
+  const button = await screen.findByRole("button", { name: "Add and go on" });
   fireEvent.click(button);
   await waitFor(() => expect(button).toHaveProperty("disabled", false));
   expect(api.submitTurn).not.toHaveBeenCalled();
@@ -74,7 +81,7 @@ it("opens a conversation that is closed first", async () => {
   vi.mocked(api.sessionBlocks).mockRejectedValueOnce(new Error("closed"));
   const wake = vi.fn(async (id: string) => id);
   show("s1", { wake });
-  fireEvent.click(screen.getByRole("button", { name: "Put it on and go on" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add and go on" }));
   await waitFor(() => expect(api.submitTurn).toHaveBeenCalledOnce());
   expect(wake).toHaveBeenCalledExactlyOnceWith("s1");
   expect(api.setSessionBlocks).toHaveBeenCalledWith("s1", ["knowledge", "edit"]);
@@ -82,7 +89,7 @@ it("opens a conversation that is closed first", async () => {
 
 it("waits for the turn to end, and is over once something else was asked", () => {
   const { unmount } = show("s1", { running: true });
-  expect(screen.getByRole("button", { name: "Put it on and go on" })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: "Add and go on" })).toHaveProperty("disabled", true);
   unmount();
   show("s1", { open: undefined });
   expect(screen.queryByRole("button")).toBeNull();
@@ -91,4 +98,33 @@ it("waits for the turn to end, and is over once something else was asked", () =>
   const user = (id: string) => ({ id, kind: "text" as const, role: "user" });
   expect(openOffer({ timeline: [user("u1"), call], active_turn: null })).toBe("c1");
   expect(openOffer({ timeline: [user("u1"), call, user("u2")], active_turn: null })).toBeUndefined();
+});
+
+const asks = (call: string, ...blocks: string[]): TimelineItem => ({
+  id: call, kind: "tool", name: "suggest_blocks", call_id: call, phase: "succeeded", arguments: { blocks },
+});
+const says = (id: string, blocks?: BlockMark): TimelineItem => ({ id, kind: "text", role: "user", text: id, blocks });
+
+it("tells what became of each suggestion at the time, whatever is on now", () => {
+  const { answers, changes } = blockHistory([
+    says("m1", { on: ["read"] }), asks("c1", "web"),
+    says("m2", { on: ["read", "web"], added: ["web"], said: true }), asks("c2", "edit"),
+    says("m3"), says("m4", { on: ["read", "plan"], added: ["plan"], removed: ["web"] }), asks("c3", "web"),
+  ]);
+  expect([...answers]).toEqual([["c1", ["web"]], ["c2", []]]);
+  // The suggestion tells the first change itself.
+  expect([...changes.keys()]).toEqual(["m4"]);
+});
+
+it("says nothing of a suggestion from before the blocks were kept", () => {
+  expect(blockHistory([says("m1"), asks("c1", "web"), says("m2")]).answers.size).toBe(0);
+});
+
+it("becomes one line once it is decided", () => {
+  const { unmount } = show("s1", { open: undefined, answers: new Map([["c1", ["edit"]]]) });
+  expect(screen.getByRole("status").textContent).toBe("AddedChange files");
+  unmount();
+  show("s1", { open: undefined, answers: new Map([["c1", []]]) });
+  expect(screen.getByRole("status").textContent).toBe("Not addedChange files");
+  expect(screen.queryByRole("button")).toBeNull();
 });

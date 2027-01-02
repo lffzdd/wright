@@ -14,7 +14,7 @@ import { useRevealCall } from "./useRevealCall";
 import type { QueueHolder } from "./QueueReason";
 import { Transcript } from "./Transcript";
 import { dropMessageEdit } from "../cards/messageEdit";
-import { OfferContext, openOffer } from "./offer";
+import { blockHistory, OfferContext, openOffer } from "./offer";
 import type { MessageActions } from "./TurnBlock";
 import { useStableActions, useStableHandler } from "./stable";
 import { RequestHistoryDialog } from "../inspector/RequestHistoryDialog";
@@ -139,8 +139,9 @@ export function Timeline({
   const lastReview = latestReview(state)?.callId;
   const reviewActions = useMemo(() => ({ view: viewChanges, ask, latest: lastReview }),
     [viewChanges, ask, lastReview]);
+  const { answers } = useMemo(() => blockHistory(state.timeline ?? []), [state.timeline]);
   const offer = {
-    open: openOffer(state), running: Boolean(state.active_turn) || state.session.execution === "running",
+    answers, open: openOffer(state), running: Boolean(state.active_turn) || state.session.execution === "running",
     work: state.session.work, wake: messageActions?.wake,
   };
   const fileMeta = useSessionFiles(state);

@@ -58,7 +58,7 @@ export function PresetButton({ ref, preset: { session, find }, shown, onToggle }
 export function PresetBoard({ preset: { session, find, ...open }, ...place }: BoardPlace & { preset: SessionPreset }) {
   const work = session && find(session.work);
   return work && <OpenSessionBoard key={session.session_id} work={work} sessionId={session.session_id}
-    {...open} {...place} />;
+    own={session.blocks} {...open} {...place} />;
 }
 
 type BoardPlace = {
@@ -70,8 +70,9 @@ type BoardPlace = {
 
 /** The board of a conversation that goes on. What is changed there counts from its next message on. */
 function OpenSessionBoard({
-  work, choices, sessionId, actions, onError, compact, onChange,
+  work, choices, sessionId, own, actions, onError, compact, onChange,
 }: OpenSession & BoardPlace & {
+  own?: string[] | null;
   sessionId: string; work: Work; choices: WorkChoices;
 }) {
   const tr = useT();
@@ -90,13 +91,23 @@ function OpenSessionBoard({
     return () => { current = false; };
   }, []);
   const read = () => api.sessionBlocks(live.current.id);
+  const changing = useRef(0);
   const run = (task: () => Promise<BlocksView>) => {
     onChange?.();
+    changing.current += 1;
     return task().then(setView, (error) => {
       onError(error);
       read().then(setView, () => undefined);
-    });
+    }).finally(() => { changing.current -= 1; });
   };
+  // Changed elsewhere, such as from a suggestion in the conversation.
+  const now = `${work.id}:${own?.join() ?? "-"}`;
+  const shown = useRef(now);
+  useEffect(() => {
+    if (shown.current === now) return;
+    shown.current = now;
+    if (!changing.current) api.sessionBlocks(live.current.id).then(setView, () => undefined);
+  }, [now]);
   const setWork = async (id: string) => { await actions.changeWork(live.current.id, id); return read(); };
   const base = view?.usual ?? work.blocks ?? [];
   return <SessionBoard {...choices} work={work} view={view} base={base} blocks={view?.chosen ?? base}

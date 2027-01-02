@@ -207,10 +207,13 @@ class SessionHandle:
         document_ids: list[str] | None = None,
         references: list[dict[str, Any]] | None = None,
         quotes: list[dict[str, Any]] | None = None,
+        *, blocks_added: bool = False,
     ) -> dict[str, Any]:
         if not command_id:
             raise RuntimeManagerError("command_id is required")
         try:
+            if blocks_added:
+                return self.service.submit(prompt, command_id, references=[], blocks_added=True)
             return send_typed(
                 self.service, prompt, command_id,
                 attachment_ids=attachment_ids, document_ids=document_ids, references=references, quotes=quotes,

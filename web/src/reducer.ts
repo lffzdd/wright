@@ -1,5 +1,5 @@
 import { REASONING_EFFORTS } from "./types";
-import type { Attachment, Interaction, QueuedCommand, SessionGoal, TimelineItem, UiEvent, ViewState } from "./types";
+import type { Attachment, BlockMark, Interaction, QueuedCommand, SessionGoal, TimelineItem, UiEvent, ViewState } from "./types";
 import { quotesOf } from "./components/quote/quotes";
 import { validSessionStatus } from "./protocol";
 import { addNotice, ownCode } from "./reducerNotices";
@@ -177,7 +177,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
       : {
         id: `${turn}:user`, kind: "text", role: "user",
         turn_id: event.turn_id, text: next.active_turn.prompt, attachments: next.active_turn.attachments,
-        quotes: next.active_turn.quotes,
+        quotes: next.active_turn.quotes, blocks: event.payload.blocks as BlockMark | undefined,
       }];
     const commandId = String(event.payload.command_id ?? "");
     next.queued_commands = next.queued_commands.filter((item) => item.command_id !== commandId);

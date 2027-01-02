@@ -1,5 +1,5 @@
 import { Info } from "@phosphor-icons/react";
-import { memo, useMemo, type ReactNode } from "react";
+import { Fragment, memo, useMemo, type ReactNode } from "react";
 import type { TimelineItem, ViewState } from "../../types";
 import { AssistantMessage, UserMessage } from "../cards/Messages";
 import { splitSentText } from "../session/sentText";
@@ -16,6 +16,8 @@ import { persisted, segmentId, TurnBlock, type MessageActions } from "./TurnBloc
 import { TurnProcess } from "./TurnProcess";
 import { appendStep, latestPlanCall, narrationIds, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
 import { startsTurn, summarizeTurns, turnKeys } from "./turnSummary";
+import { BlocksDivider } from "./BlocksDivider";
+import { blockHistory } from "./offer";
 import { ImportedDivider, MovedDivider } from "./MovedDivider";
 import { WakeDivider } from "./WakeDivider";
 
@@ -110,6 +112,7 @@ export const Transcript = memo(function Transcript({
 }: TranscriptProps) {
   const timeline = state.timeline ?? NO_ITEMS;
   const { keys, keyOf, ordinals, replies, summaries } = useMemo(() => indexTurns(timeline), [timeline]);
+  const { changes } = useMemo(() => blockHistory(timeline), [timeline]);
   const activeTurn = state.active_turn?.turn_id;
   const known = new Set(timeline.map((item) => item.id));
   const liveTools = (state.active_turn?.tools ?? []).filter((tool) => !known.has(tool.call_id));
@@ -172,12 +175,20 @@ export const Transcript = memo(function Transcript({
       interjection={item.interjection} enter={entering(enterKey)} onEdit={onEdit}
       images={item.attachments} quotes={item.quotes} sessionId={sessionId} />;
   };
+  /** What changed before the message, and the message unless it only says that a suggestion was taken. */
+  const renderSent = (item: TimelineItem) => {
+    const change = changes.get(item.id);
+    return <Fragment key={item.id}>
+      {change && <BlocksDivider change={change} />}{!item.blocks?.said && renderUser(item)}
+    </Fragment>;
+  };
   const renderAlone = ({ item }: ItemSegment) => {
     if (item.kind === "command") return <OwnCommand key={item.id} item={item} />;
     if (item.kind === "wake") return <WakeDivider key={item.id} name={item.name} text={item.text} />;
     if (item.kind === "imported") return <ImportedDivider key={item.id} tool={item.tool ?? ""} />;
     if (item.kind === "moved") return <MovedDivider key={item.id} environment={item.environment} branch={item.branch} />;
-    return isUserText(item) ? renderUser(item) : <CompactionDivider key={item.id} text={item.text || ""} />;
+    if (isUserText(item)) return renderSent(item);
+    return <CompactionDivider key={item.id} text={item.text || ""} />;
   };
   const renderTurn = (key: string, nodeKey: string, first: number, group: Segment[]) => {
     const running = key === openKey || key === activeTurn;

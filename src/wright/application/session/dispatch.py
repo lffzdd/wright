@@ -19,6 +19,7 @@ from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
 from ...domain.model.attachment import MAX_ATTACHMENTS_PER_TURN, AttachmentError
 from ...domain.model.command import STOPPED_BY_USER
 from ...domain.model.scheduling import JobDefinition
+from ...domain.model.session.block_marks import block_mark
 from ...domain.model.session.goal import GoalError, parse_goal_command
 from ...domain.model.session.quotes import with_quotes
 from ...domain.model.session.side import is_side_session
@@ -675,12 +676,14 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
                 if isinstance(item, dict)
             ]
             quotes = list(payload.get("quotes") or [])
+            blocks_added = bool(payload.get("blocks_added"))
         else:
             user_input = str(payload)
             command_id = ""
             attachment_ids = []
             references = []
             quotes = []
+            blocks_added = False
         handled, send_prompt = _dispatch_attachment_command(user_input, rt)
         if handled:
             agent_idle.set()
@@ -712,6 +715,10 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
 
             user_input, captured = capture_turn_references(rt, user_input, references)
         goal_heard(rt)
+        tools = getattr(rt, "session_tools", None)
+        mark = block_mark(
+            [record.message for record in session_state.message_records], tools.next_blocks(), session_state.work, added=blocks_added,
+        ) if tools is not None else None
         _run_turn(
             rt,
             lambda: rt.agent.run(
@@ -719,11 +726,13 @@ def _process(rt: WrightRuntime, event_type: str, payload: object) -> bool:
                 cancellation_check=rt.cancellation_event.is_set,
                 attachment_ids=attachment_ids,
                 **({"quotes": quotes} if quotes else {}),
+                **({"blocks": mark} if mark else {}),
             ),
             {
                 "prompt": user_input,
                 "references": captured,
                 **({"quotes": quotes} if quotes else {}),
+                **({"blocks": mark} if mark else {}),
                 "attachments": [
                     public_attachment(record)
                     for record in session_state.attachment_records(attachment_ids)

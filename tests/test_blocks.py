@@ -32,6 +32,8 @@ from wright.domain.model.blocks import (
     saved_sets,
     stored,
 )
+from wright.domain.model.session.block_marks import block_mark
+from wright.domain.model.session.quotes import for_model
 from wright.domain.model.tool_names import BUILTIN_TOOL_NAMES
 from wright.infrastructure.persistence.session.codec import (
     _deserialize_session,
@@ -648,3 +650,18 @@ def test_a_preset_asked_for_in_a_conversation_is_only_begun(opened):
     # Alone it would bring along the tools for looking it up.
     SessionService(runtime).set_blocks(["bare"])
     assert "suggest_preset" not in {tool.name for tool in runtime.session_tools.prepared.tools}
+
+
+def test_a_message_says_which_blocks_it_went_on_with_when_they_are_others():
+    first = block_mark([], ["read"], None)
+    assert first == {"on": ["read"], "work": ""}
+    said = [{"content": "a", "blocks": first}, {"content": "b"}]
+    assert block_mark(said, ["read"], None) is None
+    assert block_mark(said, ["read", "web"], None, added=True) == {
+        "on": ["read", "web"], "work": "", "added": ["web"], "said": True,
+    }
+    assert block_mark(said, ["web"], {"id": "mail", "name": "Mail"}) == {
+        "on": ["web"], "work": "mail", "added": ["web"], "removed": ["read"], "work_name": "Mail",
+    }
+    # The model does not get it.
+    assert for_model({"role": "user", "content": "a", "blocks": first}) == {"role": "user", "content": "a"}

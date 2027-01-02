@@ -32,6 +32,7 @@ from ...domain.model.llm.model_adapters import available_models, has_responses_s
 from ...domain.model.llm.model_names import effort_levels_by_name, nearest_effort
 from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_prompt_usage
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError
+from ...domain.model.session.block_marks import BLOCKS_KEY
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
 from ...domain.model.session.goal import GoalError
 from ...domain.model.session.quotes import clean_quotes, shown_quote
@@ -216,7 +217,7 @@ def effort_view(llm: Any, model: str | None) -> dict[str, Any]:
 
 
 def _queue_flags(payload: dict[str, Any]) -> dict[str, bool]:
-    return {name: True for name in ("own_turn", "shell") if payload.get(name)}
+    return {name: True for name in ("own_turn", "shell", "blocks_added") if payload.get(name)}
 
 
 def _quoted(quotes: list[dict[str, Any]] | None) -> dict[str, Any]:
@@ -601,8 +602,12 @@ class SessionService:
         *,
         quotes: list[dict[str, Any]] | None = None,
         own_turn: bool = False,
+        blocks_added: bool = False,
     ) -> dict[str, Any]:
-        """Queue a message. With ``own_turn`` it never becomes part of the turn in progress."""
+        """Queue a message. With ``own_turn`` it never becomes part of the turn in progress.
+
+        ``blocks_added``: nobody typed it; it goes on after a suggested block was put on.
+        """
         self._require_accepting_input()
         self.touch()
         cleaned = self._with_mcp_prompt(prompt.strip())
@@ -647,7 +652,8 @@ class SessionService:
         if not cleaned and not attachments and not prepared and not quoted:
             raise SessionServiceError("prompt or attachment is required")
         accepted = self._accept_input(
-            command_id, cleaned, attachment_ids, attachments, prepared, {"own_turn": True} if own_turn else {}, quoted,
+            command_id, cleaned, attachment_ids, attachments, prepared,
+            _queue_flags({"own_turn": own_turn or blocks_added, "blocks_added": blocks_added}), quoted,
         )
         if references is None and not accepted["payload"]["duplicate"]:
             with self._lock:
@@ -795,13 +801,20 @@ class SessionService:
         self._require_accepting_input()
         if prompt is not None and not prompt.strip():
             raise SessionServiceError("prompt cannot be empty")
+        again = prompt is None and self._only_said_blocks(message_id)
         original, attachment_ids, quotes, _restored = self._drop_from(message_id, files_revision)
         files = attached_part(original)
         if prompt is not None and files and not attached_part(prompt):
             prompt = f"{prompt.rstrip()}\n\n{files}"
         return self.submit(
             original if prompt is None else prompt, command_id, attachment_ids, references=[], quotes=quotes,
+            blocks_added=again,
         )
+
+    def _only_said_blocks(self, message_id: str) -> bool:
+        records = self.runtime.session_state.message_records
+        message = next((record.message for record in records if record.id == message_id), {})
+        return bool((message.get(BLOCKS_KEY) or {}).get("said"))
 
     def take_back(self, message_id: str, *, files_revision: str | None = None) -> dict[str, Any]:
         """Like :meth:`rewind`, but give the message back to be changed instead of sending it again.

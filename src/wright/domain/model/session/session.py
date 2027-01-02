@@ -21,6 +21,7 @@ from ..planning import PlanError, PlanManager
 from ..tool import ArtifactRef, ToolCall, ToolResult
 from ..workspace.project import ProjectContext
 from .authorization import SessionAuthorization
+from .block_marks import BLOCKS_KEY
 from .conversation import (
     COMPACT_SUMMARY_SOURCE,
     USER_AUTHORED_SOURCES,
@@ -432,9 +433,9 @@ class Session:
 
     def append_user_message(
         self, prompt: str, attachment_ids: list[str] | tuple[str, ...] = (),
-        *, quotes: Iterable[dict[str, Any]] = (), source: str | None = None,
+        *, quotes: Iterable[dict[str, Any]] = (), source: str | None = None, blocks: dict[str, Any] | None = None,
     ) -> MessageId:
-        """Append a normalized user message with optional durable image parts and quotes."""
+        """Append a normalized user message with optional durable image parts and quotes, and a ``block_mark``."""
         turn = UserTurnInput(prompt=prompt, attachment_ids=tuple(attachment_ids))
         quoted = clean_quotes(list(quotes))
         if not turn.prompt.strip() and not turn.attachment_ids and not quoted:
@@ -446,7 +447,8 @@ class Session:
             ImagePart(attachment_id) for attachment_id in turn.attachment_ids
         ]
         message = ConversationMessage("user", parts).to_dict()  # type: ignore[arg-type]
-        return self.append_message({**message, "quotes": quoted} if quoted else message, source=source)
+        kept = {"quotes": quoted, BLOCKS_KEY: blocks}
+        return self.append_message({**message, **{key: value for key, value in kept.items() if value}}, source=source)
 
     def attachment_records(
         self, attachment_ids: list[str] | tuple[str, ...],

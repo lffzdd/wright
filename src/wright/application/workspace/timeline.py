@@ -23,6 +23,7 @@ from ...domain.model.session import (
     compact_summary_text,
     without_worktree_note,
 )
+from ...domain.model.session.block_marks import BLOCKS_KEY
 from ...domain.model.session.imported import SESSION_IMPORTED_SOURCE, imported_from
 from ...domain.model.session.moved import SESSION_MOVED_SOURCE, moved_fields
 from ...domain.model.session.side import MAIN_CONVERSATION_SOURCE
@@ -101,6 +102,8 @@ def project_timeline(
                 item["attachments"] = images
             if quotes := message.get("quotes"):
                 item["quotes"] = quotes
+            if isinstance(mark := message.get(BLOCKS_KEY), dict):
+                item["blocks"] = mark
             if source == USER_INTERJECTION_SOURCE:
                 # Sent while the turn ran; it belongs to that turn's Run.
                 item["interjection"] = True

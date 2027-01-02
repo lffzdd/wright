@@ -355,8 +355,9 @@ class Agent:
         cancellation_check: Callable[[], bool] | None = None,
         attachment_ids: Sequence[str] = (),
         quotes: Sequence[dict[str, Any]] = (),
+        blocks: dict[str, Any] | None = None,
     ) -> str | None:
-        """执行新任务。"""
+        """执行新任务。``blocks`` 见 ``block_marks``，只记在这条消息上，不发给模型。"""
         self.last_error = ""
         max_steps = self.session_state.max_steps if max_steps is None else max_steps
         if self.profile.max_steps is not None:
@@ -410,7 +411,7 @@ class Agent:
                 self._run_events.agent_stop("failed", reason=prompt_decision.reason)
                 return None
         talked_at = self.session_state.talked_at
-        self.session_state.append_user_message(prompt, attachment_ids, quotes=quotes)
+        self.session_state.append_user_message(prompt, attachment_ids, quotes=quotes, blocks=blocks)
         self._model_turn.lighten_after_pause(talked_at)
         self._run_events.record(
             "user_input",

@@ -127,6 +127,8 @@ class TurnRequest(BaseModel):
     document_ids: list[str] = []
     references: list[dict[str, Any]] = []
     quotes: list[dict[str, Any]] = []
+    # Nobody typed it: it goes on after a suggested block was put on.
+    blocks_added: bool = False
 
 
 class AgentMessageRequest(BaseModel):
@@ -438,6 +440,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
                 body.document_ids,
                 body.references,
                 body.quotes,
+                blocks_added=body.blocks_added,
             )
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc

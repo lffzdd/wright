@@ -190,6 +190,13 @@ class SessionTools:
         work = self._work
         return self._default if work is None or work.blocks is None else work.blocks
 
+    def next_blocks(self) -> tuple[str, ...]:
+        """What the next turn has, also after its work was changed at the workbench."""
+        own, work = self._session.blocks, self._current_work()
+        if own is not None:
+            return expand(own)
+        return self._default if work is None or work.blocks is None else work.blocks
+
     def _current_work(self) -> Work | None:
         """The work as it is now, so what is changed at the workbench shows with the next message.
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from .block_marks import BLOCKS_KEY
 from .side import is_side_session
 
 QUOTE_SOURCES = ("main", "side", "page")
@@ -108,6 +109,8 @@ def with_quotes(text: str, quotes: Sequence[dict[str, Any]], images: Sequence[st
 
 def for_model(message: dict[str, Any]) -> dict[str, Any]:
     """A stored message as the model gets it: its quotes are part of the text. The original stays as it is."""
+    if BLOCKS_KEY in message:
+        message = {key: value for key, value in message.items() if key != BLOCKS_KEY}
     quotes = message.get("quotes")
     if not quotes:
         return message

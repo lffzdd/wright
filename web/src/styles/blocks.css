@@ -168,4 +168,6 @@ body.brick-dragging, body.brick-dragging * { cursor: grabbing !important; user-s
 .rule-lines > .del { background: var(--del-bg); color: var(--text-2); }
 .rule-lines > p > span:first-child { flex: none; color: var(--text-3); }
 .rule-undo { display: inline-flex; align-items: center; gap: 5px; }
-.block-offer-done { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
+.block-outcome { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 2px 0 8px; font-size: var(--text-sm); }
+.block-outcome-state { color: var(--text-3); }
+.block-outcome-name { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }

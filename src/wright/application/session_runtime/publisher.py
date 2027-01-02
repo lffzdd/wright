@@ -80,7 +80,7 @@ def _opening_item(event: UiEventEnvelope) -> dict[str, Any]:
     return {
         "id": f"{turn}:user", "turn_id": event.turn_id, "kind": "text", "role": "user",
         "text": str(payload.get("prompt") or ""), "attachments": list(payload.get("attachments") or []),
-        **_quoted(payload),
+        **_quoted(payload), **({"blocks": payload["blocks"]} if payload.get("blocks") else {}),
     }
 
 

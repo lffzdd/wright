@@ -351,8 +351,21 @@ export type Notice = {
   params?: Record<string, string>;
 };
 
+/** Which blocks the conversation went on with, on a message from where they were others. */
+export type BlockMark = {
+  on: string[];
+  work?: string;
+  added?: string[];
+  removed?: string[];
+  /** Set when the preset is another one; empty for the default. */
+  work_name?: string;
+  /** Nobody typed the message: it only went on after a suggested block was put on. */
+  said?: boolean;
+};
+
 export type TimelineItem = {
   id: string;
+  blocks?: BlockMark;
   /** Client-only: when a streamed thought began, until its duration is known. */
   thinking_since?: string;
   /** When a tool started running in this browser; its duration is stamped from it on finish. */

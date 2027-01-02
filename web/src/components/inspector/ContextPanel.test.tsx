@@ -111,7 +111,7 @@ describe("context categories", () => {
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} />);
     fireEvent.click(screen.getByRole("button", { name: /Sent every request/ }));
     expect([...document.querySelectorAll(".ctx-group.fixed .ctx-legend-label")].map((item) => item.textContent))
-      .toEqual(["Rules and instructions", "Tools", "MCP tools"]);
+      .toEqual(["System prompt", "Tools", "MCP tools"]);
   });
 
   it("remembers the order picked for a category", async () => {
@@ -120,14 +120,14 @@ describe("context categories", () => {
     ] });
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} loadDetail={loadDetail} />);
     fireEvent.click(screen.getByRole("button", { name: /Sent every request/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Rules and instructions/ }));
+    fireEvent.click(screen.getByRole("button", { name: /System prompt/ }));
     // The system prompt reads top to bottom, so it opens in order.
     expect(screen.getByRole("radio", { name: "In order" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("radio", { name: "Largest" }));
     cleanup();
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} loadDetail={loadDetail} />);
     fireEvent.click(screen.getByRole("button", { name: /Sent every request/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Rules and instructions/ }));
+    fireEvent.click(screen.getByRole("button", { name: /System prompt/ }));
     expect(screen.getByRole("radio", { name: "Largest" }).getAttribute("aria-checked")).toBe("true");
     await screen.findByText("2 items");
   });
@@ -150,7 +150,7 @@ describe("context categories", () => {
     const dialog = await screen.findByRole("dialog", { name: "Current context" });
     expect(loadRequest).toHaveBeenCalledWith();
     await screen.findAllByText("Turn 1 · fix the bug");
-    expect([...dialog.querySelectorAll(".ctx-request-toc-label")].map((item) => item.textContent)).toEqual(["Rules and instructions", "Turn 1 · fix the bug"]);
+    expect([...dialog.querySelectorAll(".ctx-request-toc-label")].map((item) => item.textContent)).toEqual(["System prompt", "Turn 1 · fix the bug"]);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search the request" }), { target: { value: "passed" } });
     expect(screen.getByText("1 matches")).toBeTruthy();
     expect(dialog.querySelectorAll(".ctx-request-main .ctx-item")).toHaveLength(1);
@@ -163,7 +163,7 @@ describe("context categories", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
 
     // From an item in a category: the dialog opens with that item expanded.
-    fireEvent.click(screen.getByRole("button", { name: /What it looked up/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Tool results/ }));
     await screen.findByText("1 item");
     fireEvent.click(screen.getByRole("button", { name: "Show in full request" }));
     await screen.findByRole("dialog");
@@ -173,7 +173,7 @@ describe("context categories", () => {
   it("keeps what every request carries folded until asked", () => {
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} />);
     expect(screen.queryByRole("button", { name: /^Tools/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /What it looked up/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Tool results/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Sent every request/ }));
     expect(screen.getByRole("button", { name: /MCP tools/ })).toBeTruthy();
   });
@@ -187,7 +187,7 @@ describe("context categories", () => {
       parts: { text: 40, reasoning: 0, tool_calls: 0, tool_results: 0 } }] };
     render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} onShowMessage={onShowMessage}
       loadDetail={loadDetail} />);
-    fireEvent.click(screen.getByRole("button", { name: /What it looked up/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Tool results/ }));
     fireEvent.click(await screen.findByRole("button", { name: /ReplyAll done/ }));
     fireEvent.click(screen.getByRole("button", { name: "Show in conversation" }));
     expect(onShowMessage).toHaveBeenCalledWith({ contextId: "m2:text", tocId: "m1" });
@@ -201,9 +201,9 @@ describe("context categories", () => {
     ] });
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} onShowCall={onShowCall}
       loadDetail={loadDetail} />);
-    fireEvent.click(screen.getByRole("button", { name: /What it looked up/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Tool results/ }));
     expect(loadDetail).toHaveBeenCalledWith({ category: "tool_output" });
-    expect(screen.getByRole("heading", { name: "What it looked up" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Tool results" })).toBeTruthy();
     expect([...document.querySelectorAll(".ctx-tool-sum")].map((chip) => chip.textContent)).toEqual(["shell ×9 · 34K", "read_file ×3 · 1K"]);
     await screen.findByText("2 items");
     const rows = () => [...document.querySelectorAll(".ctx-detail-list .ctx-item")].map((row) => row.textContent);
@@ -218,12 +218,12 @@ describe("context categories", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show in conversation" }));
     expect(onShowCall).toHaveBeenCalledWith("call-1");
     fireEvent.click(screen.getByRole("button", { name: "Context" }));
-    expect(screen.getByRole("button", { name: /What it looked up/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Tool results/ })).toBeTruthy();
   });
 
   it("falls back to the largest items when the full list cannot be fetched", () => {
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly />);
-    fireEvent.click(screen.getByRole("button", { name: /What it looked up/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Tool results/ }));
     expect(screen.getByText(/Full content is available while the session is open/)).toBeTruthy();
     expect(document.querySelectorAll(".ctx-detail-list .ctx-item")).toHaveLength(2);
     expect(document.querySelector(".ctx-detail-list button.ctx-item")).toBeNull();
@@ -287,7 +287,7 @@ describe("in plain words", () => {
       ] },
     ] };
     render(<ContextPanel breakdown={recalled} usage={usage()} historyOnly={false} />);
-    expect(screen.getByRole("button", { name: /Remembered/ }).getAttribute("title"))
+    expect(screen.getByRole("button", { name: /Recalled memories/ }).getAttribute("title"))
       .toMatch(/^Bears on what you just wrote\n· Deploys go out on Friday\n· b\n· c\n· 1 more\n300 tok/);
   });
 
@@ -296,7 +296,7 @@ describe("in plain words", () => {
       { label: "Recalled facts", key: "recalled_facts", tokens: 300, count: 1, names: ["Deploys go out on Friday"] },
     ] };
     render(<ContextPanel breakdown={{ ...breakdown, recalled }} usage={usage()} historyOnly={false} />);
-    const row = screen.getByText("Remembered").closest("li")!;
+    const row = screen.getByText("Recalled memories").closest("li")!;
     expect(row.title).toContain("· Deploys go out on Friday");
     expect(row.querySelector("button")).toBeNull();
   });

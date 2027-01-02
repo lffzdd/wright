@@ -447,3 +447,61 @@ def test_blocks_change_in_the_context_panel_and_the_numbers_follow(page, stack):
     page.keyboard.press("Escape")
     block.click()
     expect(fixed).to_have_text(before)
+
+
+def test_the_conversation_keeps_what_was_added_and_taken_off(page, stack):
+    def offer(text):
+        return [
+            {"when": text, "finish_reason": "tool_calls", "tool_calls": [
+                {"id": f"o{len(text)}", "name": "suggest_blocks", "arguments": json.dumps({"blocks": ["web"]})}]},
+            {"when": text, "content": f"It is missing for {text}.", "finish_reason": "stop"},
+        ]
+
+    def say(text, answer):
+        page.get_by_role("textbox", name="Message").fill(text)
+        page.keyboard.press("Enter")
+        expect(page.get_by_text(answer, exact=True)).to_be_visible()
+
+    def web_in_panel():
+        panel = page.locator(".context-panel")
+        if not panel.locator(".session-board").count():
+            page.locator(".context-ring").first.click()
+            panel.locator(".session-work").click()
+        block = panel.locator(".session-board").get_by_role("button", name="Web and search", exact=True)
+        expect(block).to_be_enabled()
+        return block
+
+    stack.script([
+        {"when": "good morning", "content": "Good morning.", "finish_reason": "stop"},
+        *offer("the first page"), *offer("another page"),
+        {"when": "I added:", "content": "I have it now.", "finish_reason": "stop"},
+        {"when": "never mind", "content": "All right.", "finish_reason": "stop"},
+    ])
+    page.reload()
+    page.get_by_role("button", name="New session").click()
+    say("good morning", "Good morning.")
+    web_in_panel().click()
+    expect(web_in_panel()).to_have_attribute("aria-pressed", "false")
+    say("the first page", "It is missing for the first page.")
+    line = page.locator(".timeline .wake-divider")
+    expect(line).to_have_text("Removed Web and search")
+    page.get_by_role("button", name="Add and go on").click()
+    expect(page.get_by_text("I have it now.", exact=True)).to_be_visible()
+    outcome = page.locator(".block-outcome")
+    expect(outcome).to_have_text("AddedWeb and search")
+    # The person typed none of it, and the line of the suggestion tells it already.
+    expect(page.get_by_text("I added:")).to_have_count(0)
+    expect(line).to_have_count(1)
+
+    expect(web_in_panel()).to_have_attribute("aria-pressed", "true")
+    web_in_panel().click()
+    expect(web_in_panel()).to_have_attribute("aria-pressed", "false")
+    say("another page", "It is missing for another page.")
+    say("never mind", "All right.")
+    told = ["AddedWeb and search", "Not addedWeb and search"]
+    expect(outcome).to_have_text(told)
+    expect(line).to_have_count(2)
+    page.reload()
+    expect(outcome).to_have_text(told)
+    expect(line).to_have_count(2)
+    expect(page.get_by_text("I added:")).to_have_count(0)
