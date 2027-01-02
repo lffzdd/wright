@@ -107,6 +107,18 @@ class ChatGPTStore:
         with _LOCK, FileLock(path.with_name(f"{path.name}.lock")):
             path.unlink(missing_ok=True)
 
+    def keep_client(self, client_id: str) -> None:
+        """The id this host is registered with. It is no secret, and ChatGPT refuses to register the host again."""
+        self._write(self.root() / "client.json", {"client_id": client_id})
+
+    def take_client(self) -> str:
+        """The kept id, for one attempt: ChatGPT may no longer know it."""
+        path = self.root() / "client.json"
+        found = str(self._read(path).get("client_id") or "")
+        with _LOCK, FileLock(path.with_name(f"{path.name}.lock")):
+            path.unlink(missing_ok=True)
+        return found
+
     def _read(self, path: Path) -> dict[str, Any]:
         if not path.is_file():
             return {}

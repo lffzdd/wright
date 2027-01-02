@@ -41,6 +41,10 @@ SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.
 _jwks: Any = None
 
 
+class CodeRefused(ChatGPTAuthError):
+    """ChatGPT did not take the code of a first registration. The id it issued is kept for the next attempt."""
+
+
 @dataclass
 class PendingLogin:
     state: str
@@ -100,10 +104,9 @@ class LocalChatGPTAuth:
         verifier = secrets.token_urlsafe(64)
         if profile is not None:
             client_id = profile.client_id
-            reauthorization = True
         else:
-            client_id = DYNAMIC_CLIENT
-            reauthorization = False
+            client_id = self._store.take_client() or DYNAMIC_CLIENT
+        reauthorization = client_id != DYNAMIC_CLIENT
         query = {
             "client_id": client_id,
             "response_type": "code",
@@ -164,14 +167,20 @@ class LocalChatGPTAuth:
             if not issued or issued == DYNAMIC_CLIENT:
                 raise ChatGPTAuthError("ChatGPT did not issue an application id")
             client_id = issued
-        payload = self._token_request({
-            "grant_type": "authorization_code",
-            "client_id": client_id,
-            "code": code,
-            "code_verifier": pending.verifier,
-            "redirect_uri": pending.redirect_uri,
-            "resource": RESOURCE,
-        })
+            self._store.keep_client(client_id)
+        try:
+            payload = self._token_request({
+                "grant_type": "authorization_code",
+                "client_id": client_id,
+                "code": code,
+                "code_verifier": pending.verifier,
+                "redirect_uri": pending.redirect_uri,
+                "resource": RESOURCE,
+            })
+        except ChatGPTAuthError as exc:
+            if "invalid_grant" in str(exc) and not pending.reauthorization:
+                raise CodeRefused(str(exc)) from exc
+            raise
         identity = self._verify(
             str(payload.get("id_token") or ""),
             audience=client_id,
@@ -190,6 +199,12 @@ class LocalChatGPTAuth:
         return self.status()
 
     def login_loopback(self, *, timeout: float = 300) -> ChatGPTStatus:
+        try:
+            return self._login_once(timeout)
+        except CodeRefused:
+            return self._login_once(timeout)
+
+    def _login_once(self, timeout: float) -> ChatGPTStatus:
         listener = LoopbackListener()
         listener.start()
         try:
@@ -202,6 +217,8 @@ class LocalChatGPTAuth:
     def logout(self) -> None:
         with self._lock:
             self._pending = None
+        if (profile := self._store.load_profile()) is not None:
+            self._store.keep_client(profile.client_id)
         self._store.clear_profile()
 
     def _require_sharing(self) -> ChatGPTProfile:
@@ -350,7 +367,8 @@ def _callback_html(params: Mapping[str, str]) -> str:
     if params.get("error"):
         message = "Sign-in did not finish. You can close this window."
     else:
-        message = "Signed in with ChatGPT. You can close this window."
+        # Wright still has to get the sign-in with what came back, and can fail to.
+        message = "You can close this window. Wright shows whether you are signed in."
     return (
         "<!doctype html><meta charset=utf-8><title>Wright</title>"
         f"<p>{message}</p>"

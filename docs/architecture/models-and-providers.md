@@ -75,7 +75,10 @@ is fetched again before each request. Credential kinds are `api_key`, `none`
 or a sign-in id, so adding another sign-in needs no change to the router.
 The ChatGPT sign-in (`ChatGPTSignIn`) only ever unlocks OpenAI, always speaks
 `responses`, and is refreshed when the stored token is near expiry. A sign-in that can no longer be refreshed
-fails the request with a message asking to sign in again.
+fails the request with a message asking to sign in again. The client id that ChatGPT
+issued for this host outlives signing out (`client.json`): registering the same host again is
+refused with `invalid_grant`. After such a refusal the next attempt uses the id that was just
+issued. A kept id is tried once, in case ChatGPT no longer knows it.
 
 Requests to OpenAI's own API (an API key or the ChatGPT sign-in) carry the
 session id as `prompt_cache_key` and as the `session_id` header; a subagent

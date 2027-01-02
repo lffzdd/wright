@@ -296,3 +296,59 @@ def test_wright_processes_that_find_the_token_expired_refresh_it_once(tmp_path):
         tokens = list(pool.map(lambda _: _auth(tmp_path, handler).access_token(), range(4)))
     assert tokens == ["access-2"] * 4
     assert len(seen) == 1
+
+
+CALLBACK = "http://127.0.0.1:1455/auth/callback"
+
+
+def _asked(url):
+    return dict(httpx.URL(url).params)
+
+
+def _registered_before(request: httpx.Request) -> httpx.Response:
+    """As ChatGPT answers for an account that this host is registered for: a second registration is refused."""
+    handler = _registered_before
+    handler.seen = [*getattr(handler, "seen", []), request]
+    refused = len(handler.seen) == 1
+    return httpx.Response(400, json={"error": "invalid_grant"}) if refused else httpx.Response(200, json=_token_payload())
+
+
+def test_after_a_refused_code_the_next_sign_in_uses_the_id_that_was_issued(tmp_path):
+    _registered_before.seen = []
+    auth = _auth(tmp_path, _registered_before)
+    asked = _asked(auth.start_login(CALLBACK))
+    with pytest.raises(ChatGPTAuthError, match="invalid_grant"):
+        auth.finish_login({"state": asked["state"], "code": "one", "client_id": "oaiapp_1"})
+
+    again = _asked(auth.start_login(CALLBACK))
+    assert again["client_id"] == "oaiapp_1" and "agent_name_hint" not in again
+    assert auth.finish_login({"state": again["state"], "code": "two"}).connected
+
+
+def test_signing_out_keeps_the_id_for_the_next_sign_in(tmp_path):
+    auth = _auth(tmp_path, lambda _request: httpx.Response(200, json=_token_payload()))
+    asked = _asked(auth.start_login(CALLBACK))
+    auth.finish_login({"state": asked["state"], "code": "one", "client_id": "oaiapp_1"})
+    auth.logout()
+    assert not auth.status().connected
+
+    again = _asked(auth.start_login(CALLBACK))
+    assert again["client_id"] == "oaiapp_1" and "id_token_hint" not in again
+    # Nothing came back: the id may be one that ChatGPT no longer knows, so it is not tried for ever.
+    assert _asked(auth.start_login(CALLBACK))["client_id"] == "dynamic_agent_client"
+
+
+def test_signing_in_from_the_terminal_goes_on_by_itself_after_a_refused_code(tmp_path):
+    _registered_before.seen = []
+    opened = []
+
+    def browser(url):
+        asked = _asked(url)
+        opened.append(asked["client_id"])
+        httpx.get(asked["redirect_uri"], params={"state": asked["state"], "code": "c", "client_id": "oaiapp_1"})
+        return True
+
+    auth = _auth(tmp_path, _registered_before)
+    auth._open_browser = browser
+    assert auth.login_loopback(timeout=5).connected
+    assert opened == ["dynamic_agent_client", "oaiapp_1"]
