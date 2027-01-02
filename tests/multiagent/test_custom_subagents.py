@@ -325,7 +325,7 @@ def test_the_tool_lists_usable_subagents_and_names_the_broken(project, project_a
     assert "returns the reason): stuck" in tool.description
     assert "Never shown." not in tool.description
     assert "agent" in tool.parameters["properties"]
-    assert tool.parameters["required"] == ["task"]
+    assert tool.parameters["required"] == ["agent_task_id", "task"]
 
 
 def test_many_long_descriptions_are_cut_but_every_name_stays(project, project_agents):

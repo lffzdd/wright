@@ -146,12 +146,12 @@ running ──成功──→ completed
 
 ## 追加要求
 
-主 Agent 用 `spawn_agent` 的 `agent_task_id` 让一个已有的子 Agent 接着做，不填就是新开；用户走 `SessionService.message_subagent`（`POST /sessions/{id}/agents/{task_id}/message`、
+主 Agent 用 `spawn_agent` 的 `agent_task_id` 让一个已有的子 Agent 接着做，填 `new` 就是新开；用户走 `SessionService.message_subagent`（`POST /sessions/{id}/agents/{task_id}/message`、
 网页详情底部、`/tasks tell`）走同一段代码 `application/agent/subagent.py`，只对主 Agent 直接派出的子 Agent 有效。
 
 - 为什么是一个工具：分成新开和续聊两个时，gpt-6-luna 在该续聊的例子里一次也没直接续上（0/12）。只在工具说明里写规则也不够，
   所以每次的结果里都带一句 `go_on`（`how_to_go_on`）：纠正、追问、下一步给原来的那个，客观审查给新的。加上后该续的续上 19/20，该新开的没有误续。
-- 预设（`AgentTaskRecord.preset`）在一段对话里就是同一个：它那类活都接着给它，只有同时做或用户要重新开始才另开。
+- 接着做还是新开由主 Agent 判断，预设和普通子 Agent 是同一条规则：追问或要改它做的，接着做；另一件独立的事、同时做的、审查它的成果，新开。这一项必填：写成“不填就是新开”时，真实模型对“明天呢”这样的追问多半直接新开。规则写在工具说明里，也随每次结果（`how_to_go_on`）再说一遍。
 - 压缩对话时，`compact_carry.py` 的 `<subagents>` 列出还能接着做的（编号、名字、最近做的事），摘要本身不负责记编号。
 - 默认等它做完再往下，和新开时一样；`run_in_background` 才放到后台。用户直接说的总在后台。
 - 网页上每叫一次是一张卡片，早先的只显示那次的任务和回答（`atCall`），侧边一个子 Agent 一行，写“N 次”。

@@ -90,7 +90,7 @@ def test_parent_delegates_and_aggregates_child_result():
     """父 Agent 委派 → 子 Agent 独立收口 → 结论作为 tool_result 回到父 Agent。"""
     llm = ScriptedLLM(
         [
-            _tool_calls("spawn_agent", task="子任务:算 1+..+100"),  # 父 turn1:委派
+            _tool_calls("spawn_agent", agent_task_id="new", task="子任务:算 1+..+100"),  # 父 turn1:委派
             _final("子 Agent 报告:1 到 100 之和为 5050"),  # 子 turn1:收口
             _final("汇总:子 Agent 算得 5050"),  # 父 turn2:聚合
         ]
@@ -120,7 +120,7 @@ def test_child_context_is_isolated_from_parent():
     parent_goal_marker = "PARENT_SECRET_GOAL_XYZ"
     llm = ScriptedLLM(
         [
-            _tool_calls("spawn_agent", task="干净的子任务"),
+            _tool_calls("spawn_agent", agent_task_id="new", task="干净的子任务"),
             _final("子任务完成"),
             _final("主任务完成"),
         ]
@@ -144,7 +144,7 @@ def test_child_failure_surfaces_as_failed_tool_result():
     child_loop = _tool_calls("noop")
     llm = ScriptedLLM(
         [
-            _tool_calls("spawn_agent", task="注定跑不完的子任务"),  # 父 turn1
+            _tool_calls("spawn_agent", agent_task_id="new", task="注定跑不完的子任务"),  # 父 turn1
             child_loop,  # 子 turn1
             child_loop,  # 子 turn2(child_max_steps=2,到此耗尽)
             _final("子 Agent 没做完,主 Agent 如实收尾"),  # 父 turn2
@@ -191,8 +191,8 @@ def test_multiple_spawn_agents_run_concurrently_and_preserve_result_order():
                 yield event(
                     content=_many_tool_calls(
                         [
-                            ("spawn_agent", {"task": "task-a"}),
-                            ("spawn_agent", {"task": "task-b"}),
+                            ("spawn_agent", {"agent_task_id": "new", "task": "task-a"}),
+                            ("spawn_agent", {"agent_task_id": "new", "task": "task-b"}),
                         ]
                     )
                 )

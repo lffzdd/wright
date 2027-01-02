@@ -46,8 +46,8 @@ class ScriptLLM:
 
 def test_nested_agents_form_one_shared_task_tree(tmp_path):
     llm = ScriptLLM([
-        _tool("spawn_agent", task="outer"),
-        _tool("spawn_agent", task="inner"),
+        _tool("spawn_agent", agent_task_id="new", task="outer"),
+        _tool("spawn_agent", agent_task_id="new", task="inner"),
         _final("inner done"),
         _final("outer done"),
         _final("root done"),
@@ -177,7 +177,7 @@ def test_executor_deadline_propagates_to_child_control_state(tmp_path):
     )
 
     outcome = executor.execute([
-        ToolCall("spawn_agent", {"task": "slow"}, "call_1")
+        ToolCall("spawn_agent", {"agent_task_id": "new", "task": "slow"}, "call_1")
     ])[0]
 
     assert outcome.status == "timeout"
@@ -326,7 +326,7 @@ def test_child_approval_names_the_child_and_stays_off_the_root_turn(tmp_path):
             return "allow_once"
 
     llm = ScriptLLM([
-        _tool("spawn_agent", task="write it"),
+        _tool("spawn_agent", agent_task_id="new", task="write it"),
         _tool("write", file="note.txt", content="hi"),
         _final("child done"),
         _final("root done"),
@@ -369,7 +369,7 @@ def test_stopping_a_child_withdraws_its_open_approval(tmp_path):
     from wright.interfaces.interaction import InteractionBroker
 
     llm = ScriptLLM([
-        _tool("spawn_agent", task="write it"),
+        _tool("spawn_agent", agent_task_id="new", task="write it"),
         _tool("write", file="note.txt", content="hi"),
         _final("child should not get here"),
         _final("root done"),

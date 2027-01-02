@@ -21,7 +21,7 @@ def test_a_subagent_and_its_own_subagent_get_the_instructions_unless_the_block_i
         def __call__(self, messages, **kwargs):
             prompts.append(messages[0]["content"])
             if len(prompts) == 1:
-                yield event(response(calls=[{"id": "c1", "name": "spawn_agent", "arguments": {"task": "deeper"}}]))
+                yield event(response(calls=[{"id": "c1", "name": "spawn_agent", "arguments": {"agent_task_id": "new", "task": "deeper"}}]))
             else:
                 yield event(response(content="done", calls=[]))
 

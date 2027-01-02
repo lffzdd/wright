@@ -374,7 +374,7 @@ def test_a_common_failure_says_the_next_step_in_the_interface_language(acp):
     assert "sk-test" not in message
 
     # The parent goes on, so the failure is on the call that started the subagent.
-    acp.script(tool("spawn_agent", task="look around"), {"quirk": "http401"}, {"content": "it failed"})
+    acp.script(tool("spawn_agent", agent_task_id="new", task="look around"), {"quirk": "http401"}, {"content": "it failed"})
     client.prompt(session, "delegate")
     shown = json.dumps(client.call_state("call-1"), ensure_ascii=False)
     assert "厂商拒绝了" in shown and "sk-test" not in shown

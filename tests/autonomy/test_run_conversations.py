@@ -51,7 +51,7 @@ def runs(tmp_path):
 def test_a_finished_run_can_be_continued_as_a_session_of_its_own(runs):
     runs.session.authorization.set_modes(permission_mode="bypass", interaction_mode="agent")
     run_id = runs(_Replies(
-        response(calls=[{"id": "c1", "name": "spawn_agent", "arguments": {"task": "look around"}}]),
+        response(calls=[{"id": "c1", "name": "spawn_agent", "arguments": {"agent_task_id": "new", "task": "look around"}}]),
         response(content="nothing there", calls=[]),
         response(content="all done", calls=[]),
     ))

@@ -2,8 +2,10 @@
 
 from tests.multiagent.test_go_on import Desk, RecordingLLM, words, workspace  # noqa: F401
 from tests.multiagent.test_integration import _final
+from wright.application.agent import build_agent_tools
 from wright.application.agent.compact_carry import carried_over
 from wright.application.execution.agent_operations import agent_completion_notice
+from wright.application.tool_execution.validation import validate_model_call
 from wright.domain.model.agent.control import AgentControlPlane
 
 
@@ -36,13 +38,21 @@ def test_every_result_says_how_it_goes_on(workspace):  # noqa: F811
     desk.session.begin_user_turn("first")
     done = desk.call("spawn_agent", task="t").data
     plane = desk.session.control_plane
-    assert "agent_task_id to spawn_agent" in done["go_on"] and "review of it goes to a new one" in done["go_on"]
+    assert f'agent_task_id "{done["agent_task_id"]}"' in done["go_on"] and '"new"' in done["go_on"]
     assert agent_completion_notice(plane, done["agent_task_id"])["task"]["go_on"] == done["go_on"]
     record = plane._tasks[done["agent_task_id"]]
     record.agent, record.preset = "Writer", True
     kept = AgentControlPlane.from_snapshot(plane.snapshot())
-    assert "This is Writer for this conversation" in agent_completion_notice(kept, record.id)["task"]["go_on"]
+    # One rule for both: a preset is not the only one for all work of its kind.
+    assert agent_completion_notice(kept, record.id)["task"]["go_on"] == done["go_on"]
     desk.close()
+
+
+def test_a_model_has_to_say_which(workspace):  # noqa: F811
+    """Told that it may be left out, real models started a new one for a plain follow-up."""
+    tool = next(tool for tool in build_agent_tools(RecordingLLM([]), []) if tool.name == "spawn_agent")
+    assert "agent_task_id" in validate_model_call(tool, {"task": "and tomorrow?"}).err
+    assert validate_model_call(tool, {"agent_task_id": "new", "task": "today"}) is None
 
 
 def test_a_summary_does_not_lose_who_there_is(workspace):  # noqa: F811

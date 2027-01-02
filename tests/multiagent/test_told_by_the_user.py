@@ -33,7 +33,7 @@ class Delegating(test_session_switching.Model):
         if "Write " in asked and last["role"] == "user" and "agent_completion" not in asked:
             if "delegate" in asked:
                 yield response(calls=[{"id": "call_1", "name": "spawn_agent", "arguments": {
-                    "task": asked.split("delegate: ")[1].split("\n")[0], "isolation": "worktree"}}])
+                    "agent_task_id": "new", "task": asked.split("delegate: ")[1].split("\n")[0], "isolation": "worktree"}}])
                 return
             word = asked.split("Write ")[-1].split()[0]
             yield response(calls=[{"id": f"write_{word}", "name": "write", "arguments": {

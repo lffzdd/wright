@@ -46,7 +46,7 @@ class RecordingLLM:
         offered = {(tool.get("function") or tool)["name"]: tool.get("function") or tool for tool in kwargs["tools"]}
         self.requests.append(offered)
         if "spawn_agent" in offered and len(self.requests) == 1:
-            yield event(response(content=None, calls=[{"name": "spawn_agent", "arguments": {"task": "look"}}]))
+            yield event(response(content=None, calls=[{"name": "spawn_agent", "arguments": {"agent_task_id": "new", "task": "look"}}]))
         else:
             yield event(response(content="done", calls=[]))
 

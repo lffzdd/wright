@@ -105,7 +105,7 @@ def test_prompt_hook_can_reject_an_interjection_without_ending_the_turn(tmp_path
 
 def test_a_message_for_the_main_agent_does_not_reach_its_subagent(tmp_path):
     llm = ScriptLLM([
-        response(calls=[{"name": "spawn_agent", "arguments": {"task": "child work"}}]),
+        response(calls=[{"name": "spawn_agent", "arguments": {"agent_task_id": "new", "task": "child work"}}]),
         _plan_call(), response(content="child done", calls=[]), response(content="done", calls=[]),
     ])
     session = Session.create("goal", tmp_path)

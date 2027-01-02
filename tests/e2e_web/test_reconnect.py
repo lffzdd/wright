@@ -151,7 +151,7 @@ def test_a_reload_knows_which_parallel_calls_of_a_subagent_are_done(stack, conso
     console.new_task()
     stack.script([
         {"when": "delegate this", "content": "Delegating.", "tool_calls": [
-            tool_call("s1", "spawn_agent", {"task": "CHILD looks around", "title": "Child"})]},
+            tool_call("s1", "spawn_agent", {"agent_task_id": "new", "task": "CHILD looks around", "title": "Child"})]},
         {"when": "CHILD", "content": "Two at once.", "tool_calls": [
             tool_call("c1", "read", {"file": "hello.txt"}), tool_call("c2", "shell", {"command": "python3 -c 'import time; time.sleep(1)'"})]},
         {"when": "CHILD", "content": "Child result"},

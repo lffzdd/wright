@@ -342,7 +342,7 @@ def test_one_executor_refreshes_scope_for_shell_and_child(tmp_path):
             {"command": f"cd {extra}"},
             "cd",
         ),
-        ToolCall(spawn.name, {"task": "inspect extra"}, "spawn"),
+        ToolCall(spawn.name, {"agent_task_id": "new", "task": "inspect extra"}, "spawn"),
     ])
 
     assert all(outcome.result.ok for outcome in outcomes)
@@ -419,7 +419,7 @@ def test_agent_child_persistent_directory_uses_child_checkpoint(tmp_path, monkey
         ),
         session=parent,
         permission_workflow=resolver,
-    ).execute([ToolCall(spawn.name, {"task": "write outside"}, "spawn")])[0]
+    ).execute([ToolCall(spawn.name, {"agent_task_id": "new", "task": "write outside"}, "spawn")])[0]
 
     assert outcome.result.ok
     assert (extra / "child.txt").read_text(encoding="utf-8") == "child"

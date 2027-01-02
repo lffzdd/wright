@@ -264,7 +264,7 @@ def test_real_process_child_agent_side_effect_becomes_unknown_without_replay(tmp
                 else:
                     yield event(response(calls=[{
                         "name": "spawn_agent",
-                        "arguments": {"task": "write child"},
+                        "arguments": {"agent_task_id": "new", "task": "write child"},
                     }]))
 
         def effect(_args, _runtime):

@@ -52,10 +52,9 @@ SPAWN_AGENT_PARAMETERS = {
         "agent_task_id": {
             "type": "string",
             "description": (
-                "Who does it. The id of a subagent you already have, when the work builds on what it read, found or "
-                "changed: a correction, a closer look, a follow-up question, the next step. It is then told the task and "
-                "goes on with everything it knows. Leave it out for a new subagent: for unrelated work, for work to run at "
-                "the same time, and always for reviewing or checking what another subagent did, which takes fresh eyes."
+                '"new", or the id of a subagent you already have, which still knows all it was asked and did; a new one knows '
+                'only what you write in task. The id for a follow-up, a change or the next one after what it '
+                'did. "new" for unrelated work, work at the same time, and always for a review of what a subagent did.'
             ),
         },
         "title": {
@@ -89,7 +88,8 @@ SPAWN_AGENT_PARAMETERS = {
             ),
         },
     },
-    "required": ["task"],
+    # Told that it may be left out, models start a new one without thinking of the one they have.
+    "required": ["agent_task_id", "task"],
     "additionalProperties": False,
 }
 
@@ -178,14 +178,14 @@ def with_agents(tool: Tool, definitions: IAgentDefinitions | None, child_tools: 
 
 _AGENT_PARAMETER = {
     "type": "string",
-    "description": "Name of a defined subagent. Leave out for a general subagent.",
+    "description": "For a new one: name of a defined subagent. Leave out for a general subagent.",
 }
 
 
 logger = get_logger(__name__)
 
 _RESUME_WAIT = 15.0
-# What a model writes where it was to leave the id out.
+# What a model writes for a new one.
 _A_NEW_ONE = frozenset({"", "new", "null", "none"})
 
 
@@ -353,7 +353,7 @@ class _Children:
             return ToolResult.fail("Going on with a subagent requires delegation capability")
         scope = capabilities.scope
         if scope.agent_task_id is not None:
-            return ToolResult.fail("Only the main agent goes on with a subagent. Leave agent_task_id out.")
+            return ToolResult.fail("Only the main agent goes on with a subagent. Give \"new\" as agent_task_id.")
         # Without a turn of the main agent there is nobody to hand the result to at once.
         background = delegation.submit_background is not None and (by_user or bool(arguments.get("run_in_background", False)))
         deadline = time.monotonic() + _RESUME_WAIT

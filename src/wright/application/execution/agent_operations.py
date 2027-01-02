@@ -82,15 +82,9 @@ def how_to_go_on(record: AgentTaskRecord) -> str:
     """Said with every result: told only in the tool's description, models start another one each time."""
     if record.parent_id is not None or record.status not in TERMINAL_AGENT_TASK_STATUSES:
         return ""
-    if record.preset:
-        return (
-            f"This is {record.agent} for this conversation now, and it keeps what it read and did. Give it all further work "
-            f"of its kind, also a new piece: spawn_agent with this agent_task_id. Another {record.agent} only for work at "
-            "the same time, or when the user wants a fresh start."
-        )
     return (
-        "It keeps what it read and did. Give this agent_task_id to spawn_agent for a correction, a closer look or the next "
-        "step of this work; a review of it goes to a new one."
+        f'For a follow-up, a change or the next one after this, call spawn_agent with agent_task_id "{record.id}", which still knows '
+        'what was asked and done. Give "new" for unrelated work, work at the same time, or a review of this.'
     )
 
 

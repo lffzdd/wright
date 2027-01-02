@@ -312,7 +312,7 @@ def test_durable_run_persists_history_and_child_side_effect_identity(tmp_path):
 
         def __init__(self):
             self.responses = [
-                response(calls=[{"id": "same-provider-call", "name": "spawn_agent", "arguments": {"task": "write it"}}]),
+                response(calls=[{"id": "same-provider-call", "name": "spawn_agent", "arguments": {"agent_task_id": "new", "task": "write it"}}]),
                 response(calls=[{"id": "same-provider-call", "name": "write_marker", "arguments": {}}]),
                 response(content="child done", calls=[]),
                 response(content="parent done", calls=[]),

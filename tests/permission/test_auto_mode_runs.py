@@ -97,7 +97,7 @@ class Worker:
         if results:
             yield event(response(content="done"))
         elif self.delegate and "spawn_agent" in offered:
-            yield event(response(calls=[{"name": "spawn_agent", "arguments": {"task": "write the file"}}]))
+            yield event(response(calls=[{"name": "spawn_agent", "arguments": {"agent_task_id": "new", "task": "write the file"}}]))
         else:
             yield event(response(calls=[WORKFLOW]))
 

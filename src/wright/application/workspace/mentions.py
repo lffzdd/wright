@@ -110,8 +110,8 @@ def _preset_note(session: Any, name: str) -> str:
     if earlier:
         last = max(earlier, key=lambda task: task.get("started_at") or 0)["id"]
         how = (
-            f'spawn_agent, agent_task_id "{last}", where it goes on with what it knows, or, only if the user wants a fresh start, '
-            f'with agent "{name}" and no agent_task_id'
+            f'spawn_agent, agent_task_id "{last}", which knows what it did before, or, only for something unrelated or a fresh '
+            f'start, agent_task_id "new" with agent "{name}"'
         )
     return (
         f'[preset "{name}": the user calls on it for this message. Have it done by it, also what you could do yourself: {how}. '
